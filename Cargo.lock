@@ -6186,8 +6186,12 @@ dependencies = [
 name = "yggdrasil"
 version = "0.1.0"
 dependencies = [
+ "dirs",
  "gpui",
  "gpui_platform",
+ "serde_json",
+ "tempfile",
+ "unicode-segmentation",
 ]
 
 [[package]]
