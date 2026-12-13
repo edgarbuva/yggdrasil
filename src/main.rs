@@ -1,3 +1,5 @@
+#![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
+
 mod input;
 mod picker;
 mod storage;
@@ -452,7 +454,7 @@ fn main() {
         .run(|cx: &mut App| {
             input::bind(cx);
             let bounds = Bounds::centered(None, size(px(960.), px(680.)), cx);
-            cx.open_window(
+            let opening = cx.open_window(
                 WindowOptions {
                     #[cfg(target_os = "linux")]
                     window_decorations: Some(WindowDecorations::Client),
@@ -470,8 +472,15 @@ fn main() {
                         home
                     })
                 },
-            )
-            .detach_and_log_err(cx);
+            );
+            cx.spawn(async move |cx| match opening.await {
+                Ok(_) => (),
+                Err(error) => {
+                    eprintln!("Error al abrir Yggdrasil: {error:?}");
+                    cx.update(|cx| cx.quit());
+                }
+            })
+            .detach();
             cx.activate(true);
         });
 }
