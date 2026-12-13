@@ -717,11 +717,16 @@ pub fn bind(cx: &mut App) {
     ]);
 }
 pub fn new(cx: &mut Context<TextInput>) -> TextInput {
+    with_name(cx, String::new())
+}
+
+pub fn with_name(cx: &mut Context<TextInput>, name: String) -> TextInput {
     TextInput {
+        selected_range: 0..name.len(),
         focus_handle: cx.focus_handle(),
-        content: "".into(),
+        content: name.into(),
         placeholder: "Nombre de la bóveda".into(),
-        selected_range: 0..0,
+
         selection_reversed: false,
         marked_range: None,
         last_layout: None,

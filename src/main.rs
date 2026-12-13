@@ -3,6 +3,7 @@
 mod input;
 mod picker;
 mod storage;
+mod vault_menu;
 
 use gpui::{App, prelude::*, *};
 use std::{path::PathBuf, time::Instant};
@@ -10,6 +11,9 @@ use std::{path::PathBuf, time::Instant};
 #[derive(Default)]
 struct Home {
     paths: Vec<PathBuf>,
+    menu: Option<vault_menu::Menu>,
+    rename: Option<vault_menu::Rename>,
+    vault_error: Option<String>,
     load_error: Option<String>,
     name: Option<Entity<input::TextInput>>,
     parent: Option<PathBuf>,
@@ -187,23 +191,8 @@ impl Home {
                 "Aún no tienes bóvedas"
             });
         } else {
-            for path in &self.paths {
-                list = list.child(
-                    div()
-                        .flex_none()
-                        .pb_3()
-                        .border_b_1()
-                        .border_color(rgb(0x334142))
-                        .child(
-                            div().text_base().text_color(rgb(0xf3f8f5)).child(
-                                path.file_name()
-                                    .unwrap_or_default()
-                                    .to_string_lossy()
-                                    .into_owned(),
-                            ),
-                        )
-                        .child(div().mt_1().child(path.display().to_string())),
-                );
+            for (index, path) in self.paths.iter().enumerate() {
+                list = list.child(self.vault_row(index, path, cx));
             }
         }
         div()
@@ -224,6 +213,9 @@ impl Home {
                     .child("Bóvedas"),
             )
             .child(list)
+            .when_some(self.vault_error.clone(), |d, error| {
+                d.child(div().text_color(rgb(0xffb9a9)).child(error))
+            })
     }
 
     fn panel(&self, cx: &Context<Self>) -> Div {
@@ -444,7 +436,11 @@ impl Render for Home {
                             .child(self.animated_panel(window, cx)),
                     ),
             );
-        frame.child(content)
+        frame
+            .child(content)
+            .when_some(self.rename.as_ref(), |frame, edit| {
+                frame.child(self.rename_dialog(edit, cx))
+            })
     }
 }
 

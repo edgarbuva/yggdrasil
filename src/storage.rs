@@ -30,23 +30,169 @@ pub fn load(file: &Path) -> io::Result<Vec<PathBuf>> {
     Ok(paths)
 }
 
-pub fn register(file: &Path, path: &Path) -> io::Result<Vec<PathBuf>> {
+fn lock_registry(file: &Path) -> io::Result<fs::File> {
     let dir = file
         .parent()
         .ok_or_else(|| io::Error::other("Registro sin directorio"))?;
     fs::create_dir_all(dir)?;
-    let lock = fs::File::create(dir.join("vaults.lock"))?;
+    let lock = fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(dir.join("vaults.lock"))?;
     lock.lock()?;
+    Ok(lock)
+}
+
+fn prepare(file: &Path, paths: &[PathBuf]) -> io::Result<NamedTempFile> {
+    let mut temp = NamedTempFile::new_in(file.parent().unwrap())?;
+    serde_json::to_writer(&mut temp, paths)?;
+    temp.flush()?;
+    temp.as_file().sync_all()?;
+    Ok(temp)
+}
+
+pub fn register(file: &Path, path: &Path) -> io::Result<Vec<PathBuf>> {
+    let _lock = lock_registry(file)?;
     let mut paths = load(file)?;
     if !paths.iter().any(|p| p == path) {
         paths.push(path.to_owned());
-        let mut temp = NamedTempFile::new_in(dir)?;
-        serde_json::to_writer(&mut temp, &paths)?;
-        temp.flush()?;
-        temp.as_file().sync_all()?;
-        temp.persist(file)?;
+        prepare(file, &paths)?.persist(file)?;
     }
     Ok(paths)
+}
+
+pub fn forget(file: &Path, path: &Path) -> io::Result<Vec<PathBuf>> {
+    let _lock = lock_registry(file)?;
+    let mut paths = load(file)?;
+    paths.retain(|entry| entry != path);
+    prepare(file, &paths)?.persist(file)?;
+    Ok(paths)
+}
+
+#[cfg(unix)]
+fn move_folder(old: &Path, new: &Path) -> io::Result<()> {
+    use rustix::fs::{CWD, RenameFlags, renameat_with};
+    Ok(renameat_with(CWD, old, CWD, new, RenameFlags::NOREPLACE)?)
+}
+
+#[cfg(windows)]
+fn move_folder(old: &Path, new: &Path) -> io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    let wide = |p: &Path| p.as_os_str().encode_wide().chain([0]).collect::<Vec<_>>();
+    let old = wide(old);
+    let new = wide(new);
+    // Both buffers are NUL-terminated and live through the call. MoveFileW refuses replacement.
+    if unsafe { windows_sys::Win32::Storage::FileSystem::MoveFileW(old.as_ptr(), new.as_ptr()) }
+        == 0
+    {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+pub enum RegistryUpdate {
+    Saved(Vec<PathBuf>),
+    Pending(PathBuf, io::Error),
+}
+
+pub fn rename(file: &Path, old: &Path, name: &str, retry: bool) -> io::Result<RegistryUpdate> {
+    if !valid(name) {
+        return Err(io::Error::other("Escribe un nombre de carpeta válido."));
+    }
+    let new = old.with_file_name(name);
+    let _lock = lock_registry(file)?;
+    let mut paths = load(file)?;
+    if !paths.iter().any(|p| p == old) {
+        return Err(io::Error::other("La bóveda ya no está registrada."));
+    }
+    if old == new {
+        return Ok(RegistryUpdate::Saved(paths));
+    }
+    if paths.iter().any(|p| p.starts_with(&new)) || (!retry && new.try_exists()?) {
+        return Err(io::Error::other(
+            "El destino ya está ocupado. Elige otro nombre.",
+        ));
+    }
+    let source = if retry { &new } else { old };
+    if !fs::symlink_metadata(source)?.is_dir() || file.starts_with(source) {
+        return Err(io::Error::other("La carpeta no se puede renombrar."));
+    }
+    for path in &mut paths {
+        if let Ok(rest) = path.strip_prefix(old) {
+            *path = if rest.as_os_str().is_empty() {
+                new.clone()
+            } else {
+                new.join(rest)
+            };
+        }
+    }
+    // Stage the registry before moving anything on disk.
+    let temp = prepare(file, &paths)?;
+    if !retry {
+        move_folder(old, &new)?;
+    }
+    match temp.persist(file) {
+        Ok(_) => Ok(RegistryUpdate::Saved(paths)),
+        Err(e) => Ok(RegistryUpdate::Pending(new, e.error)),
+    }
+}
+
+pub fn explore(path: &Path) -> io::Result<()> {
+    use std::process::Command;
+    fs::read_dir(path)?;
+    #[cfg(target_os = "linux")]
+    let status = if std::env::var_os("WSL_DISTRO_NAME").is_some() {
+        let output = Command::new("wslpath").arg("-w").arg(path).output()?;
+        if !output.status.success() {
+            return Err(io::Error::other(
+                "No se pudo convertir la ruta para Windows.",
+            ));
+        }
+        let folder = String::from_utf8(output.stdout).map_err(io::Error::other)?;
+        let mut child = Command::new("powershell.exe")
+            .args([
+                "-NoProfile",
+                "-Command",
+                concat!(
+                    "$ErrorActionPreference='Stop'; ",
+                    "[Console]::InputEncoding=[Text.UTF8Encoding]::new($false); ",
+                    "Invoke-Item -LiteralPath ([Console]::In.ReadToEnd())"
+                ),
+            ])
+            .stdin(std::process::Stdio::piped())
+            .spawn()?;
+        let written = child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(folder.trim_end_matches('\n').as_bytes());
+        let status = child.wait()?;
+        written?;
+        status
+    } else {
+        Command::new("xdg-open").arg(path).status()?
+    };
+    #[cfg(target_os = "macos")]
+    let status = Command::new("open").arg(path).status()?;
+    #[cfg(windows)]
+    use std::os::windows::process::CommandExt;
+    #[cfg(windows)]
+    let status = Command::new("powershell.exe")
+        .creation_flags(0x08000000) // CREATE_NO_WINDOW
+        .env("YGGDRASIL_FOLDER", path)
+        .args([
+            "-NoProfile",
+            "-Command",
+            "$ErrorActionPreference='Stop'; Invoke-Item -LiteralPath $env:YGGDRASIL_FOLDER",
+        ])
+        .status()?;
+    if !status.success() {
+        return Err(io::Error::other(
+            "No se pudo abrir el explorador de archivos.",
+        ));
+    }
+    Ok(())
 }
 
 pub fn valid(name: &str) -> bool {
@@ -89,6 +235,51 @@ pub fn create(parent: &Path, name: &str) -> io::Result<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn rename_and_forget_preserve_files_and_other_vaults() -> io::Result<()> {
+        let root = tempfile::tempdir()?;
+        let file = root.path().join("vaults.json");
+        let old = create(root.path(), "Notas")?;
+        let child = create(&old, "Hija")?;
+        let other = create(&create(root.path(), "Otro")?, "Notas")?;
+        fs::write(child.join("nota.md"), "contenido")?;
+        for path in [&old, &child, &other] {
+            register(&file, path)?;
+        }
+        for name in ["", "../Fuera", "Otro"] {
+            assert!(rename(&file, &old, name, false).is_err());
+        }
+        assert_eq!(load(&file)?, [old.clone(), child, other.clone()]);
+        assert!(matches!(
+            rename(&file, &old, "Árbol", false)?,
+            RegistryUpdate::Saved(_)
+        ));
+        let new = old.with_file_name("Árbol");
+        let nested = new.join("Hija");
+        assert_eq!(load(&file)?, [new.clone(), nested.clone(), other.clone()]);
+        forget(&file, &new)?;
+        assert_eq!(load(&file)?, [nested.clone(), other.clone()]);
+        forget(&file, &nested)?;
+        assert!(forget(&file, &other)?.is_empty());
+        assert_eq!(fs::read_to_string(nested.join("nota.md"))?, "contenido");
+        assert!(other.is_dir());
+        Ok(())
+    }
+
+    #[test]
+    fn retry_after_disk_move_only_updates_registry() -> io::Result<()> {
+        let root = tempfile::tempdir()?;
+        let file = root.path().join("vaults.json");
+        let old = create(root.path(), "Antes")?;
+        register(&file, &old)?;
+        let new = old.with_file_name("Ahora");
+        move_folder(&old, &new)?;
+        assert!(explore(&old).is_err());
+        rename(&file, &old, "Ahora", true)?;
+        assert_eq!(load(&file)?, [new]);
+        Ok(())
+    }
+
     #[test]
     fn exclusive_creation_and_retry() -> io::Result<()> {
         let root = tempfile::tempdir()?;
