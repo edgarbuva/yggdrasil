@@ -38,12 +38,14 @@ impl Home {
                 let focus = cx.focus_handle();
                 window.focus(&focus, cx);
                 home.vault_error = None;
+                home.retry_open = None;
                 home.menu = Some(Menu {
                     path: selected.clone(),
                     focus,
                 });
                 cx.notify();
             }));
+        let target = path.to_owned();
         div()
             .flex_none()
             .rounded_md()
@@ -52,10 +54,15 @@ impl Home {
                 div()
                     .flex()
                     .items_center()
-                    .p_2()
-                    .gap_1()
+                    .pr_2()
                     .child(
                         div()
+                            .id(("open-vault", index))
+                            .p_2()
+                            .cursor_pointer()
+                            .on_click(cx.listener(move |home, _, window, cx| {
+                                home.open_vault(target.clone(), window.window_handle(), cx);
+                            }))
                             .flex_1()
                             .min_w_0()
                             .child(

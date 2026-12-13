@@ -4,6 +4,7 @@ mod input;
 mod picker;
 mod storage;
 mod vault_menu;
+mod workspace;
 
 use gpui::{App, prelude::*, *};
 use std::{path::PathBuf, time::Instant};
@@ -13,6 +14,7 @@ struct Home {
     paths: Vec<PathBuf>,
     menu: Option<vault_menu::Menu>,
     rename: Option<vault_menu::Rename>,
+    retry_open: Option<PathBuf>,
     vault_error: Option<String>,
     load_error: Option<String>,
     name: Option<Entity<input::TextInput>>,
@@ -79,7 +81,7 @@ impl Home {
         self.error = None;
     }
 
-    fn submit(&mut self, cx: &mut Context<Self>) {
+    fn submit(&mut self, initial: AnyWindowHandle, cx: &mut Context<Self>) {
         if self.busy {
             return;
         }
@@ -109,10 +111,11 @@ impl Home {
             this.update(cx, |home, cx| {
                 home.busy = false;
                 match result {
-                    Ok((_, Ok(paths))) => {
+                    Ok((path, Ok(paths))) => {
                         home.paths = paths;
                         home.load_error = None;
                         home.close_form();
+                        home.open_vault(path, initial, cx);
                     }
                     Ok((path, Err(e))) => {
                         home.error = Some(format!(
@@ -213,6 +216,19 @@ impl Home {
                     .child("Bóvedas"),
             )
             .child(list)
+            .when(self.retry_open.is_some(), |d| {
+                d.child(self.action(
+                    "Reintentar apertura",
+                    false,
+                    true,
+                    cx,
+                    |home, window, cx| {
+                        if let Some(path) = home.retry_open.take() {
+                            home.open_vault(path, window.window_handle(), cx);
+                        }
+                    },
+                ))
+            })
             .when_some(self.vault_error.clone(), |d, error| {
                 d.child(div().text_color(rgb(0xffb9a9)).child(error))
             })
@@ -335,7 +351,7 @@ impl Home {
             true,
             self.parent.is_some(),
             cx,
-            |home, _, cx| home.submit(cx),
+            |home, window, cx| home.submit(window.window_handle(), cx),
         )))
     }
 
@@ -360,7 +376,7 @@ impl Home {
 }
 
 #[cfg(target_os = "linux")]
-fn titlebar() -> Div {
+fn titlebar(workspace: bool, window: &Window) -> Div {
     let button = |id: &'static str, icon: &'static str, hover_color| {
         div()
             .id(id)
@@ -392,6 +408,16 @@ fn titlebar() -> Div {
                 .on_mouse_down(MouseButton::Left, |_, window, _| window.start_window_move()),
         )
         .child(button("minimize", "−", 0x344748).on_click(|_, window, _| window.minimize_window()))
+        .when(workspace, |bar| {
+            bar.child(
+                button(
+                    "maximize",
+                    if window.is_maximized() { "❐" } else { "□" },
+                    0x344748,
+                )
+                .on_click(|_, window, _| window.zoom_window()),
+            )
+        })
         .child(button("close", "×", 0xb63642).on_click(|_, window, _| window.remove_window()))
 }
 
@@ -404,7 +430,7 @@ impl Render for Home {
             .bg(rgb(0x121c20))
             .text_color(rgb(0xeef6f2));
         #[cfg(target_os = "linux")]
-        let frame = frame.child(titlebar());
+        let frame = frame.child(titlebar(false, window));
         let content = div()
             .flex()
             .flex_1()
