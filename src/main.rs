@@ -11,6 +11,7 @@ use std::{path::PathBuf, time::Instant};
 
 #[derive(Default)]
 struct Home {
+    owner: Option<WindowHandle<workspace::Workspace>>,
     paths: Vec<PathBuf>,
     menu: Option<vault_menu::Menu>,
     rename: Option<vault_menu::Rename>,
@@ -376,7 +377,11 @@ impl Home {
 }
 
 #[cfg(target_os = "linux")]
-fn titlebar(workspace: bool, window: &Window) -> Div {
+fn titlebar(
+    workspace: bool,
+    window: &Window,
+    close: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> Div {
     let button = |id: &'static str, icon: &'static str, hover_color| {
         div()
             .id(id)
@@ -418,7 +423,7 @@ fn titlebar(workspace: bool, window: &Window) -> Div {
                 .on_click(|_, window, _| window.zoom_window()),
             )
         })
-        .child(button("close", "×", 0xb63642).on_click(|_, window, _| window.remove_window()))
+        .child(button("close", "×", 0xb63642).on_click(close))
 }
 
 impl Render for Home {
@@ -430,7 +435,9 @@ impl Render for Home {
             .bg(rgb(0x121c20))
             .text_color(rgb(0xeef6f2));
         #[cfg(target_os = "linux")]
-        let frame = frame.child(titlebar(false, window));
+        let frame = frame.child(titlebar(false, window, |_, window, _| {
+            window.remove_window()
+        }));
         let content = div()
             .flex()
             .flex_1()
@@ -470,31 +477,32 @@ impl Render for Home {
     }
 }
 
+fn home_options(cx: &App) -> WindowOptions {
+    let bounds = Bounds::centered(None, size(px(960.), px(680.)), cx);
+
+    WindowOptions {
+        #[cfg(target_os = "linux")]
+        window_decorations: Some(WindowDecorations::Client),
+        titlebar: Some(TitlebarOptions {
+            title: Some("Yggdrasil".into()),
+            ..Default::default()
+        }),
+        window_bounds: Some(WindowBounds::Windowed(bounds)),
+        ..Default::default()
+    }
+}
 fn main() {
     gpui_platform::application()
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(|cx: &mut App| {
             input::bind(cx);
-            let bounds = Bounds::centered(None, size(px(960.), px(680.)), cx);
-            let opening = cx.open_window(
-                WindowOptions {
-                    #[cfg(target_os = "linux")]
-                    window_decorations: Some(WindowDecorations::Client),
-                    titlebar: Some(TitlebarOptions {
-                        title: Some("Yggdrasil".into()),
-                        ..Default::default()
-                    }),
-                    window_bounds: Some(WindowBounds::Windowed(bounds)),
-                    ..Default::default()
-                },
-                |_, cx| {
-                    cx.new(|cx| {
-                        let mut home = Home::default();
-                        home.load(cx);
-                        home
-                    })
-                },
-            );
+            let opening = cx.open_window(home_options(cx), |_, cx| {
+                cx.new(|cx| {
+                    let mut home = Home::default();
+                    home.load(cx);
+                    home
+                })
+            });
             cx.spawn(async move |cx| match opening.await {
                 Ok(_) => (),
                 Err(error) => {

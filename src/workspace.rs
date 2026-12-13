@@ -1,4 +1,11 @@
+mod controls;
+mod editing;
+mod explorer;
+mod note_drag;
+mod panes;
 use super::*;
+use editing::Navigation;
+use panes::Panes;
 use std::{collections::HashMap, fs, io, path::Path};
 
 struct Entry {
@@ -43,6 +50,24 @@ impl Home {
         if self.busy || self.rename.is_some() {
             return;
         }
+        if let Some(owner) = self.owner {
+            if owner
+                .update(cx, |view, w, cx| {
+                    w.activate_window();
+                    view.switch(path.clone(), w, cx);
+                })
+                .is_ok()
+            {
+                self.menu = None;
+                cx.defer(move |cx| {
+                    initial
+                        .update(cx, |_, window, _| window.remove_window())
+                        .ok();
+                });
+                return;
+            }
+            self.owner = None;
+        }
         self.busy = true;
         self.menu = None;
         self.retry_open = None;
@@ -71,12 +96,26 @@ impl Home {
                                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                                 ..Default::default()
                             },
-                            move |_, cx| {
-                                cx.new(|_| Workspace {
+                            move |window, cx| {
+                                let focus = cx.focus_handle();
+                                window.focus(&focus, cx);
+                                let view = cx.new(|_| Workspace {
+                                    editing: Default::default(),
+                                    explorer: Default::default(),
+                                    focus,
                                     root,
                                     entries,
-                                    ..Default::default()
-                                })
+                                    panes: Panes::default(),
+                                    branches: HashMap::new(),
+                                    menu: None,
+                                    draft: None,
+                                });
+                                let weak = view.downgrade();
+                                window.on_window_should_close(cx, move |window, cx| {
+                                    weak.update(cx, |view, cx| view.allow_exit(window, cx))
+                                        .unwrap_or(true)
+                                });
+                                view
                             },
                         )
                     });
@@ -116,14 +155,16 @@ enum Branch {
     Failed(String),
 }
 
-#[derive(Default)]
-struct Workspace {
-    root: PathBuf,
+pub(super) struct Workspace {
+    explorer: explorer::Explorer,
+    pub(super) root: PathBuf,
     entries: Vec<Entry>,
     branches: HashMap<PathBuf, Branch>,
-    note: Option<(PathBuf, SharedString)>,
-    read_id: u64,
-    error: Option<String>,
+    panes: Panes,
+    focus: FocusHandle,
+    menu: Option<usize>,
+    draft: Option<controls::Draft>,
+    editing: editing::Editing,
 }
 
 impl Workspace {
@@ -137,6 +178,7 @@ impl Workspace {
             }
             _ => {}
         }
+        let epoch = self.explorer.branch_id;
         self.branches.insert(path.clone(), Branch::Loading);
         cx.notify();
         let task = cx.background_executor().spawn(async move {
@@ -146,6 +188,11 @@ impl Workspace {
         cx.spawn(async move |this, cx| {
             let (path, result) = task.await;
             this.update(cx, |view, cx| {
+                if epoch != view.explorer.branch_id
+                    || !matches!(view.branches.get(&path), Some(Branch::Loading))
+                {
+                    return;
+                }
                 let branch = match result {
                     Ok(entries) => Branch::Open(entries),
                     Err(e) => Branch::Failed(e.to_string()),
@@ -158,10 +205,14 @@ impl Workspace {
         .detach();
     }
 
-    fn select(&mut self, path: PathBuf, cx: &mut Context<Self>) {
-        self.read_id += 1;
-        let id = self.read_id;
-        self.error = None;
+    fn select(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        let epoch = self.explorer.epoch;
+        let tab = self.panes.current();
+        tab.read_id += 1;
+        let id = tab.read_id;
+        let target = tab.id;
+        window.focus(&self.focus, cx);
+        tab.error = None;
         cx.notify();
         let task = cx.background_executor().spawn(async move {
             let result = fs::symlink_metadata(&path).and_then(|meta| {
@@ -172,88 +223,18 @@ impl Workspace {
             });
             (path, result)
         });
-        cx.spawn(async move |this, cx| {
+        cx.spawn_in(window, async move |this, cx| {
             let (path, result) = task.await;
-            this.update(cx, |view, cx| {
-                view.finish_read(id, path, result);
-                cx.notify();
+            this.update_in(cx, |view, window, cx| {
+                if view.explorer.epoch == epoch
+                    && view.panes.tabs().any(|t| t.id == target && t.read_id == id)
+                {
+                    view.install(target, path, result, false, window, cx);
+                }
             })
             .ok();
         })
         .detach();
-    }
-
-    fn finish_read(&mut self, id: u64, path: PathBuf, result: io::Result<String>) {
-        if id != self.read_id {
-            return;
-        }
-        match result {
-            Ok(text) => self.note = Some((path, text.into())),
-            Err(e) => self.error = Some(format!("{} · {e}", path.display())),
-        }
-    }
-
-    fn tree(&self, entries: &[Entry], depth: usize, cx: &Context<Self>) -> Div {
-        let mut tree = div().flex_none();
-        for (i, entry) in entries.iter().enumerate() {
-            let path = entry.path.clone();
-            let branch = self.branches.get(&path);
-            let folder = entry.folder;
-            let selected = self
-                .note
-                .as_ref()
-                .is_some_and(|(active, _)| active == &path);
-            let mark = match branch {
-                Some(Branch::Loading) => "…",
-                Some(Branch::Open(_)) => "⌄",
-                Some(Branch::Failed(_)) => "!",
-                None if folder => "›",
-                None => "#",
-            };
-            let mut row = div()
-                .id(("entry", i))
-                .rounded_md()
-                .py_2()
-                .pr_2()
-                .pl(px(10. + depth as f32 * 16.))
-                .cursor_pointer()
-                .flex()
-                .gap_2()
-                .items_center()
-                .when(selected, |d| d.bg(rgb(0x304c47)).text_color(rgb(0xaff1d1)))
-                .hover(|s| s.bg(rgb(0x314344)))
-                .child(
-                    div()
-                        .w(px(14.))
-                        .flex_none()
-                        .text_color(rgb(0x92e3ba))
-                        .child(mark),
-                )
-                .child(div().min_w_0().truncate().child(label(&path)));
-            if let Some(Branch::Failed(reason)) = branch {
-                row = row.child(
-                    div()
-                        .text_xs()
-                        .text_color(rgb(0xffb9a9))
-                        .child(format!("{reason} · Reintentar")),
-                );
-            }
-            tree = tree.child(row.on_click(cx.listener(move |view, _, _, cx| {
-                if folder {
-                    view.toggle(path.clone(), cx)
-                } else {
-                    view.select(path.clone(), cx)
-                }
-            })));
-            if let Some(Branch::Open(children)) = branch {
-                tree = tree.child(div().id(("children", i)).child(self.tree(
-                    children,
-                    depth + 1,
-                    cx,
-                )));
-            }
-        }
-        tree
     }
 }
 
@@ -266,7 +247,11 @@ impl Render for Workspace {
             .bg(rgb(0x121c20))
             .text_color(rgb(0xeef6f2));
         #[cfg(target_os = "linux")]
-        let frame = frame.child(titlebar(true, _window));
+        let frame = frame.child(titlebar(
+            true,
+            _window,
+            cx.listener(|view, _, window, cx| view.navigate(Navigation::Exit, window, cx)),
+        ));
         let sidebar = div()
             .w(relative(0.25))
             .max_w(px(340.))
@@ -274,68 +259,53 @@ impl Render for Workspace {
             .flex_none()
             .flex()
             .flex_col()
-            .bg(rgb(0x1d292c))
+            .bg(rgb(0x282829))
+            .text_color(rgb(0xd4d4d8))
             .border_r_1()
             .border_color(rgb(0x344748))
-            .child(
-                div()
-                    .p_5()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(rgb(0x92e3ba))
-                    .child(label(&self.root)),
-            )
+            .child(self.tree_header(cx))
             .child(
                 div()
                     .id("tree")
                     .overflow_y_scroll()
                     .min_h_0()
                     .flex_1()
-                    .px_2()
+                    .px(px(6.))
+                    .py_1()
                     .text_sm()
                     .when(self.entries.is_empty(), |d| {
                         d.child(div().p_3().text_color(rgb(0xb4c7c6)).child("Bóveda vacía"))
                     })
-                    .child(self.tree(&self.entries, 0, cx)),
-            );
-        let mut panel = div()
-            .flex_1()
-            .min_w_0()
-            .flex()
-            .flex_col()
-            .when_some(self.error.clone(), |d, error| {
-                d.child(div().p_4().text_color(rgb(0xffb9a9)).child(error))
-            });
-        if let Some((path, text)) = &self.note {
-            panel = panel.child(
+                    .child(self.tree(&self.entries, cx)),
+            )
+            .child(self.footer(cx));
+        frame
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(Self::key))
+            .child(
                 div()
-                    .id(SharedString::from(path.display().to_string()))
+                    .flex()
                     .flex_1()
                     .min_h_0()
-                    .overflow_y_scroll()
-                    .p_8()
-                    .child(
-                        div()
-                            .text_2xl()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .mb_5()
-                            .child(label(path)),
-                    )
-                    .child(div().line_height(px(26.)).child(text.clone())),
-            );
-        } else {
-            panel = panel.items_center().justify_center().child(
-                div()
-                    .text_color(rgb(0xb4c7c6))
-                    .child("Selecciona una nota en el explorador."),
-            );
-        }
-        frame.child(div().flex().flex_1().min_h_0().child(sidebar).child(panel))
+                    .child(sidebar)
+                    .child(self.layout(&self.panes.layout, cx)),
+            )
+            .child(self.explorer_overlay(cx))
+            .when_some(self.draft.as_ref(), |d, draft| {
+                d.child(self.dialog(draft, cx))
+            })
+            .when(self.editing.leaving.is_some(), |d| {
+                d.child(div().absolute().inset_0().occlude())
+            })
+            .when_some(self.editing.pending.as_ref(), |d, pending| {
+                d.child(self.confirmation(&pending.0, cx))
+            })
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Path, Workspace, fs, io, list};
+    use super::{Path, fs, io, list, panes::Tab};
 
     #[test]
     fn list_only_direct_folders_and_markdown() -> io::Result<()> {
@@ -363,7 +333,7 @@ mod tests {
 
     #[test]
     fn latest_selection_wins_and_failure_preserves_note() {
-        let mut view = Workspace {
+        let mut view = Tab {
             read_id: 2,
             ..Default::default()
         };

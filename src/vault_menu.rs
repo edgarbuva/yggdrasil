@@ -228,6 +228,18 @@ impl Home {
     }
 
     fn manage(&mut self, path: PathBuf, action: Operation, cx: &mut Context<Self>) {
+        if matches!(action, Operation::Rename(..))
+            && self
+                .owner
+                .and_then(|h| h.read(cx).ok())
+                .is_some_and(|v| v.root.starts_with(&path))
+        {
+            if let Some(edit) = &mut self.rename {
+                edit.error = Some("Cambia de bóveda antes de renombrar la que está en uso.".into());
+            }
+            cx.notify();
+            return;
+        }
         self.busy = true;
         let renamed = match &action {
             Operation::Rename(name, _) => Some(path.with_file_name(name)),

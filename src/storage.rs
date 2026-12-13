@@ -71,13 +71,13 @@ pub fn forget(file: &Path, path: &Path) -> io::Result<Vec<PathBuf>> {
 }
 
 #[cfg(unix)]
-fn move_folder(old: &Path, new: &Path) -> io::Result<()> {
+pub fn move_exclusive(old: &Path, new: &Path) -> io::Result<()> {
     use rustix::fs::{CWD, RenameFlags, renameat_with};
     Ok(renameat_with(CWD, old, CWD, new, RenameFlags::NOREPLACE)?)
 }
 
 #[cfg(windows)]
-fn move_folder(old: &Path, new: &Path) -> io::Result<()> {
+pub fn move_exclusive(old: &Path, new: &Path) -> io::Result<()> {
     use std::os::windows::ffi::OsStrExt;
     let wide = |p: &Path| p.as_os_str().encode_wide().chain([0]).collect::<Vec<_>>();
     let old = wide(old);
@@ -130,7 +130,7 @@ pub fn rename(file: &Path, old: &Path, name: &str, retry: bool) -> io::Result<Re
     // Stage the registry before moving anything on disk.
     let temp = prepare(file, &paths)?;
     if !retry {
-        move_folder(old, &new)?;
+        move_exclusive(old, &new)?;
     }
     match temp.persist(file) {
         Ok(_) => Ok(RegistryUpdate::Saved(paths)),
@@ -232,6 +232,92 @@ pub fn create(parent: &Path, name: &str) -> io::Result<PathBuf> {
     Ok(path)
 }
 
+pub fn reveal_note(path: &Path) -> io::Result<()> {
+    use std::process::Command;
+    #[cfg(windows)]
+    {
+        Command::new("explorer.exe")
+            .arg("/select,")
+            .arg(path)
+            .spawn()?;
+        Ok(())
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let uri = path.as_os_str().as_encoded_bytes().iter().fold(
+            String::from("file://"),
+            |mut s, &c| {
+                use std::fmt::Write;
+                if c.is_ascii_alphanumeric() || b"/-._~".contains(&c) {
+                    s.push(c as char)
+                } else {
+                    write!(s, "%{c:02X}").unwrap();
+                }
+                s
+            },
+        );
+        if Command::new("gdbus")
+            .args([
+                "call",
+                "--session",
+                "--dest",
+                "org.freedesktop.FileManager1",
+                "--object-path",
+                "/org/freedesktop/FileManager1",
+                "--method",
+                "org.freedesktop.FileManager1.ShowItems",
+                &format!("['{uri}']"),
+                "",
+            ])
+            .output()
+            .is_ok_and(|o| o.status.success())
+        {
+            return Ok(());
+        }
+        explore(path.parent().unwrap())
+    }
+    #[cfg(target_os = "macos")]
+    if Command::new("open").arg("-R").arg(path).status()?.success() {
+        Ok(())
+    } else {
+        Err(io::Error::other("No se pudo mostrar la nota."))
+    }
+}
+
+#[cfg(unix)]
+pub fn recycle(path: &Path) -> io::Result<()> {
+    use std::process::Command;
+    #[cfg(target_os = "linux")]
+    let result = Command::new("gio")
+        .args(["trash", "--"])
+        .arg(path)
+        .output()?;
+    #[cfg(target_os = "macos")]
+    let result = Command::new("osascript")
+        .args([
+            "-e",
+            "on run argv",
+            "-e",
+            "tell application \"Finder\" to delete POSIX file (item 1 of argv)",
+            "-e",
+            "end run",
+        ])
+        .arg(path)
+        .output()?;
+    if result.status.success() {
+        Ok(())
+    } else {
+        Err(io::Error::other(
+            String::from_utf8_lossy(&result.stderr).into_owned(),
+        ))
+    }
+}
+
+#[cfg(windows)]
+mod recycle_bin;
+#[cfg(windows)]
+pub use recycle_bin::recycle;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -273,7 +359,7 @@ mod tests {
         let old = create(root.path(), "Antes")?;
         register(&file, &old)?;
         let new = old.with_file_name("Ahora");
-        move_folder(&old, &new)?;
+        move_exclusive(&old, &new)?;
         assert!(explore(&old).is_err());
         rename(&file, &old, "Ahora", true)?;
         assert_eq!(load(&file)?, [new]);

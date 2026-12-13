@@ -1,5 +1,8 @@
 // Adapted from GPUI 0.3.0 examples/input.rs (Zed Industries, Apache-2.0, see LICENSE-GPUI).
+mod markdown;
 use std::ops::Range;
+pub struct Edited;
+impl gpui::EventEmitter<Edited> for TextInput {}
 
 use gpui::{
     App, Bounds, ClipboardItem, Context, CursorStyle, ElementId, ElementInputHandler, Entity,
@@ -8,8 +11,6 @@ use gpui::{
     SharedString, Style, TextRun, UTF16Selection, UnderlineStyle, Window, actions, div, fill, hsla,
     point, prelude::*, px, relative, rgb, rgba, size,
 };
-
-use unicode_segmentation::*;
 
 actions!(
     text_input,
@@ -33,12 +34,13 @@ actions!(
 pub struct TextInput {
     focus_handle: FocusHandle,
     pub content: SharedString,
-    placeholder: SharedString,
+    pub(super) placeholder: SharedString,
     selected_range: Range<usize>,
     selection_reversed: bool,
     marked_range: Option<Range<usize>>,
     last_layout: Option<ShapedLine>,
     last_bounds: Option<Bounds<Pixels>>,
+    body: Option<markdown::Body>,
     is_selecting: bool,
 }
 
@@ -110,6 +112,7 @@ impl TextInput {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        window.focus(&self.focus_handle, cx);
         self.is_selecting = true;
         window.request_virtual_keyboard();
 
@@ -146,7 +149,12 @@ impl TextInput {
 
     fn paste(&mut self, _: &Paste, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
-            self.replace_text_in_range(None, &text.replace("\n", " "), window, cx);
+            let text = if self.body.is_some() {
+                text
+            } else {
+                text.replace("\n", " ")
+            };
+            self.replace_text_in_range(None, &text, window, cx);
         }
     }
 
@@ -169,6 +177,9 @@ impl TextInput {
     fn move_to(&mut self, offset: usize, window: &Window, cx: &mut Context<Self>) {
         self.selected_range = offset..offset;
         self.selection_reversed = false;
+        if let Some(body) = &mut self.body {
+            body.reveal = true;
+        }
         window.notify_text_selection_changed(&self.focus_handle);
         cx.notify()
     }
@@ -182,6 +193,11 @@ impl TextInput {
     }
 
     fn index_for_mouse_position(&self, position: Point<Pixels>) -> usize {
+        if let Some(body) = &self.body {
+            return self
+                .content
+                .floor_char_boundary(body.index(position).min(self.content.len()));
+        }
         if self.content.is_empty() {
             return 0;
         }
@@ -208,6 +224,9 @@ impl TextInput {
         if self.selected_range.end < self.selected_range.start {
             self.selection_reversed = !self.selection_reversed;
             self.selected_range = self.selected_range.end..self.selected_range.start;
+        }
+        if let Some(body) = &mut self.body {
+            body.reveal = true;
         }
         window.notify_text_selection_changed(&self.focus_handle);
         cx.notify()
@@ -251,18 +270,27 @@ impl TextInput {
         self.offset_from_utf16(range_utf16.start)..self.offset_from_utf16(range_utf16.end)
     }
 
+    fn splice(&mut self, range: &Range<usize>, text: &str) {
+        let mut next = String::with_capacity(self.content.len() - range.len() + text.len());
+        next.push_str(&self.content[..range.start]);
+        next.push_str(text);
+        next.push_str(&self.content[range.end..]);
+        self.content = next.into();
+    }
+
     fn previous_boundary(&self, offset: usize) -> usize {
-        self.content
-            .grapheme_indices(true)
-            .rev()
-            .find_map(|(idx, _)| (idx < offset).then_some(idx))
+        unicode_segmentation::GraphemeCursor::new(offset, self.content.len(), true)
+            .prev_boundary(&self.content, 0)
+            .ok()
+            .flatten()
             .unwrap_or(0)
     }
 
     fn next_boundary(&self, offset: usize) -> usize {
-        self.content
-            .grapheme_indices(true)
-            .find_map(|(idx, _)| (idx > offset).then_some(idx))
+        unicode_segmentation::GraphemeCursor::new(offset, self.content.len(), true)
+            .next_boundary(&self.content, 0)
+            .ok()
+            .flatten()
             .unwrap_or(self.content.len())
     }
 }
@@ -300,6 +328,9 @@ impl EntityInputHandler for TextInput {
     ) {
         self.selected_range = self.range_from_utf16(&range_utf16);
         self.selection_reversed = false;
+        if let Some(body) = &mut self.body {
+            body.reveal = true;
+        }
         window.notify_text_selection_changed(&self.focus_handle);
         cx.notify();
     }
@@ -324,6 +355,10 @@ impl EntityInputHandler for TextInput {
 
     fn unmark_text(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.marked_range = None;
+        if let Some(body) = &mut self.body {
+            body.reveal = true;
+            cx.emit(Edited);
+        }
         window.notify_text_input_changed(&self.focus_handle);
         cx.notify();
     }
@@ -341,12 +376,14 @@ impl EntityInputHandler for TextInput {
             .or(self.marked_range.clone())
             .unwrap_or(self.selected_range.clone());
 
-        self.content =
-            (self.content[0..range.start].to_owned() + new_text + &self.content[range.end..])
-                .into();
+        self.splice(&range, new_text);
         self.selected_range = range.start + new_text.len()..range.start + new_text.len();
         self.selection_reversed = false;
         self.marked_range.take();
+        if let Some(body) = &mut self.body {
+            body.reveal = true;
+            cx.emit(Edited);
+        }
         window.notify_text_input_changed(&self.focus_handle);
         cx.notify();
     }
@@ -365,9 +402,7 @@ impl EntityInputHandler for TextInput {
             .or(self.marked_range.clone())
             .unwrap_or(self.selected_range.clone());
 
-        self.content =
-            (self.content[0..range.start].to_owned() + new_text + &self.content[range.end..])
-                .into();
+        self.splice(&range, new_text);
         if !new_text.is_empty() {
             self.marked_range = Some(range.start..range.start + new_text.len());
         } else {
@@ -385,6 +420,10 @@ impl EntityInputHandler for TextInput {
             .unwrap_or_else(|| range.start + new_text.len()..range.start + new_text.len());
         self.selection_reversed = false;
 
+        if let Some(body) = &mut self.body {
+            body.reveal = true;
+            cx.emit(Edited);
+        }
         window.notify_text_input_changed(&self.focus_handle);
         cx.notify();
     }
@@ -396,6 +435,10 @@ impl EntityInputHandler for TextInput {
         _window: &mut Window,
         _cx: &mut Context<Self>,
     ) -> Option<Bounds<Pixels>> {
+        if let Some(body) = &self.body {
+            let pos = body.position(self.offset_from_utf16(range_utf16.start))?;
+            return Some(Bounds::new(pos, size(px(2.), px(26.))));
+        }
         let last_layout = self.last_layout.as_ref()?;
         if last_layout.text != self.content {
             return None;
@@ -431,6 +474,9 @@ impl EntityInputHandler for TextInput {
         _window: &mut Window,
         _cx: &mut Context<Self>,
     ) -> Option<usize> {
+        if self.body.is_some() {
+            return Some(self.offset_to_utf16(self.index_for_mouse_position(point)));
+        }
         let line_point = self.last_bounds?.localize(&point)?;
         let last_layout = self.last_layout.as_ref()?;
 
@@ -620,7 +666,7 @@ impl Element for TextElement {
 
 impl Render for TextInput {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        div()
+        let field = div()
             .flex()
             .key_context("TextInput")
             .track_focus(&self.focus_handle(cx))
@@ -641,7 +687,15 @@ impl Render for TextInput {
             .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))
-            .on_mouse_move(cx.listener(Self::on_mouse_move))
+            .on_mouse_move(cx.listener(Self::on_mouse_move));
+        if self.body.is_some() {
+            return field
+                .w_full()
+                .min_h(px(260.))
+                .on_key_down(cx.listener(Self::body_key))
+                .child(self.render_body(_window, cx));
+        }
+        field
             .rounded_md()
             .bg(rgb(0x152225))
             .border_1()
@@ -731,6 +785,7 @@ pub fn with_name(cx: &mut Context<TextInput>, name: String) -> TextInput {
         marked_range: None,
         last_layout: None,
         last_bounds: None,
+        body: None,
         is_selecting: false,
     }
 }
