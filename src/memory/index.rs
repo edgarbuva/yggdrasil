@@ -191,9 +191,14 @@ impl Store {
                         continue;
                     }
                     let rel = path.strip_prefix(&v.path).unwrap();
-                    complete &= self.publish(db, t, v, rel, None, all)?;
+                    if self.publish(db, t, v, rel, None, all)? {
+                        if allowed(all, v.id, rel) {
+                            count += 1
+                        }
+                    } else {
+                        complete = false;
+                    }
                     seen.insert(rel.to_owned());
-                    count += 1;
                 }
             }
             if complete {
@@ -213,15 +218,21 @@ impl Store {
                     v.id
                 )));
             }
-            let _ = self.events.send(Progress::Indexed(t, v.id, count));
+            self.events
+                .send(Progress::Indexed(t, v.id, count, complete));
         }
         if let Some(e) = failure {
             return Err(e.into());
         }
         Ok(())
     }
-    pub(super) fn execute(&self, t: Target, action: impl FnOnce() -> Result<()>) -> Result<()> {
-        let _ = self.events.send(Progress::Started(t));
+    pub(super) fn execute(
+        &self,
+        t: Target,
+        op: Operation,
+        action: impl FnOnce() -> Result<()>,
+    ) -> Result<()> {
+        self.events.send(Progress::Started(t, op));
         // Serialize rebuild/replacement with other instances using the same data directory.
         let result = scoped(
             t,
@@ -237,44 +248,89 @@ impl Store {
                 action()
             })(),
         );
-        let _ = self.events.send(match &result {
-            Ok(()) => Progress::Finished(t),
-            Err(e) => Progress::Failed(t, e.to_string()),
+        self.events.send(match &result {
+            Ok(()) => Progress::Finished(t, op),
+            Err(e) => Progress::Failed(t, op, e.to_string()),
         });
         result
     }
     fn sync(&self, t: Target, all: &[Vault], rebuild: bool) -> Result<()> {
-        self.execute(t, || {
-            let path = self.path(t);
-            if rebuild
-                && all.iter().any(|v| {
-                    v.destination.is_some() && (t == Target::Isolated(v.id) || t == Target::Global)
-                })
-            {
-                return Err(Error::Suspended);
-            }
-            if !rebuild {
-                return self.scan(&mut Self::init(&path)?, t, all);
-            }
-            fs::create_dir_all(path.parent().unwrap())?;
-            let tmp = tempfile::NamedTempFile::new_in(path.parent().unwrap())?;
-            let mut db = Self::init(tmp.path())?;
-            self.scan(&mut db, t, all)?;
-            drop(db);
-            let (_lock, current) = storage::locked_vaults(&self.file)?;
-            if all != current {
-                return Err(Error::Stale);
-            }
-            tmp.persist(path).map_err(|e| e.error)?;
-            Ok(())
-        })
+        self.execute(
+            t,
+            if rebuild {
+                Operation::Rebuild
+            } else {
+                Operation::Refresh
+            },
+            || {
+                let path = self.path(t);
+                if rebuild
+                    && all.iter().any(|v| {
+                        v.destination.is_some()
+                            && (t == Target::Isolated(v.id) || t == Target::Global)
+                    })
+                {
+                    return Err(Error::Suspended);
+                }
+                if !rebuild {
+                    return self.scan(&mut Self::init(&path)?, t, all);
+                }
+                fs::create_dir_all(path.parent().unwrap())?;
+                let tmp = tempfile::NamedTempFile::new_in(path.parent().unwrap())?;
+                let mut db = Self::init(tmp.path())?;
+                self.scan(&mut db, t, all)?;
+                drop(db);
+                let (_lock, current) = storage::locked_vaults(&self.file)?;
+                if all != current {
+                    return Err(Error::Stale);
+                }
+                tmp.persist(path).map_err(|e| e.error)?;
+                Ok(())
+            },
+        )
     }
     pub(super) fn refresh(&self, id: Uuid, rebuild: bool) -> Result<()> {
-        let all = storage::load(&self.file)?;
-        self.sync(target(&all, id)?, &all, rebuild)
+        let op = if rebuild {
+            Operation::Rebuild
+        } else {
+            Operation::Refresh
+        };
+        let (all, t) = self.prepare(id, op)?;
+        self.sync(t, &all, rebuild)
     }
+    fn prepare(&self, id: Uuid, op: Operation) -> Result<(Vec<Vault>, Target)> {
+        let result = storage::load(&self.file)
+            .map_err(Error::Io)
+            .and_then(|all| Ok((target(&all, id)?, all)));
+        match result {
+            Ok((t, all)) => {
+                self.events.clear_error(Some(id));
+                Ok((all, t))
+            }
+            Err(e) => {
+                self.events
+                    .send(Progress::Rejected(Some(id), op, e.to_string()));
+                Err(e)
+            }
+        }
+    }
+
     pub(super) fn change(&self, event: Change) -> Result<()> {
-        let all = storage::load(&self.file)?;
+        if let Change::Opened(id) = event {
+            return self.refresh(id, false);
+        }
+        let all = storage::load(&self.file).inspect_err(|e| {
+            self.events.send(Progress::Rejected(
+                None,
+                if matches!(event, Change::Registry) {
+                    Operation::Refresh
+                } else {
+                    Operation::Write(Uuid::nil())
+                },
+                e.to_string(),
+            ));
+        })?;
+        self.events.clear_error(None);
         let (path, old) = match event {
             Change::Registry => {
                 let mut targets: HashSet<_> =
@@ -290,11 +346,16 @@ impl Store {
                 }
                 return result;
             }
-            Change::Opened(id) => return self.sync(target(&all, id)?, &all, false),
+            Change::Opened(_) => unreachable!(),
             Change::Moved(a, b) => (b, Some(a)),
             Change::Saved(p) | Change::Removed(p) => (p, None),
         };
         let Some(v) = privacy::owner(&all, &path) else {
+            self.events.send(Progress::Rejected(
+                None,
+                Operation::Write(Uuid::nil()),
+                Error::Denied.to_string(),
+            ));
             return Err(Error::Denied);
         };
         if let Some(from) = &old
@@ -305,12 +366,21 @@ impl Store {
             let saved = self.change(Change::Saved(path));
             return removed.and(saved);
         }
-        let t = target(&all, v.id)?;
+        let t = target(&all, v.id).inspect_err(|e| {
+            self.events.send(Progress::Rejected(
+                Some(v.id),
+                Operation::Write(v.id),
+                e.to_string(),
+            ))
+        })?;
         let rel = path.strip_prefix(&v.path).unwrap();
         let previous = old.as_ref().and_then(|p| p.strip_prefix(&v.path).ok());
-        self.execute(t, || {
-            self.publish(&mut Self::init(&self.path(t))?, t, v, rel, previous, &all)
-                .map(|_| ())
+        self.execute(t, Operation::Write(v.id), || {
+            if self.publish(&mut Self::init(&self.path(t))?, t, v, rel, previous, &all)? {
+                Ok(())
+            } else {
+                Err(Error::Stale)
+            }
         })
     }
 }

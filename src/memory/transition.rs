@@ -74,7 +74,7 @@ pub fn change_scope(file: &Path, expected: &Vault, destination: Scope) -> Result
     let store = Store {
         file: file.into(),
         dir,
-        events: mpsc::channel().0,
+        events: Events::default(),
     };
     store.transfer(&pending, || Ok(()))
 }
@@ -97,7 +97,7 @@ impl Store {
         let id = v.id.to_string();
         loop {
             let files = sources(v, &all)?;
-            self.execute(to, || {
+            self.execute(to, Operation::Transition, || {
                 if !storage::load(&self.file)?.contains(v) {
                     return Err(Error::Stale);
                 }
@@ -114,7 +114,7 @@ impl Store {
             if files != sources(v, &all)? {
                 continue;
             }
-            self.execute(from, || {
+            self.execute(from, Operation::Transition, || {
                 if !storage::load(&self.file)?.contains(v) {
                     return Err(Error::Stale);
                 }
@@ -128,7 +128,7 @@ impl Store {
             // An unrelated full rebuild may have replaced the destination.
             // Verify the committed revisions under its normal writer lock.
             let mut done = false;
-            self.execute(to, || {
+            self.execute(to, Operation::Transition, || {
                 let db = self.read_db(to)?;
                 let mut stmt = db.prepare("SELECT path,revision FROM notas WHERE vault=?")?;
                 let revisions = stmt
@@ -188,7 +188,7 @@ mod tests {
         let store = Store {
             dir: dir.path().join("memory"),
             file: file.clone(),
-            events: mpsc::channel().0,
+            events: Events::default(),
         };
         let mut first = true;
         store.transfer(&v, || {
@@ -228,7 +228,7 @@ mod tests {
         let store = Store {
             file: file.clone(),
             dir: dir.path().join("memory"),
-            events: mpsc::channel().0,
+            events: Events::default(),
         };
         let verify = |engine: &Engine, expected: [&str; 3]| -> Result<()> {
             for ((v, _), visible) in notes.into_iter().zip(expected) {

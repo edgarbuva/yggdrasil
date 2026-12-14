@@ -34,7 +34,7 @@ impl Store {
         let mut result = Ok(());
         for t in targets {
             let path = self.path(t);
-            if let Err(e) = self.execute(t, || {
+            if let Err(e) = self.execute(t, Operation::Cleanup, || {
                 if !path.try_exists()? {
                     return Ok(());
                 }

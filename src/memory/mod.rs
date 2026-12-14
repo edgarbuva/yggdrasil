@@ -89,13 +89,9 @@ pub struct Context {
     pub fragments: Vec<Evidence>,
     pub omitted: usize,
 }
-#[derive(Debug)]
-pub enum Progress {
-    Started(Target),
-    Indexed(Target, Uuid, usize),
-    Finished(Target),
-    Failed(Target, String),
-}
+mod status;
+use status::Events;
+pub use status::{Operation, Phase, Progress, Report, Status, start_local, startup_error};
 #[derive(Debug)]
 pub enum Change {
     Saved(PathBuf),
@@ -108,11 +104,12 @@ pub enum Change {
 struct Store {
     file: PathBuf,
     dir: PathBuf,
-    events: mpsc::Sender<Progress>,
+    events: Events,
 }
 type Task = Box<dyn FnOnce(&Store) + Send>;
 #[derive(Clone)]
 pub struct Engine {
+    events: Events,
     file: PathBuf,
     queue: mpsc::Sender<Task>,
     generation: Arc<AtomicU64>,
@@ -160,12 +157,17 @@ impl<T> Job<T> {
 
 impl Engine {
     pub fn start(file: PathBuf) -> io::Result<(Self, mpsc::Receiver<Progress>)> {
+        let (tx, rx) = mpsc::channel();
+        let engine = Self::launch(file, Events::observed(tx))?;
+        Ok((engine, rx))
+    }
+    fn launch(file: PathBuf, events: Events) -> io::Result<Self> {
         let dir = file
             .parent()
             .ok_or(io::ErrorKind::InvalidInput)?
             .join("memory");
         let (queue, rx) = mpsc::channel::<Task>();
-        let (events, progress) = mpsc::channel();
+        let history = events.clone();
         let registry = file.clone();
         thread::Builder::new()
             .name("memory".into())
@@ -176,6 +178,7 @@ impl Engine {
                 }
             })?;
         let engine = Self {
+            events: history,
             file: registry,
             queue,
             generation: Default::default(),
@@ -183,7 +186,7 @@ impl Engine {
             id: Uuid::new_v4(),
         };
         engine.notify(Change::Registry);
-        Ok((engine, progress))
+        Ok(engine)
     }
     fn run<T: Send + 'static>(
         &self,
@@ -336,13 +339,6 @@ pub fn local() -> Option<&'static Engine> {
     LOCAL.get()
 }
 
-pub fn start_local() {
-    if let Ok(file) = storage::registry()
-        && let Ok((engine, _)) = Engine::start(file)
-    {
-        let _ = LOCAL.set(engine);
-    }
-}
 pub fn confirmed(change: Change) {
     if let Some(engine) = LOCAL.get() {
         if matches!(change, Change::Opened(_)) {

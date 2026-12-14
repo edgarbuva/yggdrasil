@@ -675,9 +675,16 @@ fn forgotten_isolated_index_is_purged_but_offline_and_suspended_are_kept() -> Re
     engine.exclude(b.id, "Plan.md".into(), false).wait()?;
     let offline = dir.path().join("no-disponible");
     fs::rename(&c.path, &offline)?;
-    engine
-        .notify(Change::Saved(c.path.join("Plan.md")))
-        .wait()?;
+    assert!(
+        engine
+            .notify(Change::Saved(c.path.join("Plan.md")))
+            .wait()
+            .is_err()
+    );
+    assert_eq!(
+        engine.status(Target::Isolated(c.id)).writes.get(&c.id),
+        Some(&Phase::Failed)
+    );
     engine.cleanup().wait()?;
     assert_eq!(logical_rows(&index(&c), "proyecto")?, (1, 1, 1));
     fs::rename(&offline, &c.path)?;
@@ -794,5 +801,25 @@ fn missing_registry_cannot_silently_enable_a_private_move() -> Result<()> {
     );
     assert_eq!(fs::read_to_string(from)?, "privada");
     assert!(!to.exists());
+    Ok(())
+}
+
+#[test]
+fn diagnostics_survive_late_observation_and_rejected_requests() -> Result<()> {
+    let (_dir, v, engine, _) = setup();
+    fs::write(v.path.join("A.md"), "público")?;
+    fs::write(v.path.join("B.md"), "privado")?;
+    engine.exclude(v.id, "B.md".into(), true).wait()?;
+    engine.refresh(v.id).wait()?;
+    engine.notify(Change::Saved(v.path.join("A.md"))).wait()?;
+    let status = engine.status(Target::Global);
+    assert_eq!(status.scan.unwrap().counts[&v.id], (1, true));
+    assert_eq!(status.writes[&v.id], Phase::Finished);
+    let missing = Uuid::new_v4();
+    assert!(engine.rebuild(missing).wait().is_err());
+    assert_eq!(
+        engine.rejected(Some(missing)),
+        Some((Operation::Rebuild, Error::Denied.to_string()))
+    );
     Ok(())
 }
