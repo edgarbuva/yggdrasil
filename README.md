@@ -14,12 +14,19 @@ En Linux y Windows usa Ctrl en lugar de ⌘.
 | Acción | Atajo |
 | --- | --- |
 | Buscar notas, texto y órdenes | ⌘K o ⌘P |
+| Consultar memorias | ⌘⇧F |
 | Nueva nota / nueva carpeta | ⌘N / ⌘⇧N |
 | Nueva pestaña / cerrar pestaña | ⌘T / ⌘W |
 | Negrita / cursiva | ⌘B / ⌘I |
 | Deshacer / rehacer | ⌘Z / ⌘⇧Z |
 | Sangrar o reducir un elemento de lista | Tab / ⇧Tab |
 | Abrir un enlace | ⌘ + clic |
+
+## Consultar memorias
+
+Abre **Memorias** en la barra lateral, escribe los términos y pulsa Intro. En Global se consultan las notas guardadas de las bóvedas globales de este equipo, incluso si están cerradas. En Aislado solo participa la bóveda activa.
+
+Usa ↑ y ↓ para elegir una coincidencia e Intro para ampliar el texto original. Esc vuelve a la lista y, desde la lista, al editor. Si hay más resultados, pulsa **Mostrar más** o ⌘ + Intro. Si una fuente cambia, repite la búsqueda para consultar la revisión actual.
 
 ## Compilación
 

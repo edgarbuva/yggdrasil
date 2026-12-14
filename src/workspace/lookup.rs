@@ -23,6 +23,17 @@ impl Search {
     fn results(&self) -> Option<&Results> {
         self.result.as_ref()?.as_ref().ok()
     }
+    fn refresh_access(&mut self, old: &Access, new: &Access) {
+        if !old.same_context(new) {
+            self.clear();
+        } else if self.pending && old != new {
+            // A completed worker may still be waiting to deliver its old snapshot.
+            self.clear();
+            self.result = Some(Err(memory::Error::Stale));
+        } else {
+            self.retain(|r| new.name(r.vault).is_some());
+        }
+    }
     fn dismiss(&mut self) {
         self.revision += 1;
         self.detail = None;
@@ -249,10 +260,8 @@ impl Workspace {
             && let Some(session) = &l.session
         {
             let access = session.registered_access(records);
-            if let (Some(Ok(old)), Ok(new)) = (&l.access, &access)
-                && old.same_context(new)
-            {
-                l.search.retain(|r| new.name(r.vault).is_some());
+            if let (Some(Ok(old)), Ok(new)) = (&l.access, &access) {
+                l.search.refresh_access(old, new);
             } else {
                 l.search.clear();
             }
@@ -461,19 +470,4 @@ impl Workspace {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{Search, memory};
-    #[test]
-    fn stale_responses_cannot_replace_newer_or_cleared_queries() {
-        let mut s = Search::default();
-        let first = s.begin("uno").unwrap();
-        let second = s.begin("dos").unwrap();
-        s.complete(second, Err(memory::Error::Stopped));
-        s.complete(first, Err(memory::Error::Denied));
-        assert!(matches!(s.result, Some(Err(memory::Error::Stopped))));
-        let third = s.begin("á").unwrap();
-        assert!(s.begin(" --- !").is_none());
-        s.complete(third, Err(memory::Error::Stopped));
-        assert!(s.result.is_none() && !s.pending);
-    }
-}
+mod tests;
