@@ -7,6 +7,7 @@ pub(super) struct Privacy {
     inspection: u64,
     inspected: Option<Participation>,
     saving: bool,
+    retry: Option<bool>,
     verified: Option<bool>,
     badges: Option<HashMap<PathBuf, Participation>>,
     revision: u64,
@@ -232,8 +233,8 @@ impl Workspace {
             {
                 this.update(cx, |v, cx| {
                     if v.vault.id == id {
-                        v.explorer.error =
-                            Some("Regla guardada. Actualización del índice pendiente.".into());
+                        v.explorer.privacy.retry=Some(exclude);
+                        v.explorer.error=Some("Regla guardada. Actualización pendiente. Reintenta desde Exclusiones de memoria.".into());
                         cx.notify();
                     }
                 })
@@ -334,6 +335,45 @@ impl Workspace {
         cx.notify();
     }
 
+    fn retry_memory(&mut self, cx: &mut Context<Self>) {
+        let Some(engine) = memory::local() else {
+            return;
+        };
+        let id = self.vault.id;
+        let privacy = &mut self.explorer.privacy;
+        if privacy.saving {
+            return;
+        }
+        privacy.saving = true;
+        self.explorer.error = None;
+        let job = if privacy.retry == Some(false) {
+            engine.refresh(id)
+        } else {
+            engine.cleanup()
+        };
+        let task = cx.background_executor().spawn(async move { job.wait() });
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            this.update(cx, |v, cx| {
+                if v.vault.id != id {
+                    return;
+                }
+                v.explorer.privacy.saving = false;
+                if result.is_ok() {
+                    v.explorer.privacy.retry = None;
+                    v.announce("Memoria actualizada.", cx);
+                } else {
+                    v.explorer.error =
+                        Some("La actualización sigue pendiente. Vuelve a intentarlo.".into());
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
+    }
+
     fn rules_dialog(&self, cx: &Context<Self>) -> Div {
         let t = theme::of(cx);
         let title = "Exclusiones de memoria";
@@ -391,6 +431,18 @@ impl Workspace {
             )
             .when(pending, |d| d.child(self.vault.label()))
             .child(list)
+            .when(self.explorer.privacy.retry.is_some(), |d| {
+                d.child(
+                    ui::button(
+                        "retry-cleanup",
+                        "Reintentar actualización",
+                        ui::Kind::Primary,
+                        !self.explorer.privacy.saving,
+                        t,
+                    )
+                    .on_click(cx.listener(|v, _, _, cx| v.retry_memory(cx))),
+                )
+            })
             .child(close);
         ui::modal("memory-rules", title, card, t)
     }

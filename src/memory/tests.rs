@@ -610,3 +610,102 @@ fn rules_outlive_paths_rebuild_restart_and_scope_change() -> Result<()> {
     assert!(hits(&s, "primera").is_empty());
     Ok(())
 }
+
+fn logical_rows(path: &Path, term: &str) -> Result<(usize, usize, usize)> {
+    let db = Connection::open(path)?;
+    Ok(db.query_row(
+        "SELECT (SELECT count(*) FROM notas), (SELECT count(*) FROM fragmentos),
+        (SELECT count(*) FROM fragmentos_fts WHERE fragmentos_fts MATCH ?)",
+        [term],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+    )?)
+}
+
+#[test]
+fn failed_purge_stays_restricted_and_retries_after_restart() -> Result<()> {
+    let (dir, a, engine, s) = setup();
+    let file = dir.path().join("vaults.json");
+    let b = vault(&file, dir.path().join("otra"), Scope::Global);
+    let private = a.path.join("Plan.md");
+    fs::write(&private, "secreto")?;
+    fs::write(b.path.join("Plan.md"), "publico")?;
+    engine.refresh(a.id).wait()?;
+    let r = hits(&s, "secreto").remove(0).reference;
+    let path = dir.path().join("memory/global.db");
+    let db = Connection::open(&path)?;
+    db.execute_batch(
+        "CREATE TRIGGER fallo BEFORE DELETE ON notas BEGIN SELECT RAISE(ABORT,'fallo'); END;",
+    )?;
+    let (records, purge) = engine.exclude(a.id, "Plan.md".into(), true).persisted()?;
+    assert_eq!(
+        participation(&records, a.id, Path::new("Plan.md")),
+        Participation::Explicit
+    );
+    assert!(purge.wait().is_err());
+    assert!(s.resolve(r.clone()).wait()?.is_none());
+    assert_eq!(s.context(vec![r]).wait()?.omitted, 1);
+    assert!(hits(&s, "secreto").is_empty());
+    assert_eq!(logical_rows(&path, "secreto")?, (2, 2, 1));
+    drop(engine);
+    drop(s);
+    let (engine, _) = Engine::start(file)?;
+    assert!(engine.cleanup().wait().is_err());
+    assert!(hits(&engine.activate(b.id), "secreto").is_empty());
+    db.execute_batch("DROP TRIGGER fallo")?;
+    engine.cleanup().wait()?;
+    assert_eq!(logical_rows(&path, "secreto")?, (1, 1, 0));
+    assert_eq!(logical_rows(&path, "publico")?, (1, 1, 1));
+    assert_eq!(fs::read_to_string(private)?, "secreto");
+    Ok(())
+}
+
+#[test]
+fn forgotten_isolated_index_is_purged_but_offline_and_suspended_are_kept() -> Result<()> {
+    let (dir, a, engine, _) = setup();
+    let file = dir.path().join("vaults.json");
+    let b = vault(&file, dir.path().join("cliente"), Scope::Isolated);
+    let c = vault(&file, dir.path().join("otro"), Scope::Isolated);
+    let index = |v: &Vault| dir.path().join(format!("memory/isolated/{}.db", v.id));
+    for v in [&a, &b, &c] {
+        fs::write(v.path.join("Plan.md"), "proyecto")?
+    }
+    engine.notify(Change::Registry).wait()?;
+    engine.exclude(b.id, "Plan.md".into(), true).wait()?;
+    assert_eq!(logical_rows(&index(&b), "proyecto")?, (0, 0, 0));
+    engine.exclude(b.id, "Plan.md".into(), false).wait()?;
+    let offline = dir.path().join("no-disponible");
+    fs::rename(&c.path, &offline)?;
+    engine
+        .notify(Change::Saved(c.path.join("Plan.md")))
+        .wait()?;
+    engine.cleanup().wait()?;
+    assert_eq!(logical_rows(&index(&c), "proyecto")?, (1, 1, 1));
+    fs::rename(&offline, &c.path)?;
+    storage::begin_change(&file, &c, Scope::Global)?;
+    storage::forget(&file, &b.path)?;
+    let (again, _) = Engine::start(file)?;
+    again.cleanup().wait()?;
+    assert_eq!(logical_rows(&index(&b), "proyecto")?, (0, 0, 0));
+    assert_eq!(logical_rows(&index(&c), "proyecto")?, (1, 1, 1));
+    assert_eq!(
+        logical_rows(&dir.path().join("memory/global.db"), "proyecto")?,
+        (1, 1, 1)
+    );
+    assert_eq!(fs::read_to_string(b.path.join("Plan.md"))?, "proyecto");
+    Ok(())
+}
+
+#[test]
+fn unreadable_revision_cannot_replace_index_during_rebuild() -> Result<()> {
+    let (dir, v, engine, _) = setup();
+    let path = v.path.join("Plan.md");
+    fs::write(&path, "vigente")?;
+    engine.refresh(v.id).wait()?;
+    fs::write(&path, [0xff])?;
+    assert!(engine.rebuild(v.id).wait().is_err());
+    assert_eq!(
+        logical_rows(&dir.path().join("memory/global.db"), "vigente")?,
+        (1, 1, 1)
+    );
+    Ok(())
+}

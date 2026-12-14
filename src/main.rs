@@ -26,6 +26,8 @@ struct Home {
     rename: Option<vault_menu::Rename>,
     retry_open: Option<PathBuf>,
     vault_error: Option<String>,
+    cleanup_pending: bool,
+    cleaning: bool,
     load_error: Option<String>,
     name: Option<Entity<input::TextInput>>,
     parent: Option<PathBuf>,
@@ -35,7 +37,28 @@ struct Home {
 }
 
 impl Home {
+    fn cleanup(&mut self, cx: &mut Context<Self>) {
+        let Some(engine) = yggdrasil::memory::local() else {
+            return;
+        };
+        self.cleaning = true;
+        let job = engine.cleanup();
+        let task = cx.background_executor().spawn(async move { job.wait() });
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            this.update(cx, |v, cx| {
+                v.cleaning = false;
+                v.cleanup_pending = result.is_err();
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
+    }
+
     fn load(&mut self, cx: &mut Context<Self>) {
+        self.cleanup(cx);
         self.busy = true;
         self.load_error = None;
         cx.notify();
@@ -249,7 +272,26 @@ impl Home {
     fn vaults(&self, cx: &Context<Self>) -> Div {
         let t = theme::of(cx);
         let free = self.rename.is_none();
-        let panel = div().flex().flex_col().gap(px(16.)).w_full();
+        let panel =
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(16.))
+                .w_full()
+                .when(self.cleanup_pending, |panel| {
+                    panel
+                        .child(ui::problem(
+                            "Limpieza de memoria pendiente. Las restricciones siguen vigentes.",
+                            t,
+                        ))
+                        .child(self.action(
+                            "Reintentar limpieza",
+                            ui::Kind::Plain,
+                            !self.cleaning,
+                            cx,
+                            |v, _, cx| v.cleanup(cx),
+                        ))
+                });
         if let Some(error) = &self.load_error {
             return panel
                 .items_start()

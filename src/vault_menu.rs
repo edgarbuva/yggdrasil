@@ -252,6 +252,7 @@ impl Home {
             return;
         }
         self.busy = true;
+        let forgetting = matches!(action, Operation::Forget);
         let renamed = match &action {
             Operation::Rename(name, _) => Some(path.with_file_name(name)),
             _ => None,
@@ -289,6 +290,9 @@ impl Home {
                             owner
                                 .update(cx, |v, _, cx| v.refresh_registration(&paths, cx))
                                 .ok();
+                        }
+                        if forgetting {
+                            home.cleanup(cx);
                         }
                         home.vaults = paths;
                         home.rename = None;

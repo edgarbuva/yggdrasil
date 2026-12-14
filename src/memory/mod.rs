@@ -2,6 +2,7 @@
 mod access;
 mod index;
 mod privacy;
+mod purge;
 pub use access::Access;
 pub use privacy::{Participation, participation};
 mod transition;
@@ -225,7 +226,9 @@ impl Engine {
                 rules.fetch_add(1, Ordering::SeqCst);
             }
             let _ = tx.send(result);
-            if ok {
+            if ok && exclude {
+                s.purge(Some(id))
+            } else if ok {
                 s.refresh(id, false)
             } else {
                 Err(Error::Denied)

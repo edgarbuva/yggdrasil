@@ -76,6 +76,7 @@ impl Store {
         }
         Ok(())
     }
+    // False means that this snapshot is incomplete and cannot replace an index.
     fn publish(
         &self,
         db: &mut Connection,
@@ -84,12 +85,20 @@ impl Store {
         rel: &Path,
         old: Option<&Path>,
         all: &[Vault],
-    ) -> Result<()> {
+    ) -> Result<bool> {
         let Some(path) = rel.to_str() else {
-            return Ok(());
+            return Ok(false);
         };
         let id = v.id.to_string();
         let text = source(all, v, rel);
+        // Unreadable files or offline roots are not deletions. Queries will
+        // independently reject their old revisions until the source is back.
+        if text.is_none()
+            && allowed(all, v.id, rel)
+            && (!v.path.is_dir() || !matches!(v.path.join(rel).try_exists(), Ok(false)))
+        {
+            return Ok(false);
+        }
         let hash = text.as_deref().map(digest);
         let previous = db
             .query_row(
@@ -109,7 +118,7 @@ impl Store {
             None => false,
         };
         if !moving && hash == previous {
-            return Ok(());
+            return Ok(true);
         }
         let blocks = markdown::fragments(text.as_deref().unwrap_or_default());
         let tx = db.transaction()?;
@@ -137,17 +146,16 @@ impl Store {
             || !current.iter().any(|x| x == v)
             || source(&current, v, rel) != text
         {
-            return Ok(());
+            return Ok(false);
         }
         tx.commit()?;
-        Ok(())
+        Ok(true)
     }
     fn scan(&self, db: &mut Connection, t: Target, all: &[Vault]) -> Result<()> {
-        let mut allowed = HashSet::new();
         let mut failure = None;
         for v in all.iter().filter(|v| target(all, v.id).ok() == Some(t)) {
             let id = v.id.to_string();
-            allowed.insert(id.clone());
+
             let mut dirs = vec![v.path.clone()];
             let mut count = 0;
             let mut seen = HashSet::new();
@@ -183,7 +191,7 @@ impl Store {
                         continue;
                     }
                     let rel = path.strip_prefix(&v.path).unwrap();
-                    self.publish(db, t, v, rel, None, all)?;
+                    complete &= self.publish(db, t, v, rel, None, all)?;
                     seen.insert(rel.to_owned());
                     count += 1;
                 }
@@ -206,24 +214,6 @@ impl Store {
                 )));
             }
             let _ = self.events.send(Progress::Indexed(t, v.id, count));
-        }
-        let mut stmt = db.prepare("SELECT DISTINCT vault FROM notas")?;
-        let ids = stmt
-            .query_map([], |r| r.get::<_, String>(0))?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        drop(stmt);
-        let (_lock, current) = storage::locked_vaults(&self.file)?;
-        if all != current {
-            return Err(Error::Stale);
-        }
-        for id in ids {
-            if !allowed.contains(&id)
-                && !all
-                    .iter()
-                    .any(|v| v.destination.is_some() && v.id.to_string() == id)
-            {
-                db.execute("DELETE FROM notas WHERE vault=?", [id])?;
-            }
         }
         if let Some(e) = failure {
             return Err(e.into());
@@ -256,6 +246,13 @@ impl Store {
     fn sync(&self, t: Target, all: &[Vault], rebuild: bool) -> Result<()> {
         self.execute(t, || {
             let path = self.path(t);
+            if rebuild
+                && all.iter().any(|v| {
+                    v.destination.is_some() && (t == Target::Isolated(v.id) || t == Target::Global)
+                })
+            {
+                return Err(Error::Suspended);
+            }
             if !rebuild {
                 return self.scan(&mut Self::init(&path)?, t, all);
             }
@@ -285,7 +282,7 @@ impl Store {
                 if self.path(Target::Global).exists() {
                     targets.insert(Target::Global);
                 }
-                let mut result = Ok(());
+                let mut result = self.purge(None);
                 for t in targets {
                     if let Err(e) = self.sync(t, &all, false) {
                         result = Err(e)
@@ -309,6 +306,7 @@ impl Store {
         let previous = old.as_ref().and_then(|p| p.strip_prefix(&v.path).ok());
         self.execute(t, || {
             self.publish(&mut Self::init(&self.path(t))?, t, v, rel, previous, &all)
+                .map(|_| ())
         })
     }
 }
