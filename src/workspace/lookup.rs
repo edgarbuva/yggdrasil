@@ -1,9 +1,39 @@
 use super::*;
-use yggdrasil::memory::{self, Access};
+use yggdrasil::memory::{self, Access, Results, Session};
+
+const PAGE: usize = 40;
+
+#[derive(Default)]
+struct Search {
+    revision: u64,
+    pending: bool,
+    result: Option<memory::Result<Results>>,
+}
+impl Search {
+    fn clear(&mut self) {
+        self.revision += 1;
+        self.pending = false;
+        self.result = None;
+    }
+    fn begin(&mut self, text: &str) -> Option<u64> {
+        self.clear();
+        self.pending = text.chars().any(char::is_alphanumeric);
+        self.pending.then_some(self.revision)
+    }
+    fn complete(&mut self, revision: u64, result: memory::Result<Results>) {
+        if self.revision == revision && self.pending {
+            self.pending = false;
+            self.result = Some(result);
+        }
+    }
+}
 
 pub(super) struct Lookup {
     field: Entity<input::TextInput>,
     previous: Option<FocusHandle>,
+    session: Option<Session>,
+    search: Search,
+    _edits: Subscription,
     access: Option<memory::Result<Access>>,
 }
 
@@ -23,7 +53,16 @@ impl Workspace {
         let previous = w.focused(cx);
         w.focus(&field.read(cx).focus_handle(cx), cx);
         let session = memory::local().map(|engine| engine.activate(self.vault.id));
+        let edits = cx.subscribe(&field, |v, field, _: &input::Edited, cx| {
+            if let Some(l) = v.lookup.as_mut().filter(|l| l.field == field) {
+                l.search.clear();
+                cx.notify();
+            }
+        });
         self.lookup = Some(Lookup {
+            session: session.clone(),
+            search: Search::default(),
+            _edits: edits,
             field: field.clone(),
             previous,
             access: None,
@@ -35,7 +74,12 @@ impl Workspace {
             let access = task.await;
             this.update(cx, |v, cx| {
                 if let Some(l) = v.lookup.as_mut().filter(|l| l.field == field) {
+                    let submit = l.search.pending && access.is_ok();
+                    l.search.pending = false;
                     l.access = Some(access);
+                    if submit {
+                        v.submit_lookup(cx);
+                    }
                     cx.notify();
                 }
             })
@@ -43,6 +87,64 @@ impl Workspace {
         })
         .detach();
         cx.notify();
+    }
+
+    fn submit_lookup(&mut self, cx: &mut Context<Self>) {
+        let Some(l) = self.lookup.as_mut() else {
+            return;
+        };
+        if l.access.is_none() {
+            l.search.begin(&l.field.read(cx).content);
+            cx.notify();
+            return;
+        }
+        let (Some(session), Some(Ok(access))) = (l.session.clone(), l.access.as_ref()) else {
+            return;
+        };
+        let field = l.field.clone();
+        let text = field.read(cx).content.to_string();
+        cx.notify();
+        let Some(revision) = l.search.begin(&text) else {
+            return;
+        };
+        let access = access.clone();
+        let job = cx.background_executor().spawn(async move {
+            let current = session.access()?;
+            if !access.same_context(&current) {
+                return Err(memory::Error::Stale);
+            }
+            let result = session.search(text, PAGE).wait();
+            let after = session.access()?;
+            if !current.same_context(&after) {
+                return Err(memory::Error::Stale);
+            }
+            Ok((after, result))
+        });
+        cx.spawn(async move |this, cx| {
+            let response = job.await;
+            this.update(cx, |v, cx| {
+                let Some(l) = v
+                    .lookup
+                    .as_mut()
+                    .filter(|l| l.field == field && l.search.revision == revision)
+                else {
+                    return;
+                };
+                match response {
+                    Ok((access, result)) => {
+                        l.access = Some(Ok(access));
+                        l.search.complete(revision, result);
+                    }
+                    Err(e) => {
+                        l.search.clear();
+                        l.access = Some(Err(e));
+                    }
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
     }
 
     fn close_lookup(&mut self, w: &mut Window, cx: &mut Context<Self>) {
@@ -60,6 +162,7 @@ impl Workspace {
     ) -> bool {
         match key.key.as_str() {
             "escape" => self.close_lookup(w, cx),
+            "enter" => self.submit_lookup(cx),
             "tab" => {}
             _ => return false,
         }
@@ -76,6 +179,15 @@ impl Workspace {
                 a.name(a.owner).unwrap_or_default(),
                 a.scope.label()
             ),
+        };
+        let status = if l.search.pending {
+            "Buscando…".to_owned()
+        } else {
+            match &l.search.result {
+                Some(Ok(r)) => format!("{} coincidencias", r.hits.len()),
+                Some(Err(_)) => "Falló la consulta".into(),
+                None => "Intro para buscar".into(),
+            }
         };
         let card = div()
             .id("memories")
@@ -130,7 +242,8 @@ impl Workspace {
                     .border_color(t.line)
                     .child(ui::icon("search", 18., t.muted))
                     .child(div().flex_1().min_w_0().child(l.field.clone())),
-            );
+            )
+            .child(div().px_4().pb_3().text_color(t.muted).child(status));
         div()
             .absolute()
             .inset_0()
@@ -143,5 +256,23 @@ impl Workspace {
             .pb_4()
             .px_4()
             .child(card)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Search, memory};
+    #[test]
+    fn stale_responses_cannot_replace_newer_or_cleared_queries() {
+        let mut s = Search::default();
+        let first = s.begin("uno").unwrap();
+        let second = s.begin("dos").unwrap();
+        s.complete(second, Err(memory::Error::Stopped));
+        s.complete(first, Err(memory::Error::Denied));
+        assert!(matches!(s.result, Some(Err(memory::Error::Stopped))));
+        let third = s.begin("á").unwrap();
+        assert!(s.begin(" --- !").is_none());
+        s.complete(third, Err(memory::Error::Stopped));
+        assert!(s.result.is_none() && !s.pending);
     }
 }

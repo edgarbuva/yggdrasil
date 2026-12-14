@@ -3,7 +3,7 @@
 use super::*;
 use std::collections::HashMap;
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Access {
     pub owner: Uuid,
     pub scope: Scope,
