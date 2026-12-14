@@ -34,6 +34,7 @@ pub(super) struct Body {
     theme: &'static Theme,
     caret: Cell<Option<Glide>>,
     scroll: ScrollHandle,
+    highlight: Option<(Range<usize>, Instant, SharedString)>,
     pub(super) reveal: bool,
 }
 
@@ -567,6 +568,26 @@ pub(super) fn continuation(line: &str) -> Option<String> {
 }
 
 impl TextInput {
+    pub fn highlight_fragment(&mut self, range: Range<usize>, w: &Window, cx: &mut Context<Self>) {
+        self.move_to(range.start, w, cx);
+        let started = Instant::now();
+        self.body.as_mut().unwrap().highlight = Some((range, started, self.content.clone()));
+        let timer = cx.background_executor().timer(Duration::from_secs(3));
+        cx.spawn(async move |this, cx| {
+            timer.await;
+            this.update(cx, |input, cx| {
+                if let Some(body) = &mut input.body
+                    && body.highlight.as_ref().is_some_and(|h| h.1 == started)
+                {
+                    body.highlight = None;
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     pub fn markdown(content: SharedString, scroll: ScrollHandle, cx: &mut Context<Self>) -> Self {
         let mut input = new(cx);
         input.content = content;
@@ -579,6 +600,7 @@ impl TextInput {
             theme: theme::of(cx),
             caret: Cell::new(None),
             scroll,
+            highlight: None,
             reveal: false,
         });
         input
@@ -746,12 +768,23 @@ impl TextInput {
             state.previews = retained;
             state.parsed = Some((self.content.clone(), Rc::new(parsed)));
         }
+        if state
+            .highlight
+            .as_ref()
+            .is_some_and(|h| h.2 != self.content)
+        {
+            state.highlight = None;
+        }
+        let highlight = state.highlight.as_ref().map(|h| h.0.clone());
         let parsed = state.parsed.as_ref().unwrap().1.clone();
         for (index, block) in parsed.iter().enumerate() {
             let start = block.range.start;
-            let active = focused
-                && self.selected_range.end >= start
-                && self.selected_range.start <= block.range.end;
+            let active = highlight
+                .as_ref()
+                .is_some_and(|h| h.start < block.range.end && h.end > start)
+                || focused
+                    && self.selected_range.end >= start
+                    && self.selected_range.start <= block.range.end;
             let first_piece = pieces.len();
             let blank = block.literal && self.content[block.range.clone()].trim().is_empty();
             let height = if blank {
@@ -995,8 +1028,14 @@ impl TextInput {
                 },
                 ..Default::default()
             };
-            let from = self.selected_range.start.max(range.start);
-            let to = self.selected_range.end.min(range.end);
+            let selected = self
+                .body
+                .as_ref()
+                .and_then(|b| b.highlight.as_ref())
+                .filter(|_| self.selected_range.is_empty())
+                .map_or(&self.selected_range, |h| &h.0);
+            let from = selected.start.max(range.start);
+            let to = selected.end.min(range.end);
             if literal && from < to {
                 preview.styles.push((
                     from - range.start..to - range.start,

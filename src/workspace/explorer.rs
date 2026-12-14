@@ -300,7 +300,7 @@ impl Workspace {
         self.act(Action::Tab, w, cx);
     }
 
-    fn announce(&mut self, text: &'static str, cx: &mut Context<Self>) {
+    pub(super) fn announce(&mut self, text: &'static str, cx: &mut Context<Self>) {
         let id = self.explorer.notice.map_or(0, |(id, _)| id + 1);
         self.explorer.notice = Some((id, text));
         let timer = cx

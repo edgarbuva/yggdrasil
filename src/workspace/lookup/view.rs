@@ -54,6 +54,12 @@ impl Workspace {
                         .gap_2()
                         .px_4()
                         .pb_2()
+                        .when(d.reference.vault == self.vault.id, |row| {
+                            row.child(
+                                ui::button("open-fragment", "Abrir nota", ui::Kind::Plain, true, t)
+                                    .on_click(cx.listener(|v, _, w, cx| v.open_fragment(w, cx))),
+                            )
+                        })
                         .child(
                             ui::button("close-fragment", "Volver", ui::Kind::Plain, true, t)
                                 .on_mouse_down(MouseButton::Left, |_, w, _| w.prevent_default())
