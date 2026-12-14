@@ -23,6 +23,22 @@ pub fn choose(cx: &App) -> Task<Result<Option<PathBuf>, String>> {
     })
 }
 
+pub fn image(cx: &App) -> Task<Result<Option<PathBuf>, String>> {
+    let dialog = cx.prompt_for_paths(PathPromptOptions {
+        files: true,
+        directories: false,
+        multiple: false,
+        prompt: Some("Elegir imagen".into()),
+    });
+    cx.background_executor().spawn(async move {
+        let paths = dialog
+            .await
+            .map_err(|e| e.to_string())?
+            .map_err(|e| e.to_string())?;
+        Ok(paths.and_then(|mut paths| paths.pop()))
+    })
+}
+
 // WSLg can display the window without providing a Linux desktop portal.
 #[cfg(target_os = "linux")]
 fn windows_folder() -> std::io::Result<Option<PathBuf>> {

@@ -13,6 +13,7 @@ pub(super) struct Explorer {
     pub epoch: u64,
     pub drag: Option<WeakEntity<note_drag::Preview>>,
     pub branch_id: u64,
+    pub seen: outside::Seen,
 }
 
 impl Explorer {
@@ -53,7 +54,7 @@ fn regular(path: &Path) -> io::Result<()> {
 
 // Revalidate the tree path on disk, including parents that may have been
 // replaced by links since the tree was expanded.
-pub(super) fn check_directory(root: &Path, dir: &Path) -> io::Result<()> {
+pub(crate) fn check_directory(root: &Path, dir: &Path) -> io::Result<()> {
     for ancestor in dir.ancestors() {
         if !ancestor.starts_with(root) || !fs::symlink_metadata(ancestor)?.is_dir() {
             return Err(io::Error::other(
@@ -65,6 +66,25 @@ pub(super) fn check_directory(root: &Path, dir: &Path) -> io::Result<()> {
         }
     }
     Err(io::Error::other("Destino fuera de la bóveda."))
+}
+
+/// Crea las carpetas que falten hasta `dir`, comprobando cada tramo: ninguno puede ser un enlace.
+pub(crate) fn ensure_directory(root: &Path, dir: &Path) -> io::Result<()> {
+    let rest = dir.strip_prefix(root).map_err(io::Error::other)?;
+    let mut at = root.to_owned();
+    check_directory(root, &at)?;
+    for part in rest.components() {
+        if !matches!(part, std::path::Component::Normal(_)) {
+            return Err(io::Error::other("Destino fuera de la bóveda."));
+        }
+        at.push(part);
+        match fs::create_dir(&at) {
+            Ok(()) => {}
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => check_directory(root, &at)?,
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(())
 }
 
 fn relocate_on_disk(
@@ -83,7 +103,7 @@ fn relocate_on_disk(
             .ok_or_else(|| io::Error::other("Origen inválido."))?,
     )?;
     // Read first so a directory that cannot be displayed never receives the note.
-    let entries = list(dir)?;
+    let entries = browse(dir)?;
     change_on_disk(src, Some(dest), base, storage::recycle).map_err(|e| {
         if e.kind() == io::ErrorKind::AlreadyExists {
             io::Error::new(
@@ -106,6 +126,7 @@ pub(super) fn insert_entry(entries: &mut Vec<Entry>, path: &Path, folder: bool) 
         Entry {
             path: path.to_owned(),
             folder,
+            icon: None,
         },
     );
 }
@@ -297,7 +318,7 @@ impl Workspace {
         self.act(Action::Tab, w, cx);
     }
 
-    fn announce(&mut self, text: &'static str, cx: &mut Context<Self>) {
+    pub(super) fn announce(&mut self, text: &'static str, cx: &mut Context<Self>) {
         let id = self.explorer.notice.map_or(0, |(id, _)| id + 1);
         self.explorer.notice = Some((id, text));
         let timer = cx
@@ -435,13 +456,21 @@ impl Workspace {
         } else {
             self.panes.close_path(old);
         }
+        let mut icon = None;
         if let Some(entries) = self.visible_entries(old.parent()) {
+            icon = entries
+                .iter()
+                .find(|entry| entry.path == old)
+                .and_then(|entry| entry.icon.clone());
             entries.retain(|entry| entry.path != old);
         }
         if let Some(new) = new
             && let Some(entries) = self.visible_entries(new.parent())
         {
             insert_note(entries, new);
+            if let Some(entry) = entries.iter_mut().find(|entry| entry.path == new) {
+                entry.icon = icon;
+            }
         }
     }
 
@@ -502,7 +531,7 @@ impl Workspace {
         self.explorer.busy = true;
         w.focus(&self.focus, cx);
         let job = cx.background_executor().spawn(async move {
-            let entries = list(&path);
+            let entries = browse(&path);
             (path, entries)
         });
         cx.spawn_in(w, async move |this, cx| {
@@ -596,7 +625,8 @@ impl Workspace {
         )
         .on_click(cx.listener(|v, _, w, cx| v.run(palette::Command::Sidebar, w, cx)));
         let picker = div()
-            .flex_1()
+            // En Windows deja libre el resto de la fila para arrastrar la ventana.
+            .when(!cfg!(windows), |d| d.flex_1())
             .min_w_0()
             .child(
                 div()
@@ -680,6 +710,9 @@ impl Workspace {
                         .px(px(8.))
                         .h(px(ui::BAR))
                         .child(picker)
+                        .when(cfg!(windows), |d| {
+                            d.child(ui::drag_region(div().flex_1().h_full()))
+                        })
                         .child(fold),
                 )
                 .child(search)

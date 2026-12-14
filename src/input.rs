@@ -1,9 +1,19 @@
 // Adapted from GPUI 0.3.0 examples/input.rs (Zed Industries, Apache-2.0, see LICENSE-GPUI).
+mod chrome;
 mod markdown;
+mod typing;
+pub mod visual;
 use crate::theme;
+pub use chrome::fold;
+pub use markdown::{GUTTER, local};
 use std::{ops::Range, time::Instant};
+
 pub struct Edited;
 impl gpui::EventEmitter<Edited> for TextInput {}
+
+/// Se ha pedido una imagen: quien conoce la bóveda la elige y la copia.
+pub struct PickImage;
+impl gpui::EventEmitter<PickImage> for TextInput {}
 
 use gpui::{
     App, Bounds, ClipboardItem, Context, CursorStyle, ElementId, ElementInputHandler, Entity,
@@ -45,13 +55,19 @@ actions!(
         SelectBottom,
         DeleteWord,
         DeleteLine,
+        Strike,
+        InlineCode,
+        AddLink,
+        Duplicate,
+        MoveUp,
+        MoveDown,
     ]
 );
 
 pub struct TextInput {
     focus_handle: FocusHandle,
     pub content: SharedString,
-    pub(super) placeholder: SharedString,
+    pub placeholder: SharedString,
     selected_range: Range<usize>,
     selection_reversed: bool,
     marked_range: Option<Range<usize>>,
@@ -64,6 +80,8 @@ pub struct TextInput {
     typed: Option<(usize, Instant)>,
     /// Sin marco: el contenedor pone el suyo.
     pub bare: bool,
+    /// Toma el interlineado de donde está, para los títulos.
+    pub large: bool,
 }
 
 type Revision = (SharedString, Range<usize>);
@@ -86,9 +104,30 @@ fn word_boundary(text: &str, offset: usize, forward: bool) -> usize {
 }
 
 impl TextInput {
+    /// Posición a un carácter visible de distancia.
+    fn stepped(&self, forward: bool) -> usize {
+        let at = self.cursor_offset();
+        if self.body.is_some() {
+            typing::step(&self.content, &self.list(), at, forward)
+        } else if forward {
+            self.next_boundary(at)
+        } else {
+            self.previous_boundary(at)
+        }
+    }
+
+    /// Lleva `at` a donde el cursor puede estar.
+    fn settled(&self, at: usize) -> usize {
+        if self.body.is_some() {
+            typing::settle(&self.content, &self.list(), at)
+        } else {
+            at
+        }
+    }
+
     fn left(&mut self, _: &Left, window: &mut Window, cx: &mut Context<Self>) {
         if self.selected_range.is_empty() {
-            self.move_to(self.previous_boundary(self.cursor_offset()), window, cx);
+            self.move_to(self.stepped(false), window, cx);
         } else {
             self.move_to(self.selected_range.start, window, cx)
         }
@@ -96,27 +135,34 @@ impl TextInput {
 
     fn right(&mut self, _: &Right, window: &mut Window, cx: &mut Context<Self>) {
         if self.selected_range.is_empty() {
-            self.move_to(self.next_boundary(self.selected_range.end), window, cx);
+            self.move_to(self.stepped(true), window, cx);
         } else {
             self.move_to(self.selected_range.end, window, cx)
         }
     }
 
     fn select_left(&mut self, _: &SelectLeft, window: &mut Window, cx: &mut Context<Self>) {
-        self.select_to(self.previous_boundary(self.cursor_offset()), window, cx);
+        self.select_to(self.stepped(false), window, cx);
     }
 
     fn select_right(&mut self, _: &SelectRight, window: &mut Window, cx: &mut Context<Self>) {
-        self.select_to(self.next_boundary(self.cursor_offset()), window, cx);
+        self.select_to(self.stepped(true), window, cx);
     }
 
     fn select_all(&mut self, _: &SelectAll, window: &mut Window, cx: &mut Context<Self>) {
-        self.move_to(0, window, cx);
+        self.move_to(self.settled(0), window, cx);
         self.select_to(self.content.len(), window, cx)
     }
 
     fn line_bounds(&self) -> Range<usize> {
         let at = self.cursor_offset();
+        if self.body.is_some() {
+            let list = self.list();
+            let edges = typing::edges(&self.content, &list, typing::home(&list, at));
+            let start = markdown::line_start(&self.content, at).max(edges.start);
+            let end = markdown::line_end(&self.content, at).min(edges.end);
+            return self.settled(start.min(at))..self.settled(end.max(at));
+        }
         let start = self.content[..at].rfind('\n').map_or(0, |i| i + 1);
         let end = self.content[at..]
             .find('\n')
@@ -141,15 +187,15 @@ impl TextInput {
     }
 
     fn top(&mut self, _: &Top, window: &mut Window, cx: &mut Context<Self>) {
-        self.move_to(0, window, cx);
+        self.move_to(self.settled(0), window, cx);
     }
 
     fn bottom(&mut self, _: &Bottom, window: &mut Window, cx: &mut Context<Self>) {
-        self.move_to(self.content.len(), window, cx);
+        self.move_to(self.settled(self.content.len()), window, cx);
     }
 
     fn select_top(&mut self, _: &SelectTop, window: &mut Window, cx: &mut Context<Self>) {
-        self.select_to(0, window, cx);
+        self.select_to(self.settled(0), window, cx);
     }
 
     fn select_bottom(&mut self, _: &SelectBottom, window: &mut Window, cx: &mut Context<Self>) {
@@ -157,7 +203,21 @@ impl TextInput {
     }
 
     fn word(&self, forward: bool) -> usize {
-        word_boundary(&self.content, self.cursor_offset(), forward)
+        let mut at = self.cursor_offset();
+        loop {
+            let next = word_boundary(&self.content, at, forward);
+            let shown = self.settled(next);
+            // Las palabras de una dirección o de las propiedades no se ven: se saltan.
+            let ahead = if forward {
+                shown >= next && shown > at
+            } else {
+                shown <= next && shown < at
+            };
+            if ahead || next == at || next == 0 || next == self.content.len() {
+                return shown;
+            }
+            at = next;
+        }
     }
 
     fn word_left(&mut self, _: &WordLeft, window: &mut Window, cx: &mut Context<Self>) {
@@ -249,43 +309,19 @@ impl TextInput {
         }
     }
 
-    /// Rodea la selección con `mark`, o lo quita si ya estaba.
-    fn surround(&mut self, mark: &str, window: &mut Window, cx: &mut Context<Self>) {
-        if self.body.is_none() {
-            return;
-        }
-        let range = self.selected_range.clone();
-        let len = mark.len();
-        let wrapped = self.content[..range.start].ends_with(mark)
-            && self.content[range.end..].starts_with(mark)
-            // «**negrita**» también termina en «*»: no es cursiva.
-            && (len > 1 || !self.content[..range.start].ends_with("**"));
-        self.snapshot(false);
-        let start = if wrapped {
-            self.splice(&(range.end..range.end + len), "");
-            self.splice(&(range.start - len..range.start), "");
-            range.start - len
-        } else {
-            self.splice(&(range.end..range.end), mark);
-            self.splice(&(range.start..range.start), mark);
-            range.start + len
-        };
-        self.selected_range = start..start + range.len();
-        self.selection_reversed = false;
-        window.notify_text_input_changed(&self.focus_handle);
-        cx.emit(Edited);
-        cx.notify();
-    }
-
     fn bold(&mut self, _: &Bold, window: &mut Window, cx: &mut Context<Self>) {
-        self.surround("**", window, cx);
+        self.format(visual::Mark::Bold, window, cx);
     }
 
     fn italic(&mut self, _: &Italic, window: &mut Window, cx: &mut Context<Self>) {
-        self.surround("*", window, cx);
+        self.format(visual::Mark::Italic, window, cx);
     }
 
     fn backspace(&mut self, _: &Backspace, window: &mut Window, cx: &mut Context<Self>) {
+        if self.selected_range.is_empty() && self.body.is_some() {
+            self.erase(false, window, cx);
+            return;
+        }
         if self.selected_range.is_empty() {
             let prev = self.previous_boundary(self.cursor_offset());
             if self.cursor_offset() == prev {
@@ -298,6 +334,10 @@ impl TextInput {
     }
 
     fn delete(&mut self, _: &Delete, window: &mut Window, cx: &mut Context<Self>) {
+        if self.selected_range.is_empty() && self.body.is_some() {
+            self.erase(true, window, cx);
+            return;
+        }
         if self.selected_range.is_empty() {
             let next = self.next_boundary(self.cursor_offset());
             if self.cursor_offset() == next {
@@ -324,6 +364,10 @@ impl TextInput {
         }
         window.focus(&self.focus_handle, cx);
         window.request_virtual_keyboard();
+        self.close_menus(cx);
+        if self.body.is_some() && self.click_below(event.position, window, cx) {
+            return;
+        }
         if event.click_count > 1 {
             let at = self.index_for_mouse_position(event.position);
             self.move_to(at, window, cx);
@@ -346,12 +390,19 @@ impl TextInput {
         if event.modifiers.shift {
             self.select_to(self.index_for_mouse_position(event.position), window, cx);
         } else {
-            self.move_to(self.index_for_mouse_position(event.position), window, cx)
+            self.move_to(
+                self.settled(self.index_for_mouse_position(event.position)),
+                window,
+                cx,
+            )
         }
     }
 
-    fn on_mouse_up(&mut self, _: &MouseUpEvent, _window: &mut Window, _: &mut Context<Self>) {
-        self.is_selecting = false;
+    fn on_mouse_up(&mut self, _: &MouseUpEvent, _window: &mut Window, cx: &mut Context<Self>) {
+        if std::mem::take(&mut self.is_selecting) && self.body.is_some() {
+            // Al soltar aparece la barra de formato.
+            cx.notify();
+        }
     }
 
     fn on_mouse_move(
@@ -377,7 +428,7 @@ impl TextInput {
     fn paste(&mut self, _: &Paste, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
             let text = if self.body.is_some() {
-                text
+                return self.paste_blocks(text, window, cx);
             } else {
                 text.replace("\n", " ")
             };
@@ -387,16 +438,12 @@ impl TextInput {
 
     fn copy(&mut self, _: &Copy, _: &mut Window, cx: &mut Context<Self>) {
         if !self.selected_range.is_empty() {
-            cx.write_to_clipboard(ClipboardItem::new_string(
-                self.content[self.selected_range.clone()].to_string(),
-            ));
+            cx.write_to_clipboard(ClipboardItem::new_string(self.selected_source()));
         }
     }
     fn cut(&mut self, _: &Cut, window: &mut Window, cx: &mut Context<Self>) {
         if !self.selected_range.is_empty() {
-            cx.write_to_clipboard(ClipboardItem::new_string(
-                self.content[self.selected_range.clone()].to_string(),
-            ));
+            cx.write_to_clipboard(ClipboardItem::new_string(self.selected_source()));
             self.replace_text_in_range(None, "", window, cx)
         }
     }
@@ -406,6 +453,9 @@ impl TextInput {
         self.selection_reversed = false;
         if let Some(body) = &mut self.body {
             body.reveal = true;
+            body.pending.clear();
+            body.carry = None;
+            body.soft = None;
         }
         window.notify_text_selection_changed(&self.focus_handle);
         cx.notify()
@@ -611,8 +661,16 @@ impl EntityInputHandler for TextInput {
         if self.marked_range.is_none() {
             self.snapshot(typing);
         }
-        self.splice(&range, new_text);
-        self.selected_range = range.start + new_text.len()..range.start + new_text.len();
+        let end = if self.body.is_some() && self.marked_range.is_none() {
+            self.write(&range, new_text)
+        } else {
+            self.splice(&range, new_text);
+            range.start + new_text.len()
+        };
+        self.selected_range = end..end;
+        if typing && self.marked_range.is_none() {
+            self.autoformat(new_text);
+        }
         self.typed = typing.then(|| (self.selected_range.end, Instant::now()));
         self.selection_reversed = false;
         self.marked_range.take();
@@ -641,7 +699,14 @@ impl EntityInputHandler for TextInput {
         if self.marked_range.is_none() {
             self.snapshot(true);
         }
-        self.splice(&range, new_text);
+        let range = if self.body.is_some() && self.marked_range.is_none() {
+            // Al empezar a componer se respeta la estructura; después solo cambia lo compuesto.
+            let end = self.write(&range, new_text);
+            end - new_text.len()..end
+        } else {
+            self.splice(&range, new_text);
+            range
+        };
         if !new_text.is_empty() {
             self.marked_range = Some(range.start..range.start + new_text.len());
         } else {
@@ -735,6 +800,7 @@ struct PrepaintState {
     line: Option<ShapedLine>,
     cursor: Option<PaintQuad>,
     selection: Option<PaintQuad>,
+    shift: Pixels,
 }
 
 impl Element for TextElement {
@@ -825,6 +891,9 @@ impl Element for TextElement {
             .shape_line(display_text, font_size, &runs, None);
 
         let cursor_pos = line.x_for_index(cursor);
+        // Un texto más largo que el campo se desplaza para que el cursor se vea.
+        let shift = (cursor_pos + px(4.) - bounds.size.width).max(px(0.));
+        let bounds = Bounds::new(point(bounds.left() - shift, bounds.top()), bounds.size);
         let (selection, cursor) = if selected_range.is_empty() {
             (
                 None,
@@ -858,6 +927,7 @@ impl Element for TextElement {
             line: Some(line),
             cursor,
             selection,
+            shift,
         }
     }
 
@@ -871,6 +941,10 @@ impl Element for TextElement {
         window: &mut Window,
         cx: &mut App,
     ) {
+        let bounds = Bounds::new(
+            point(bounds.left() - prepaint.shift, bounds.top()),
+            bounds.size,
+        );
         let focus_handle = self.input.read(cx).focus_handle.clone();
         window.handle_input(
             &focus_handle,
@@ -949,6 +1023,12 @@ impl Render for TextInput {
             .on_action(cx.listener(Self::select_bottom))
             .on_action(cx.listener(Self::delete_word))
             .on_action(cx.listener(Self::delete_line))
+            .on_action(cx.listener(Self::on_strike))
+            .on_action(cx.listener(Self::on_code))
+            .on_action(cx.listener(Self::on_link))
+            .on_action(cx.listener(Self::on_duplicate))
+            .on_action(cx.listener(Self::on_move_up))
+            .on_action(cx.listener(Self::on_move_down))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))
@@ -958,12 +1038,14 @@ impl Render for TextInput {
                 .w_full()
                 .min_h(px(260.))
                 .on_key_down(cx.listener(Self::body_key))
+                .on_drop(cx.listener(Self::drop_block))
                 .child(self.render_body(_window, cx));
         }
         if self.bare {
             return field
                 .w_full()
-                .line_height(px(26.))
+                .overflow_hidden()
+                .when(!self.large, |d| d.line_height(px(26.)))
                 .child(TextElement { input: cx.entity() });
         }
         let ring = t.accent;
@@ -1028,6 +1110,9 @@ fn bindings() -> Vec<KeyBinding> {
         "secondary-c" => Copy, "secondary-x" => Cut,
         "secondary-z" => Undo, "secondary-shift-z" => Redo,
         "secondary-b" => Bold, "secondary-i" => Italic,
+        "secondary-shift-s" => Strike, "secondary-e" => InlineCode,
+        "secondary-shift-k" => AddLink, "secondary-d" => Duplicate,
+        "alt-shift-up" => MoveUp, "alt-shift-down" => MoveDown,
     }
     if cfg!(target_os = "macos") {
         keys! {
@@ -1064,6 +1149,13 @@ pub fn menu() -> Vec<gpui::MenuItem> {
         MenuItem::separator(),
         MenuItem::action("Negrita", Bold),
         MenuItem::action("Cursiva", Italic),
+        MenuItem::action("Tachado", Strike),
+        MenuItem::action("Código", InlineCode),
+        MenuItem::action("Enlace", AddLink),
+        MenuItem::separator(),
+        MenuItem::action("Duplicar bloque", Duplicate),
+        MenuItem::action("Subir bloque", MoveUp),
+        MenuItem::action("Bajar bloque", MoveDown),
     ]
 }
 
@@ -1088,6 +1180,7 @@ pub fn with_name(cx: &mut Context<TextInput>, name: String) -> TextInput {
         redo: vec![],
         typed: None,
         bare: false,
+        large: false,
     }
 }
 

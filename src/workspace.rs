@@ -1,10 +1,13 @@
-mod controls;
+pub(crate) mod controls;
 mod editing;
-mod explorer;
+pub(crate) mod explorer;
+pub(crate) mod header;
 mod note_drag;
-mod palette;
+pub(crate) mod outside;
+pub(crate) mod palette;
 mod panes;
 use super::*;
+use crate::pictures::{Look, Pictures, Want};
 use editing::Navigation;
 use panes::Panes;
 use std::{
@@ -17,6 +20,7 @@ use std::{
 struct Entry {
     path: PathBuf,
     folder: bool,
+    icon: Option<SharedString>,
 }
 
 fn list(dir: &Path) -> io::Result<Vec<Entry>> {
@@ -36,6 +40,7 @@ fn list(dir: &Path) -> io::Result<Vec<Entry>> {
             entries.push(Entry {
                 path,
                 folder: kind.is_dir(),
+                icon: None,
             });
         }
     }
@@ -44,6 +49,21 @@ fn list(dir: &Path) -> io::Result<Vec<Entry>> {
         let name = alphabetical(&name.to_string_lossy());
         (!entry.folder, name, entry.path.clone())
     });
+    Ok(entries)
+}
+
+/// Notas y carpetas de una carpeta: ruta y si es carpeta.
+pub(crate) fn children(dir: &Path) -> io::Result<Vec<(PathBuf, bool)>> {
+    let entries = list(dir)?.into_iter();
+    Ok(entries.map(|entry| (entry.path, entry.folder)).collect())
+}
+
+/// Como `list`, con el icono de cada nota. Lee el principio de cada archivo.
+fn browse(dir: &Path) -> io::Result<Vec<Entry>> {
+    let mut entries = list(dir)?;
+    for entry in entries.iter_mut().filter(|entry| !entry.folder) {
+        entry.icon = header::peek(&entry.path);
+    }
     Ok(entries)
 }
 
@@ -139,7 +159,7 @@ impl Home {
         self.vault_error = None;
         cx.notify();
         let root = path.clone();
-        let read = cx.background_executor().spawn(async move { list(&root) });
+        let read = cx.background_executor().spawn(async move { browse(&root) });
         cx.spawn(async move |this, cx| {
             let result = match read.await {
                 Err(e) => Err(e.to_string()),
@@ -187,12 +207,15 @@ impl Home {
                                     branches: HashMap::new(),
                                     menu: None,
                                     draft: None,
+                                    dress: None,
+                                    covers: Pictures::default(),
                                     palette: None,
                                     sidebar: width.clamp(*SIDEBAR.start(), *SIDEBAR.end()),
                                     resizing: false,
                                     collapsed,
                                     motion: Motion::new(collapsed),
                                 });
+                                view.update(cx, |view, cx| view.follow(window, cx));
                                 let weak = view.downgrade();
                                 window.on_window_should_close(cx, move |window, cx| {
                                     weak.update(cx, |view, cx| view.allow_exit(window, cx))
@@ -316,6 +339,8 @@ pub(super) struct Workspace {
     focus: FocusHandle,
     menu: Option<usize>,
     draft: Option<controls::Draft>,
+    dress: Option<header::Dress>,
+    covers: Pictures,
     editing: editing::Editing,
     palette: Option<palette::Palette>,
     sidebar: f32,
@@ -352,7 +377,7 @@ impl Workspace {
         self.branches.insert(path.clone(), Branch::Loading);
         cx.notify();
         let task = cx.background_executor().spawn(async move {
-            let result = list(&path);
+            let result = browse(&path);
             (path, result)
         });
         cx.spawn(async move |this, cx| {
@@ -503,6 +528,16 @@ impl Render for Workspace {
         if self.motion.tick(cx.reduce_motion()) {
             window.request_animation_frame();
         }
+        self.covers.sweep();
+        for pane in self.panes.items.values() {
+            for (i, tab) in pane.tabs.iter().enumerate() {
+                if i != pane.current
+                    && let Some(editor) = &tab.editor
+                {
+                    editor.read(cx).rest();
+                }
+            }
+        }
         let t = theme::of(cx);
         let frame = div()
             .size_full()
@@ -584,7 +619,9 @@ impl Render for Workspace {
                     .flex()
                     .px(px(8.))
                     .py(px(7.))
-                    .child(ui::theme_switch(cx)),
+                    .child(ui::theme_switch(cx))
+                    .child(div().flex_1())
+                    .child(ui::settings_button(t)),
             );
         // El contenido conserva su ancho y se desliza; solo cambia el hueco que ocupa.
         let sidebar = div()
@@ -624,7 +661,7 @@ impl Render for Workspace {
                     .flex_1()
                     .min_h_0()
                     .when(shown > 0., |d| d.child(sidebar))
-                    .child(self.layout(&self.panes.layout, true, true, cx)),
+                    .child(self.layout(&self.panes.layout, true, true, true, cx)),
             )
             .child(self.explorer_overlay(cx))
             .when_some(self.palette.as_ref(), |d, palette| {
@@ -640,6 +677,7 @@ impl Render for Workspace {
                 d.child(self.confirmation(&pending.0, cx))
             })
             .children(self.toast(cx))
+            .when(cfg!(windows), |d| d.child(ui::window_controls(window, t)))
     }
 }
 

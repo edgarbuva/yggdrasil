@@ -1,0 +1,911 @@
+//! Lo que rodea al texto: asa de cada bloque, menús, barra de formato y arrastre.
+use super::{
+    AddLink, Duplicate, Edited, InlineCode, MoveDown, MoveUp, PickImage, Strike, TextInput,
+    markdown::{Block, GUTTER, blocks},
+    typing,
+    visual::{self, Edit, Kind, Mark},
+};
+use crate::{
+    motion, theme,
+    theme::Theme,
+    ui::{self, keys},
+};
+use gpui::{prelude::*, *};
+use std::{
+    cell::Cell,
+    ops::Range,
+    rc::Rc,
+    time::{Duration, Instant},
+};
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Menu {
+    /// Acciones del bloque que empieza en este índice.
+    Block(usize),
+    /// Insertar: el texto desde `start` hasta el cursor es la búsqueda.
+    Insert { start: usize, selected: usize },
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Insert {
+    Block(Kind),
+    Image,
+}
+
+const CATALOG: &[(Insert, &str, &str, &str)] = &[
+    (Insert::Block(Kind::Text), "text", "Texto", "parrafo normal"),
+    (
+        Insert::Block(Kind::Heading(1)),
+        "heading",
+        "Título 1",
+        "encabezado h1 grande",
+    ),
+    (
+        Insert::Block(Kind::Heading(2)),
+        "heading",
+        "Título 2",
+        "encabezado h2 mediano",
+    ),
+    (
+        Insert::Block(Kind::Heading(3)),
+        "heading",
+        "Título 3",
+        "encabezado h3 pequeno",
+    ),
+    (
+        Insert::Block(Kind::Bullet),
+        "list",
+        "Lista",
+        "puntos vinetas",
+    ),
+    (
+        Insert::Block(Kind::Number),
+        "list-number",
+        "Lista numerada",
+        "numeros orden",
+    ),
+    (
+        Insert::Block(Kind::Task),
+        "task",
+        "Tareas",
+        "pendientes casilla todo",
+    ),
+    (Insert::Block(Kind::Quote), "quote", "Cita", "quote"),
+    (Insert::Block(Kind::Code), "code", "Código", "code programa"),
+    (
+        Insert::Block(Kind::Other),
+        "divider",
+        "Separador",
+        "linea raya division",
+    ),
+    (Insert::Image, "image", "Imagen", "foto picture"),
+];
+
+/// Minúsculas y sin tildes, para buscar sin pensar en ellas.
+pub fn fold(text: &str) -> String {
+    text.to_lowercase()
+        .chars()
+        .map(|c| match c {
+            'á' | 'à' | 'ä' | 'â' => 'a',
+            'é' | 'è' | 'ë' | 'ê' => 'e',
+            'í' | 'ì' | 'ï' | 'î' => 'i',
+            'ó' | 'ò' | 'ö' | 'ô' => 'o',
+            'ú' | 'ù' | 'ü' | 'û' => 'u',
+            'ñ' => 'n',
+            c => c,
+        })
+        .collect()
+}
+
+fn hits(query: &str) -> Vec<usize> {
+    let query = fold(query.trim());
+    (0..CATALOG.len())
+        .filter(|i| {
+            let (_, _, label, words) = CATALOG[*i];
+            fold(label)
+                .split(' ')
+                .chain(words.split(' '))
+                .any(|w| w.starts_with(&query))
+                || fold(label).starts_with(&query)
+        })
+        .collect()
+}
+
+pub struct BlockDrag {
+    index: usize,
+    content: SharedString,
+    start: Cell<Option<Instant>>,
+}
+
+/// Soltar enseguida en el mismo sitio es un clic con mal pulso.
+const SLIP: Duration = Duration::from_millis(450);
+
+struct Ghost {
+    text: SharedString,
+    offset: Point<Pixels>,
+}
+
+impl Render for Ghost {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = theme::of(cx);
+        div()
+            .relative()
+            .left(self.offset.x + px(10.))
+            .top(self.offset.y + px(8.))
+            .child(
+                ui::surface(t)
+                    .max_w(px(340.))
+                    .rounded_lg()
+                    .px(px(12.))
+                    .py(px(7.))
+                    .text_size(px(13.5))
+                    .text_color(t.text)
+                    .truncate()
+                    .child(self.text.clone()),
+            )
+    }
+}
+
+impl TextInput {
+    pub(super) fn list(&self) -> Rc<Vec<Block>> {
+        match self.body.as_ref().and_then(|body| body.parsed.as_ref()) {
+            Some((text, list)) if *text == self.content => list.clone(),
+            _ => Rc::new(blocks(&self.content)),
+        }
+    }
+
+    pub(super) fn close_menus(&mut self, cx: &mut Context<Self>) {
+        if let Some(body) = &mut self.body
+            && (body.menu.take().is_some() | body.link.take().is_some())
+        {
+            cx.notify();
+        }
+    }
+
+    /// Aplica una edición como un solo paso que se puede deshacer.
+    pub(super) fn commit(&mut self, edit: Edit, window: &mut Window, cx: &mut Context<Self>) {
+        if self.content.as_ref() != edit.text {
+            self.snapshot(false);
+            self.content = edit.text.into();
+            cx.emit(Edited);
+            window.notify_text_input_changed(&self.focus_handle);
+        }
+        self.marked_range = None;
+        let at = typing::settle(&self.content, &self.list(), edit.caret);
+        self.move_to(at, window, cx);
+    }
+
+    /// Cambia el contenido desde fuera del editor (icono, cabecera…), con deshacer.
+    pub fn rewrite(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
+        if self.content.as_ref() == text {
+            return;
+        }
+        // Solo cambian las propiedades: el cursor conserva su distancia al final.
+        let from_end = self.content.len() - self.cursor_offset();
+        let caret = text.floor_char_boundary(text.len().saturating_sub(from_end));
+        self.commit(Edit::new(text, caret), window, cx);
+        self.body.as_mut().unwrap().reveal = false;
+    }
+
+    /// El texto sin las propiedades.
+    pub fn words(&self) -> &str {
+        &self.content[visual::front(&self.content)..]
+    }
+
+    pub(super) fn current(&self) -> usize {
+        let list = self.list();
+        visual::head_of(&list, typing::home(&list, self.cursor_offset()))
+    }
+
+    fn movable(&self, i: usize) -> bool {
+        let list = self.list();
+        list.get(i).is_some_and(|block| !block.blank && !block.meta)
+    }
+
+    pub(super) fn shift_block(&mut self, up: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let i = self.current();
+        if !self.movable(i) {
+            return;
+        }
+        let from = self.cursor_offset() - self.list()[i].range.start;
+        if let Some(mut edit) = visual::step(&self.content, i, up) {
+            edit.caret = edit
+                .text
+                .floor_char_boundary((edit.caret + from).min(edit.text.len()));
+            self.commit(edit, window, cx);
+        }
+    }
+
+    pub(super) fn duplicate_block(
+        &mut self,
+        i: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.movable(i) {
+            let edit = visual::duplicate(&self.content, i);
+            self.commit(edit, window, cx);
+        }
+    }
+
+    pub(super) fn on_move_up(&mut self, _: &MoveUp, window: &mut Window, cx: &mut Context<Self>) {
+        self.shift_block(true, window, cx)
+    }
+
+    pub(super) fn on_move_down(
+        &mut self,
+        _: &MoveDown,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.shift_block(false, window, cx)
+    }
+
+    pub(super) fn on_duplicate(
+        &mut self,
+        _: &Duplicate,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.body.is_some() {
+            self.duplicate_block(self.current(), window, cx)
+        }
+    }
+
+    // ------------------------------------------------------------------ Formato
+
+    /// Trozos de la selección que admiten formato, uno por bloque.
+    fn parts(&self) -> Vec<(usize, Range<usize>)> {
+        let list = self.list();
+        let range = &self.selected_range;
+        list.iter()
+            .enumerate()
+            .filter(|(_, block)| block.visual() && block.inside.is_none())
+            .filter_map(|(i, block)| {
+                let content = block.content(&self.content);
+                let part = content.start.max(range.start)..content.end.min(range.end);
+                (part.start < part.end).then_some((i, part))
+            })
+            .collect()
+    }
+
+    fn has_mark(&self, mark: Mark) -> bool {
+        let list = self.list();
+        let parts = self.parts();
+        !parts.is_empty()
+            && parts.iter().all(|(i, part)| {
+                let spans = typing::spans(&self.content, &list[*i]);
+                visual::visible(&self.content, &spans, part).is_empty()
+                    || visual::marked(&self.content, &spans, part, mark)
+            })
+    }
+
+    pub(super) fn format(&mut self, mark: Mark, window: &mut Window, cx: &mut Context<Self>) {
+        if self.body.is_none() {
+            return;
+        }
+        if self.selected_range.is_empty() {
+            self.format_next(mark, window, cx);
+            return;
+        }
+        let on = !self.has_mark(mark);
+        let list = self.list();
+        let mut text = self.content.to_string();
+        let (mut start, mut end) = (None, None);
+        for (i, part) in self.parts().into_iter().rev() {
+            let spans = typing::spans(&self.content, &list[i]);
+            if on == visual::marked(&self.content, &spans, &part, mark) {
+                continue;
+            }
+            let before = text.len();
+            if let Some((next, range)) = visual::toggle(&text, &spans, &part, mark, on) {
+                let grown = next.len() as isize - before as isize;
+                end = Some(end.map_or(range.end, |end: usize| end.saturating_add_signed(grown)));
+                start = Some(range.start);
+                text = next;
+            }
+        }
+        let (Some(start), Some(end)) = (start, end) else {
+            return;
+        };
+        self.snapshot(false);
+        self.content = text.into();
+        self.selected_range = self.content.floor_char_boundary(start)
+            ..self
+                .content
+                .floor_char_boundary(end.min(self.content.len()));
+        self.selection_reversed = false;
+        window.notify_text_input_changed(&self.focus_handle);
+        cx.emit(Edited);
+        cx.notify();
+    }
+
+    /// Sin selección, el formato se aplica a lo siguiente que se escriba.
+    fn format_next(&mut self, mark: Mark, window: &mut Window, cx: &mut Context<Self>) {
+        let list = self.list();
+        let at = self.cursor_offset();
+        let spans = typing::spans(&self.content, &list[typing::home(&list, at)]);
+        if let Some(span) = spans.iter().find(|s| s.mark == mark && s.inner.end == at) {
+            // Ya dentro: salir por el final.
+            let end = span.outer.end;
+            self.move_to(end, window, cx);
+            return;
+        }
+        let pending = &mut self.body.as_mut().unwrap().pending;
+        if pending.contains(&mark) {
+            pending.retain(|m| *m != mark);
+        } else {
+            pending.push(mark);
+        }
+    }
+
+    pub(super) fn on_strike(&mut self, _: &Strike, window: &mut Window, cx: &mut Context<Self>) {
+        self.format(Mark::Strike, window, cx)
+    }
+
+    pub(super) fn on_code(&mut self, _: &InlineCode, window: &mut Window, cx: &mut Context<Self>) {
+        self.format(Mark::Code, window, cx)
+    }
+
+    pub(super) fn on_link(&mut self, _: &AddLink, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_link(window, cx)
+    }
+
+    fn open_link(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let [(_, part)] = &self.parts()[..] else {
+            return;
+        };
+        let current = self.link_at(part.start + 1).unwrap_or_default();
+        let field = cx.new(|cx| {
+            let mut field = super::with_name(cx, current);
+            field.placeholder = "Pega o escribe un enlace".into();
+            field.bare = true;
+            field
+        });
+        let focus = field.read(cx).focus_handle.clone();
+        window.focus(&focus, cx);
+        self.body.as_mut().unwrap().link = Some(field);
+        cx.notify();
+    }
+
+    fn save_link(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(field) = self.body.as_mut().unwrap().link.take() else {
+            return;
+        };
+        window.focus(&self.focus_handle, cx);
+        let url = field.read(cx).content.trim().to_owned();
+        self.set_link(&url, window, cx);
+        cx.notify();
+    }
+
+    pub(super) fn set_link(&mut self, url: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let [(i, part)] = &self.parts()[..] else {
+            return;
+        };
+        let spans = typing::spans(&self.content, &self.list()[*i]);
+        let Some((text, range)) = visual::link(&self.content, &spans, part, url) else {
+            return;
+        };
+        self.commit(Edit::new(text, range.start), window, cx);
+        self.selected_range = range;
+    }
+
+    // ------------------------------------------------------------------ Insertar
+
+    /// Índices del catálogo que coinciden con lo escrito, o `None` si el menú sobra.
+    pub(super) fn insert_hits(&self) -> Option<Vec<usize>> {
+        let Menu::Insert { start, .. } = self.body.as_ref()?.menu.as_ref()? else {
+            return None;
+        };
+        let query = self.content.get(*start..self.cursor_offset())?;
+        let query = query.strip_prefix('/').unwrap_or(query);
+        if !self.selected_range.is_empty() || query.contains(['\n', '/']) || query.len() > 24 {
+            return None;
+        }
+        let hits = hits(query);
+        (!hits.is_empty()).then_some(hits)
+    }
+
+    pub(super) fn insert_key(
+        &mut self,
+        key: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(hits) = self.insert_hits() else {
+            return false;
+        };
+        let Some(Menu::Insert { selected, .. }) = &mut self.body.as_mut().unwrap().menu else {
+            return false;
+        };
+        let at = (*selected).min(hits.len() - 1);
+        match key {
+            "up" => *selected = (at + hits.len() - 1) % hits.len(),
+            "down" => *selected = (at + 1) % hits.len(),
+            "enter" | "tab" => self.choose(hits[at], window, cx),
+            _ => return false,
+        }
+        cx.notify();
+        true
+    }
+
+    fn choose(&mut self, hit: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(Menu::Insert { start, .. }) = self.body.as_mut().unwrap().menu.take() else {
+            return;
+        };
+        window.focus(&self.focus_handle, cx);
+        let query = start..self.cursor_offset();
+        let mut text = self.content.to_string();
+        let mut at = start;
+        if !query.is_empty() {
+            let edit = typing::insert(&text, &self.list(), &query, "");
+            (text, at) = (edit.text, edit.caret);
+        }
+        let Insert::Block(kind) = CATALOG[hit].0 else {
+            self.commit(Edit::new(text, at), window, cx);
+            cx.emit(PickImage);
+            return;
+        };
+        let mut edit = typing::place(&text, &blocks(&text), at, kind, None);
+        if kind == Kind::Other {
+            edit = self.below(edit);
+        }
+        self.commit(edit, window, cx);
+    }
+
+    /// Tras un separador o una imagen se sigue escribiendo debajo.
+    fn below(&self, edit: Edit) -> Edit {
+        let list = blocks(&edit.text);
+        let i = typing::home(&list, edit.caret);
+        match typing::next(&list, i) {
+            Some(j) => {
+                let caret = typing::edges(&edit.text, &list, j).start;
+                Edit::new(edit.text, caret)
+            }
+            None => typing::append(&edit.text),
+        }
+    }
+
+    /// Pone una imagen en el cursor. `path` es relativa a la carpeta de la nota.
+    pub fn insert_image(&mut self, path: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let alt = std::path::Path::new(path)
+            .file_stem()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .replace(['[', ']', '\\'], "");
+        let target = if path.contains([' ', '(', ')']) {
+            format!("<{path}>")
+        } else {
+            path.to_owned()
+        };
+        let raw = format!("![{alt}]({target})");
+        let list = self.list();
+        let at = self.cursor_offset();
+        let edit = typing::place(&self.content, &list, at, Kind::Other, Some(&raw));
+        let edit = self.below(edit);
+        self.commit(edit, window, cx);
+    }
+
+    /// «+»: abre el menú en una línea vacía debajo del bloque, o en él si ya lo está.
+    fn add_below(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let list = self.list();
+        let Some(block) = list.get(i) else { return };
+        window.focus(&self.focus_handle, cx);
+        if block.blank {
+            self.move_to(block.range.start, window, cx);
+        } else {
+            let edit = visual::place_after(&self.content, i);
+            self.commit(edit, window, cx);
+        }
+        let start = self.cursor_offset();
+        self.body.as_mut().unwrap().menu = Some(Menu::Insert { start, selected: 0 });
+        cx.notify();
+    }
+
+    // ------------------------------------------------------------------ Arrastre
+
+    /// Mientras se arrastra: calcula entre qué bloques caería.
+    pub(super) fn drag_over(
+        &mut self,
+        row: usize,
+        event: &DragMoveEvent<BlockDrag>,
+        cx: &mut Context<Self>,
+    ) {
+        let pos = event.event.position;
+        let bounds = event.bounds;
+        if pos.y < bounds.top() || pos.y >= bounds.bottom() {
+            return;
+        }
+        let drag = event.drag(cx);
+        let from = drag.index;
+        if drag.content != self.content {
+            return;
+        }
+        let list = self.list();
+        let lower = pos.y > bounds.center().y;
+        let head = visual::head_of(&list, row);
+        let target = if lower {
+            let end = if list[head].line {
+                visual::last(&list, head)
+            } else {
+                head
+            };
+            (end + 1..list.len()).find(|j| visual::head(&list, *j))
+        } else if list[head].blank {
+            (head..list.len()).find(|j| visual::head(&list, *j))
+        } else {
+            Some(head)
+        };
+        let drop = visual::fits(&list, from, target).then_some(target);
+        let body = self.body.as_mut().unwrap();
+        // Cerca de los bordes, la nota avanza sola.
+        let view = body.scroll.bounds();
+        let near = (pos.y - view.top() - px(48.)).min(px(0.))
+            + (pos.y - view.bottom() + px(48.)).max(px(0.));
+        if near != px(0.) {
+            let mut offset = body.scroll.offset();
+            offset.y = (offset.y - near / 3.).clamp(-body.scroll.max_offset().y, px(0.));
+            body.scroll.set_offset(offset);
+            cx.notify();
+        }
+        if body.drop != drop {
+            body.drop = drop;
+            cx.notify();
+        }
+    }
+
+    pub(super) fn drop_block(
+        &mut self,
+        drag: &BlockDrag,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let target = self.body.as_mut().unwrap().drop.take();
+        cx.notify();
+        if drag.content != self.content {
+            return;
+        }
+        let edit = target.and_then(|to| visual::relocate(&self.content, drag.index, to));
+        match edit {
+            Some(edit) => {
+                window.focus(&self.focus_handle, cx);
+                self.commit(edit, window, cx);
+            }
+            None if drag.start.get().is_some_and(|at| at.elapsed() < SLIP) => {
+                self.body.as_mut().unwrap().menu = Some(Menu::Block(drag.index));
+            }
+            None => {}
+        }
+    }
+
+    // -------------------------------------------------------------------- Vista
+
+    /// «+» y «⠿» a la izquierda del bloque. Solo se ven con el puntero encima.
+    pub(super) fn handle(
+        &self,
+        i: usize,
+        block: &Block,
+        height: f32,
+        group: SharedString,
+        t: &'static Theme,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let body = self.body.as_ref().unwrap();
+        let open = body.menu == Some(Menu::Block(i));
+        let depth = block.item.as_ref().map_or(0, |item| item.depth);
+        let small = |button: Stateful<Div>| button.w(px(22.)).h(px(24.));
+        let entity = cx.entity().downgrade();
+        let preview: SharedString = {
+            let raw = self.content[block.content(&self.content)].trim();
+            let line = raw.lines().next().unwrap_or_default();
+            let line: String = line
+                .chars()
+                .filter(|c| !"*`~#".contains(*c))
+                .take(60)
+                .collect();
+            if line.is_empty() {
+                "Bloque".into()
+            } else {
+                line.into()
+            }
+        };
+        div()
+            .absolute()
+            .left(px(GUTTER - 50. + 24. * depth as f32))
+            .top(px((height - 24.) / 2.))
+            .flex()
+            .when(!open, |d| d.invisible().group_hover(group, |s| s.visible()))
+            .child(
+                small(ui::icon_button(
+                    ("add", i),
+                    "plus",
+                    "Añadir debajo",
+                    None,
+                    t,
+                ))
+                .on_click(cx.listener(move |input, _, window, cx| input.add_below(i, window, cx))),
+            )
+            .when(!block.blank, |d| {
+                d.child(
+                    small(ui::icon_button(
+                        ("grip", i),
+                        "grip",
+                        "Arrastra para mover, pulsa para ver acciones",
+                        None,
+                        t,
+                    ))
+                    .cursor_grab()
+                    .on_click(cx.listener(move |input, _, _, cx| {
+                        input.body.as_mut().unwrap().menu = Some(Menu::Block(i));
+                        cx.notify();
+                    }))
+                    .on_drag(
+                        BlockDrag {
+                            index: i,
+                            content: self.content.clone(),
+                            start: Cell::new(None),
+                        },
+                        move |drag, offset, _, cx| {
+                            drag.start.set(Some(Instant::now()));
+                            entity
+                                .update(cx, |input, cx| {
+                                    let body = input.body.as_mut().unwrap();
+                                    body.drop = None;
+                                    body.menu = None;
+                                    cx.notify();
+                                })
+                                .ok();
+                            let text = preview.clone();
+                            cx.new(|_| Ghost { text, offset })
+                        },
+                    ),
+                )
+            })
+    }
+
+    fn floating(&self, menu: impl IntoElement) -> Deferred {
+        deferred(
+            anchored()
+                .snap_to_window_with_margin(px(8.))
+                .child(div().child(menu)),
+        )
+        .with_priority(1)
+    }
+
+    pub(super) fn block_menu(
+        &self,
+        i: usize,
+        block: &Block,
+        t: &'static Theme,
+        cx: &mut Context<Self>,
+    ) -> Deferred {
+        let current = visual::kind(block);
+        let mut menu = ui::menu(t)
+            .id("block-menu")
+            .role(Role::Menu)
+            .w(px(236.))
+            .on_mouse_down(MouseButton::Left, |_, window, cx| {
+                window.prevent_default();
+                cx.stop_propagation();
+            })
+            .on_mouse_down_out(cx.listener(|input, _, _, cx| input.close_menus(cx)));
+        let hint = |text: String| div().flex_none().text_xs().text_color(t.faint).child(text);
+        if current != Kind::Other {
+            menu = menu.child(
+                div()
+                    .px(px(9.))
+                    .pt(px(4.))
+                    .pb(px(3.))
+                    .text_xs()
+                    .text_color(t.muted)
+                    .child("Convertir en"),
+            );
+            for (n, (what, icon, label, _)) in CATALOG.iter().enumerate() {
+                let Insert::Block(kind) = *what else { continue };
+                if kind == Kind::Other {
+                    continue;
+                }
+                menu = menu.child(
+                    ui::menu_item(("turn", n), icon, *label, t)
+                        .h(px(28.))
+                        .when(kind == current, |d| {
+                            d.child(ui::icon("check", 14., t.accent_text))
+                        })
+                        .on_click(cx.listener(move |input, _, window, cx| {
+                            input.body.as_mut().unwrap().menu = None;
+                            window.focus(&input.focus_handle, cx);
+                            if kind != current {
+                                let edit = visual::convert(&input.content, i, kind);
+                                input.commit(edit, window, cx);
+                            }
+                            cx.notify();
+                        })),
+                );
+            }
+            menu = menu.child(ui::separator(t));
+        }
+        type Act = fn(&mut TextInput, usize, &mut Window, &mut Context<TextInput>);
+        let arrow = |key: &str| {
+            if cfg!(target_os = "macos") {
+                format!("⌥⇧{key}")
+            } else {
+                format!("Alt+Mayús+{key}")
+            }
+        };
+        let actions: [(&'static str, &'static str, String, Act); 4] = [
+            ("copy", "Duplicar", keys("D"), |input, i, w, cx| {
+                input.duplicate_block(i, w, cx)
+            }),
+            ("up", "Subir", arrow("↑"), |input, i, w, cx| {
+                if let Some(edit) = visual::step(&input.content, i, true) {
+                    input.commit(edit, w, cx)
+                }
+            }),
+            ("down", "Bajar", arrow("↓"), |input, i, w, cx| {
+                if let Some(edit) = visual::step(&input.content, i, false) {
+                    input.commit(edit, w, cx)
+                }
+            }),
+            ("trash", "Eliminar", String::new(), |input, i, w, cx| {
+                let edit = visual::remove(&input.content, i);
+                input.commit(edit, w, cx)
+            }),
+        ];
+        for (icon, label, key, act) in actions {
+            menu = menu.child(
+                ui::menu_item(label, icon, label, t)
+                    .h(px(28.))
+                    .child(hint(key))
+                    .on_click(cx.listener(move |input, _, window, cx| {
+                        input.body.as_mut().unwrap().menu = None;
+                        window.focus(&input.focus_handle, cx);
+                        act(input, i, window, cx);
+                        cx.notify();
+                    })),
+            );
+        }
+        self.floating(motion::enter("block-menu-in", menu))
+    }
+
+    pub(super) fn insert_menu(
+        &self,
+        hits: &[usize],
+        selected: usize,
+        t: &'static Theme,
+        cx: &mut Context<Self>,
+    ) -> Deferred {
+        let selected = selected.min(hits.len() - 1);
+        let mut menu = ui::menu(t)
+            .id("insert-menu")
+            .role(Role::Menu)
+            .w(px(236.))
+            .on_mouse_down(MouseButton::Left, |_, window, cx| {
+                window.prevent_default();
+                cx.stop_propagation();
+            })
+            .on_mouse_down_out(cx.listener(|input, _, _, cx| input.close_menus(cx)));
+        for (n, hit) in hits.iter().enumerate() {
+            let (hit, (_, icon, label, _)) = (*hit, CATALOG[*hit]);
+            let mark = match CATALOG[hit].0 {
+                Insert::Block(Kind::Heading(n)) => "#".repeat(n),
+                Insert::Block(Kind::Bullet) => "-".into(),
+                Insert::Block(Kind::Number) => "1.".into(),
+                Insert::Block(Kind::Task) => "[]".into(),
+                Insert::Block(Kind::Quote) => ">".into(),
+                Insert::Block(Kind::Code) => "```".into(),
+                Insert::Block(Kind::Other) => "---".into(),
+                _ => String::new(),
+            };
+            menu = menu.child(
+                ui::menu_item(("insert", hit), icon, label, t)
+                    .h(px(30.))
+                    .when(n == selected, |d| d.bg(t.active))
+                    .child(div().flex_none().text_xs().text_color(t.faint).child(mark))
+                    .on_click(cx.listener(move |input, _, window, cx| {
+                        input.choose(hit, window, cx);
+                    })),
+            );
+        }
+        self.floating(motion::enter("insert-menu-in", menu))
+    }
+
+    /// Barra de formato sobre la selección.
+    pub(super) fn format_bar(&self, t: &'static Theme, cx: &mut Context<Self>) -> Option<Deferred> {
+        let parts = self.parts();
+        let body = self.body.as_ref().unwrap();
+        if parts.is_empty() {
+            return None;
+        }
+        let stop = |_: &MouseDownEvent, window: &mut Window, cx: &mut App| {
+            window.prevent_default();
+            cx.stop_propagation();
+        };
+        let bar = ui::menu(t)
+            .id("format-bar")
+            .role(Role::Toolbar)
+            .p(px(4.))
+            .flex()
+            .items_center()
+            .gap(px(2.));
+        let bar = if let Some(field) = &body.link {
+            bar.w(px(330.))
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_mouse_down_out(cx.listener(|input, _, _, cx| input.close_menus(cx)))
+                .on_key_down(cx.listener(|input, event: &KeyDownEvent, window, cx| {
+                    match event.keystroke.key.as_str() {
+                        "enter" => input.save_link(window, cx),
+                        "escape" => {
+                            input.close_menus(cx);
+                            window.focus(&input.focus_handle, cx);
+                        }
+                        _ => {
+                            return;
+                        }
+                    }
+                    cx.stop_propagation();
+                    window.prevent_default();
+                }))
+                .child(ui::icon("link", 16., t.muted).ml(px(6.)))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .px(px(6.))
+                        .overflow_hidden()
+                        .child(field.clone()),
+                )
+                .child(
+                    ui::icon_button("link-save", "check", "Guardar enlace", Some("↩".into()), t)
+                        .on_click(cx.listener(|input, _, window, cx| input.save_link(window, cx))),
+                )
+        } else {
+            let marks = [
+                (Mark::Bold, "bold", "Negrita", keys("B")),
+                (Mark::Italic, "italic", "Cursiva", keys("I")),
+                (Mark::Strike, "strike", "Tachado", keys("Mayús+S")),
+                (Mark::Code, "code", "Código", keys("E")),
+            ];
+            let mut bar = bar.on_mouse_down(MouseButton::Left, stop);
+            for (mark, icon, label, key) in marks {
+                let on = self.has_mark(mark);
+                bar = bar.child(
+                    ui::icon_button(label, icon, label, Some(key), t)
+                        .aria_selected(on)
+                        .when(on, |d| d.bg(t.active))
+                        .on_click(
+                            cx.listener(move |input, _, window, cx| input.format(mark, window, cx)),
+                        ),
+                );
+            }
+            let linked = self.has_mark(Mark::Link);
+            bar.when(parts.len() == 1, |bar| {
+                bar.child(
+                    ui::icon_button("Enlace", "link", "Enlace", Some(keys("Mayús+K")), t)
+                        .when(linked, |d| d.bg(t.active))
+                        .on_click(cx.listener(|input, _, window, cx| input.open_link(window, cx))),
+                )
+            })
+        };
+        Some(self.floating(motion::enter("format-bar-in", bar)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{CATALOG, hits};
+
+    #[test]
+    fn insert_search_ignores_accents_and_finds_synonyms() {
+        assert_eq!(hits("").len(), CATALOG.len());
+        let labels = |query| {
+            hits(query)
+                .iter()
+                .map(|i| CATALOG[*i].2)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(labels("titulo 2"), ["Título 2"]);
+        assert_eq!(labels("foto"), ["Imagen"]);
+        assert_eq!(labels("cod"), ["Código"]);
+        assert!(labels("zzz").is_empty());
+    }
+}

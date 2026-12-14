@@ -5,14 +5,110 @@ use std::{
 };
 use tempfile::NamedTempFile;
 
-pub fn registry() -> io::Result<PathBuf> {
-    dirs::data_local_dir()
-        .map(|p| p.join("yggdrasil/vaults.json"))
+/// Una ruta que Windows puede buscar en otro equipo (`\\equipo\…`). Solo mirarla ya le envía
+/// credenciales, así que se admiten únicamente las que empiezan por una letra de disco: hay
+/// demasiadas formas de escribir las demás.
+pub fn networked(path: &Path) -> bool {
+    use std::path::{Component, Prefix};
+    match path.components().next() {
+        Some(Component::Prefix(prefix)) => {
+            !matches!(prefix.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_))
+        }
+        _ => false,
+    }
+}
+
+/// Si algún enlace del camino lleva a otro equipo. Lee a dónde apunta cada uno antes de
+/// pasar por él, porque seguirlo ya sería contactar. Ante la duda, dice que sí.
+pub fn strays(path: &Path) -> bool {
+    cfg!(windows)
+        && leaves(path, |at| {
+            let data = fs::symlink_metadata(at)?;
+            data.is_symlink().then(|| fs::read_link(at)).transpose()
+        })
+}
+
+/// `link` dice a dónde apunta una ruta, si es un enlace.
+fn leaves(path: &Path, link: impl Fn(&Path) -> io::Result<Option<PathBuf>>) -> bool {
+    use std::path::{Component, Prefix};
+    let mut pending = path.to_owned();
+    // Windows tampoco sigue cadenas más largas.
+    'link: for _ in 0..64 {
+        let mut at = PathBuf::new();
+        let mut parts = pending.components();
+        while let Some(part) = parts.next() {
+            match part {
+                Component::ParentDir => {
+                    at.pop();
+                    continue;
+                }
+                Component::Normal(name) => at.push(name),
+                other => {
+                    at.push(other);
+                    continue;
+                }
+            }
+            let target = match link(&at) {
+                Ok(Some(target)) => target,
+                Ok(None) => continue,
+                Err(_) => return true,
+            };
+            // Un disco montado en una carpeta sigue siendo de este equipo.
+            if let Some(Component::Prefix(prefix)) = target.components().next()
+                && let Prefix::Verbatim(name) = prefix.kind()
+                && name.to_string_lossy().starts_with("Volume{")
+            {
+                continue;
+            }
+            if networked(&target) {
+                return true;
+            }
+            at.pop();
+            pending = at.join(target).join(parts.as_path());
+            continue 'link;
+        }
+        return false;
+    }
+    true
+}
+
+/// Carpeta de datos de la aplicación. `YGGDRASIL_DATA` la cambia, para probar sin tocar lo real.
+pub fn data() -> io::Result<PathBuf> {
+    std::env::var_os("YGGDRASIL_DATA")
+        .map(PathBuf::from)
+        .or_else(|| dirs::data_local_dir().map(|p| p.join("yggdrasil")))
         .ok_or_else(|| io::Error::other("Directorio de datos no disponible"))
 }
 
+pub fn registry_in(data: &Path) -> PathBuf {
+    data.join("vaults.json")
+}
+
+pub fn registry() -> io::Result<PathBuf> {
+    Ok(registry_in(&data()?))
+}
+
 fn settings() -> io::Result<PathBuf> {
-    Ok(registry()?.with_file_name("settings.json"))
+    Ok(data()?.join("settings.json"))
+}
+
+pub fn setting_in(data: &Path, key: &str) -> Option<serde_json::Value> {
+    read_settings(&data.join("settings.json")).remove(key)
+}
+
+/// Cambia una preferencia a partir de su valor actual, sin que otro proceso se cruce.
+pub fn revise(
+    data: &Path,
+    key: &str,
+    edit: impl FnOnce(serde_json::Value) -> serde_json::Value,
+) -> io::Result<()> {
+    let file = data.join("settings.json");
+    let _lock = lock_registry(&file)?;
+    let mut all = read_settings(&file);
+    let value = edit(all.remove(key).unwrap_or_default());
+    all.insert(key.to_owned(), value);
+    prepare(&file, &all)?.persist(file)?;
+    Ok(())
 }
 
 fn read_settings(file: &Path) -> serde_json::Map<String, serde_json::Value> {
@@ -165,7 +261,7 @@ fn lock_registry(file: &Path) -> io::Result<fs::File> {
     Ok(lock)
 }
 
-fn prepare<T: serde::Serialize + ?Sized>(file: &Path, data: &T) -> io::Result<NamedTempFile> {
+pub fn prepare<T: serde::Serialize + ?Sized>(file: &Path, data: &T) -> io::Result<NamedTempFile> {
     let mut temp = NamedTempFile::new_in(file.parent().unwrap())?;
     serde_json::to_writer(&mut temp, data)?;
     temp.flush()?;
@@ -455,6 +551,39 @@ pub use recycle_bin::recycle;
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(windows)]
+    #[test]
+    fn links_to_other_computers_are_never_crossed() {
+        let links = [
+            (r"C:\v\red", r"\\equipo\c"),
+            (r"C:\v\raro", r"\\?\GLOBALROOT\Device\Mup\equipo\c"),
+            (r"C:\v\paso", r"red"),
+            (r"C:\v\vuelta", r"vuelta"),
+            (r"C:\v\cerca", r"C:\otra"),
+            (r"C:\v\sube", r"..\otra"),
+            (r"C:\v\disco", r"\\?\Volume{1234}\"),
+        ];
+        let leaves = |path: &str| {
+            super::leaves(Path::new(path), |at| {
+                // Con solo preguntar por algo de otro equipo ya se habría contactado.
+                assert!(at.starts_with(r"C:\"), "{at:?}");
+                assert!(!at.starts_with(r"C:\v\red\a.png"), "{at:?}");
+                let found = links.iter().find(|(from, _)| at == Path::new(from));
+                Ok(found.map(|(_, to)| to.into()))
+            })
+        };
+        for path in ["red", "raro", "paso", "vuelta"] {
+            assert!(leaves(&format!(r"C:\v\{path}\a.png")), "{path}");
+        }
+        for path in ["cerca", "sube", "disco", "normal", r"red\..\normal"] {
+            let crossed = leaves(&format!(r"C:\v\{path}\a.png"));
+            assert_eq!(crossed, path.starts_with("red"), "{path}");
+        }
+        assert!(super::leaves(Path::new(r"C:\a"), |_| Err(
+            std::io::ErrorKind::PermissionDenied.into()
+        )));
+    }
+
     #[test]
     fn settings_survive_damage_and_keep_other_keys() -> io::Result<()> {
         let root = tempfile::tempdir()?;

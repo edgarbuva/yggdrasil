@@ -6,6 +6,8 @@ use gpui::{prelude::*, *};
 pub const BAR: f32 = 44.;
 /// Hueco que ocupan los botones de ventana de macOS cuando la barra es propia.
 pub const LIGHTS: f32 = if cfg!(target_os = "macos") { 78. } else { 0. };
+/// En Windows la aplicación dibuja los suyos, arriba a la derecha.
+const CONTROL: f32 = 42.;
 
 pub fn mono() -> &'static str {
     if cfg!(target_os = "macos") {
@@ -29,13 +31,17 @@ pub fn keys(key: &str) -> String {
 pub fn titlebar(title: String) -> TitlebarOptions {
     TitlebarOptions {
         title: Some(title.into()),
-        appears_transparent: cfg!(target_os = "macos"),
+        appears_transparent: cfg!(any(target_os = "macos", windows)),
         traffic_light_position: Some(point(px(16.), px(15.))),
     }
 }
 
 /// Convierte una zona vacía en asidero de la ventana.
 pub fn drag_region<E: InteractiveElement>(area: E) -> E {
+    if cfg!(windows) {
+        // El sistema mueve la ventana, la acopla y la maximiza con doble clic.
+        return area.window_control_area(WindowControlArea::Drag);
+    }
     if !cfg!(target_os = "macos") {
         return area;
     }
@@ -46,6 +52,69 @@ pub fn drag_region<E: InteractiveElement>(area: E) -> E {
             window.start_window_move()
         }
     })
+}
+
+/// Sitio para los botones de ventana, con un margen del que siempre se puede arrastrar
+/// aunque las pestañas llenen la barra.
+pub fn controls_room() -> Div {
+    drag_region(div().flex_none().h_full().w(px(CONTROL * 3. + 20.)))
+}
+
+/// Minimizar, maximizar y cerrar en Windows. Solo se dibujan: el sistema reconoce cada
+/// zona, así que cerrar pasa por el aviso de siempre y maximizar ofrece los acoples.
+/// Van por encima de todo para seguir a mano con un diálogo abierto.
+pub fn window_controls(window: &Window, t: &Theme) -> Deferred {
+    let button = |name: &'static str, icon: &'static str, label: &'static str, area| {
+        let close = matches!(area, WindowControlArea::Close);
+        let (fill, press, ink) = if close {
+            (t.danger_fill, t.danger_fill.opacity(0.85), white())
+        } else {
+            (t.hover, t.active, t.text)
+        };
+        div()
+            .id(name)
+            .role(Role::Button)
+            .aria_label(label)
+            .group(name)
+            .window_control_area(area)
+            .w(px(CONTROL))
+            .h_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .hover(move |s| s.bg(fill))
+            .active(move |s| s.bg(press))
+            .child(self::icon(icon, 16., t.muted).group_hover(name, move |s| s.text_color(ink)))
+    };
+    let (icon, label) = if window.is_maximized() {
+        ("restore", "Restaurar")
+    } else {
+        ("maximize", "Maximizar")
+    };
+    deferred(
+        div()
+            .absolute()
+            .top_0()
+            .right_0()
+            .h(px(BAR - 1.))
+            .flex()
+            // Sin esto, la zona de arrastre de debajo se quedaría con los clics.
+            .occlude()
+            .child(button(
+                "window-min",
+                "minimize",
+                "Minimizar",
+                WindowControlArea::Min,
+            ))
+            .child(button("window-max", icon, label, WindowControlArea::Max))
+            .child(button(
+                "window-close",
+                "close",
+                "Cerrar",
+                WindowControlArea::Close,
+            )),
+    )
+    .with_priority(10)
 }
 
 pub fn icon(name: &'static str, side: f32, color: Hsla) -> Svg {
@@ -303,8 +372,19 @@ pub fn theme_switch(cx: &App) -> Div {
     group
 }
 
+pub fn settings_button(t: &Theme) -> Stateful<Div> {
+    icon_button("settings", "settings", "Configuración", Some(keys(",")), t)
+        .on_click(|_, _, cx| crate::settings::open(cx))
+}
+
 /// Sustituye la carpeta personal por «~» para que la ruta quepa y se lea.
 pub fn short_path(path: &std::path::Path) -> String {
+    // Windows antepone `\\?\` a las rutas completas; a la persona no le dice nada.
+    let plain = path
+        .to_str()
+        .and_then(|text| text.strip_prefix(r"\\?\"))
+        .filter(|text| !text.starts_with("UNC"));
+    let path = plain.map_or(path, std::path::Path::new);
     if let Some(home) = dirs::home_dir()
         && let Ok(rest) = path.strip_prefix(&home)
     {
