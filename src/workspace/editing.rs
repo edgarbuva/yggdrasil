@@ -38,6 +38,12 @@ pub(super) struct Editing {
     pub leaving: Option<(PathBuf, Navigation)>,
 }
 
+impl Editing {
+    pub fn failed(&self, path: &Path) -> bool {
+        self.errors.contains_key(path)
+    }
+}
+
 pub(super) fn verify(path: &Path, base: &str) -> io::Result<fs::Permissions> {
     let meta = fs::symlink_metadata(path)?;
     if !meta.is_file() || fs::read(path)? != base.as_bytes() {
@@ -486,8 +492,10 @@ impl Workspace {
             if key.key == "escape" {
                 self.editing.pending = None;
                 cx.notify();
+                return true;
             }
-            return true;
+            // Deja pasar lo que recorre y pulsa los botones del diálogo.
+            return !matches!(key.key.as_str(), "tab" | "enter" | "space");
         }
         if self.editing.renaming || self.editing.leaving.is_some() {
             return true;
@@ -504,7 +512,7 @@ impl Workspace {
             }
             return true;
         }
-        if key.modifiers.control && key.key == "s" && self.draft.is_none() {
+        if key.modifiers.secondary(cx) && key.key == "s" && self.draft.is_none() {
             if let Some(path) = self.panes.current().path().map(Path::to_owned) {
                 self.write_note(path, window, cx);
             }
@@ -514,112 +522,105 @@ impl Workspace {
     }
 
     pub(super) fn confirmation(&self, path: &Path, cx: &Context<Self>) -> Div {
-        let button = |name: &'static str| {
-            div()
-                .id(name)
-                .rounded_md()
-                .bg(rgb(0x344748))
-                .py_2()
-                .px_3()
-                .cursor_pointer()
-                .hover(|s| s.opacity(0.8))
-                .child(name)
-        };
-        div()
-            .absolute()
-            .inset_0()
-            .occlude()
-            .flex()
-            .items_center()
-            .justify_center()
-            .bg(rgba(0x00000099))
+        let t = theme::of(cx);
+        let card = div()
+            .child(ui::heading("Hay cambios sin guardar"))
+            .child(ui::problem(self.editing.errors[path].clone(), t))
             .child(
                 div()
-                    .rounded_xl()
-                    .p_6()
-                    .bg(rgb(0x233134))
                     .flex()
-                    .flex_col()
-                    .gap_4()
-                    .max_w_full()
-                    .child(self.editing.errors[path].clone())
+                    .gap_2()
                     .child(
-                        div()
-                            .text_sm()
-                            .text_color(rgb(0xb4c7c6))
-                            .child(path.display().to_string()),
+                        ui::button("discard", "Descartar", ui::Kind::Danger, true, t)
+                            .on_click(cx.listener(|v, _, w, cx| v.discard(w, cx))),
                     )
+                    .child(div().flex_1())
                     .child(
-                        div()
-                            .flex()
-                            .justify_end()
-                            .gap_2()
-                            .text_sm()
-                            .child(button("Cancelar").on_click(cx.listener(|v, _, _, cx| {
+                        ui::button("cancel", "Cancelar", ui::Kind::Plain, true, t).on_click(
+                            cx.listener(|v, _, _, cx| {
                                 v.editing.pending = None;
                                 cx.notify();
-                            })))
-                            .child(
-                                button("Descartar")
-                                    .on_click(cx.listener(|v, _, w, cx| v.discard(w, cx))),
-                            )
-                            .child(
-                                button("Reintentar")
-                                    .bg(rgb(0x92e3ba))
-                                    .text_color(rgb(0x102a23))
-                                    .on_click(cx.listener(|v, _, w, cx| {
-                                        if let Some((path, action)) = v.editing.pending.take() {
-                                            v.editing.errors.remove(&path);
-                                            v.flush(path, action, w, cx);
-                                        }
-                                    })),
-                            ),
+                            }),
+                        ),
+                    )
+                    .child(
+                        ui::button("retry", "Reintentar", ui::Kind::Primary, true, t).on_click(
+                            cx.listener(|v, _, w, cx| {
+                                if let Some((path, action)) = v.editing.pending.take() {
+                                    v.editing.errors.remove(&path);
+                                    v.flush(path, action, w, cx);
+                                }
+                            }),
+                        ),
                     ),
-            )
+            );
+        ui::modal("unsaved", "Hay cambios sin guardar", card, t)
     }
 
-    pub(super) fn document(&self, tab: &Tab, path: &Path, cx: &Context<Self>) -> Div {
-        let title = path
-            .file_stem()
-            .unwrap_or_default()
-            .to_string_lossy()
-            .into_owned();
+    /// Ruta, nombre editable y estado del documento.
+    fn document_bar(&self, tab: &Tab, path: &Path, cx: &Context<Self>) -> Div {
+        let t = theme::of(cx);
         let id = tab.id;
-        let target = path.to_owned();
-        let saving = self.editing.saving.contains(path);
-        let mut header = div().flex().items_center().gap_3().mb_5();
-        if let Some(edit) = self.editing.title.as_ref().filter(|t| t.tab == id) {
-            header = header.child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .on_mouse_down_out(cx.listener(|v, _, window, cx| {
-                        if !v.editing.renaming
-                            && !v
-                                .editing
-                                .title
-                                .as_ref()
-                                .is_some_and(|title| title.submitted)
-                        {
-                            v.editing.title = None;
-                            window.focus(&v.focus, cx);
-                            cx.notify();
-                        }
-                    }))
-                    .child(edit.field.clone())
-                    .when_some(edit.error.clone(), |d, e| {
-                        d.child(div().text_sm().text_color(rgb(0xffb9a9)).child(e))
-                    }),
-            );
+        let title = note_drag::name(path);
+        let bar = div()
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(16.))
+            .h(px(44.))
+            .px(px(20.))
+            .text_size(px(13.))
+            .text_color(t.muted);
+        let mut trail = div().flex_1().min_w_0().flex().items_center().gap(px(7.));
+        for part in crumbs(&self.root, path) {
+            trail = trail
+                .child(div().min_w_0().truncate().child(part))
+                .child(div().flex_none().text_color(t.faint).child("/"));
+        }
+        trail = if let Some(edit) = self.editing.title.as_ref().filter(|e| e.tab == id) {
+            trail
+                .child(
+                    div()
+                        .w(px(280.))
+                        .flex_none()
+                        .on_mouse_down_out(cx.listener(|v, _, window, cx| {
+                            if !v.editing.renaming
+                                && !v
+                                    .editing
+                                    .title
+                                    .as_ref()
+                                    .is_some_and(|title| title.submitted)
+                            {
+                                v.editing.title = None;
+                                window.focus(&v.focus, cx);
+                                cx.notify();
+                            }
+                        }))
+                        .child(edit.field.clone()),
+                )
+                .children(
+                    edit.error
+                        .clone()
+                        .map(|e| ui::problem(e, t).flex_1().min_w_0()),
+                )
         } else {
-            header = header.child(
+            let hover = t.hover;
+            trail.child(
                 div()
                     .id("title")
-                    .flex_1()
+                    .role(Role::Button)
+                    .aria_label("Renombrar la nota")
                     .min_w_0()
-                    .text_2xl()
-                    .font_weight(FontWeight::BOLD)
+                    .truncate()
+                    .mx(px(-5.))
+                    .px(px(5.))
+                    .py(px(2.))
+                    .rounded_md()
+                    .text_color(t.text)
+                    .font_weight(FontWeight::MEDIUM)
                     .cursor(CursorStyle::IBeam)
+                    .child(motion::hover(hover, 6.))
+                    .tooltip(ui::hint("Renombrar", None))
                     .child(title.clone())
                     .on_click(cx.listener(move |v, _, w, cx| {
                         if v.editing.renaming {
@@ -635,35 +636,68 @@ impl Workspace {
                         });
                         cx.notify();
                     })),
-            );
-        }
-        header = header.child(
-            div()
-                .id("save")
-                .rounded_md()
-                .bg(rgb(0x273b3b))
-                .text_sm()
-                .px_3()
-                .py_2()
-                .child(if saving {
-                    "Guardando…"
-                } else if tab.dirty(cx) {
-                    "Guardar"
-                } else {
-                    "Guardado"
-                })
-                .when(tab.dirty(cx) && !saving, |d| {
-                    d.cursor_pointer().text_color(rgb(0x92e3ba)).on_click(
-                        cx.listener(move |v, _, w, cx| v.write_note(target.clone(), w, cx)),
-                    )
-                })
-                .when(!tab.dirty(cx), |d| d.opacity(0.6)),
-        );
+            )
+        };
+        let words = tab.editor.as_ref().map_or(0, |editor| {
+            editor
+                .read(cx)
+                .content
+                .split_whitespace()
+                .filter(|word| word.chars().any(char::is_alphanumeric))
+                .count()
+        });
+        let count = match words {
+            0 => String::new(),
+            1 => "1 palabra".into(),
+            _ => format!("{words} palabras"),
+        };
+        // «Guardado» es lo normal: solo el fallo merece llamar la atención.
+        let state = if self.editing.failed(path) {
+            div().text_color(t.danger).child("Sin guardar")
+        } else if tab.dirty(cx) || self.editing.saving.contains(path) {
+            div().child("Guardando…")
+        } else {
+            div().child("Guardado")
+        };
+        bar.child(trail)
+            .child(div().flex_none().child(count))
+            .child(state.flex_none())
+    }
+
+    pub(super) fn document(&self, tab: &Tab, path: &Path, cx: &Context<Self>) -> Div {
+        let t = theme::of(cx);
+        let id = tab.id;
         div()
+            .relative()
             .flex()
             .flex_col()
             .flex_1()
             .min_h_0()
+            .child(self.document_bar(tab, path, cx))
+            .when_some(self.editing.errors.get(path), |d, error| {
+                let retry = path.to_owned();
+                d.child(
+                    div()
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .gap(px(12.))
+                        .mx(px(20.))
+                        .mb(px(8.))
+                        .pl(px(14.))
+                        .pr(px(6.))
+                        .py(px(6.))
+                        .rounded_lg()
+                        .border_1()
+                        .border_color(t.danger.opacity(0.5))
+                        .child(ui::problem(error.clone(), t).flex_1().min_w_0())
+                        .child(
+                            ui::button("retry", "Reintentar", ui::Kind::Plain, true, t).on_click(
+                                cx.listener(move |v, _, w, cx| v.write_note(retry.clone(), w, cx)),
+                            ),
+                        ),
+                )
+            })
             .child(
                 div()
                     .id(("body", id))
@@ -671,27 +705,21 @@ impl Workspace {
                     .min_h_0()
                     .overflow_y_scroll()
                     .track_scroll(&tab.scroll)
-                    .p_6()
-                    .child(header)
-                    .children(tab.editor.clone()),
+                    .child(
+                        div().w_full().flex().justify_center().child(motion::rise(
+                            ("opened", tab.opened),
+                            210,
+                            9.,
+                            div()
+                                .w_full()
+                                .max_w(px(760.))
+                                .px(px(40.))
+                                .pt(px(28.))
+                                .pb(px(120.))
+                                .children(tab.editor.clone()),
+                        )),
+                    ),
             )
-            .when_some(self.editing.errors.get(path), |d, error| {
-                let retry = path.to_owned();
-                d.child(
-                    div()
-                        .id(("retry", id))
-                        .flex_none()
-                        .p_2()
-                        .bg(rgb(0x34282a))
-                        .text_sm()
-                        .text_color(rgb(0xffb9a9))
-                        .cursor_pointer()
-                        .child(format!("{error}  ·  Reintentar"))
-                        .on_click(
-                            cx.listener(move |v, _, w, cx| v.write_note(retry.clone(), w, cx)),
-                        ),
-                )
-            })
     }
 }
 

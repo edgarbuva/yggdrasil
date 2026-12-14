@@ -10,9 +10,14 @@ pub(super) struct Preview {
     target: Option<PathBuf>,
     root: PathBuf,
     offset: Point<Pixels>,
+    since: Instant,
 }
 
-fn name(path: &Path) -> String {
+/// GPUI ve un arrastre en cuanto el puntero se mueve dos píxeles. Soltar enseguida sobre la
+/// misma nota es un clic con mal pulso, no un movimiento.
+const SLIP: Duration = Duration::from_millis(450);
+
+pub(super) fn name(path: &Path) -> String {
     path.file_stem()
         .unwrap_or_default()
         .to_string_lossy()
@@ -20,68 +25,43 @@ fn name(path: &Path) -> String {
 }
 
 impl Render for Preview {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = theme::of(cx);
         let offset = self.offset;
         div()
             .relative()
             .left(offset.x + px(12.))
             .top(offset.y + px(12.))
             .child(
-                div()
-                    .bg(rgba(0x08080bef))
-                    .rounded_md()
-                    .shadow_lg()
-                    .px_3()
-                    .py_2()
-                    .text_sm()
-                    .text_color(rgb(0xffffff))
+                ui::surface(t)
+                    .rounded_lg()
+                    .px(px(12.))
+                    .py(px(8.))
+                    .text_size(px(13.5))
+                    .text_color(t.text)
                     .child(
                         div()
                             .flex()
                             .items_center()
                             .gap_2()
-                            .child(
-                                canvas(
-                                    |_, _, _| (),
-                                    |b, _, w, _| {
-                                        let mut p = PathBuilder::stroke(px(1.3));
-                                        let at = |x, y| b.origin + point(px(x), px(y));
-                                        p.move_to(at(2., 1.));
-                                        for (x, y) in [
-                                            (9., 1.),
-                                            (13., 5.),
-                                            (13., 15.),
-                                            (2., 15.),
-                                            (2., 1.),
-                                            (9., 1.),
-                                            (9., 5.),
-                                            (13., 5.),
-                                        ] {
-                                            p.line_to(at(x, y));
-                                        }
-                                        if let Ok(path) = p.build() {
-                                            w.paint_path(path, rgb(0xbebec2));
-                                        }
-                                    },
-                                )
-                                .size(px(16.)),
-                            )
+                            .child(ui::icon("note", 16., t.muted))
                             .child(
                                 div()
-                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .font_weight(FontWeight::MEDIUM)
                                     .child(name(&self.source)),
                             ),
                     )
                     .when_some(self.target.as_ref(), |d, path| {
                         let title = if path == &self.root {
-                            "Raíz de la bóveda".into()
+                            "la raíz de la bóveda".into()
                         } else {
-                            label(path)
+                            format!("«{}»", label(path))
                         };
                         d.child(
                             div()
-                                .text_color(rgb(0xc4c4c8))
-                                .child(format!("Mover a “{title}”")),
+                                .text_size(px(12.5))
+                                .text_color(t.muted)
+                                .child(format!("Mover a {title}")),
                         )
                     }),
             )
@@ -144,6 +124,8 @@ impl Workspace {
         if drag.source.parent() == Some(self.root.as_path()) {
             return self.toolbar(cx);
         }
+        let t = theme::of(cx);
+        let over = drag.target.as_ref() == Some(&self.root);
         // Occupy the toolbar slot so that the folders do not shift under the pointer.
         let root = div()
             .id("drop-at-root")
@@ -151,26 +133,46 @@ impl Workspace {
             .flex_1()
             .items_center()
             .justify_center()
-            .rounded_lg()
-            .text_sm()
-            .text_color(rgb(0xe2d7ff))
-            .bg(rgb(if drag.target.as_ref() == Some(&self.root) {
-                0x6743bd
-            } else {
-                0x393245
-            }))
-            .child("↑  Raíz de la bóveda");
+            .rounded_md()
+            .border_1()
+            .border_dashed()
+            .border_color(if over { t.accent } else { t.line_strong })
+            .text_color(if over { t.accent_text } else { t.muted })
+            .when(over, |d| d.bg(t.accent_soft))
+            .child("Soltar en la raíz de la bóveda");
         div()
-            .h(px(53.))
+            .h(px(44.))
             .flex_none()
             .flex()
-            .p_2()
+            .px(px(8.))
+            .pt(px(8.))
+            .pb(px(4.))
             .child(self.destination(root, &self.root, cx))
     }
 
+    /// Alto de una lista ya desplegada, para abrirla y cerrarla sin saltos.
+    fn span(&self, entries: &[Entry]) -> f32 {
+        if entries.is_empty() {
+            return 34.;
+        }
+        entries
+            .iter()
+            .map(|entry| match self.branches.get(&entry.path) {
+                Some(Branch::Open(children)) => {
+                    31. + self.span(children) * self.motion.fold(&entry.path)
+                }
+                Some(Branch::Failed(_)) => 110.,
+                _ => 31.,
+            })
+            .sum()
+    }
+
     pub(super) fn tree(&self, entries: &[Entry], cx: &Context<Self>) -> Div {
-        let mut tree = div().flex_none();
-        let active = self.panes.items[&self.panes.active].tab().path();
+        let t = theme::of(cx);
+        let (hover, press) = (t.hover, t.active);
+        let root = std::ptr::eq(entries, self.entries.as_slice());
+        let mut tree = div().flex_none().flex().flex_col().gap(px(1.));
+        let active = self.panes.items[&self.panes.active].tab().shown();
         let selected = self
             .explorer
             .context
@@ -185,42 +187,49 @@ impl Workspace {
             let source = drag.is_some_and(|d| &d.source == path);
             let target = drag.is_some_and(|d| d.target.as_ref() == Some(path));
             let title = if folder { label(path) } else { name(path) };
+            let open = matches!(branch, Some(Branch::Open(_))) && !self.closing(path);
+            let unfolded = if matches!(branch, Some(Branch::Open(_))) {
+                self.motion.fold(path)
+            } else {
+                0.
+            };
+            let chosen = drag.is_none() && selected == Some(path);
             let mut row = div()
                 .id(("entry", i))
-                .min_h(px(31.))
-                .rounded_lg()
-                .py_1()
-                .pr_2()
-                .pl(px(8.))
+                .role(Role::Button)
+                .aria_label(title.clone())
+                .aria_selected(chosen)
+                .when(folder, |d| d.aria_expanded(open))
+                .min_h(px(30.))
+                .rounded_md()
+                .px(px(8.))
                 .cursor_pointer()
                 .flex()
                 .items_center()
-                .gap_1()
-                .when(!source && drag.is_none(), |d| {
-                    d.hover(|s| s.bg(rgb(0x373739)))
+                .gap(px(8.))
+                .text_color(if folder { t.text } else { t.muted })
+                .child(motion::glow("chosen", t.accent_soft, 6., chosen))
+                .when(drag.is_none() && !chosen, |d| {
+                    // Responde al pulsar, sin esperar a que se suelte el botón.
+                    d.child(motion::hover(hover, 6.))
+                        .active(move |s| s.bg(press))
                 })
-                .when(drag.is_none() && selected == Some(path), |d| {
-                    d.bg(rgb(0x39383e)).text_color(rgb(0xffffff))
+                .when(chosen, |d| {
+                    d.text_color(t.text).font_weight(FontWeight::MEDIUM)
                 })
-                .when(source, |d| {
-                    d.bg(rgb(0x895bf5))
-                        .text_color(rgb(0xffffff))
-                        .font_weight(FontWeight::SEMIBOLD)
+                .when(source, |d| d.opacity(0.45))
+                .when(target, |d| d.text_color(t.accent_text))
+                .child(match branch {
+                    Some(Branch::Loading) => {
+                        motion::pulse("loading", ui::icon("folder", 16., t.accent_text))
+                            .into_any_element()
+                    }
+                    Some(Branch::Failed(_)) => ui::icon("alert", 16., t.danger).into_any_element(),
+                    Some(_) if open => ui::icon("folder-open", 16., t.muted).into_any_element(),
+                    _ if folder => ui::icon("folder", 16., t.muted).into_any_element(),
+                    _ => ui::icon("note", 16., if chosen { t.accent_text } else { t.faint })
+                        .into_any_element(),
                 })
-                .when(target, |d| d.text_color(rgb(0xc7adff)))
-                .child(
-                    div()
-                        .w(px(16.))
-                        .flex_none()
-                        .text_color(rgb(0x919195))
-                        .child(match branch {
-                            Some(Branch::Loading) => "…",
-                            Some(Branch::Open(_)) => "⌄",
-                            Some(Branch::Failed(_)) => "!",
-                            None if folder => "›",
-                            None => "",
-                        }),
-                )
                 .child(
                     div()
                         .flex_1()
@@ -229,27 +238,46 @@ impl Workspace {
                         .when_some(branch, |d, b| match b {
                             Branch::Failed(reason) => d.child(
                                 div()
+                                    .pb(px(4.))
                                     .text_xs()
-                                    .text_color(rgb(0xffb9a9))
-                                    .child(format!("Reintentar · {reason}")),
+                                    .text_color(t.danger)
+                                    .child(format!("{reason} Pulsa para reintentar.")),
                             ),
                             _ => d,
                         }),
-                );
+                )
+                .when(folder, |d| {
+                    d.child(ui::icon("chevron-right", 14., t.faint).with_transformation(
+                        Transformation::rotate(radians(unfolded * std::f32::consts::FRAC_PI_2)),
+                    ))
+                });
+            let menu_path = path.clone();
+            row = row.on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |v, e: &MouseDownEvent, w, cx| {
+                    v.show_context(menu_path.clone(), folder, e.position, w, cx);
+                    cx.stop_propagation();
+                }),
+            );
             if folder {
                 row = self.destination(row, path, cx);
             } else {
-                let target = path.clone();
                 let owner = cx.weak_entity();
+                let own = path.clone();
                 row = row
+                    .on_drop(cx.listener(move |v, drag: &DragNote, w, cx| {
+                        let slip = v
+                            .explorer
+                            .drag
+                            .take()
+                            .and_then(|preview| preview.upgrade())
+                            .is_some_and(|preview| preview.read(cx).since.elapsed() < SLIP);
+                        cx.notify();
+                        if slip && drag.source == own {
+                            v.navigate(Navigation::Open(own.clone()), w, cx);
+                        }
+                    }))
                     .on_mouse_down(MouseButton::Left, |_, w, _| w.prevent_default())
-                    .on_mouse_down(
-                        MouseButton::Right,
-                        cx.listener(move |v, e: &MouseDownEvent, w, cx| {
-                            v.show_context(target.clone(), e.position, w, cx);
-                            cx.stop_propagation();
-                        }),
-                    )
                     .on_drag(
                         DragNote {
                             source: path.clone(),
@@ -262,11 +290,11 @@ impl Workspace {
                                 target: None,
                                 root,
                                 offset,
+                                since: Instant::now(),
                             });
                             owner
                                 .update(cx, |v, cx| {
                                     v.explorer.drag = Some(preview.downgrade());
-                                    v.explorer.hover = None;
                                     v.explorer.error = None;
                                     cx.notify();
                                 })
@@ -279,7 +307,7 @@ impl Workspace {
             let mut group = div()
                 .id(("branch", i))
                 .rounded_md()
-                .when(target, |d| d.bg(rgb(0x393246)))
+                .when(target, |d| d.bg(t.accent_soft))
                 .child(row.on_click(cx.listener(move |v, _, w, cx| {
                     if folder {
                         v.toggle(path.clone(), cx)
@@ -288,24 +316,39 @@ impl Workspace {
                     }
                 })));
             if let Some(Branch::Open(children)) = branch {
+                let moving = unfolded < 1.;
+                let children_view = div()
+                    .ml(px(15.5))
+                    .border_l_1()
+                    .border_color(t.line)
+                    .pl(px(7.))
+                    .when(children.is_empty(), |d| {
+                        d.child(
+                            div()
+                                .px(px(8.))
+                                .py(px(6.))
+                                .text_size(px(12.5))
+                                .text_color(t.faint)
+                                .child("Carpeta vacía"),
+                        )
+                    })
+                    .child(self.tree(children, cx));
                 group = group.child(
                     div()
-                        .ml(px(15.))
-                        .border_l_1()
-                        .border_color(rgb(0x49484e))
-                        .pl(px(5.))
-                        .when(children.is_empty(), |d| {
-                            d.child(
-                                div()
-                                    .pl_3()
-                                    .py_1()
-                                    .text_xs()
-                                    .text_color(rgb(0xaaaaaf))
-                                    .child("Carpeta vacía"),
-                            )
+                        .when(moving, |d| {
+                            d.max_h(px(self.span(children) * unfolded))
+                                .overflow_hidden()
+                                .opacity(unfolded)
                         })
-                        .child(self.tree(children, cx)),
+                        .child(children_view),
                 );
+            }
+            let arrival = if root { self.motion.arrival(i) } else { 1. };
+            if arrival < 1. {
+                group = group
+                    .relative()
+                    .left(px(-10. * (1. - arrival)))
+                    .opacity(arrival);
             }
             tree = tree.child(group);
         }
