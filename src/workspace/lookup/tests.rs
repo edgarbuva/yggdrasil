@@ -201,3 +201,45 @@ fn selection_tracks_references_across_searches() -> memory::Result<()> {
     assert_eq!(chosen.preview.unwrap()[0].reference.vault, vaults[1].id);
     Ok(())
 }
+
+#[test]
+fn clipboard_is_untouched_on_omissions_and_failure_can_retry() -> memory::Result<()> {
+    let (_dir, engine, vaults) = fixture()?;
+    let session = engine.activate(vaults[0].id);
+    let access = session.access()?;
+    let mut s = super::Selection::default();
+    for hit in session.search("PostgreSQL".into(), 10).wait()?.hits {
+        s.add(hit.reference);
+    }
+    let mut clipboard = "previo".to_string();
+    fs::remove_file(vaults[0].path.join("Plan.md"))?;
+    let partial = session.context(s.refs.clone()).wait()?;
+    assert_eq!(partial.omitted, 1);
+    s.finish(partial, None, |_| panic!("partial write"));
+    assert!(s.message.as_ref().unwrap().contains('1'));
+    assert_eq!(s.refs.len(), 1);
+    for success in [false, true] {
+        let valid = session.context(s.refs.clone()).wait()?;
+        let text = super::selection::citations(&access, &valid.fragments)?;
+        s.finish(valid, Some(text), |text| {
+            if success {
+                clipboard = text.to_owned();
+            }
+            success
+        });
+        if !success {
+            assert_eq!(clipboard, "previo");
+            assert!(s.message.as_ref().unwrap().contains("Vuelve"));
+        }
+    }
+    assert!(clipboard.contains("Estudios · Plan.md"));
+    assert!(clipboard.contains("PostgreSQL descartado"));
+    let before = clipboard.clone();
+    fs::remove_file(vaults[1].path.join("Plan.md"))?;
+    s.finish(session.context(s.refs.clone()).wait()?, None, |_| {
+        panic!("empty write")
+    });
+    assert_eq!(clipboard, before);
+    assert!(s.refs.is_empty());
+    Ok(())
+}

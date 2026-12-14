@@ -35,6 +35,30 @@ impl Selection {
         }
     }
 
+    pub(super) fn finish(
+        &mut self,
+        context: memory::Context,
+        markdown: Option<String>,
+        write: impl FnOnce(&str) -> bool,
+    ) {
+        self.message = None;
+        self.retain(|r| context.fragments.iter().any(|e| &e.reference == r));
+        self.preview = Some(context.fragments);
+        if context.omitted == 0
+            && !self.refs.is_empty()
+            && let Some(text) = markdown
+        {
+            self.message = Some(
+                if write(&text) {
+                    "Citas copiadas."
+                } else {
+                    "No se pudo confirmar la copia. Vuelve a intentarlo."
+                }
+                .into(),
+            );
+        }
+    }
+
     fn remove(&mut self, r: &Reference) {
         self.retain(|item| item != r);
         self.message = None;
@@ -55,7 +79,7 @@ fn same_context(previous: &Option<memory::Result<Access>>, current: &Access) -> 
 }
 
 impl Workspace {
-    pub(super) fn review_selection(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn review_selection(&mut self, copy: bool, cx: &mut Context<Self>) {
         let Some(l) = &mut self.lookup else { return };
         let Some(session) = l.session.clone() else {
             return;
@@ -70,8 +94,17 @@ impl Workspace {
         l.selection.message = Some("Verificando citas…".into());
         cx.notify();
         let job = cx.background_executor().spawn(async move {
-            let context = session.context(refs).wait()?;
-            Ok::<_, memory::Error>((session.access()?, context))
+            let context = match session.context(refs.clone()).wait() {
+                Err(memory::Error::Stale) => session.context(refs).wait()?,
+                result => result?,
+            };
+            let access = session.access()?;
+            let markdown = if copy && context.omitted == 0 && !context.fragments.is_empty() {
+                Some(citations(&access, &context.fragments)?)
+            } else {
+                None
+            };
+            Ok::<_, memory::Error>((access, context, markdown))
         });
         cx.spawn(async move |this, cx| {
             let result = job.await;
@@ -85,10 +118,18 @@ impl Workspace {
                 };
                 let s = &mut l.selection;
                 match result {
-                    Ok((access, context)) if same_context(&l.access, &access) => {
-                        s.message = None;
-                        s.retain(|r| context.fragments.iter().any(|e| &e.reference == r));
-                        s.preview = Some(context.fragments);
+                    Ok((access, context, markdown)) if same_context(&l.access, &access) => {
+                        l.search.retain(|r| {
+                            !s.refs.contains(r)
+                                || context.fragments.iter().any(|e| &e.reference == r)
+                        });
+                        s.finish(context, markdown, |text| {
+                            cx.write_to_clipboard(ClipboardItem::new_string(text.to_owned()));
+                            cx.read_from_clipboard()
+                                .and_then(|item| item.text())
+                                .as_deref()
+                                == Some(text)
+                        });
                         l.access = Some(Ok(access));
                     }
                     _ => {
@@ -185,11 +226,23 @@ impl Workspace {
                                             cx.notify();
                                         }
                                     } else {
-                                        v.review_selection(cx)
+                                        v.review_selection(false, cx)
                                     }
                                 },
                             )),
                         )
+                        .when(preview && !s.refs.is_empty(), |row| {
+                            row.child(
+                                ui::button(
+                                    "copy-citations",
+                                    "Copiar citas",
+                                    ui::Kind::Primary,
+                                    true,
+                                    t,
+                                )
+                                .on_click(cx.listener(|v, _, _, cx| v.review_selection(true, cx))),
+                            )
+                        })
                         .when(!s.refs.is_empty(), |row| {
                             row.child(
                                 ui::button("clear-selection", "Vaciar", ui::Kind::Plain, true, t)
@@ -258,6 +311,59 @@ impl Workspace {
                     .child(div().mt_2().child(e.text.clone())),
             );
         }
-        list
+        div().flex().flex_col().min_h_0().child(list)
     }
+}
+
+/// A fence longer than every run in the source keeps Markdown and CRLF literal.
+pub(super) fn citations(access: &Access, items: &[memory::Evidence]) -> memory::Result<String> {
+    let mut output = String::new();
+    for e in items {
+        let r = &e.reference;
+        let name = access.name(r.vault).ok_or(memory::Error::Denied)?;
+        if !r.path.is_relative() {
+            return Err(memory::Error::Stale);
+        }
+        if !output.is_empty() {
+            output.push_str("\n\n");
+        }
+        let path = metadata(&r.path.to_string_lossy());
+        output.push_str(&format!(
+            "### {}\n\n{} · {path}",
+            metadata(&e.title),
+            metadata(name)
+        ));
+        if !e.section.is_empty() {
+            output.push_str(" · ");
+            output.push_str(&metadata(&e.section));
+        }
+        let longest = e.text.split(|c| c != '`').map(str::len).max().unwrap_or(0);
+        let fence = "`".repeat(3.max(longest + 1));
+        output.push_str("\n\n");
+        output.push_str(&fence);
+        output.push('\n');
+        output.push_str(&e.text);
+        if !e.text.ends_with('\n') {
+            output.push('\n')
+        }
+        output.push_str(&fence);
+    }
+    if output.contains('\0') {
+        return Err(memory::Error::Stale);
+    }
+    Ok(output)
+}
+
+fn metadata(value: &str) -> String {
+    let mut escaped = String::new();
+    for c in value.chars() {
+        if matches!(
+            c,
+            '\\' | '[' | ']' | '<' | '>' | '`' | '*' | '_' | '|' | '#'
+        ) {
+            escaped.push('\\');
+        }
+        escaped.push(if matches!(c, '\r' | '\n') { ' ' } else { c });
+    }
+    escaped
 }
