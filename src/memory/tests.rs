@@ -971,3 +971,46 @@ fn refresh_reconciles_external_edits_offline_sources_and_concurrent_save() -> Re
     assert!(hits(&s, "changed").is_empty());
     Ok(())
 }
+
+#[test]
+fn replacement_rejects_reused_rows_and_preserves_failed_target() -> Result<()> {
+    let (dir, a, engine, _) = setup();
+    let file = dir.path().join("vaults.json");
+    let b = vault(&file, dir.path().join("B"), Scope::Isolated);
+    fs::write(b.path.join("Plan.md"), "aislado")?;
+    fs::write(b.path.join("Privado.md"), "secreto")?;
+    engine.exclude(b.id, "Privado.md".into(), true).wait()?;
+    engine.rebuild(b.id).wait()?;
+    let s = engine.activate(b.id);
+    let old = hits(&s, "aislado").remove(0).reference;
+    let pending = s.search("aislado".into(), 1);
+    let delivery = s.delivery();
+    engine.rebuild(a.id).wait()?;
+    assert!(delivery());
+    let global = dir.path().join("memory/global.db");
+    let data = fs::read(&global)?;
+    let db = dir.path().join(format!("memory/isolated/{}.db", b.id));
+    fs::write(&db, b"corrupto")?;
+    let bad = b.path.join("mal.md");
+    fs::write(&bad, [255])?;
+    let registry = fs::read(&file)?;
+    assert!(engine.rebuild(b.id).wait().is_err());
+    assert_eq!(fs::read(&db)?, b"corrupto");
+    assert_eq!(fs::read(&file)?, registry);
+    fs::remove_file(bad)?;
+    let journal = db.with_extension("db-journal");
+    fs::write(&journal, b"pendiente")?;
+    assert!(engine.rebuild(b.id).wait().is_err());
+    assert_eq!(fs::read(&db)?, b"corrupto");
+    fs::remove_file(journal)?;
+    engine.rebuild(b.id).wait()?;
+    assert!(!delivery());
+    assert!(matches!(pending.wait(), Err(Error::Stale)));
+    assert_eq!(s.review(std::slice::from_ref(&old))?.1, [false]);
+    let new = hits(&s, "aislado").remove(0).reference;
+    assert_eq!((old.note, old.fragment), (new.note, new.fragment));
+    assert!(s.resolve(old).wait()?.is_none());
+    assert!(hits(&s, "secreto").is_empty());
+    assert_eq!(fs::read(global)?, data);
+    Ok(())
+}

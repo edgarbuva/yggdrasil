@@ -38,10 +38,16 @@ impl Session {
     pub fn review(&self, refs: &[Reference]) -> Result<(Access, Vec<bool>)> {
         let all = storage::load(&self.engine.file)?;
         let access = self.registered_access(&all)?;
+        let identity = if refs.is_empty() {
+            None
+        } else {
+            Some(self.engine.identity(target(&all, self.vault)?)?)
+        };
         let mut revisions = HashMap::new();
         let mut valid = Vec::with_capacity(refs.len());
         for r in refs {
-            let ok = r.engine == self.engine.id
+            let ok = Some(r.identity) == identity
+                && r.engine == self.engine.id
                 && r.session == (self.generation, self.vault)
                 && r.owner_version == access.version
                 && access.name(r.vault).is_some()

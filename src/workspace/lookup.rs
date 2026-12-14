@@ -277,6 +277,35 @@ impl Workspace {
         .detach();
     }
 
+    pub(super) fn replaced_index(&mut self, target: memory::Target, cx: &mut Context<Self>) {
+        use yggdrasil::storage::Scope;
+        let Some(l) = &mut self.lookup else { return };
+        if let Some(Ok(access)) = &l.access
+            && target
+                == match access.scope {
+                    Scope::Global => memory::Target::Global,
+                    Scope::Isolated => memory::Target::Isolated(access.owner),
+                }
+        {
+            let Some(engine) = &self.engine else { return };
+            let stale = |r: &Reference| engine.superseded(target, r);
+            let outdated = l
+                .search
+                .results()
+                .is_some_and(|r| r.hits.iter().any(|h| stale(&h.reference)));
+            if !outdated && !l.selection.refs.iter().any(stale) {
+                return;
+            }
+            if outdated {
+                l.search.clear();
+            }
+            l.selection.retain(|r| !stale(r));
+            l.selection.back();
+            l.selection.message = Some("Índice reconstruido. Repite la consulta.".into());
+            cx.notify();
+        }
+    }
+
     pub(crate) fn invalidate_lookup(&mut self, id: uuid::Uuid, cx: &mut Context<Self>) {
         self.pause_maintenance(id, cx);
         let Some(l) = &mut self.lookup else { return };

@@ -26,6 +26,63 @@ pub(super) fn source(all: &[Vault], v: &Vault, rel: &Path) -> Option<String> {
     fs::read_to_string(path).ok()
 }
 
+// Version-one databases created before maintenance have no token.
+pub(super) fn identity(db: &Connection) -> Result<[u8; 16]> {
+    if !db.table_exists(None, "index_identity")? {
+        return Ok([0; 16]);
+    }
+    Ok(db.query_row("SELECT token FROM index_identity", [], |row| row.get(0))?)
+}
+
+impl Engine {
+    pub(super) fn identity(&self, t: Target) -> Result<[u8; 16]> {
+        let path = database_path(&self.file.parent().unwrap().join("memory"), t);
+        scoped(
+            t,
+            (|| {
+                identity(&Connection::open_with_flags(
+                    path,
+                    rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+                )?)
+            })(),
+        )
+    }
+}
+
+fn verify(db: &Connection, t: Target, all: &[Vault]) -> Result<()> {
+    if db.query_row("PRAGMA quick_check", [], |r| r.get::<_, String>(0))? != "ok"
+        || db.prepare("PRAGMA foreign_key_check")?.exists([])?
+    {
+        return Err(io::Error::other("Índice inconsistente").into());
+    }
+    db.execute_batch(
+        "INSERT INTO fragmentos_fts(fragmentos_fts,rank) VALUES('integrity-check',1)",
+    )?;
+    let mut indexed = db
+        .prepare("SELECT vault,path,revision FROM notas")?
+        .query_map([], |r| {
+            Ok((
+                (
+                    r.get::<_, String>(0)?,
+                    PathBuf::from(r.get::<_, String>(1)?),
+                ),
+                r.get::<_, [u8; 32]>(2)?,
+            ))
+        })?
+        .collect::<rusqlite::Result<std::collections::HashMap<_, _>>>()?;
+    for v in all.iter().filter(|v| target(all, v.id).ok() == Some(t)) {
+        for (path, text) in transition::sources(v, all)? {
+            if indexed.remove(&(v.id.to_string(), path)) != Some(digest(&text)) {
+                return Err(Error::Stale);
+            }
+        }
+    }
+    if !indexed.is_empty() {
+        return Err(Error::Stale);
+    }
+    Ok(())
+}
+
 pub(super) fn database_path(dir: &Path, t: Target) -> PathBuf {
     match t {
         Target::Global => dir.join("global.db"),
@@ -315,12 +372,28 @@ impl Store {
             let tmp = tempfile::NamedTempFile::new_in(path.parent().unwrap())?;
             let mut db = Self::init(tmp.path())?;
             self.scan(&mut db, t, all)?;
+            let token = identity(&db)?;
+            let _guard = loop {
+                let version = *transition::changes();
+                verify(&db, t, all)?;
+                let guard = transition::changes();
+                if *guard == version {
+                    break guard;
+                }
+            };
             drop(db);
             let (_lock, current) = storage::locked_vaults(&self.file)?;
             if all != current {
                 return Err(Error::Stale);
             }
+            // A hot journal from a crashed writer belongs to the old database.
+            for suffix in ["db-journal", "db-wal", "db-shm"] {
+                if path.with_extension(suffix).try_exists()? {
+                    return Err(io::Error::other("Recuperación SQLite pendiente").into());
+                }
+            }
             tmp.persist(path).map_err(|e| e.error)?;
+            self.events.replaced(t, all, token);
             Ok(())
         });
         self.events

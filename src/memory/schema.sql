@@ -1,4 +1,6 @@
 BEGIN IMMEDIATE;
+CREATE TABLE index_identity (token BLOB NOT NULL);
+INSERT INTO index_identity VALUES (randomblob(16));
 CREATE TABLE notas (
  id INTEGER PRIMARY KEY AUTOINCREMENT,
  vault TEXT NOT NULL,

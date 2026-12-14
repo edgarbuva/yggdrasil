@@ -4,7 +4,12 @@ use std::collections::HashMap;
 
 const FIELDS: &str = "SELECT n.vault,n.id,f.id,n.revision,n.path,f.title,f.section,f.start,f.body FROM fragmentos f JOIN notas n ON n.id=f.note";
 
-fn evidence(row: &Row<'_>, s: &Session, all: &[Vault]) -> rusqlite::Result<Evidence> {
+fn evidence(
+    row: &Row<'_>,
+    s: &Session,
+    all: &[Vault],
+    identity: [u8; 16],
+) -> rusqlite::Result<Evidence> {
     let start: usize = row.get(7)?;
     let text: String = row.get(8)?;
     let vault =
@@ -16,6 +21,7 @@ fn evidence(row: &Row<'_>, s: &Session, all: &[Vault]) -> rusqlite::Result<Evide
             .ok_or(rusqlite::Error::InvalidQuery)
     };
     let reference = Reference {
+        identity,
         vault,
         scope_version: version(vault)?,
         owner_version: version(s.vault)?,
@@ -36,6 +42,7 @@ fn evidence(row: &Row<'_>, s: &Session, all: &[Vault]) -> rusqlite::Result<Evide
 }
 
 struct Validation<'a> {
+    identity: [u8; 16],
     all: &'a [Vault],
     t: Target,
     session: &'a Session,
@@ -76,13 +83,15 @@ impl Store {
         let all = storage::load(&self.file)?;
         let t = target(&all, s.vault)?;
         let db = self.read_db(t)?;
+        let snapshot = scoped(t, db.unchecked_transaction().map_err(Error::from))?;
         let mut check = Validation {
+            identity: scoped(t, index::identity(&snapshot))?,
             all: &all,
             t,
             session: s,
             revisions: HashMap::new(),
         };
-        let snapshot = scoped(t, db.unchecked_transaction().map_err(Error::from))?;
+
         let out = scoped(t, action(&snapshot, &mut check))?;
         drop(snapshot);
         let (_lock, current) = storage::locked_vaults(&self.file)?;
@@ -174,7 +183,7 @@ impl Store {
                  ORDER BY bm25(fragmentos_fts,8,4,1), n.id,f.position"
             );
             let mut stmt = db.prepare(&sql)?;
-            for row in stmt.query_map([terms], |r| evidence(r, s, check.all))? {
+            for row in stmt.query_map([terms], |r| evidence(r, s, check.all, check.identity))? {
                 s.check()?;
                 let e = row?;
                 out.hits.push(Hit {
@@ -205,7 +214,7 @@ impl Store {
                 }
                 if let Some(e) = stmt
                     .query_row(params![r.fragment, r.note, r.vault.to_string()], |row| {
-                        evidence(row, s, check.all)
+                        evidence(row, s, check.all, check.identity)
                     })
                     .optional()?
                     && e.reference == r

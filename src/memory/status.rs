@@ -48,6 +48,8 @@ pub struct Status {
 
 #[derive(Default)]
 struct History {
+    identities: HashMap<Target, [u8; 16]>,
+    replacements: HashMap<Uuid, u64>,
     targets: HashMap<Target, Status>,
     rejected: HashMap<Option<Uuid>, (Operation, String)>,
 }
@@ -60,6 +62,21 @@ pub(super) struct Events {
 }
 
 impl Events {
+    pub(super) fn replaced(&self, t: Target, all: &[Vault], identity: [u8; 16]) {
+        self.lock().identities.insert(t, identity);
+        let mut h = self.lock();
+        for v in all.iter().filter(|v| target(all, v.id).ok() == Some(t)) {
+            *h.replacements.entry(v.id).or_default() += 1;
+        }
+    }
+    pub(super) fn generation(&self, id: Uuid) -> u64 {
+        self.lock()
+            .replacements
+            .get(&id)
+            .copied()
+            .unwrap_or_default()
+    }
+
     pub(super) fn observed(tx: mpsc::Sender<Progress>) -> Self {
         Self {
             observer: Some(tx),
@@ -139,6 +156,13 @@ impl History {
 }
 
 impl Engine {
+    pub fn superseded(&self, t: Target, r: &Reference) -> bool {
+        self.events
+            .lock()
+            .identities
+            .get(&t)
+            .is_some_and(|token| *token != r.identity)
+    }
     pub fn status(&self, target: Target) -> Status {
         self.events
             .lock()

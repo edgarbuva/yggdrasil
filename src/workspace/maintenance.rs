@@ -3,6 +3,7 @@ use yggdrasil::memory::{self, Health, IndexScope, Operation, Phase, Target};
 
 pub(super) struct Panel {
     id: uuid::Uuid,
+    confirm: Option<IndexScope>,
     pending: bool,
     inspection: Option<memory::Result<(IndexScope, Health)>>,
 }
@@ -63,6 +64,7 @@ impl Workspace {
         let id = uuid::Uuid::new_v4();
         self.explorer.maintenance = Some(Panel {
             id,
+            confirm: None,
             pending: false,
             inspection: None,
         });
@@ -88,6 +90,7 @@ impl Workspace {
                             return false;
                         };
                         v.engine = engine.clone();
+                        if !matches!(&result,Ok((current,_)) if panel.confirm.as_ref()==Some(current)){panel.confirm=None;}
                         panel.inspection = Some(result);
                         cx.notify();
                         engine.is_some()
@@ -116,6 +119,13 @@ impl Workspace {
         cx.notify();
     }
 
+    fn confirm_rebuild(&mut self, scope: Option<IndexScope>, cx: &mut Context<Self>) {
+        if let Some(panel) = &mut self.explorer.maintenance {
+            panel.confirm = scope;
+            cx.notify();
+        }
+    }
+
     fn run_maintenance(&mut self, scope: IndexScope, op: Operation, cx: &mut Context<Self>) {
         let (Some(engine), Some(panel)) = (&self.engine, &mut self.explorer.maintenance) else {
             return;
@@ -123,12 +133,25 @@ impl Workspace {
         if panel.pending || !matches!(&panel.inspection,Some(Ok((current,_))) if current==&scope) {
             return;
         }
+        if op == Operation::Rebuild && panel.confirm.take().as_ref() != Some(&scope) {
+            return;
+        }
         panel.pending = true;
+        let target = scope.target;
         let id = panel.id;
         let job = engine.maintain(scope, op);
         let wait = cx.background_executor().spawn(async move { job.wait() });
         cx.spawn(async move |this, cx| {
-            let _ = wait.await;
+            if wait.await.is_ok() && op == Operation::Rebuild {
+                cx.update(|cx| {
+                    for window in cx.windows() {
+                        if let Some(work) = window.downcast::<Workspace>() {
+                            work.update(cx, |v, _, cx| v.replaced_index(target, cx))
+                                .ok();
+                        }
+                    }
+                });
+            }
             let _ = this.update(cx, |v, cx| {
                 if v.explorer.maintenance.as_ref().is_some_and(|p| p.id == id) {
                     v.inspect_memory(false, cx);
@@ -277,7 +300,51 @@ impl Workspace {
                     .and_then(|e| e.status(scope.target).scan);
                 if p.pending || scan.as_ref().is_some_and(|r| r.phase == Phase::Running) {
                     actions = actions.child("Mantenimiento en curso…");
+                } else if p.confirm.as_ref() == Some(scope) {
+                    let impact = match scope.target {
+                        Target::Global => {
+                            format!("todas las bóvedas globales ({})", scope.sources.len())
+                        }
+                        Target::Isolated(id) => format!("solo la bóveda aislada {id}"),
+                    };
+                    content=div().id("confirm-body").max_h(px(178.)).overflow_y_scroll()
+                        .child(format!("Se sustituirá el índice de {impact} desde Markdown guardado. Se respetarán las exclusiones y se descartarán las referencias anteriores. Las notas se conservarán."));
+                    let selected = scope.clone();
+                    actions = actions
+                        .child(
+                            ui::button("cancel-rebuild", "Cancelar", ui::Kind::Plain, true, t)
+                                .on_click(cx.listener(|v, _, _, cx| v.confirm_rebuild(None, cx))),
+                        )
+                        .child(
+                            ui::button(
+                                "accept-rebuild",
+                                "Confirmar reconstrucción",
+                                ui::Kind::Primary,
+                                true,
+                                t,
+                            )
+                            .on_click(cx.listener(
+                                move |v, _, _, cx| {
+                                    v.run_maintenance(selected.clone(), Operation::Rebuild, cx)
+                                },
+                            )),
+                        );
                 } else {
+                    let selected = scope.clone();
+                    let label = if scan.as_ref().is_some_and(|r| {
+                        r.operation == Operation::Rebuild && r.phase == Phase::Failed
+                    }) {
+                        "Reintentar reconstrucción"
+                    } else {
+                        "Reconstruir"
+                    };
+                    actions = actions.child(
+                        ui::button("rebuild-index", label, ui::Kind::Plain, true, t).on_click(
+                            cx.listener(move |v, _, _, cx| {
+                                v.confirm_rebuild(Some(selected.clone()), cx)
+                            }),
+                        ),
+                    );
                     let selected = scope.clone();
                     let label = if scan.as_ref().is_some_and(|r| {
                         r.operation == Operation::Refresh && r.phase == Phase::Failed

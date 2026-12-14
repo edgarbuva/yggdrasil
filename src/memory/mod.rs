@@ -52,6 +52,7 @@ pub enum Error {
 pub type Result<T> = std::result::Result<T, Error>;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Reference {
+    identity: [u8; 16],
     pub vault: Uuid,
     pub note: i64,
     pub fragment: i64,
@@ -142,7 +143,14 @@ impl<T> Job<T> {
                 let scope = target(&all, s.vault)?;
                 let current =
                     |id, version| all.iter().any(|v| v.id == id && v.scope_version == version);
-                for r in references(value) {
+                let refs = references(value);
+                let identity = (!refs.is_empty())
+                    .then(|| s.engine.identity(scope))
+                    .transpose()?;
+                for r in refs {
+                    if Some(r.identity) != identity {
+                        return Err(Error::Stale);
+                    }
                     if !current(s.vault, r.owner_version)
                         || !current(r.vault, r.scope_version)
                         || target(&all, r.vault).ok() != Some(scope)
@@ -266,7 +274,12 @@ impl Session {
     pub fn delivery(&self) -> impl Fn() -> bool + use<> {
         let session = self.clone();
         let rules = self.engine.rules.load(Ordering::SeqCst);
-        move || session.check().is_ok() && session.engine.rules.load(Ordering::SeqCst) == rules
+        let generation = self.engine.events.generation(self.vault);
+        move || {
+            session.check().is_ok()
+                && session.engine.events.generation(session.vault) == generation
+                && session.engine.rules.load(Ordering::SeqCst) == rules
+        }
     }
 
     fn check(&self) -> Result<()> {

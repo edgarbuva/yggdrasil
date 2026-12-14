@@ -17,7 +17,7 @@ pub fn note_mutation() -> impl Drop {
 }
 
 type Sources = BTreeMap<PathBuf, String>;
-fn sources(v: &Vault, all: &[Vault]) -> Result<Sources> {
+pub(super) fn sources(v: &Vault, all: &[Vault]) -> Result<Sources> {
     let mut files = Sources::new();
     let mut dirs = vec![v.path.clone()];
     while let Some(dir) = dirs.pop() {
