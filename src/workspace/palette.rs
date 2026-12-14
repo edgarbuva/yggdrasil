@@ -272,7 +272,7 @@ impl Workspace {
             _edits: edits,
         });
         cx.notify();
-        let root = self.root.clone();
+        let root = self.vault.path.clone();
         let job = cx.background_executor().spawn(async move { scan(&root) });
         cx.spawn(async move |this, cx| {
             let docs = job.await;
@@ -366,7 +366,7 @@ impl Workspace {
 
     pub(super) fn run(&mut self, command: Command, window: &mut Window, cx: &mut Context<Self>) {
         let pane = self.panes.active;
-        let root = self.root.clone();
+        let root = self.vault.path.clone();
         match command {
             Command::NewNote => self.start_create(pane, root, false, window, cx),
             Command::NewFolder => self.start_create(pane, root, true, window, cx),

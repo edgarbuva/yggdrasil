@@ -55,7 +55,13 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.start_create(self.panes.active, self.root.clone(), false, window, cx);
+        self.start_create(
+            self.panes.active,
+            self.vault.path.clone(),
+            false,
+            window,
+            cx,
+        );
         if let Some(draft) = &self.draft {
             draft
                 .name
@@ -123,7 +129,7 @@ impl Workspace {
         let pane = draft.pane;
         let folder = draft.folder;
         let name = draft.name.read(cx).content.clone();
-        let root = self.root.clone();
+        let root = self.vault.path.clone();
         let dir = draft.dir.clone();
         let target = dir.clone();
         let focus = self.focus.clone();
@@ -187,7 +193,8 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let key = &event.keystroke;
-        if self.palette_key(key, window, cx)
+        if self.scope_key(key, window, cx)
+            || self.palette_key(key, window, cx)
             || self.explorer_key(key, window, cx)
             || self.edit_key(key, window, cx)
         {
@@ -282,8 +289,8 @@ impl Workspace {
         } else {
             "Nueva nota"
         };
-        let mut place = vec![label(&self.root)];
-        place.extend(crumbs(&self.root, &draft.dir.join("_")));
+        let mut place = vec![label(&self.vault.path)];
+        place.extend(crumbs(&self.vault.path, &draft.dir.join("_")));
         let card = div()
             .child(ui::heading(title))
             .child(draft.name.clone())

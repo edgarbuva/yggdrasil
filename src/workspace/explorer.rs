@@ -5,7 +5,7 @@ pub(super) struct Explorer {
     /// Confirmación breve que se retira sola.
     notice: Option<(u64, &'static str)>,
     pub context: Option<NoteMenu>,
-    vaults: Option<Vec<PathBuf>>,
+    vaults: Option<Vec<Vault>>,
     manager: Option<WindowHandle<Home>>,
     pub form: Option<Form>,
     pub busy: bool,
@@ -236,7 +236,7 @@ impl Workspace {
             });
             return;
         }
-        let root = self.root.clone();
+        let root = self.vault.path.clone();
         let epoch = self.explorer.epoch;
         let job = cx.background_executor().spawn(async move {
             let result = match action {
@@ -360,7 +360,7 @@ impl Workspace {
             .find(|t| t.path() == Some(&path))
             .and_then(|t| t.note.as_ref().map(|n| n.1.clone()));
         self.explorer.busy = true;
-        let root = self.root.clone();
+        let root = self.vault.path.clone();
         let moving = new.as_ref().is_some_and(|n| n.parent() != path.parent());
         let focus = if moving {
             let previous = w.focused(cx);
@@ -393,7 +393,7 @@ impl Workspace {
                         if let Some(entries) = listing
                             && let Some(dir) = new.as_deref().and_then(Path::parent)
                         {
-                            if dir == v.root {
+                            if dir == v.vault.path {
                                 v.entries = entries;
                             } else {
                                 v.branches.insert(dir.to_owned(), Branch::Open(entries));
@@ -447,7 +447,7 @@ impl Workspace {
 
     pub(super) fn visible_entries(&mut self, dir: Option<&Path>) -> Option<&mut Vec<Entry>> {
         let dir = dir?;
-        if dir == self.root {
+        if dir == self.vault.path {
             return Some(&mut self.entries);
         }
         match self.branches.get_mut(dir)? {
@@ -485,10 +485,12 @@ impl Workspace {
     pub(super) fn switch(&mut self, path: PathBuf, w: &mut Window, cx: &mut Context<Self>) {
         self.explorer.vaults = None;
         cx.notify();
-        if self.root == path {
+        if self.vault.path == path {
+            self.prompt = memory_scope::Prompt::for_vault(&self.vault);
             return;
         }
         if self.explorer.busy
+            || self.prompt.is_some()
             || self.draft.is_some()
             || self.editing.pending.is_some()
             || self.editing.leaving.is_some()
@@ -502,7 +504,7 @@ impl Workspace {
         self.explorer.busy = true;
         w.focus(&self.focus, cx);
         let job = cx.background_executor().spawn(async move {
-            let entries = list(&path);
+            let entries = open_registered(&path);
             (path, entries)
         });
         cx.spawn_in(w, async move |this, cx| {
@@ -510,7 +512,7 @@ impl Workspace {
             this.update_in(cx, |v, w, cx| {
                 v.explorer.busy = false;
                 match result {
-                    Ok(entries) => v.navigate(Navigation::Switch(root, entries), w, cx),
+                    Ok((vault, entries)) => v.navigate(Navigation::Switch(vault, entries), w, cx),
                     Err(e) => {
                         v.explorer.error = Some(format!("No se pudo abrir {}. {e}", root.display()))
                     }
@@ -524,21 +526,22 @@ impl Workspace {
 
     pub(super) fn replace_session(
         &mut self,
-        root: PathBuf,
+        vault: Vault,
         entries: Vec<Entry>,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        w.set_window_title(&format!("{} · Yggdrasil", label(&root)));
+        w.set_window_title(&format!("{} · Yggdrasil", label(&vault.path)));
         self.explorer = Explorer {
             epoch: self.explorer.epoch + 1,
             branch_id: self.explorer.branch_id + 1,
             manager: self.explorer.manager,
             ..Default::default()
         };
-        prefetch(root.clone());
+        prefetch(vault.path.clone());
         self.motion = Motion::new(self.collapsed);
-        self.root = root;
+        self.prompt = memory_scope::Prompt::for_vault(&vault);
+        self.vault = vault;
         self.entries = entries;
         self.panes = Default::default();
         self.branches.clear();
@@ -620,8 +623,9 @@ impl Workspace {
                             .truncate()
                             .text_size(px(14.))
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child(label(&self.root)),
+                            .child(label(&self.vault.path)),
                     )
+                    .child(scope::badge(&self.vault, t))
                     .child(ui::icon("chevrons", 15., t.muted))
                     .on_click(cx.listener(|v, _, w, cx| {
                         if v.explorer.vaults.is_none() {
@@ -778,14 +782,15 @@ impl Workspace {
         )
     }
 
-    fn picker(&self, paths: &[PathBuf], cx: &Context<Self>) -> Div {
+    fn picker(&self, paths: &[Vault], cx: &Context<Self>) -> Div {
         let t = theme::of(cx);
         let mut list = div().id("registered").max_h(px(320.)).overflow_y_scroll();
-        for (i, path) in paths.iter().enumerate() {
+        for (i, vault) in paths.iter().enumerate() {
+            let path = &vault.path;
             let target = path.clone();
             let duplicate = paths
                 .iter()
-                .any(|p| p != path && p.file_name() == path.file_name());
+                .any(|p| p.path != *path && p.path.file_name() == path.file_name());
             let name = if duplicate {
                 ui::short_path(path)
             } else {
@@ -793,7 +798,8 @@ impl Workspace {
             };
             list = list.child(
                 ui::menu_item(("vault", i), "vault", name, t)
-                    .when(path == &self.root, |d| {
+                    .child(scope::badge(vault, t))
+                    .when(path == &self.vault.path, |d| {
                         d.child(ui::icon("check", 15., t.accent_text))
                     })
                     .on_click(cx.listener(move |v, _, w, cx| v.switch(target.clone(), w, cx))),

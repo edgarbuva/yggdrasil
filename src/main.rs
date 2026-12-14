@@ -4,9 +4,11 @@ mod assets;
 mod input;
 mod motion;
 mod picker;
+mod scope;
 mod storage;
 mod theme;
 mod ui;
+use storage::{Scope, Vault};
 mod vault_menu;
 mod workspace;
 
@@ -16,7 +18,8 @@ use std::path::PathBuf;
 #[derive(Default)]
 struct Home {
     owner: Option<WindowHandle<workspace::Workspace>>,
-    paths: Vec<PathBuf>,
+    vaults: Vec<Vault>,
+    scope: Scope,
     menu: Option<vault_menu::Menu>,
     rename: Option<vault_menu::Rename>,
     retry_open: Option<PathBuf>,
@@ -24,7 +27,7 @@ struct Home {
     load_error: Option<String>,
     name: Option<Entity<input::TextInput>>,
     parent: Option<PathBuf>,
-    created: Option<PathBuf>,
+    created: Option<Vault>,
     error: Option<String>,
     busy: bool,
 }
@@ -42,7 +45,7 @@ impl Home {
             this.update(cx, |home, cx| {
                 home.busy = false;
                 match result {
-                    Ok(paths) => home.paths = paths,
+                    Ok(paths) => home.vaults = paths,
                     Err(e) => home.load_error = Some(format!("No se pudo cargar el listado. {e}")),
                 }
                 cx.notify();
@@ -55,14 +58,15 @@ impl Home {
     fn start_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let input = cx.new(input::new);
         window.focus(&input.read(cx).focus_handle(cx), cx);
+        self.scope = Scope::Global;
         self.name = Some(input);
         self.menu = None;
         self.error = None;
         // Propone un sitio razonable: junto a la última bóveda o en Documentos.
         self.parent = self
-            .paths
+            .vaults
             .last()
-            .and_then(|path| path.parent().map(PathBuf::from))
+            .and_then(|v| v.path.parent().map(PathBuf::from))
             .filter(|path| path.is_dir())
             .or_else(dirs::document_dir)
             .or_else(dirs::home_dir);
@@ -80,7 +84,10 @@ impl Home {
                     .background_executor()
                     .spawn(async move {
                         let path = path.canonicalize()?;
-                        let paths = storage::register(&storage::registry()?, &path)?;
+                        let paths = storage::register(
+                            &storage::registry()?,
+                            &Vault::pending_at(path.clone()),
+                        )?;
                         Ok::<_, std::io::Error>(Some((path, paths)))
                     })
                     .await
@@ -92,7 +99,7 @@ impl Home {
                 home.busy = false;
                 match result {
                     Ok(Some((path, paths))) => {
-                        home.paths = paths;
+                        home.vaults = paths;
                         home.open_vault(path, initial, cx);
                     }
                     Ok(None) => {}
@@ -177,31 +184,32 @@ impl Home {
         self.error = None;
         cx.notify();
         let created = self.created.clone();
+        let scope = self.scope;
         let task = cx.background_executor().spawn(async move {
-            let path = match created {
-                Some(path) => path,
-                None => storage::create(&parent, &name)?,
+            let vault = match created {
+                Some(vault) => vault,
+                None => Vault::new(storage::create(&parent, &name)?, scope),
             };
-            let result = storage::registry().and_then(|file| storage::register(&file, &path));
-            Ok::<_, std::io::Error>((path, result))
+            let result = storage::registry().and_then(|file| storage::register(&file, &vault));
+            Ok::<_, std::io::Error>((vault, result))
         });
         cx.spawn(async move |this, cx| {
             let result = task.await;
             this.update(cx, |home, cx| {
                 home.busy = false;
                 match result {
-                    Ok((path, Ok(paths))) => {
-                        home.paths = paths;
+                    Ok((vault, Ok(paths))) => {
+                        home.vaults = paths;
                         home.load_error = None;
                         home.close_form();
-                        home.open_vault(path, initial, cx);
+                        home.open_vault(vault.path, initial, cx);
                     }
-                    Ok((path, Err(e))) => {
+                    Ok((vault, Err(e))) => {
                         home.error = Some(format!(
                             "Se creó {}, pero falló el registro. {e}",
-                            path.display()
+                            vault.path.display()
                         ));
-                        home.created = Some(path);
+                        home.created = Some(vault);
                     }
                     Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
                         home.error =
@@ -266,7 +274,7 @@ impl Home {
                 cx,
                 |home, window, cx| home.start_form(window, cx),
             ));
-        if self.paths.is_empty() {
+        if self.vaults.is_empty() {
             return panel.when(!self.busy, |d| {
                 d.gap(px(22.))
                     .child(
@@ -284,7 +292,7 @@ impl Home {
             });
         }
         let mut list = div().flex().flex_col().gap(px(2.)).mx(px(-12.));
-        for (index, path) in self.paths.iter().enumerate() {
+        for (index, path) in self.vaults.iter().enumerate() {
             list = list.child(self.vault_row(index, path, cx));
         }
         panel
@@ -367,6 +375,11 @@ impl Home {
                                 )),
                         ),
                 )
+                .child(scope::options(
+                    self.scope,
+                    |home, value| home.scope = value,
+                    cx,
+                ))
                 .when(!name.is_empty() && storage::valid(&name), |d| {
                     d.children(self.parent.as_ref().map(|parent| {
                         div()

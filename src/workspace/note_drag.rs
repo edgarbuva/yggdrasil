@@ -96,7 +96,7 @@ impl Workspace {
             cx.notify();
             if drag.epoch != v.explorer.epoch
                 || drag.source.parent() == Some(&folder)
-                || !folder.starts_with(&v.root)
+                || !folder.starts_with(&v.vault.path)
                 || v.explorer.busy
             {
                 return;
@@ -121,11 +121,11 @@ impl Workspace {
         let Some(drag) = self.drag_preview(cx) else {
             return self.toolbar(cx);
         };
-        if drag.source.parent() == Some(self.root.as_path()) {
+        if drag.source.parent() == Some(self.vault.path.as_path()) {
             return self.toolbar(cx);
         }
         let t = theme::of(cx);
-        let over = drag.target.as_ref() == Some(&self.root);
+        let over = drag.target.as_ref() == Some(&self.vault.path);
         // Occupy the toolbar slot so that the folders do not shift under the pointer.
         let root = div()
             .id("drop-at-root")
@@ -147,7 +147,7 @@ impl Workspace {
             .px(px(8.))
             .pt(px(8.))
             .pb(px(4.))
-            .child(self.destination(root, &self.root, cx))
+            .child(self.destination(root, &self.vault.path, cx))
     }
 
     /// Alto de una lista ya desplegada, para abrirla y cerrarla sin saltos.
@@ -284,7 +284,7 @@ impl Workspace {
                             epoch: self.explorer.epoch,
                         },
                         move |drag, offset, _, cx| {
-                            let root = owner.upgrade().unwrap().read(cx).root.clone();
+                            let root = owner.upgrade().unwrap().read(cx).vault.path.clone();
                             let preview = cx.new(|_| Preview {
                                 source: drag.source.clone(),
                                 target: None,

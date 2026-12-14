@@ -15,7 +15,7 @@ pub(super) enum Navigation {
     Close(usize, usize),
     Open(PathBuf),
     Exit,
-    Switch(PathBuf, Vec<Entry>),
+    Switch(Vault, Vec<Entry>),
     Change(PathBuf, Option<PathBuf>),
 }
 
@@ -572,7 +572,7 @@ impl Workspace {
             .text_size(px(13.))
             .text_color(t.muted);
         let mut trail = div().flex_1().min_w_0().flex().items_center().gap(px(7.));
-        for part in crumbs(&self.root, path) {
+        for part in crumbs(&self.vault.path, path) {
             trail = trail
                 .child(div().min_w_0().truncate().child(part))
                 .child(div().flex_none().text_color(t.faint).child("/"));

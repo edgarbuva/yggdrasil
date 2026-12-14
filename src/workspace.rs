@@ -1,6 +1,7 @@
 mod controls;
 mod editing;
 mod explorer;
+mod memory_scope;
 mod note_drag;
 mod palette;
 mod panes;
@@ -105,6 +106,16 @@ fn crumbs(root: &Path, path: &Path) -> Vec<String> {
 
 const SIDEBAR: std::ops::RangeInclusive<f32> = 210. ..=440.;
 
+fn open_registered(path: &Path) -> io::Result<(Vault, Vec<Entry>)> {
+    let records = storage::load(&storage::registry()?)?;
+    let vault = records
+        .into_iter()
+        .find(|v| v.path == path || same_file::is_same_file(&v.path, path).unwrap_or(false))
+        .ok_or_else(|| io::Error::other("La bóveda ya no está registrada."))?;
+    let entries = list(&vault.path)?;
+    Ok((vault, entries))
+}
+
 impl Home {
     pub(super) fn open_vault(
         &mut self,
@@ -139,11 +150,13 @@ impl Home {
         self.vault_error = None;
         cx.notify();
         let root = path.clone();
-        let read = cx.background_executor().spawn(async move { list(&root) });
+        let read = cx
+            .background_executor()
+            .spawn(async move { open_registered(&root) });
         cx.spawn(async move |this, cx| {
             let result = match read.await {
                 Err(e) => Err(e.to_string()),
-                Ok(entries) => {
+                Ok((vault, entries)) => {
                     if this.upgrade().is_none() {
                         return;
                     }
@@ -181,7 +194,8 @@ impl Home {
                                     editing: Default::default(),
                                     explorer: Default::default(),
                                     focus,
-                                    root,
+                                    prompt: memory_scope::Prompt::for_vault(&vault),
+                                    vault,
                                     entries,
                                     panes: Panes::default(),
                                     branches: HashMap::new(),
@@ -309,7 +323,8 @@ impl Motion {
 
 pub(super) struct Workspace {
     explorer: explorer::Explorer,
-    pub(super) root: PathBuf,
+    pub(super) vault: Vault,
+    prompt: Option<memory_scope::Prompt>,
     entries: Vec<Entry>,
     branches: HashMap<PathBuf, Branch>,
     panes: Panes,
@@ -632,6 +647,9 @@ impl Render for Workspace {
             })
             .when_some(self.draft.as_ref(), |d, draft| {
                 d.child(self.dialog(draft, cx))
+            })
+            .when_some(self.prompt.as_ref(), |d, p| {
+                d.child(self.scope_dialog(p, cx))
             })
             .when(self.editing.leaving.is_some(), |d| {
                 d.child(div().absolute().inset_0().occlude())
