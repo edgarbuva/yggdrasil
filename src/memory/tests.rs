@@ -709,3 +709,90 @@ fn unreadable_revision_cannot_replace_index_during_rebuild() -> Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn private_move_requires_consent_and_nested_moves_retire_both_indexes() -> Result<()> {
+    let (dir, a, engine, s) = setup();
+    let file = dir.path().join("vaults.json");
+    let b = vault(&file, a.path.join("privada/Cliente"), Scope::Isolated);
+    let c = vault(&file, dir.path().join("Trabajo"), Scope::Global);
+    let private = a.path.join("privada/Plan.md");
+    let public = a.path.join("Plan.md");
+    let nested = b.path.join("Plan.md");
+    let other = c.path.join("Plan.md");
+    let global = dir.path().join("memory/global.db");
+    let isolated = dir.path().join(format!("memory/isolated/{}.db", b.id));
+    fs::write(&other, "testigo")?;
+    engine.notify(Change::Registry).wait()?;
+    engine.exclude(a.id, "privada".into(), true).wait()?;
+    fs::write(&private, "confidencial")?;
+    engine.notify(Change::Saved(private.clone())).wait()?;
+    assert!(hits(&s, "confidencial").is_empty());
+    let move_note = |src: &Path, dst: &Path, accept: bool| -> Result<bool> {
+        let moved = guarded_move(&file, src, dst, accept, || {
+            storage::move_exclusive(src, dst)
+        })?
+        .is_some();
+        if moved {
+            engine
+                .notify(Change::Moved(src.into(), dst.into()))
+                .wait()?;
+        }
+        Ok(moved)
+    };
+    let before = fs::read(&file)?;
+    assert!(!move_note(&private, &public, false)?);
+    assert!(!move_note(&private, &nested, false)?);
+    assert_eq!(fs::read(&file)?, before);
+    assert_eq!(fs::read_to_string(&private)?, "confidencial");
+    assert!(!public.exists() && !nested.exists());
+    assert!(move_note(&private, &public, true)?);
+    let r = hits(&s, "confidencial").remove(0).reference;
+    assert!(move_note(&public, &private, false)?);
+    assert!(s.resolve(r.clone()).wait()?.is_none());
+    assert_eq!(s.context(vec![r]).wait()?.omitted, 1);
+    assert_eq!(logical_rows(&global, "confidencial")?, (1, 1, 0));
+    assert!(move_note(&private, &nested, true)?);
+    assert_eq!(logical_rows(&isolated, "confidencial")?, (1, 1, 1));
+    assert!(hits(&s, "confidencial").is_empty());
+    assert!(move_note(&nested, &public, false)?);
+    assert_eq!(logical_rows(&isolated, "confidencial")?, (0, 0, 0));
+    assert_eq!(logical_rows(&global, "confidencial")?, (2, 2, 1));
+    engine.exclude(a.id, "Plan.md".into(), true).wait()?;
+    let renamed = a.path.join("Nuevo.md");
+    assert!(!move_note(&public, &renamed, false)?);
+    assert!(move_note(&public, &renamed, true)?);
+    fs::remove_file(&renamed)?;
+    engine.notify(Change::Removed(renamed)).wait()?;
+    fs::write(&public, "confidencial")?;
+    engine.rebuild(a.id).wait()?;
+    assert_eq!(logical_rows(&global, "testigo")?, (1, 1, 1));
+    let current = storage::load(&file)?
+        .into_iter()
+        .find(|v| v.id == a.id)
+        .unwrap();
+    change_scope(&file, &current, Scope::Isolated)?;
+    assert!(hits(&engine.activate(a.id), "confidencial").is_empty());
+    assert_eq!(fs::read_to_string(other)?, "testigo");
+    Ok(())
+}
+
+#[test]
+fn missing_registry_cannot_silently_enable_a_private_move() -> Result<()> {
+    let (dir, v, engine, _) = setup();
+    let file = dir.path().join("vaults.json");
+    let from = v.path.join("Plan.md");
+    let to = v.path.join("Nuevo.md");
+    fs::write(&from, "privada")?;
+    engine.exclude(v.id, "Plan.md".into(), true).wait()?;
+    fs::remove_file(&file)?;
+    assert!(
+        guarded_move(&file, &from, &to, false, || storage::move_exclusive(
+            &from, &to
+        ))
+        .is_err()
+    );
+    assert_eq!(fs::read_to_string(from)?, "privada");
+    assert!(!to.exists());
+    Ok(())
+}

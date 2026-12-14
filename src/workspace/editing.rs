@@ -17,7 +17,7 @@ pub(super) enum Navigation {
     Exit,
     Fragment(Box<yggdrasil::memory::Reference>),
     Switch(Box<Vault>, Vec<Entry>),
-    Change(PathBuf, Option<PathBuf>),
+    Change(PathBuf, Option<PathBuf>, bool),
 }
 
 struct Title {
@@ -180,7 +180,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !matches!(action, Navigation::Change(_, Some(_))) {
+        if !matches!(action, Navigation::Change(_, Some(_), _)) {
             window.focus(&self.focus, cx);
         }
         if self.editing.errors.contains_key(&path) && matches!(action, Navigation::Change(..)) {
@@ -199,7 +199,7 @@ impl Workspace {
 
     fn needs_flush(&self, action: &Navigation, cx: &App) -> Option<PathBuf> {
         let tab = match action {
-            Navigation::Change(path, _) => {
+            Navigation::Change(path, _, _) => {
                 return (self.editing.saving.contains(path)
                     || self
                         .panes
@@ -287,7 +287,9 @@ impl Workspace {
             Navigation::Open(path) => self.select(path, window, cx),
             Navigation::Fragment(r) => self.resolve_fragment(*r, window, cx),
             Navigation::Switch(root, entries) => self.replace_session(*root, entries, window, cx),
-            Navigation::Change(path, new) => self.change_note(path, new, window, cx),
+            Navigation::Change(path, new, consent) => {
+                self.change_note(path, new, consent, window, cx)
+            }
             Navigation::Exit => unreachable!(),
         }
         cx.notify();
@@ -438,14 +440,16 @@ impl Workspace {
         self.editing.timers.remove(&old);
         self.editing.renaming = true;
         window.focus(&self.focus, cx);
+        let registry = self.registry_file();
         let job = cx.background_executor().spawn(async move {
             let result = fs::symlink_metadata(&old).and_then(|meta| {
                 if !meta.is_file() {
                     return Err(io::Error::other("Nota no disponible."));
                 }
-                let _mutation = yggdrasil::memory::note_mutation();
-                storage::move_exclusive(&old, &new)
-                    .inspect(|_| confirmed(Change::Moved(old.clone(), new.clone())))
+                yggdrasil::memory::guarded_move(&registry()?, &old, &new, false, || {
+                    storage::move_exclusive(&old, &new)
+                        .inspect(|_| confirmed(Change::Moved(old.clone(), new.clone())))
+                })
             });
             (old, new, result)
         });
@@ -453,7 +457,7 @@ impl Workspace {
             let (old, new, result) = job.await;
             this.update_in(cx, |view, window, cx| {
                 view.editing.renaming = false;
-                let target = if result.is_ok() {
+                let target = if matches!(result, Ok(Some(()))) {
                     if let Some(error) = view.editing.errors.remove(&old) {
                         view.editing.errors.insert(new.clone(), error);
                     }
@@ -462,7 +466,12 @@ impl Workspace {
                     old.clone()
                 };
                 match result {
-                    Ok(()) => {
+                    Ok(None) => {
+                        view.editing.title = None;
+                        view.explorer.privacy.dialog =
+                            Some(privacy::Dialog::Move(old.clone(), new.clone()));
+                    }
+                    Ok(Some(())) => {
                         view.editing.title = None;
                         view.apply_change(&old, Some(&new));
                     }

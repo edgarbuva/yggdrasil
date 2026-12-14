@@ -32,6 +32,14 @@ Desde el detalle, pulsa **Abrir nota** para enfocar la pestaña y resaltar la ci
 
 Pulsa **Añadir** en la lista o el detalle para reunir citas entre búsquedas. En **Revisar** puedes quitar citas, vaciar la selección o usar **Copiar citas**. Si alguna fuente cambió, revisa las restantes y vuelve a pulsar **Copiar citas**. Cerrar la consulta o cambiar de bóveda descarta la selección.
 
+## Exclusiones de memoria
+
+Haz clic derecho en una nota o carpeta para ver si participa en la memoria. **Excluir de memoria** retira la ruta y sus descendientes actuales y futuros. Puedes seguir editando los archivos y buscándolos por nombre. En una bóveda anidada se aplican sus propias reglas.
+
+Usa **Exclusiones de memoria** junto a **Notas** para revisar las rutas, incluso si ya no existen. Retirar una regla conserva las demás. Si una carpeta superior sigue excluida, el explorador indica cuál es. Las reglas permanecen en la ruta original. Antes de trasladar o renombrar una nota privada hacia una ruta habilitada, puedes cancelar el cambio.
+
+La restricción entra en vigor al guardarse. Si falla la limpieza del índice local, usa **Reintentar actualización** en la lista de exclusiones o **Reintentar limpieza** en el administrador de bóvedas. La limpieza elimina las entradas lógicas de SQLite y FTS5. Las copias ya entregadas al portapapeles permanecen fuera del control de la aplicación.
+
 ## Compilación
 
 Ejecuta los comandos desde la carpeta que contiene `Cargo.toml`. Instala [Rust con rustup](https://rustup.rs/) en el entorno donde vayas a compilar. El proyecto usa la edición 2024 de Rust. Para actualizar una instalación existente, ejecuta `rustup update stable`.
@@ -132,4 +140,10 @@ En Linux o Windows con escritorio gráfico, ejecuta por separado la prueba de sa
 
 ```bash
 cargo test --locked --bin yggdrasil cancel_global_jump_in_workspace -- --ignored
+```
+
+Para comprobar la cancelación de una regla y del traslado de una nota excluida, ejecuta esta segunda prueba gráfica en un proceso independiente.
+
+```bash
+cargo test --locked --bin yggdrasil cancel_rule_and_private_move_in_workspace -- --ignored
 ```

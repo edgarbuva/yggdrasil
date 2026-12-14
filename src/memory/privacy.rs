@@ -62,6 +62,51 @@ pub fn participation(all: &[Vault], id: Uuid, rel: &Path) -> Participation {
     rule(v, rel, all)
 }
 
+pub(super) fn owner<'a>(all: &'a [Vault], path: &Path) -> Option<&'a Vault> {
+    all.iter()
+        .filter(|v| path.starts_with(&v.path))
+        .max_by_key(|v| v.path.components().count())
+}
+
+fn restricted(all: &[Vault], path: &Path) -> bool {
+    let Some(v) = owner(all, path) else {
+        return false;
+    };
+    let Ok(rel) = path.strip_prefix(&v.path) else {
+        return false;
+    };
+    // Even a suspended root will eventually consult the new path.
+    matches!(
+        rule(v, rel, all),
+        Participation::Explicit | Participation::Inherited(_)
+    )
+}
+
+/// Keep registry and note mutations ordered like scope activation. None means
+/// the caller must ask for consent, without moving anything. Recheck on retry.
+pub fn guarded_move<T>(
+    file: &Path,
+    from: &Path,
+    to: &Path,
+    consent: bool,
+    apply: impl FnOnce() -> io::Result<T>,
+) -> io::Result<Option<T>> {
+    let _mutation = note_mutation();
+    let (_lock, all) = storage::locked_vaults(file)?;
+    if [from, to]
+        .iter()
+        .any(|p| owner(&all, p).is_none_or(Vault::blocked))
+    {
+        return Err(io::Error::other(
+            "No se pudo verificar la privacidad del traslado. Revisa el registro de bóvedas.",
+        ));
+    }
+    if !consent && restricted(&all, from) && !restricted(&all, to) {
+        return Ok(None);
+    }
+    apply().map(Some)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

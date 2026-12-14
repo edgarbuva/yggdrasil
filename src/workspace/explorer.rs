@@ -122,7 +122,6 @@ fn change_on_disk(
     base: Option<&str>,
     recycle: impl FnOnce(&Path) -> io::Result<()>,
 ) -> io::Result<()> {
-    let _mutation = yggdrasil::memory::note_mutation();
     regular(path)?;
     if let Some(base) = base {
         editing::verify(path, base)?;
@@ -347,7 +346,7 @@ impl Workspace {
         let old = self.explorer.form.take().unwrap().path;
         w.focus(&self.focus, cx);
         if new.as_ref() != Some(&old) {
-            self.navigate(Navigation::Change(old, new), w, cx);
+            self.navigate(Navigation::Change(old, new, false), w, cx);
         }
         cx.notify();
     }
@@ -356,6 +355,7 @@ impl Workspace {
         &mut self,
         path: PathBuf,
         new: Option<PathBuf>,
+        consent: bool,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -381,13 +381,22 @@ impl Workspace {
         } else {
             None
         };
+        let registry = self.registry_file();
         let job = cx.background_executor().spawn(async move {
-            let result = match new.as_deref() {
-                Some(dest) if moving => {
-                    relocate_on_disk(&root, &path, dest, base.as_deref()).map(Some)
-                }
-                _ => change_on_disk(&path, new.as_deref(), base.as_deref(), storage::recycle)
-                    .map(|_| None),
+            let result = if let Some(dest) = &new {
+                registry().and_then(|file| {
+                    yggdrasil::memory::guarded_move(&file, &path, dest, consent, || {
+                        if moving {
+                            relocate_on_disk(&root, &path, dest, base.as_deref()).map(Some)
+                        } else {
+                            change_on_disk(&path, Some(dest), base.as_deref(), storage::recycle)
+                                .map(|_| None)
+                        }
+                    })
+                })
+            } else {
+                let _mutation = yggdrasil::memory::note_mutation();
+                change_on_disk(&path, None, base.as_deref(), storage::recycle).map(|_| Some(None))
             };
             (path, new, result)
         });
@@ -401,7 +410,12 @@ impl Workspace {
                 }
                 v.explorer.busy = false;
                 match result {
-                    Ok(listing) => {
+                    Ok(None) => {
+                        if let Some(dest) = new {
+                            v.explorer.privacy.dialog = Some(privacy::Dialog::Move(path, dest));
+                        }
+                    }
+                    Ok(Some(listing)) => {
                         if let Some(entries) = listing
                             && let Some(dir) = new.as_deref().and_then(Path::parent)
                         {
@@ -509,6 +523,7 @@ impl Workspace {
             || self.editing.leaving.is_some()
             || self.editing.renaming
             || self.explorer.form.is_some()
+            || self.explorer.privacy.dialog.is_some()
         {
             self.explorer.error =
                 Some("Termina la operación actual antes de cambiar de bóveda.".into());

@@ -4,7 +4,7 @@ mod index;
 mod privacy;
 mod purge;
 pub use access::Access;
-pub use privacy::{Participation, participation};
+pub use privacy::{Participation, guarded_move, participation};
 mod transition;
 pub use transition::{change_scope, note_mutation};
 mod markdown;
@@ -203,7 +203,14 @@ impl Engine {
             vault,
         }
     }
+    pub fn registry_path(&self) -> &Path {
+        &self.file
+    }
+
     pub fn notify(&self, event: Change) -> Job<()> {
+        if matches!(event, Change::Registry) {
+            self.rules.fetch_add(1, Ordering::SeqCst);
+        }
         self.run(move |s| s.change(event))
     }
     pub fn refresh(&self, id: Uuid) -> Job<()> {

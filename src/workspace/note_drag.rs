@@ -106,7 +106,11 @@ impl Workspace {
             };
             let dest = folder.join(file);
             v.explorer.error = None;
-            v.navigate(Navigation::Change(drag.source.clone(), Some(dest)), w, cx);
+            v.navigate(
+                Navigation::Change(drag.source.clone(), Some(dest), false),
+                w,
+                cx,
+            );
         }))
     }
 

@@ -294,13 +294,17 @@ impl Store {
             Change::Moved(a, b) => (b, Some(a)),
             Change::Saved(p) | Change::Removed(p) => (p, None),
         };
-        let Some(v) = all
-            .iter()
-            .filter(|v| path.starts_with(&v.path))
-            .max_by_key(|v| v.path.components().count())
-        else {
+        let Some(v) = privacy::owner(&all, &path) else {
             return Err(Error::Denied);
         };
+        if let Some(from) = &old
+            && privacy::owner(&all, from).is_some_and(|origin| origin.id != v.id)
+        {
+            // A nested root has its own UUID and may live in another database.
+            let removed = self.change(Change::Removed(from.clone()));
+            let saved = self.change(Change::Saved(path));
+            return removed.and(saved);
+        }
         let t = target(&all, v.id)?;
         let rel = path.strip_prefix(&v.path).unwrap();
         let previous = old.as_ref().and_then(|p| p.strip_prefix(&v.path).ok());

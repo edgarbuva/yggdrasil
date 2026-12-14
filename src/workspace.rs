@@ -312,6 +312,7 @@ impl Motion {
 }
 
 pub(super) struct Workspace {
+    engine: Option<yggdrasil::memory::Engine>,
     explorer: explorer::Explorer,
     pub(super) vault: Vault,
     prompt: Option<memory_scope::Prompt>,
@@ -339,6 +340,7 @@ impl Workspace {
         collapsed: bool,
     ) -> Self {
         Self {
+            engine: yggdrasil::memory::local().cloned(),
             editing: Default::default(),
             explorer: Default::default(),
             focus,

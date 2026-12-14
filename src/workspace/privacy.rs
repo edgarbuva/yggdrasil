@@ -15,6 +15,7 @@ pub(super) struct Privacy {
 
 pub(super) enum Dialog {
     Rule(PathBuf, bool),
+    Move(PathBuf, PathBuf),
     List,
 }
 
@@ -30,14 +31,20 @@ fn description(state: &Participation) -> String {
 }
 
 impl Workspace {
+    pub(super) fn registry_file(&self) -> impl FnOnce() -> io::Result<PathBuf> + use<> {
+        let path = self.engine.as_ref().map(|e| e.registry_path().to_owned());
+        move || path.map_or_else(storage::registry, Ok)
+    }
+
     pub(super) fn inspect_source(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         let id = self.vault.id;
         let root = self.vault.path.clone();
         self.explorer.privacy.inspected = None;
         self.explorer.privacy.inspection += 1;
         let inspection = self.explorer.privacy.inspection;
+        let registry = self.registry_file();
         let job = cx.background_executor().spawn(async move {
-            let state = storage::registry()
+            let state = registry()
                 .and_then(|file| storage::load(&file))
                 .ok()
                 .filter(|all| all.iter().any(|v| v.id == id && v.path == root))
@@ -105,6 +112,38 @@ impl Workspace {
 
     pub(super) fn privacy_dialog(&self, dialog: &Dialog, cx: &Context<Self>) -> Div {
         let t = theme::of(cx);
+        if let Dialog::Move(old, new) = dialog {
+            let title = "¿Habilitar la nota en memoria?";
+            let relative = |p: &Path| {
+                p.strip_prefix(&self.vault.path)
+                    .unwrap_or(p)
+                    .display()
+                    .to_string()
+            };
+            let cancel = ui::button("cancel-move", "Cancelar", ui::Kind::Plain, true, t).on_click(
+                cx.listener(|v, _, _, cx| {
+                    v.explorer.privacy.dialog = None;
+                    cx.notify();
+                }),
+            );
+            let confirm = ui::button(
+                "confirm-move",
+                "Mover y habilitar",
+                ui::Kind::Primary,
+                true,
+                t,
+            )
+            .on_click(cx.listener(|v, _, w, cx| {
+                if let Some(Dialog::Move(from, to)) = v.explorer.privacy.dialog.take() {
+                    v.navigate(Navigation::Change(from, Some(to), true), w, cx);
+                }
+            }));
+            let card=div().child(ui::heading(title))
+                .child(format!("{} → {}",relative(old),relative(new)))
+                .child("La exclusión se conserva en la ruta anterior. La memoria podrá consultar la nota en su nueva ubicación.")
+                .child(div().flex().justify_end().gap_2().child(cancel).child(confirm));
+            return ui::modal("move-privacy", title, card, t);
+        }
         let Dialog::Rule(path, exclude) = dialog else {
             return self.rules_dialog(cx);
         };
@@ -145,7 +184,7 @@ impl Workspace {
         let Some(Dialog::Rule(path, exclude)) = self.explorer.privacy.dialog.take() else {
             return;
         };
-        let Some(engine) = memory::local() else {
+        let Some(engine) = self.engine.clone() else {
             self.explorer.error = Some("Motor no disponible. No se guardó la regla.".into());
             cx.notify();
             return;
@@ -233,8 +272,9 @@ impl Workspace {
             {
                 this.update(cx, |v, cx| {
                     if v.vault.id == id {
-                        v.explorer.privacy.retry=Some(exclude);
-                        v.explorer.error=Some("Regla guardada. Actualización pendiente. Reintenta desde Exclusiones de memoria.".into());
+                        v.explorer.privacy.retry = Some(exclude);
+                        let notice = "Regla guardada. Actualización pendiente. Reintenta desde Exclusiones de memoria.";
+                        v.explorer.error = Some(notice.into());
                         cx.notify();
                     }
                 })
@@ -286,8 +326,9 @@ impl Workspace {
             )
             .map(|e| e.path.clone())
             .collect::<Vec<_>>();
+        let registry = self.registry_file();
         let job = cx.background_executor().spawn(async move {
-            let all = storage::load(&storage::registry()?)?;
+            let all = storage::load(&registry()?)?;
             let mut badges = HashMap::new();
             for path in paths {
                 if let Ok(rel) = path.strip_prefix(&root) {
@@ -336,7 +377,7 @@ impl Workspace {
     }
 
     fn retry_memory(&mut self, cx: &mut Context<Self>) {
-        let Some(engine) = memory::local() else {
+        let Some(engine) = self.engine.clone() else {
             return;
         };
         let id = self.vault.id;
@@ -445,5 +486,103 @@ impl Workspace {
             })
             .child(close);
         ui::modal("memory-rules", title, card, t)
+    }
+}
+
+#[cfg(all(test, any(target_os = "linux", target_os = "windows")))]
+mod tests {
+    #[test]
+    #[ignore = "requires a graphical desktop and a dedicated GPUI event loop"]
+    fn cancel_rule_and_private_move_in_workspace() {
+        use super::*;
+        use std::sync::{
+            Arc,
+            atomic::{AtomicBool, Ordering},
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("vaults.json");
+        let vault = Vault::new(dir.path().join("Trabajo"), Scope::Global);
+        let folder = vault.path.join("Privada");
+        fs::create_dir_all(&folder).unwrap();
+        let src = folder.join("Plan.md");
+        let dest = vault.path.join("Plan.md");
+        fs::write(&src, "decisión").unwrap();
+        storage::register(&file, &vault).unwrap();
+        let before = fs::read(&file).unwrap();
+        let (engine, _) = memory::Engine::start(file.clone()).unwrap();
+        engine.refresh(vault.id).wait().unwrap();
+        let entries = list(&vault.path).unwrap();
+        let done = Arc::new(AtomicBool::new(false));
+        let passed = done.clone();
+        let original = src.clone();
+        let target = dest.clone();
+        gpui_platform::application()
+            .with_assets(crate::assets::Assets)
+            .run(move |cx| {
+                theme::init(cx);
+                motion::sync(cx);
+                let opening = cx.open_window(
+                    WindowOptions {
+                        show: false,
+                        focus: false,
+                        ..Default::default()
+                    },
+                    move |_, cx| {
+                        cx.new(|cx| {
+                            let mut v =
+                                Workspace::new(vault, entries, cx.focus_handle(), 264., false);
+                            v.engine = Some(engine);
+                            v
+                        })
+                    },
+                );
+                cx.spawn(async move |cx| {
+                    let handle = opening.await.unwrap();
+                    let escape = Keystroke::parse("escape").unwrap();
+                    handle
+                        .update(cx, |v, w, cx| {
+                            v.explorer.privacy.dialog = Some(Dialog::Rule("Privada".into(), true));
+                            assert!(v.explorer_key(&escape, w, cx));
+                            assert!(v.explorer.privacy.dialog.is_none());
+                            assert_eq!(fs::read(&file).unwrap(), before);
+                            v.explorer.privacy.dialog = Some(Dialog::Rule("Privada".into(), true));
+                            v.persist_rule(cx);
+                        })
+                        .unwrap();
+                    let mut moving = false;
+                    for _ in 0..200 {
+                        cx.background_executor()
+                            .timer(Duration::from_millis(25))
+                            .await;
+                        let finished = handle
+                            .update(cx, |v, w, cx| {
+                                if !moving && v.explorer.privacy.badge(&folder).is_some() {
+                                    assert_eq!(v.vault.exclusions(), &[PathBuf::from("Privada")]);
+                                    v.navigate(
+                                        Navigation::Change(src.clone(), Some(dest.clone()), false),
+                                        w,
+                                        cx,
+                                    );
+                                    moving = true;
+                                }
+                                if matches!(v.explorer.privacy.dialog, Some(Dialog::Move(..))) {
+                                    assert!(v.explorer_key(&escape, w, cx));
+                                    return v.explorer.privacy.dialog.is_none();
+                                }
+                                false
+                            })
+                            .unwrap();
+                        if finished {
+                            passed.store(true, Ordering::SeqCst);
+                            break;
+                        }
+                    }
+                    cx.update(|cx| cx.quit());
+                })
+                .detach();
+            });
+        assert!(done.load(Ordering::SeqCst));
+        assert_eq!(fs::read_to_string(original).unwrap(), "decisión");
+        assert!(!target.exists());
     }
 }

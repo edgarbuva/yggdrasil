@@ -103,7 +103,9 @@ impl Workspace {
             return;
         }
         self.start_lookup(
-            memory::local().map(|engine| engine.activate(self.vault.id)),
+            self.engine
+                .as_ref()
+                .map(|engine| engine.activate(self.vault.id)),
             w,
             cx,
         );

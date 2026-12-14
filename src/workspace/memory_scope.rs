@@ -30,6 +30,7 @@ impl Workspace {
         if !self.vault.pending() {
             self.prompt = None;
         }
+        self.load_badges(cx);
         cx.notify();
     }
 
