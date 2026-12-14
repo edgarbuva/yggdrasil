@@ -568,6 +568,12 @@ pub(super) fn continuation(line: &str) -> Option<String> {
 }
 
 impl TextInput {
+    #[cfg(all(test, any(target_os = "linux", target_os = "windows")))]
+    pub fn highlighted_text(&self) -> Option<&str> {
+        self.content
+            .get(self.body.as_ref()?.highlight.as_ref()?.0.clone())
+    }
+
     pub fn highlight_fragment(&mut self, range: Range<usize>, w: &Window, cx: &mut Context<Self>) {
         self.move_to(range.start, w, cx);
         let started = Instant::now();

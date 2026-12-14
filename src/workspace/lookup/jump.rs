@@ -1,5 +1,15 @@
 use super::*;
 
+/// Markdown and the index both use byte offsets into the unnormalized UTF-8 source.
+pub(super) fn editor_range(
+    content: &str,
+    saved: &str,
+    e: &memory::Evidence,
+) -> Option<std::ops::Range<usize>> {
+    (content == saved && content.get(e.range.clone()) == Some(e.text.as_str()))
+        .then(|| e.range.clone())
+}
+
 impl Workspace {
     pub(super) fn open_fragment(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let Some(l) = &self.lookup else { return };
@@ -111,7 +121,7 @@ impl Workspace {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let path = location.vault.path.join(location.evidence.reference.path);
+        let path = location.vault.path.join(&location.evidence.reference.path);
         self.lookup = None;
         let existing = self.panes.items.iter().find_map(|(&id, p)| {
             p.tabs
@@ -149,16 +159,18 @@ impl Workspace {
         }
         if let Some(editor) = self.panes.current().editor.clone() {
             w.focus(&editor.read(cx).focus_handle(cx), cx);
-            if editor.read(cx).content.as_ref() != location.source {
+            let Some(range) = editor_range(
+                &editor.read(cx).content,
+                &location.source,
+                &location.evidence,
+            ) else {
                 self.announce(
                     "La nota abierta difiere de la revisión guardada. Se conservó el texto.",
                     cx,
                 );
                 return;
-            }
-            editor.update(cx, |e, cx| {
-                e.highlight_fragment(location.evidence.range, w, cx)
-            });
+            };
+            editor.update(cx, |e, cx| e.highlight_fragment(range, w, cx));
         }
     }
 }

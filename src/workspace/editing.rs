@@ -488,6 +488,13 @@ impl Workspace {
         .detach();
     }
 
+    pub(super) fn retry_exit(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if let Some((path, action)) = self.editing.pending.take() {
+            self.editing.errors.remove(&path);
+            self.flush(path, action, w, cx);
+        }
+    }
+
     fn cancel_exit(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         self.editing.pending = None;
         self.restore_lookup_focus(w, cx);
@@ -557,10 +564,7 @@ impl Workspace {
                     .child(
                         ui::button("retry", "Reintentar", ui::Kind::Primary, true, t).on_click(
                             cx.listener(|v, _, w, cx| {
-                                if let Some((path, action)) = v.editing.pending.take() {
-                                    v.editing.errors.remove(&path);
-                                    v.flush(path, action, w, cx);
-                                }
+                                v.retry_exit(w, cx);
                             }),
                         ),
                     ),
@@ -774,6 +778,43 @@ mod tests {
         fs::remove_file(&path)?;
         assert!(persist(&path, source, "nuevo").is_err());
         assert!(!path.exists());
+        Ok(())
+    }
+
+    #[test]
+    fn global_navigation_conflict_keeps_origin_until_retry() -> yggdrasil::memory::Result<()> {
+        use yggdrasil::{
+            memory::Engine,
+            storage::{self, Scope, Vault},
+        };
+        let dir = tempfile::tempdir()?;
+        let file = dir.path().join("vaults.json");
+        let a = Vault::new(dir.path().join("A"), Scope::Global);
+        let b = Vault::new(dir.path().join("B"), Scope::Global);
+        for v in [&a, &b] {
+            fs::create_dir(&v.path)?;
+            storage::register(&file, v)?;
+        }
+        let path = a.path.join("Nota.md");
+        fs::write(&path, "base")?;
+        fs::write(b.path.join("Plan.md"), "pendiente")?;
+        let (engine, _) = Engine::start(file)?;
+        let session = engine.activate(a.id);
+        let r = session
+            .search("pendiente".into(), 1)
+            .wait()?
+            .hits
+            .remove(0)
+            .reference;
+        fs::write(&path, "externo")?;
+        assert!(persist(&path, "base", "borrador").is_err());
+        assert_eq!(fs::read_to_string(&path)?, "externo");
+        assert!(session.locate(r.clone())?.is_some());
+        fs::write(&path, "base")?;
+        persist(&path, "base", "borrador")?;
+        let (_, dest) = session.destination(r)?.unwrap();
+        assert!(session.preview_arrival(dest)?.is_some());
+        assert_eq!(fs::read_to_string(&path)?, "borrador");
         Ok(())
     }
 }

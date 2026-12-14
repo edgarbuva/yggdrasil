@@ -28,6 +28,10 @@ Abre **Memorias** en la barra lateral, escribe los términos y pulsa Intro. En G
 
 Usa ↑ y ↓ para elegir una coincidencia e Intro para ampliar el texto original. Esc vuelve a la lista y, desde la lista, al editor. Si hay más resultados, pulsa **Mostrar más** o ⌘ + Intro. Si una fuente cambia, repite la búsqueda para consultar la revisión actual.
 
+Desde el detalle, pulsa **Abrir nota** para enfocar la pestaña y resaltar la cita durante tres segundos. Si el borrador difiere del archivo, se conserva sin aplicar el salto. Al abrir otra bóveda global, puedes cancelar un conflicto de guardado y regresar a la consulta.
+
+Pulsa **Añadir** en la lista o el detalle para reunir citas entre búsquedas. En **Revisar** puedes quitar citas, vaciar la selección o usar **Copiar citas**. Si alguna fuente cambió, revisa las restantes y vuelve a pulsar **Copiar citas**. Cerrar la consulta o cambiar de bóveda descarta la selección.
+
 ## Compilación
 
 Ejecuta los comandos desde la carpeta que contiene `Cargo.toml`. Instala [Rust con rustup](https://rustup.rs/) en el entorno donde vayas a compilar. El proyecto usa la edición 2024 de Rust. Para actualizar una instalación existente, ejecuta `rustup update stable`.
@@ -122,4 +126,10 @@ rustup component add rustfmt clippy
 cargo fmt --check
 cargo test --locked
 cargo clippy --locked --all-targets -- -D warnings
+```
+
+En Linux o Windows con escritorio gráfico, ejecuta por separado la prueba de salida segura. Abre una ventana oculta de GPUI, provoca un conflicto en notas temporales, cancela el cambio y reintenta el salto a otra bóveda.
+
+```bash
+cargo test --locked --bin yggdrasil cancel_global_jump_in_workspace -- --ignored
 ```

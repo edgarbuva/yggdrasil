@@ -102,6 +102,14 @@ impl Workspace {
         if self.blocked() || self.lookup.is_some() || self.prompt.is_some() {
             return;
         }
+        self.start_lookup(
+            memory::local().map(|engine| engine.activate(self.vault.id)),
+            w,
+            cx,
+        );
+    }
+
+    fn start_lookup(&mut self, session: Option<Session>, w: &mut Window, cx: &mut Context<Self>) {
         self.menu = None;
         self.explorer.dismiss();
         let field = cx.new(|cx| {
@@ -112,7 +120,7 @@ impl Workspace {
         });
         let previous = w.focused(cx);
         w.focus(&field.read(cx).focus_handle(cx), cx);
-        let session = memory::local().map(|engine| engine.activate(self.vault.id));
+
         let edits = cx.subscribe(&field, |v, field, _: &input::Edited, cx| {
             if let Some(l) = v.lookup.as_mut().filter(|l| l.field == field) {
                 l.selection.back();

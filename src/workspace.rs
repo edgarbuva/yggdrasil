@@ -193,23 +193,8 @@ impl Home {
                                 motion::sync(cx);
                                 prefetch(root.clone());
                                 confirmed(Change::Opened(vault.id));
-                                let view = cx.new(|_| Workspace {
-                                    editing: Default::default(),
-                                    explorer: Default::default(),
-                                    focus,
-                                    prompt: memory_scope::Prompt::for_vault(&vault),
-                                    vault,
-                                    entries,
-                                    panes: Panes::default(),
-                                    branches: HashMap::new(),
-                                    menu: None,
-                                    draft: None,
-                                    palette: None,
-                                    lookup: None,
-                                    sidebar: width.clamp(*SIDEBAR.start(), *SIDEBAR.end()),
-                                    resizing: false,
-                                    collapsed,
-                                    motion: Motion::new(collapsed),
+                                let view = cx.new(|_| {
+                                    Workspace::new(vault, entries, focus, width, collapsed)
                                 });
                                 let weak = view.downgrade();
                                 window.on_window_should_close(cx, move |window, cx| {
@@ -345,6 +330,32 @@ pub(super) struct Workspace {
 }
 
 impl Workspace {
+    fn new(
+        vault: Vault,
+        entries: Vec<Entry>,
+        focus: FocusHandle,
+        width: f32,
+        collapsed: bool,
+    ) -> Self {
+        Self {
+            editing: Default::default(),
+            explorer: Default::default(),
+            focus,
+            prompt: memory_scope::Prompt::for_vault(&vault),
+            vault,
+            entries,
+            panes: Panes::default(),
+            branches: HashMap::new(),
+            menu: None,
+            draft: None,
+            palette: None,
+            lookup: None,
+            sidebar: width.clamp(*SIDEBAR.start(), *SIDEBAR.end()),
+            resizing: false,
+            collapsed,
+            motion: Motion::new(collapsed),
+        }
+    }
     /// Hay un diálogo u operación que debe terminar antes de empezar otra cosa.
     fn blocked(&self) -> bool {
         self.explorer.busy

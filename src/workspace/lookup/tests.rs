@@ -243,3 +243,204 @@ fn clipboard_is_untouched_on_omissions_and_failure_can_retry() -> memory::Result
     assert!(s.refs.is_empty());
     Ok(())
 }
+
+#[test]
+fn citations_match_exact_saved_bytes_across_sessions() -> memory::Result<()> {
+    let (_dir, engine, vaults) = fixture()?;
+    let local = "🍂\r\n\r\nDecisión técnica\r\nsegunda línea\r\n\r\nIgual";
+    let remote = "# Plan\r\n\r\nPrimero\r\n\r\n# Plan\r\n\r\nPendiente 🦀\r\n\r\nIgual";
+    let a = vaults[0].path.join("Origen.md");
+    let b = vaults[1].path.join("Destino.md");
+    fs::write(&a, local)?;
+    fs::write(&b, remote)?;
+    engine.refresh(vaults[0].id).wait()?;
+    let session = engine.activate(vaults[0].id);
+    let mut selected = super::Selection::default();
+    for term in ["pendiente", "decisión", "igual"] {
+        for hit in session.search(term.into(), 10).wait()?.hits {
+            selected.add(hit.reference);
+        }
+    }
+    assert_eq!(selected.refs.len(), 4);
+    let context = session.context(selected.refs.clone()).wait()?;
+    assert_eq!(context.omitted, 0);
+    let markdown = super::selection::citations(&session.access()?, &context.fragments)?;
+    assert!(markdown.contains("Estudios · Destino.md · Plan"));
+    assert!(markdown.contains("Trabajo · Origen.md"));
+    assert!(!markdown.contains(vaults[0].path.to_string_lossy().as_ref()));
+    assert_eq!(markdown.matches("Igual").count(), 2);
+    let mut remaining = markdown.as_str();
+    for e in context.fragments {
+        let saved = if e.reference.vault == vaults[0].id {
+            local
+        } else {
+            remote
+        };
+        let location = if e.reference.vault == vaults[0].id {
+            session.locate(e.reference.clone())?.unwrap()
+        } else {
+            let (_, dest) = session.destination(e.reference.clone())?.unwrap();
+            session.preview_arrival(dest)?.unwrap()
+        };
+        assert_eq!(location.evidence.range, e.range);
+        assert_eq!(location.source, saved);
+        let range = super::jump::editor_range(saved, &location.source, &e).unwrap();
+        assert_eq!(&saved[range], e.text);
+        assert!(super::jump::editor_range(&format!("{saved} borrador"), saved, &e).is_none());
+        remaining = remaining.split_once(&e.text).unwrap().1;
+    }
+    assert_eq!(fs::read(&a)?, local.as_bytes());
+    assert_eq!(fs::read(&b)?, remote.as_bytes());
+    let (_, dest) = session.destination(selected.refs[0].clone())?.unwrap();
+    fs::write(&b, "revisión distinta")?;
+    assert!(session.preview_arrival(dest)?.is_none());
+    assert_eq!(session.context(selected.refs).wait()?.omitted, 2);
+    Ok(())
+}
+
+#[test]
+fn markdown_fences_and_metadata_cannot_change_the_literal() -> memory::Result<()> {
+    let (_dir, engine, vaults) = fixture()?;
+    let session = engine.activate(vaults[0].id);
+    let access = session.access()?;
+    let mut e = session
+        .resolve(
+            session
+                .search("aprobado".into(), 1)
+                .wait()?
+                .hits
+                .remove(0)
+                .reference,
+        )
+        .wait()?
+        .unwrap();
+    e.text = "~~~\r\n```\r\n~~~".into();
+    e.section = "![imagen](url)".into();
+    let quote =
+        |item: &memory::Evidence| super::selection::citations(&access, std::slice::from_ref(item));
+    let md = quote(&e)?;
+    assert!(md.ends_with(&format!("````\n{}\n````", e.text)));
+    assert!(!md.contains("![imagen]"));
+    e.section.push('\0');
+    assert!(quote(&e).is_err());
+    Ok(())
+}
+
+/// Run alone on a desktop with a graphics backend. The window stays hidden.
+#[test]
+#[ignore = "requires a graphical desktop and a dedicated GPUI event loop"]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+fn cancel_global_jump_in_workspace() {
+    use super::*;
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    };
+    let (_dir, engine, vaults) = fixture().unwrap();
+    let vault = vaults[0].clone();
+    let path = vault.path.join("Plan.md");
+    let saved = fs::read_to_string(&path).unwrap();
+    let session = engine.activate(vault.id);
+    let mut search = query(&session, "descartado", PAGE);
+    let reference = search.results().unwrap().hits[0].reference.clone();
+    search.detail = Some(Detail {
+        reference,
+        text: Some("PostgreSQL descartado".into()),
+        scroll: ScrollHandle::new(),
+    });
+    fs::write(&path, "externo").unwrap();
+    let origin = vault.id;
+    let destination = vaults[1].id;
+    let original_path = path.clone();
+    let completed = Arc::new(AtomicBool::new(false));
+    let done = completed.clone();
+    gpui_platform::application()
+        .with_assets(crate::assets::Assets)
+        .run(move |cx| {
+            theme::init(cx);
+            motion::sync(cx);
+            let opening = cx.open_window(
+                WindowOptions {
+                    show: false,
+                    focus: false,
+                    ..Default::default()
+                },
+                move |_, cx| {
+                    cx.new(|cx| Workspace::new(vault, vec![], cx.focus_handle(), 264., false))
+                },
+            );
+            cx.spawn(async move |cx| {
+                let handle = opening.await.unwrap();
+                handle
+                    .update(cx, |v, w, cx| {
+                        v.install(0, path.clone(), Ok(saved.clone()), false, w, cx);
+                        let editor = v.panes.current().editor.clone().unwrap();
+                        editor.update(cx, |e, cx| e.sync("borrador".into(), cx));
+                        v.start_lookup(Some(session), w, cx);
+                        let l = v.lookup.as_mut().unwrap();
+                        l.field.update(cx, |e, cx| e.sync("descartado".into(), cx));
+                        l.search = search;
+                        v.open_fragment(w, cx);
+                        assert!(v.editing.leaving.is_some());
+                    })
+                    .unwrap();
+                let mut retried = false;
+                for _ in 0..200 {
+                    cx.background_executor()
+                        .timer(Duration::from_millis(25))
+                        .await;
+                    if handle
+                        .update(cx, |v, w, cx| {
+                            if retried {
+                                if v.vault.id != destination {
+                                    return false;
+                                }
+                                assert!(v.lookup.is_none());
+                                let editor = v.panes.current().editor.as_ref().unwrap().read(cx);
+                                assert_eq!(
+                                    editor.highlighted_text(),
+                                    Some("PostgreSQL descartado")
+                                );
+                                return true;
+                            }
+                            if v.editing.pending.is_none() {
+                                return false;
+                            }
+                            assert!(v.edit_key(&Keystroke::parse("escape").unwrap(), w, cx));
+                            assert!(v.editing.pending.is_none());
+                            assert_eq!(v.vault.id, origin);
+                            assert_eq!(
+                                v.panes
+                                    .current()
+                                    .editor
+                                    .as_ref()
+                                    .unwrap()
+                                    .read(cx)
+                                    .content
+                                    .as_ref(),
+                                "borrador"
+                            );
+                            let l = v.lookup.as_ref().unwrap();
+                            assert_eq!(l.field.read(cx).content.as_ref(), "descartado");
+                            assert!(l.search.detail.is_some());
+                            assert_eq!(fs::read_to_string(&path).unwrap(), "externo");
+                            fs::write(&path, &saved).unwrap();
+                            v.open_fragment(w, cx);
+                            assert!(v.editing.pending.is_some());
+                            v.retry_exit(w, cx);
+                            retried = true;
+                            false
+                        })
+                        .unwrap()
+                    {
+                        done.store(true, Ordering::SeqCst);
+                        break;
+                    }
+                }
+                cx.update(|cx| cx.quit());
+            })
+            .detach();
+        });
+    assert!(completed.load(Ordering::SeqCst));
+    assert_eq!(fs::read_to_string(original_path).unwrap(), "borrador");
+}
