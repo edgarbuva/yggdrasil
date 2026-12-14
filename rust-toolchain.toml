@@ -1,0 +1,5 @@
+# La 1.98.1 no compila GPUI. Esta versión es la que usan también las compilaciones de GitHub.
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"
+components = ["rustfmt", "clippy"]

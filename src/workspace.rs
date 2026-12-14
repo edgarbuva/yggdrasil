@@ -196,6 +196,7 @@ impl Home {
                                     label(&root)
                                 ))),
                                 app_owns_titlebar_drag: cfg!(target_os = "macos"),
+                                app_id: Some(crate::APP_ID.into()),
                                 window_min_size: Some(size(px(640.), px(420.))),
                                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                                 ..Default::default()

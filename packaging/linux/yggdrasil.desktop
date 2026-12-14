@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Yggdrasil
+GenericName=Editor de notas
+Comment=Notas Markdown en bóvedas locales
+Exec=yggdrasil
+Icon=yggdrasil
+Terminal=false
+Categories=Office;TextEditor;
+Keywords=notas;markdown;bóveda;
+StartupWMClass=yggdrasil

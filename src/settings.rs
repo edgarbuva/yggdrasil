@@ -89,6 +89,7 @@ pub fn open(cx: &mut App) {
             window_decorations: Some(WindowDecorations::Client),
             titlebar: Some(ui::titlebar("Configuración · Yggdrasil".into())),
             app_owns_titlebar_drag: cfg!(target_os = "macos"),
+            app_id: Some(crate::APP_ID.into()),
             window_min_size: Some(size(px(640.), px(440.))),
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             ..Default::default()

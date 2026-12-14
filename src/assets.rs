@@ -1,4 +1,5 @@
 //! Iconos propios incrustados en el ejecutable. Todos comparten una rejilla de 24 px.
+//! El logo es la excepción: una imagen en color.
 use gpui::{AssetSource, Result, SharedString};
 use std::borrow::Cow;
 
@@ -80,6 +81,7 @@ const ICONS: &[(&str, &[u8])] = &[
     ("cover", include_bytes!("../assets/icons/cover.svg")),
     ("up", include_bytes!("../assets/icons/up.svg")),
     ("down", include_bytes!("../assets/icons/down.svg")),
+    ("logo", include_bytes!("../assets/brand/logo-home.png")),
 ];
 
 impl AssetSource for Assets {
