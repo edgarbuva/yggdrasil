@@ -14,6 +14,7 @@ impl Prompt {
 
 impl Workspace {
     pub(crate) fn refresh_registration(&mut self, records: &[Vault], cx: &mut Context<Self>) {
+        self.explorer.privacy.invalidate();
         self.refresh_lookup(records);
         if let Some(list) = &mut self.explorer.vaults {
             *list = records.to_vec();

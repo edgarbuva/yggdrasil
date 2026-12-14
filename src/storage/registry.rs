@@ -45,6 +45,9 @@ fn is_initial(version: &u64) -> bool {
 }
 
 impl Vault {
+    pub fn exclusions(&self) -> &[PathBuf] {
+        &self.excluded
+    }
     pub fn revoke(&mut self) {
         self.problem = Some("Fuera del registro");
     }

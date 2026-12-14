@@ -235,6 +235,9 @@ impl Workspace {
                         .flex_1()
                         .min_w_0()
                         .child(div().truncate().child(title))
+                        .when_some(self.explorer.privacy.badge(path), |d, label| {
+                            d.child(div().text_xs().text_color(t.muted).child(label))
+                        })
                         .when_some(branch, |d, b| match b {
                             Branch::Failed(reason) => d.child(
                                 div()

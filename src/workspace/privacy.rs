@@ -7,10 +7,14 @@ pub(super) struct Privacy {
     inspection: u64,
     inspected: Option<Participation>,
     saving: bool,
+    verified: Option<bool>,
+    badges: Option<HashMap<PathBuf, Participation>>,
+    revision: u64,
 }
 
 pub(super) enum Dialog {
     Rule(PathBuf, bool),
+    List,
 }
 
 fn description(state: &Participation) -> String {
@@ -75,12 +79,21 @@ impl Workspace {
             return row;
         };
         let rel = rel.to_owned();
-        if matches!(state, Participation::Enabled) {
+        if matches!(
+            state,
+            Participation::Enabled | Participation::Explicit | Participation::Inherited(_)
+        ) {
+            let exclude = *state != Participation::Explicit;
+            let action = match state {
+                Participation::Explicit => "Retirar exclusión",
+                Participation::Inherited(_) => "Añadir regla propia",
+                _ => "Excluir de memoria",
+            };
             row = row.child(
-                ui::menu_item("exclude", "tree", "Excluir de memoria", t).on_click(cx.listener(
+                ui::menu_item("exclude", "tree", action, t).on_click(cx.listener(
                     move |v, _, _, cx| {
                         v.explorer.context = None;
-                        v.explorer.privacy.dialog = Some(Dialog::Rule(rel.clone(), true));
+                        v.explorer.privacy.dialog = Some(Dialog::Rule(rel.clone(), exclude));
                         cx.notify();
                     },
                 )),
@@ -91,19 +104,39 @@ impl Workspace {
 
     pub(super) fn privacy_dialog(&self, dialog: &Dialog, cx: &Context<Self>) -> Div {
         let t = theme::of(cx);
-        let Dialog::Rule(path, exclude) = dialog;
+        let Dialog::Rule(path, exclude) = dialog else {
+            return self.rules_dialog(cx);
+        };
         let (title, action) = if *exclude {
             ("¿Excluir de la memoria?", "Excluir")
         } else {
             ("¿Retirar esta regla?", "Retirar regla")
         };
-        let card=div().child(ui::heading(title)).child(path.display().to_string())
-            .child(div().text_color(t.muted).child("La regla se aplica a esta ruta y sus descendientes. Los archivos seguirán disponibles para editar y buscar."))
-            .child(div().flex().justify_end().gap_2()
-                .child(ui::button("cancel-rule","Cancelar",ui::Kind::Plain,true,t).on_click(cx.listener(|v,_,_,cx|{
-                    v.explorer.privacy.dialog=None;cx.notify();
-                })))
-                .child(ui::button("save-rule",action,ui::Kind::Primary,true,t).on_click(cx.listener(|v,_,_,cx|v.persist_rule(cx)))));
+        let explanation = if *exclude {
+            "Se excluirán esta ruta y sus descendientes. Los archivos seguirán disponibles para editar y buscar."
+        } else {
+            "Se volverá a consultar la última revisión guardada si ninguna carpeta superior la excluye. Las demás reglas se conservarán."
+        };
+        let cancel = ui::button("cancel-rule", "Cancelar", ui::Kind::Plain, true, t).on_click(
+            cx.listener(|v, _, _, cx| {
+                v.explorer.privacy.dialog = None;
+                cx.notify();
+            }),
+        );
+        let confirm = ui::button("save-rule", action, ui::Kind::Primary, true, t)
+            .on_click(cx.listener(|v, _, _, cx| v.persist_rule(cx)));
+        let card = div()
+            .child(ui::heading(title))
+            .child(path.display().to_string())
+            .child(div().text_color(t.muted).child(explanation))
+            .child(
+                div()
+                    .flex()
+                    .justify_end()
+                    .gap_2()
+                    .child(cancel)
+                    .child(confirm),
+            );
         ui::modal("rule", title, card, t)
     }
 
@@ -120,10 +153,12 @@ impl Workspace {
         self.explorer.privacy.saving = true;
         self.explorer.error = None;
         cx.notify();
-        let request = engine.exclude(id, path, exclude);
-        let saved = cx
-            .background_executor()
-            .spawn(async move { request.persisted() });
+        let request = engine.exclude(id, path.clone(), exclude);
+        let saved = cx.background_executor().spawn(async move {
+            let (records, job) = request.persisted()?;
+            let state = memory::participation(&records, id, &path);
+            Ok::<_, memory::Error>((records, job, state))
+        });
         cx.spawn(async move |this, cx| {
             let result = saved.await;
             let Ok(Some(job)) = this.update(cx, |v, cx| {
@@ -136,16 +171,21 @@ impl Workspace {
                 }
                 cx.notify();
                 match result {
-                    Ok((records, job)) => {
+                    Ok((records, job, state)) => {
                         v.refresh_registration(&records, cx);
-                        v.announce(
-                            if exclude {
-                                "Exclusión guardada."
-                            } else {
-                                "Regla retirada."
-                            },
-                            cx,
-                        );
+                        if !exclude && state != Participation::Enabled {
+                            v.explorer.error =
+                                Some(format!("Regla retirada. {}", description(&state)));
+                        } else {
+                            v.announce(
+                                if exclude {
+                                    "Exclusión guardada."
+                                } else {
+                                    "Regla retirada."
+                                },
+                                cx,
+                            );
+                        }
                         Some(job)
                     }
                     Err(e) => {
@@ -173,5 +213,157 @@ impl Workspace {
             }
         })
         .detach();
+    }
+}
+
+impl Privacy {
+    pub fn invalidate(&mut self) {
+        self.revision += 1;
+        self.badges = None;
+        self.verified = None;
+    }
+    pub fn badge(&self, path: &Path) -> Option<String> {
+        let state = self.badges.as_ref()?.get(path)?;
+        matches!(
+            state,
+            Participation::Explicit | Participation::Inherited(_) | Participation::Nested
+        )
+        .then(|| description(state))
+    }
+}
+
+impl Workspace {
+    pub(super) fn load_badges(&mut self, cx: &mut Context<Self>) {
+        let privacy = &mut self.explorer.privacy;
+        if privacy.badges.is_some() {
+            return;
+        }
+        privacy.badges = Some(HashMap::new());
+        let revision = privacy.revision;
+        let epoch = self.explorer.epoch;
+        let root = self.vault.path.clone();
+        let id = self.vault.id;
+        let paths = self
+            .entries
+            .iter()
+            .chain(
+                self.branches
+                    .values()
+                    .filter_map(|b| match b {
+                        Branch::Open(entries) => Some(entries.iter()),
+                        _ => None,
+                    })
+                    .flatten(),
+            )
+            .map(|e| e.path.clone())
+            .collect::<Vec<_>>();
+        let job = cx.background_executor().spawn(async move {
+            let all = storage::load(&storage::registry()?)?;
+            let mut badges = HashMap::new();
+            for path in paths {
+                if let Ok(rel) = path.strip_prefix(&root) {
+                    let state = memory::participation(&all, id, rel);
+                    if state != Participation::Enabled {
+                        badges.insert(path, state);
+                    }
+                }
+            }
+            Ok::<_, io::Error>((all, badges))
+        });
+        cx.spawn(async move |this, cx| {
+            let result = job.await;
+            this.update(cx, |v, cx| {
+                if v.vault.id != id
+                    || v.explorer.epoch != epoch
+                    || v.explorer.privacy.revision != revision
+                {
+                    return;
+                }
+                if let Ok((all, badges)) = result
+                    && let Some(current) = all.iter().find(|x| x.id == id && x.path == v.vault.path)
+                {
+                    v.vault = current.clone();
+                    v.explorer.privacy.badges = Some(badges);
+                    v.explorer.privacy.verified = Some(true);
+                } else {
+                    v.explorer.privacy.verified = Some(false);
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    pub(super) fn open_rules(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.blocked() {
+            return;
+        }
+        self.explorer.dismiss();
+        self.explorer.privacy.invalidate();
+        self.explorer.privacy.dialog = Some(Dialog::List);
+        w.focus(&self.focus, cx);
+        cx.notify();
+    }
+
+    fn rules_dialog(&self, cx: &Context<Self>) -> Div {
+        let t = theme::of(cx);
+        let title = "Exclusiones de memoria";
+        let pending = self.vault.destination.is_some() || self.vault.scope().is_none();
+        let mut list = div().id("rules-scroll").max_h(px(260.)).overflow_y_scroll();
+        let verified = self.explorer.privacy.verified;
+        let mut paths = if verified == Some(true) {
+            self.vault.exclusions().to_vec()
+        } else {
+            vec![]
+        };
+        paths.sort();
+        if paths.is_empty() {
+            list = list.child(match verified {
+                None => "Consultando registro…",
+                Some(false) => {
+                    "No se pudo verificar la bóveda. Cierra la lista y vuelve a intentarlo."
+                }
+                Some(true) => "No hay reglas propias para esta bóveda.",
+            })
+        }
+        for (i, path) in paths.into_iter().enumerate() {
+            let remove = ui::icon_button(("remove-rule", i), "close", "Retirar exclusión", None, t)
+                .on_click(cx.listener({
+                    let rel = path.clone();
+                    move |v, _, _, cx| {
+                        v.explorer.privacy.dialog = Some(Dialog::Rule(rel.clone(), false));
+                        cx.notify();
+                    }
+                }));
+            list = list.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .py_1()
+                    .gap_2()
+                    .child(div().flex_1().min_w_0().child(path.display().to_string()))
+                    .when(!pending && !self.explorer.privacy.saving, |d| {
+                        d.child(remove)
+                    }),
+            );
+        }
+        let close = ui::button("close-rules", "Cerrar", ui::Kind::Plain, true, t).on_click(
+            cx.listener(|v, _, _, cx| {
+                v.explorer.privacy.dialog = None;
+                cx.notify();
+            }),
+        );
+        let card = div()
+            .child(ui::heading(title))
+            .child(
+                div()
+                    .text_color(t.muted)
+                    .child("Estas reglas se conservan aunque la ruta ya no exista."),
+            )
+            .when(pending, |d| d.child(self.vault.label()))
+            .child(list)
+            .child(close);
+        ui::modal("memory-rules", title, card, t)
     }
 }

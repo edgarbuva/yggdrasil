@@ -406,6 +406,7 @@ impl Workspace {
                     view.motion.folds.insert(path.clone(), fold);
                 }
                 view.branches.insert(path, branch);
+                view.explorer.privacy.invalidate();
                 cx.notify();
             })
             .ok();
@@ -533,6 +534,7 @@ impl Workspace {
 
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.load_badges(cx);
         if self.motion.tick(cx.reduce_motion()) {
             window.request_animation_frame();
         }

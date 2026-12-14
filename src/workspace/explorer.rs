@@ -458,6 +458,7 @@ impl Workspace {
     }
 
     pub(super) fn visible_entries(&mut self, dir: Option<&Path>) -> Option<&mut Vec<Entry>> {
+        self.explorer.privacy.invalidate();
         let dir = dir?;
         if dir == self.vault.path {
             return Some(&mut self.entries);
@@ -752,6 +753,10 @@ impl Workspace {
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(t.muted)
                     .child("Notas"),
+            )
+            .child(
+                ui::icon_button("rules", "tree", "Exclusiones de memoria", None, t)
+                    .on_click(cx.listener(|v, _, w, cx| v.open_rules(w, cx))),
             )
             .child(
                 ui::icon_button(

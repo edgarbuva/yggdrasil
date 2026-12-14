@@ -577,3 +577,36 @@ fn exclusion_commit_rejects_suspended_nested_and_invalid_registry() -> Result<()
     assert_eq!(fs::read_to_string(&file)?, "{");
     Ok(())
 }
+
+#[test]
+fn rules_outlive_paths_rebuild_restart_and_scope_change() -> Result<()> {
+    let (dir, a, engine, _) = setup();
+    let file = dir.path().join("vaults.json");
+    let rel = PathBuf::from("privada/Plan.md");
+    let note = a.path.join(&rel);
+    fs::create_dir(note.parent().unwrap())?;
+    fs::write(&note, "primera")?;
+    engine.exclude(a.id, rel.clone(), true).wait()?;
+    engine.exclude(a.id, "privada".into(), true).wait()?;
+    fs::remove_file(&note)?;
+    engine.rebuild(a.id).wait()?;
+    let vault = storage::load(&file)?.remove(0);
+    assert_eq!(vault.exclusions().len(), 2);
+    change_scope(&file, &vault, Scope::Isolated)?;
+    let (engine, _) = Engine::start(file.clone())?;
+    let s = engine.activate(a.id);
+    fs::write(&note, "última")?;
+    engine.exclude(a.id, "privada".into(), false).wait()?;
+    assert!(hits(&s, "última").is_empty());
+    engine.exclude(a.id, "privada".into(), true).wait()?;
+    engine.exclude(a.id, rel.clone(), false).wait()?;
+    assert_eq!(
+        participation(&storage::load(&file)?, a.id, &rel),
+        Participation::Inherited("privada".into())
+    );
+    assert!(hits(&s, "última").is_empty());
+    engine.exclude(a.id, "privada".into(), false).wait()?;
+    assert_eq!(hits(&s, "última").len(), 1);
+    assert!(hits(&s, "primera").is_empty());
+    Ok(())
+}
