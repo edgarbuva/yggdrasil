@@ -357,12 +357,6 @@ pub fn forget(file: &Path, path: &Path) -> io::Result<Vec<Vault>> {
     data.save(file)?;
     Ok(data.vaults)
 }
-pub fn registry() -> io::Result<PathBuf> {
-    dirs::data_local_dir()
-        .map(|p| p.join("yggdrasil/vaults.json"))
-        .ok_or_else(|| io::Error::other("Directorio de datos no disponible"))
-}
-
 pub enum RegistryUpdate {
     Saved(Vec<Vault>),
     Pending(PathBuf, io::Error),

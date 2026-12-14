@@ -82,6 +82,24 @@ fn restricted(all: &[Vault], path: &Path) -> bool {
     )
 }
 
+/// A conflict copy gets a new filename, so an explicit exclusion on the
+/// original would no longer protect it. Keep the registry stable until publish.
+pub fn conflict_copy<T>(
+    file: &Path,
+    path: &Path,
+    publish: impl FnOnce(bool) -> io::Result<T>,
+) -> io::Result<T> {
+    let _mutation = note_mutation();
+    let Ok((_lock, all)) = storage::locked_vaults(file) else {
+        return publish(false);
+    };
+    let enabled = owner(&all, path).is_some_and(|v| {
+        path.strip_prefix(&v.path)
+            .is_ok_and(|rel| participation(&all, v.id, rel) == Participation::Enabled)
+    });
+    publish(enabled)
+}
+
 /// Keep registry and note mutations ordered like scope activation. None means
 /// the caller must ask for consent, without moving anything. Recheck on retry.
 pub fn guarded_move<T>(

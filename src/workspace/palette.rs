@@ -18,10 +18,11 @@ pub(super) enum Command {
     Sidebar,
     Theme,
     Vaults,
+    Settings,
     Memory,
 }
 
-const COMMANDS: [(Command, &str, &str, &str); 9] = [
+const COMMANDS: [(Command, &str, &str, &str); 10] = [
     (Command::NewNote, "note-plus", "Nueva nota", "N"),
     (
         Command::NewFolder,
@@ -51,6 +52,7 @@ const COMMANDS: [(Command, &str, &str, &str); 9] = [
     ),
     (Command::Memory, "tree", "Consultar memorias", "Mayús+F"),
     (Command::Vaults, "vault", "Administrar bóvedas", ""),
+    (Command::Settings, "settings", "Configuración", ","),
 ];
 
 struct Doc {
@@ -80,7 +82,7 @@ pub(super) struct Palette {
 }
 
 /// Minúsculas sin tildes, carácter a carácter: los índices siguen coincidiendo.
-pub(super) fn fold(c: char) -> char {
+pub(crate) fn fold(c: char) -> char {
     let c = c.to_lowercase().next().unwrap_or(c);
     match c {
         'á' | 'à' | 'ä' | 'â' | 'ã' | 'å' => 'a',
@@ -387,6 +389,7 @@ impl Workspace {
             Command::Theme => theme::toggle(cx),
             Command::Memory => self.open_lookup(window, cx),
             Command::Vaults => self.manage(window, cx),
+            Command::Settings => crate::settings::open(cx),
         }
         cx.notify();
     }

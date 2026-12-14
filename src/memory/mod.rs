@@ -4,7 +4,7 @@ mod index;
 mod privacy;
 mod purge;
 pub use access::Access;
-pub use privacy::{Participation, guarded_move, participation};
+pub use privacy::{Participation, conflict_copy, guarded_move, participation};
 mod transition;
 pub use transition::{change_scope, note_mutation};
 mod markdown;

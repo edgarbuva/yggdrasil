@@ -65,7 +65,7 @@ impl Workspace {
                 let Some((vault, dest)) = session.destination(reference)? else {
                     return Ok(None);
                 };
-                let entries = list(&vault.path)?;
+                let entries = browse(&vault.path)?;
                 Ok(session
                     .preview_arrival(dest)?
                     .filter(|l| l.vault == vault)

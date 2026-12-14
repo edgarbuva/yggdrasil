@@ -1,0 +1,793 @@
+//! Qué hace cada tecla cuando los símbolos de Markdown no se ven. Funciones puras: el
+//! cursor es siempre un byte del texto, en la posición que seguiría el formato visible.
+use super::{
+    markdown::{Block, line_end, line_start},
+    visual::{self, Edit, Kind, Mark, Span},
+};
+use std::ops::Range;
+
+/// Tramos de `raw` que no se dibujan: símbolos, escapes y sangrías de continuación.
+pub fn hidden(raw: &str, spans: &[Span]) -> Vec<Range<usize>> {
+    let mut out = Vec::new();
+    for span in spans {
+        out.push(span.outer.start..span.inner.start);
+        out.push(span.inner.end..span.outer.end);
+    }
+    let literal = |at: usize| {
+        spans.iter().any(|span| {
+            span.mark == Mark::Code && span.outer.contains(&at)
+                || span.mark == Mark::Link && (span.inner.end..span.outer.end).contains(&at)
+        })
+    };
+    let bytes = raw.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'\\'
+                if !literal(i)
+                    && bytes
+                        .get(i + 1)
+                        .is_some_and(|b| b.is_ascii_punctuation() || *b == b'\n') =>
+            {
+                out.push(i..i + 1);
+                i += 1;
+            }
+            b'\r' => out.push(i..i + 1),
+            b'\n' => {
+                let end = i
+                    + 1
+                    + raw[i + 1..]
+                        .bytes()
+                        .take_while(|b| matches!(b, b' ' | b'\t'))
+                        .count();
+                out.push(i + 1..end);
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    out.retain(|range| !range.is_empty());
+    out.sort_by_key(|range| (range.start, range.end));
+    let mut merged: Vec<Range<usize>> = Vec::new();
+    for range in out {
+        match merged.last_mut() {
+            Some(last) if range.start <= last.end => last.end = last.end.max(range.end),
+            _ => merged.push(range),
+        }
+    }
+    merged
+}
+
+/// El cursor puede quedarse en él.
+fn stop(block: &Block) -> bool {
+    !block.meta && !block.gap
+}
+
+pub fn next(list: &[Block], i: usize) -> Option<usize> {
+    (i + 1..list.len()).find(|j| stop(&list[*j]))
+}
+
+pub fn previous(list: &[Block], i: usize) -> Option<usize> {
+    (0..i).rev().find(|j| stop(&list[*j]))
+}
+
+/// Bloque en el que cae `at`, saltando los que no admiten cursor.
+pub fn home(list: &[Block], at: usize) -> usize {
+    let i = visual::block_at(list, at);
+    if stop(&list[i]) {
+        return i;
+    }
+    next(list, i).or_else(|| previous(list, i)).unwrap_or(i)
+}
+
+pub fn spans(text: &str, block: &Block) -> Vec<Span> {
+    if block.visual() && block.inside.is_none() {
+        visual::spans(text, block.content(text))
+    } else {
+        Vec::new()
+    }
+}
+
+/// Tramos ocultos de un bloque, en bytes del documento.
+fn veiled(text: &str, block: &Block) -> Vec<Range<usize>> {
+    if !block.visual() {
+        return Vec::new();
+    }
+    let content = block.content(text);
+    let raw = &text[content.clone()];
+    if block.inside.is_some() {
+        return raw
+            .match_indices('\r')
+            .map(|(i, _)| content.start + i..content.start + i + 1)
+            .collect();
+    }
+    hidden(raw, &visual::spans(raw, 0..raw.len()))
+        .into_iter()
+        .map(|range| range.start + content.start..range.end + content.start)
+        .collect()
+}
+
+/// Lleva `at` a la posición canónica: lo que se escriba continúa el carácter de la izquierda.
+pub fn settle(text: &str, list: &[Block], at: usize) -> usize {
+    let block = &list[home(list, at)];
+    if block.solid() {
+        return block.range.start;
+    }
+    if !block.visual() {
+        return at.clamp(block.range.start, block.range.end);
+    }
+    let content = block.content(text);
+    let mut at = at.clamp(content.start, content.end);
+    let spans = spans(text, block);
+    for _ in 0..8 {
+        let from = at;
+        for Span { outer, inner, mark } in &spans {
+            if outer.start < at && at <= inner.start {
+                at = outer.start;
+            } else if matches!(mark, Mark::Code | Mark::Link) {
+                // Código y enlaces se terminan solos al salir de ellos.
+                if inner.end <= at && at < outer.end && outer.start < at {
+                    at = outer.end;
+                }
+            } else if inner.end < at && at <= outer.end {
+                at = inner.end;
+            }
+        }
+        if at == from {
+            break;
+        }
+    }
+    for range in veiled(text, block) {
+        let inside = range.start < at && at <= range.end;
+        if text[range.clone()].starts_with([' ', '\t']) {
+            if range.contains(&at) {
+                at = range.end;
+            }
+        } else if inside && text[range.clone()].starts_with(['\\', '\r']) {
+            at = range.start;
+        }
+    }
+    at
+}
+
+fn cluster(text: &str, at: usize, forward: bool) -> usize {
+    let mut cursor = unicode_segmentation::GraphemeCursor::new(at, text.len(), true);
+    let found = if forward {
+        cursor.next_boundary(text, 0)
+    } else {
+        cursor.prev_boundary(text, 0)
+    };
+    found
+        .ok()
+        .flatten()
+        .unwrap_or(if forward { text.len() } else { 0 })
+}
+
+/// Carácter visible que sigue a `at` dentro de su bloque, con los símbolos que lo separan.
+fn visible_after(text: &str, block: &Block, at: usize) -> Option<Range<usize>> {
+    let end = if block.visual() {
+        block.content(text).end
+    } else {
+        block.range.end
+    };
+    let mut start = at;
+    for range in veiled(text, block) {
+        if range.start <= start && start < range.end {
+            start = range.end;
+        }
+    }
+    (start < end && !block.solid()).then(|| start..cluster(text, start, true).min(end))
+}
+
+fn visible_before(text: &str, block: &Block, at: usize) -> Option<Range<usize>> {
+    let first = if block.visual() {
+        block.content(text).start
+    } else {
+        block.range.start
+    };
+    let mut end = at;
+    for range in veiled(text, block).iter().rev() {
+        if range.start < end && end <= range.end {
+            end = range.start;
+        }
+    }
+    (end > first && !block.solid()).then(|| cluster(text, end, false).max(first)..end)
+}
+
+/// Principio y final de un bloque para el cursor.
+pub fn edges(text: &str, list: &[Block], i: usize) -> Range<usize> {
+    let content = if list[i].visual() {
+        list[i].content(text)
+    } else {
+        list[i].range.clone()
+    };
+    settle(text, list, content.start)..settle(text, list, content.end)
+}
+
+pub fn step(text: &str, list: &[Block], at: usize, forward: bool) -> usize {
+    let i = home(list, at);
+    if forward {
+        if let Some(range) = visible_after(text, &list[i], at) {
+            return settle(text, list, range.end);
+        }
+        next(list, i).map_or(at, |j| edges(text, list, j).start)
+    } else {
+        if let Some(range) = visible_before(text, &list[i], at) {
+            return settle(text, list, range.start);
+        }
+        previous(list, i).map_or(at, |j| edges(text, list, j).end)
+    }
+}
+
+fn eols(text: &str) -> usize {
+    text.matches('\n').count()
+}
+
+/// Escribe en una línea vacía, separándola de sus vecinos para que no se fundan.
+fn fill(text: &str, list: &[Block], i: usize, new: &str) -> (String, usize) {
+    let loose =
+        |block: &Block| block.heading > 0 || block.inside.is_some() || block.meta || block.rule;
+    let line = list[i].range.clone();
+    let eol = visual::eol(text);
+    let full = |j: &usize| !list[*j].blank;
+    let before = (0..i).rev().find(full).map_or(0, |p| {
+        let need = if loose(&list[p]) { 1 } else { 2 };
+        need - eols(&text[list[p].range.end..line.start]).min(need)
+    });
+    let after = (i + 1..list.len()).find(full).map_or(0, |n| {
+        let need = if list[n].heading > 0 || list[n].inside.is_some() {
+            1
+        } else {
+            2
+        };
+        need - eols(&text[line.end..list[n].range.start]).min(need)
+    });
+    let head = format!("{}{}", &text[..line.start], eol.repeat(before));
+    let at = head.len();
+    let out = format!("{head}{new}{}{}", eol.repeat(after), &text[line.end..]);
+    (out, at)
+}
+
+/// Sustituye `range` por `new` conservando el formato y la estructura de alrededor.
+pub fn insert(text: &str, list: &[Block], range: &Range<usize>, new: &str) -> Edit {
+    let i = home(list, range.start);
+    let mut j = visual::block_at(list, range.end);
+    if !stop(&list[j]) || j < i {
+        j = previous(list, j).unwrap_or(i).max(i);
+    }
+    let block = &list[i];
+    if range.is_empty() {
+        if block.blank {
+            let (out, at) = fill(text, list, i, new);
+            return Edit::new(out, at + new.len());
+        }
+        if block.solid() {
+            let edit = visual::add_after(text, i);
+            let list = super::markdown::blocks(&edit.text);
+            return insert(&edit.text, &list, &(edit.caret..edit.caret), new);
+        }
+    }
+    let raw = |range: &Range<usize>| {
+        let out = format!("{}{new}{}", &text[..range.start], &text[range.end..]);
+        Edit::new(out, range.start + new.len())
+    };
+    if i == j {
+        if block.solid() {
+            return visual::remove(text, i);
+        }
+        if !block.visual() || block.inside.is_some() {
+            return raw(range);
+        }
+        return visual::replace(text, &spans(text, block), range, new, new.contains('\n'));
+    }
+    let flow = |block: &Block| block.visual() && block.inside.is_none() || block.blank;
+    let other = &list[j];
+    if flow(block) && flow(other) {
+        let mut range = range.clone();
+        if !other.blank {
+            range.end = range.end.max(other.content(text).start);
+        }
+        let mut all = spans(text, block);
+        all.extend(spans(text, other));
+        if all.is_empty() {
+            return raw(&range);
+        }
+        return visual::replace(text, &all, &range, new, new.contains('\n'));
+    }
+    // Una valla o una tabla no se pueden fundir con un párrafo: cada lado pierde lo suyo.
+    let eol = visual::eol(text);
+    let (mut left, mut right) = (String::new(), String::new());
+    if !block.solid() && !block.blank {
+        let end = if block.visual() {
+            block.content(text).end
+        } else {
+            block.range.end
+        };
+        left = text[range.start.min(end)..][..0].to_owned();
+        left.push_str(new);
+        left.push_str(&text[end..block.range.end]);
+    }
+    let start = if block.solid() || block.blank {
+        block.range.start
+    } else {
+        range.start
+    };
+    if !other.solid() && !other.blank && range.end < other.range.end {
+        let from = if other.visual() {
+            other.content(text).start
+        } else {
+            other.range.start
+        };
+        right = format!(
+            "{}{}",
+            &text[other.range.start..from],
+            &text[range.end.max(from)..other.range.end]
+        );
+    }
+    let rest = &text[other.range.end..];
+    let sep = if right.is_empty() || (start == 0 && left.is_empty()) {
+        String::new()
+    } else {
+        eol.repeat(2)
+    };
+    let caret = start + if left.is_empty() { 0 } else { new.len() };
+    Edit::new(format!("{}{left}{sep}{right}{rest}", &text[..start]), caret)
+}
+
+/// Quita la línea vacía `i` de modo que no quede otra en su lugar.
+fn drop_blank(text: &str, list: &[Block], i: usize) -> Option<(String, usize)> {
+    let first = (0..=i).rev().take_while(|j| list[*j].blank).last()?;
+    let end = (i..list.len()).take_while(|j| list[*j].blank).last()?;
+    let (top, bottom) = (first == 0 || list[first - 1].meta, end + 1 == list.len());
+    let start = list[first].range.start;
+    let mut lines = end - first + 1;
+    if top && bottom {
+        return None;
+    }
+    lines -= 1;
+    if !top && !bottom && lines == 2 || top && lines == 1 || bottom && lines == 0 {
+        lines = usize::from(!top);
+    }
+    let eol = visual::eol(text);
+    let stop = if bottom {
+        text.len()
+    } else {
+        list[end + 1].range.start
+    };
+    // Un final de archivo sin líneas vacías conserva su último salto.
+    let lines = if bottom { lines - 1 } else { lines };
+    Some((
+        format!("{}{}{}", &text[..start], eol.repeat(lines), &text[stop..]),
+        start,
+    ))
+}
+
+/// Retroceso con el cursor en `at`. `None` si no hay nada que borrar.
+pub fn back(text: &str, list: &[Block], at: usize) -> Option<Edit> {
+    let i = home(list, at);
+    let block = &list[i];
+    if block.solid() {
+        return Some(visual::remove(text, i));
+    }
+    if let Some(range) = visible_before(text, block, at) {
+        return Some(erase(text, list, i, range));
+    }
+    let prev = previous(list, i);
+    if block.blank {
+        let end = prev.map(|p| edges(text, list, p).end);
+        let (out, start) = drop_blank(text, list, i)?;
+        return Some(Edit::new(out, end.unwrap_or(start)));
+    }
+    if block.inside.is_some() {
+        return block
+            .content(text)
+            .is_empty()
+            .then(|| visual::convert(text, i, Kind::Text));
+    }
+    if !block.visual() {
+        return prev.map(|p| Edit::new(text.to_owned(), edges(text, list, p).end));
+    }
+    if visual::head_of(list, i) == i {
+        match visual::kind(block) {
+            Kind::Text => {}
+            kind if kind.item() => {
+                return visual::shift(text, i, false, at)
+                    .or_else(|| Some(visual::convert(text, i, Kind::Text)));
+            }
+            _ => return Some(visual::convert(text, i, Kind::Text)),
+        }
+    }
+    Some(join(text, list, prev?, i))
+}
+
+/// Suprimir con el cursor en `at`.
+pub fn forward(text: &str, list: &[Block], at: usize) -> Option<Edit> {
+    let i = home(list, at);
+    let block = &list[i];
+    if block.solid() {
+        return Some(visual::remove(text, i));
+    }
+    if let Some(range) = visible_after(text, block, at) {
+        return Some(erase(text, list, i, range));
+    }
+    let n = next(list, i)?;
+    if block.blank {
+        let (out, start) = drop_blank(text, list, i)?;
+        let list = super::markdown::blocks(&out);
+        let at = home(&list, start);
+        return Some(Edit::new(out.clone(), edges(&out, &list, at).start));
+    }
+    if list[n].blank {
+        let (out, _) = drop_blank(text, list, n)?;
+        return Some(Edit::new(out, at));
+    }
+    if !block.visual() || block.inside.is_some() {
+        return None;
+    }
+    Some(join(text, list, i, n))
+}
+
+fn erase(text: &str, list: &[Block], i: usize, mut range: Range<usize>) -> Edit {
+    let block = &list[i];
+    if block.visual() && block.inside.is_none() {
+        // El escape y la sangría se van con el carácter al que acompañan.
+        for veil in veiled(text, block) {
+            let raw = &text[veil.clone()];
+            if veil.end == range.start && raw == "\\" {
+                range.start = veil.start;
+            }
+            if veil.start == range.end && raw.starts_with([' ', '\t']) {
+                range.end = veil.end;
+            }
+        }
+    }
+    insert(text, list, &range, "")
+}
+
+/// Une el bloque `j` al final de `i`.
+fn join(text: &str, list: &[Block], i: usize, j: usize) -> Edit {
+    if list[i].blank
+        && let Some((out, _)) = drop_blank(text, list, i)
+    {
+        // Lo borrado queda siempre antes de `j`.
+        let caret = out.len() - (text.len() - edges(text, list, j).start);
+        return Edit::new(out, caret);
+    }
+    if list[j].solid() || list[i].solid() || !list[i].visual() || list[i].inside.is_some() {
+        return Edit::new(text.to_owned(), edges(text, list, i).end);
+    }
+    if !list[j].visual() || list[j].inside.is_some() {
+        return Edit::new(text.to_owned(), edges(text, list, j).start);
+    }
+    let range = list[i].content(text).end..list[j].content(text).start;
+    let caret = edges(text, list, i).end;
+    Edit::new(
+        format!("{}{}", &text[..range.start], &text[range.end..]),
+        caret,
+    )
+}
+
+/// Intro con el cursor en `at`.
+pub fn enter(text: &str, list: &[Block], at: usize) -> Edit {
+    let eol = visual::eol(text);
+    let i = home(list, at);
+    let block = &list[i];
+    let splice = |at: usize, new: &str| {
+        Edit::new(
+            format!("{}{new}{}", &text[..at], &text[at..]),
+            at + new.len(),
+        )
+    };
+    if block.solid() {
+        return visual::add_after(text, i);
+    }
+    if block.inside.is_some() || !block.visual() && !block.blank {
+        let line = &text[line_start(text, at)..at];
+        let indent = &line[..line.len() - line.trim_start_matches([' ', '\t']).len()];
+        return splice(at, &format!("{eol}{indent}"));
+    }
+    if block.blank {
+        return splice(at, eol);
+    }
+    let content = block.content(text);
+    let empty = text[content.clone()].trim().is_empty();
+    let first = at == content.start;
+    let spans = spans(text, block);
+    let kind = visual::kind(block);
+    if kind.item() {
+        if empty {
+            return visual::shift(text, i, false, at)
+                .unwrap_or_else(|| visual::convert(text, i, Kind::Text));
+        }
+        let line = &text[block.range.start..line_end(text, block.range.start)];
+        let Some(prefix) = super::markdown::continuation(line).filter(|p| !p.is_empty()) else {
+            return splice(at, eol);
+        };
+        let mut edit = visual::replace(text, &spans, &(at..at), &format!("{eol}{prefix}"), true);
+        let near = edit.caret;
+        visual::renumber(&mut edit.text, near, &mut edit.caret);
+        return edit;
+    }
+    if block.line {
+        if empty {
+            let alone = !(i + 1 < list.len() && list[i + 1].line);
+            let start = if i > 0 && list[i - 1].line {
+                list[i - 1].range.end
+            } else {
+                block.range.start
+            };
+            if alone && start < block.range.start {
+                let out = format!("{}{}", &text[..start], &text[block.range.end..]);
+                let list = super::markdown::blocks(&out);
+                return enter(&out, &list, edges(&out, &list, i - 1).end.min(start)).in_paragraph(
+                    start,
+                    text,
+                    block.range.end,
+                    eol,
+                );
+            }
+            if alone {
+                return visual::convert(text, i, Kind::Text);
+            }
+        }
+        return visual::replace(text, &spans, &(at..at), &format!("{eol}> "), true);
+    }
+    if first && !empty {
+        let mut edit = splice(block.range.start, &eol.repeat(2));
+        edit.caret = at + eol.len() * 2;
+        return edit;
+    }
+    let closed = at >= edges(text, list, i).end;
+    if closed {
+        // Al final del archivo ya hay un salto: basta con otro.
+        let rest = &text[block.range.end..];
+        let count = if rest == eol { 1 } else { 2 };
+        let mut edit = splice(block.range.end, &eol.repeat(count));
+        if count == 1 {
+            edit.caret = edit.text.len();
+        }
+        return edit;
+    }
+    visual::replace(text, &spans, &(at..at), &eol.repeat(2), true)
+}
+
+impl Edit {
+    /// Salir de una cita: lo que sigue es un párrafo normal.
+    fn in_paragraph(self, start: usize, text: &str, end: usize, eol: &str) -> Self {
+        let rest = &text[end..];
+        let count = if rest == eol { 1 } else { 2 };
+        let out = format!("{}{}{rest}", &text[..start], eol.repeat(count));
+        let caret = if count == 1 {
+            out.len()
+        } else {
+            start + eol.len() * 2
+        };
+        Self::new(out, caret)
+    }
+}
+
+/// Añade un párrafo vacío al final.
+pub fn append(text: &str) -> Edit {
+    let eol = visual::eol(text);
+    let have = text.len() - text.trim_end_matches(['\r', '\n']).len();
+    let count = 2 - eols(&text[text.len() - have..]).min(2);
+    let out = format!("{text}{}", eol.repeat(count));
+    let caret = out.len();
+    Edit::new(out, caret)
+}
+
+/// Coloca un bloque vacío de tipo `kind` donde está el cursor, o debajo si hay texto.
+pub fn place(text: &str, list: &[Block], at: usize, kind: Kind, raw: Option<&str>) -> Edit {
+    let i = home(list, at);
+    let block = &list[i];
+    if !block.blank {
+        let empty = block.visual() && text[block.content(text)].trim().is_empty();
+        if empty && kind != Kind::Other {
+            return visual::convert(text, i, kind);
+        }
+        let edit = visual::place_after(text, i);
+        let list = super::markdown::blocks(&edit.text);
+        return place(&edit.text, &list, edit.caret, kind, raw);
+    }
+    let (raw, lead) = match raw {
+        Some(raw) => (raw.to_owned(), 0),
+        None => visual::template(kind, visual::eol(text)),
+    };
+    let (out, start) = fill(text, list, i, &raw);
+    Edit::new(out, start + lead)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{super::markdown::blocks, *};
+
+    /// `|` marca el cursor.
+    fn run(source: &str, act: impl Fn(&str, &[Block], usize) -> Option<Edit>) -> String {
+        let at = source.find('|').unwrap();
+        let text = source.replacen('|', "", 1);
+        let list = blocks(&text);
+        let Some(mut edit) = act(&text, &list, settle(&text, &list, at)) else {
+            return "nada".into();
+        };
+        let list = blocks(&edit.text);
+        let caret = settle(&edit.text, &list, edit.caret);
+        edit.text.insert(caret, '|');
+        edit.text
+    }
+
+    #[test]
+    fn the_caret_never_stops_on_hidden_marks() {
+        let text = "---\nicon: x\n---\n# **uno** y [a](b)\n\n- d\\*s\n\n---\n\n`c`";
+        let list = blocks(text);
+        let mut at = settle(text, &list, 0);
+        let mut seen = vec![at];
+        loop {
+            let next = step(text, &list, at, true);
+            if next == at {
+                break;
+            }
+            assert!(next > at);
+            seen.push(next);
+            at = next;
+        }
+        // 7 caracteres del título y 8 posiciones; «d*s», la raya y «c».
+        assert_eq!(seen.len(), 8 + 4 + 1 + 2, "{seen:?}");
+        for expected in seen.iter().rev().skip(1) {
+            at = step(text, &list, at, false);
+            assert_eq!(at, *expected);
+        }
+        assert_eq!(step(text, &list, at, false), at);
+    }
+
+    #[test]
+    fn enter_makes_the_next_block() {
+        for (source, expected) in [
+            ("uno|", "uno\n\n|"),
+            ("uno|\n", "uno\n\n|"),
+            ("uno|\n\ndos", "uno\n\n|\n\ndos"),
+            ("u|no", "u\n\n|no"),
+            ("a\n\n|uno", "a\n\n\n\n|uno"),
+            ("# tí|tulo", "# tí\n\n|tulo"),
+            ("**u|no**", "**u**\n\n|**no**"),
+            ("- uno|\n- dos", "- uno\n- |\n- dos"),
+            ("- |uno", "- \n- |uno"),
+            ("1. uno|\n2. dos", "1. uno\n2. |\n3. dos"),
+            ("- [x] uno|", "- [x] uno\n- [ ] |"),
+            ("- uno\n- |", "- uno\n\n|"),
+            ("- uno\n  - |", "- uno\n- |"),
+            ("- uno\n  - |dos", "- uno\n  - \n  - |dos"),
+            ("> uno|", "> uno\n> |"),
+            ("> uno\n> |", "> uno\n\n|"),
+            ("```\n  a|\n```", "```\n  a\n  |\n```"),
+        ] {
+            let got = run(source, |t, l, at| Some(enter(t, l, at)));
+            assert_eq!(got, expected, "{source:?}");
+        }
+    }
+
+    #[test]
+    fn backspace_undoes_the_block_before_the_text() {
+        for (source, expected) in [
+            ("# |uno", "|uno"),
+            ("- |uno", "|uno"),
+            ("- a\n  - |b", "- a\n- |b"),
+            ("> |uno", "|uno"),
+            ("uno\n\n|dos", "uno|dos"),
+            ("- a\n\n|b", "- a|b"),
+            ("uno\n\n|\n\ndos", "uno|\n\ndos"),
+            ("uno\n\n|", "uno|\n"),
+            ("uno\n\n---\n\n|dos", "uno\n\n|---\n\ndos"),
+            ("**uno**|", "**un|**"),
+            ("**u|**", "|"),
+            ("a\\*|", "a|"),
+            ("```\n|\n```", "|"),
+            ("|uno", "nada"),
+        ] {
+            assert_eq!(run(source, back), expected, "{source:?}");
+        }
+    }
+
+    #[test]
+    fn typing_respects_neighbours() {
+        let put =
+            |source: &str, new: &str| run(source, |t, l, at| Some(insert(t, l, &(at..at), new)));
+        assert_eq!(put("a\n\n|\nb", "x"), "a\n\nx|\n\nb");
+        assert_eq!(put("**uno|**", "x"), "**unox|**");
+        assert_eq!(put("`uno|`", "x"), "`uno`x|");
+        assert_eq!(put("# |", "x"), "# x|");
+        let text = "# uno\n\n- dos\n\n```\nabc\n```\n\nfin";
+        let list = blocks(text);
+        let cut = |a: &str, b: &str| {
+            let range = text.find(a).unwrap()..text.find(b).unwrap();
+            insert(text, &list, &range, "").text
+        };
+        assert_eq!(cut("no\n", "os"), "# uos\n\n```\nabc\n```\n\nfin");
+        assert_eq!(cut("no\n", "bc"), "# u\n\n```\nbc\n```\n\nfin");
+        assert_eq!(cut("bc", "in"), "# uno\n\n- dos\n\n```\na\n```\n\nin");
+    }
+
+    /// Ninguna tecla puede fallar ni tocar las propiedades, sea cual sea la nota.
+    #[test]
+    fn any_key_is_safe_anywhere() {
+        let parts = [
+            "uno ",
+            "**dos**",
+            "*",
+            "`c`",
+            "[a](b)",
+            "\\*",
+            "\n",
+            "\n\n",
+            "- ",
+            "  - ",
+            "1. ",
+            "# ",
+            "> ",
+            "- [ ] ",
+            "```\n",
+            "---\n",
+            "| a | b |\n|---|---|\n| c | d |\n",
+            "\r\n",
+            "ñ",
+            "![i](x.png)\n",
+            "~~t~~",
+            "título\n===\n",
+        ];
+        let mut seed = 11_u64;
+        let mut random = |n: usize| {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            (seed >> 33) as usize % n
+        };
+        for round in 0..20_000 {
+            let mut text = String::new();
+            if round % 4 == 0 {
+                text.push_str("---\nicon: x\n---\n");
+            }
+            for _ in 0..random(10) + 1 {
+                text.push_str(parts[random(parts.len())]);
+            }
+            let list = blocks(&text);
+            let mut a = text.floor_char_boundary(random(text.len() + 1));
+            let mut b = text.floor_char_boundary(random(text.len() + 1));
+            a = settle(&text, &list, a);
+            b = settle(&text, &list, b);
+            assert!(text.is_char_boundary(a), "{text:?} {a}");
+            assert_eq!(settle(&text, &list, a), a, "{text:?}");
+            let range = a.min(b)..a.max(b);
+            let kinds = [
+                Kind::Text,
+                Kind::Heading(2),
+                Kind::Task,
+                Kind::Code,
+                Kind::Other,
+            ];
+            let edits = [
+                Some(insert(&text, &list, &range, "x")),
+                Some(insert(&text, &list, &range, "")),
+                Some(insert(&text, &list, &(a..a), " ")),
+                Some(insert(&text, &list, &(a..a), "x\n\ny")),
+                Some(enter(&text, &list, a)),
+                back(&text, &list, a),
+                forward(&text, &list, a),
+                Some(place(&text, &list, a, kinds[random(5)], None)),
+                Some(append(&text)),
+            ];
+            for (n, edit) in edits.into_iter().enumerate() {
+                let Some(edit) = edit else { continue };
+                assert!(
+                    edit.text.is_char_boundary(edit.caret),
+                    "{n} {text:?} {a} {range:?}"
+                );
+                assert_eq!(
+                    visual::front(&edit.text),
+                    visual::front(&text),
+                    "{n} {text:?} {a}"
+                );
+                let list = blocks(&edit.text);
+                settle(&edit.text, &list, edit.caret);
+            }
+            step(&text, &list, a, true);
+            step(&text, &list, a, false);
+        }
+    }
+}

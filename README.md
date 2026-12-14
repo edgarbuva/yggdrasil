@@ -2,9 +2,12 @@
 
 Yggdrasil es una aplicación de escritorio para organizar y editar notas Markdown en bóvedas locales. Está escrita en Rust con GPUI. Permite trabajar con pestañas y paneles divididos, mover notas entre carpetas y guardar los cambios automáticamente.
 
-- **Formato en vivo**: títulos, listas, tareas que se marcan con un clic, citas, tablas, enlaces y código. La línea que editas muestra su Markdown.
+- **Edición por bloques**: escribe sin ver los símbolos de Markdown. Con `+` o `/` añades títulos, listas, tareas, citas, código, separadores e imágenes. Arrastra `⠿` para reordenar o púlsalo para convertir, duplicar o eliminar el bloque. Las tablas se muestran con formato y se editan como texto.
+- **Icono y cabecera**: cada nota puede llevar un emoji y un color, un degradado o una imagen. Se guardan en las propiedades `icon` y `cover` del archivo. Las imágenes se copian en la carpeta `adjuntos` de la bóveda.
 - **Paleta**: busca por nombre o contenido, ejecuta órdenes y crea notas.
 - **Bóvedas**: crea una nueva o abre una carpeta que ya tengas. Son carpetas normales con archivos `.md`.
+- **Cambios de otros programas**: las notas y carpetas que cambian fuera de Yggdrasil se actualizan solas. Si editas una nota a la vez que otro programa, se reúnen los dos textos. Si ambos tocaron el mismo párrafo, o párrafos pegados, la otra versión queda al lado como `Nota (otra versión).md`. Si la nota está excluida de la memoria o no se puede comprobar su participación, la copia termina en `.md.bak` para que el índice no la incorpore.
+- **Conexión con IA**: un asistente como Claude puede crear bóvedas, carpetas y notas, con iconos e imágenes. Está apagada de fábrica y solo llega a las bóvedas que elijas. Cada cambio queda en el historial y se puede revertir.
 - **Tema** claro, oscuro o el del sistema.
 
 ## Atajos
@@ -16,11 +19,22 @@ En Linux y Windows usa Ctrl en lugar de ⌘.
 | Buscar notas, texto y órdenes | ⌘K o ⌘P |
 | Consultar memorias | ⌘⇧F |
 | Nueva nota / nueva carpeta | ⌘N / ⌘⇧N |
+| Configuración | ⌘, |
 | Nueva pestaña / cerrar pestaña | ⌘T / ⌘W |
 | Negrita / cursiva | ⌘B / ⌘I |
+| Tachado / código | ⌘⇧S / ⌘E |
+| Poner o cambiar un enlace | ⌘⇧K |
+| Duplicar el bloque | ⌘D |
+| Subir / bajar el bloque | ⌥⇧↑ / ⌥⇧↓ |
 | Deshacer / rehacer | ⌘Z / ⌘⇧Z |
 | Sangrar o reducir un elemento de lista | Tab / ⇧Tab |
 | Abrir un enlace | ⌘ + clic |
+
+## Conectar una IA
+
+En Configuración → Inteligencia artificial, activa la conexión, elige a qué bóvedas puede entrar y pulsa **Conectar** para Claude Code. Para otros programas, **Copiar** da el texto de su archivo de configuración.
+
+La IA arranca Yggdrasil con `--mcp` y habla con él por la entrada y la salida estándar ([MCP](https://modelcontextprotocol.io)). No se abre ningún puerto. Para probar sin tocar tus datos, la variable `YGGDRASIL_DATA` cambia la carpeta de ajustes e historial.
 
 ## Consultar memorias
 
@@ -146,7 +160,7 @@ cargo test --locked
 cargo clippy --locked --all-targets -- -D warnings
 ```
 
-En Linux o Windows con escritorio gráfico, ejecuta por separado la prueba de salida segura. Abre una ventana oculta de GPUI, provoca un conflicto en notas temporales, cancela el cambio y reintenta el salto a otra bóveda.
+En Linux o Windows con escritorio gráfico, ejecuta por separado la prueba de salida segura. Abre una ventana oculta de GPUI, simula una nota temporal ilegible, cancela el cambio y reintenta el salto a otra bóveda.
 
 ```bash
 cargo test --locked --bin yggdrasil cancel_global_jump_in_workspace -- --ignored

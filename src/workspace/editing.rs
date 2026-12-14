@@ -20,20 +20,22 @@ pub(super) enum Navigation {
     Change(PathBuf, Option<PathBuf>, bool),
 }
 
-struct Title {
-    tab: usize,
+pub(super) struct Title {
+    pub tab: usize,
+    /// El de la cabecera de la nota, y no el de la barra.
+    pub large: bool,
     submitted: bool,
-    field: Entity<input::TextInput>,
-    error: Option<String>,
+    pub field: Entity<input::TextInput>,
+    pub error: Option<String>,
 }
 
 #[derive(Default)]
 pub(super) struct Editing {
     pub pending: Option<(PathBuf, Navigation)>,
-    title: Option<Title>,
-    saving: HashSet<PathBuf>,
-    timers: HashMap<PathBuf, (Instant, Task<()>)>,
-    errors: HashMap<PathBuf, String>,
+    pub title: Option<Title>,
+    pub saving: HashSet<PathBuf>,
+    pub timers: HashMap<PathBuf, (Instant, Task<()>)>,
+    pub errors: HashMap<PathBuf, String>,
     exit_after_rename: bool,
     pub renaming: bool,
     pub leaving: Option<(PathBuf, Navigation)>,
@@ -42,6 +44,13 @@ pub(super) struct Editing {
 impl Editing {
     pub fn failed(&self, path: &Path) -> bool {
         self.errors.contains_key(path)
+    }
+
+    /// Otro programa la borró o la movió.
+    pub fn gone(&self, path: &Path) -> bool {
+        self.errors
+            .get(path)
+            .is_some_and(|error| error == outside::GONE)
     }
 }
 
@@ -55,7 +64,7 @@ pub(super) fn verify(path: &Path, base: &str) -> io::Result<fs::Permissions> {
     Ok(meta.permissions())
 }
 
-fn persist(path: &Path, base: &str, text: &str) -> io::Result<()> {
+pub(super) fn persist(path: &Path, base: &str, text: &str) -> io::Result<()> {
     let permissions = verify(path, base)?;
     if permissions.readonly() {
         return Err(io::Error::other("El archivo es de solo lectura."));
@@ -106,7 +115,14 @@ impl Workspace {
         } else {
             base.clone()
         };
-        let editor = cx.new(|cx| input::TextInput::markdown(content, tab.scroll.clone(), cx));
+        let folder = tab
+            .path()
+            .and_then(Path::parent)
+            .unwrap_or(&self.vault.path)
+            .to_owned();
+        let editor = cx.new(|cx| {
+            input::TextInput::markdown(content, &folder, &self.vault.path, tab.scroll.clone(), cx)
+        });
         let focus = editor.read(cx).focus_handle(cx);
         cx.subscribe_in(
             &editor,
@@ -128,9 +144,18 @@ impl Workspace {
                             other.update(cx, |field, cx| field.sync(text.clone(), cx));
                         }
                     }
+                    view.sync_icon(&path, &text);
                     view.schedule(path, window, cx);
                     cx.notify();
                 }
+            },
+        )
+        .detach();
+        cx.subscribe_in(
+            &editor,
+            window,
+            |view, source, _: &input::PickImage, window, cx| {
+                view.image_block(source.clone(), window, cx)
             },
         )
         .detach();
@@ -141,7 +166,7 @@ impl Workspace {
         cx.notify();
     }
 
-    fn schedule(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn schedule(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         let first = self
             .editing
             .timers
@@ -324,16 +349,24 @@ impl Workspace {
         let Some(tab) = self.panes.tabs().find(|t| t.path() == Some(&path)) else {
             return;
         };
-        if !tab.dirty(cx) {
+        // Con la nota desaparecida solo se llega aquí al pedirlo: vuelve a crearse.
+        let gone = self.editing.gone(&path);
+        if !gone && !tab.dirty(cx) {
             return;
         }
         let base = tab.note.as_ref().unwrap().1.clone();
         let text = tab.editor.as_ref().unwrap().read(cx).content.clone();
+        let root = self.vault.path.clone();
+        let registry = self.registry_file();
         self.editing.saving.insert(path.clone());
         self.editing.errors.remove(&path);
         cx.notify();
         let job = cx.background_executor().spawn(async move {
-            let result = persist(&path, &base, &text);
+            let result = if gone {
+                outside::restore(&root, &path, &text)
+            } else {
+                outside::save(registry().ok().as_deref(), &path, &base, &text)
+            };
             (path, text, result)
         });
         cx.spawn_in(window, async move |this, cx| {
@@ -350,19 +383,26 @@ impl Workspace {
                 } else {
                     None
                 };
-                if let Err(e) = result {
+                let saved = result.map_err(|e| {
                     view.editing.errors.insert(
                         path.clone(),
                         format!("No se pudo guardar {}. {e}", label(&path)),
                     );
+                });
+                if saved.is_err() {
                     if matches!(leaving, Some((_, Navigation::Change(..)))) {
                         view.explorer.error = view.editing.errors.get(&path).cloned();
                     } else if leaving.is_some() {
                         view.editing.pending = leaving;
                     }
-                } else {
-                    for tab in view.panes.tabs_mut().filter(|t| t.path() == Some(&path)) {
-                        tab.note = Some((path.clone(), text.clone()));
+                } else if let Ok(saved) = saved {
+                    view.adopt(&path, &text, saved.text.into(), cx);
+                    if let Some(copy) = saved.copy {
+                        view.explorer.error = Some(format!(
+                            "{} se editó en dos sitios a la vez. La otra versión quedó en «{}».",
+                            label(&path),
+                            label(&copy)
+                        ));
                     }
                     if let Some((_, action)) = leaving {
                         view.navigate(action, window, cx);
@@ -394,6 +434,52 @@ impl Workspace {
             .ok();
         })
         .detach();
+    }
+
+    pub(super) fn edit_title(
+        &mut self,
+        tab: usize,
+        large: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.editing.renaming {
+            return;
+        }
+        let Some(name) = self
+            .panes
+            .tabs()
+            .find(|t| t.id == tab)
+            .and_then(Tab::path)
+            .map(note_drag::name)
+        else {
+            return;
+        };
+        let field = cx.new(|cx| {
+            let mut field = input::with_name(cx, name);
+            field.placeholder = "Nombre de la nota".into();
+            field.bare = large;
+            field.large = large;
+            field
+        });
+        window.focus(&field.read(cx).focus_handle(cx), cx);
+        self.editing.title = Some(Title {
+            tab,
+            large,
+            submitted: false,
+            field,
+            error: None,
+        });
+        cx.notify();
+    }
+
+    pub(super) fn leave_title(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let submitted = self.editing.title.as_ref().is_some_and(|t| t.submitted);
+        if !self.editing.renaming && !submitted {
+            self.editing.title = None;
+            window.focus(&self.focus, cx);
+            cx.notify();
+        }
     }
 
     fn rename_note(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -499,8 +585,10 @@ impl Workspace {
 
     pub(super) fn retry_exit(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if let Some((path, action)) = self.editing.pending.take() {
-            self.editing.errors.remove(&path);
-            self.flush(path, action, w, cx);
+            // write_note needs the original error to restore a missing file.
+            w.focus(&self.focus, cx);
+            self.editing.leaving = Some((path.clone(), action));
+            self.write_note(path, w, cx);
         }
     }
 
@@ -601,25 +689,18 @@ impl Workspace {
                 .child(div().min_w_0().truncate().child(part))
                 .child(div().flex_none().text_color(t.faint).child("/"));
         }
-        trail = if let Some(edit) = self.editing.title.as_ref().filter(|e| e.tab == id) {
+        trail = if let Some(edit) = self
+            .editing
+            .title
+            .as_ref()
+            .filter(|e| e.tab == id && !e.large)
+        {
             trail
                 .child(
                     div()
                         .w(px(280.))
                         .flex_none()
-                        .on_mouse_down_out(cx.listener(|v, _, window, cx| {
-                            if !v.editing.renaming
-                                && !v
-                                    .editing
-                                    .title
-                                    .as_ref()
-                                    .is_some_and(|title| title.submitted)
-                            {
-                                v.editing.title = None;
-                                window.focus(&v.focus, cx);
-                                cx.notify();
-                            }
-                        }))
+                        .on_mouse_down_out(cx.listener(|v, _, w, cx| v.leave_title(w, cx)))
                         .child(edit.field.clone()),
                 )
                 .children(
@@ -646,26 +727,13 @@ impl Workspace {
                     .child(motion::hover(hover, 6.))
                     .tooltip(ui::hint("Renombrar", None))
                     .child(title.clone())
-                    .on_click(cx.listener(move |v, _, w, cx| {
-                        if v.editing.renaming {
-                            return;
-                        }
-                        let field = cx.new(|cx| input::with_name(cx, title.clone()));
-                        w.focus(&field.read(cx).focus_handle(cx), cx);
-                        v.editing.title = Some(Title {
-                            tab: id,
-                            submitted: false,
-                            field,
-                            error: None,
-                        });
-                        cx.notify();
-                    })),
+                    .on_click(cx.listener(move |v, _, w, cx| v.edit_title(id, false, w, cx))),
             )
         };
         let words = tab.editor.as_ref().map_or(0, |editor| {
             editor
                 .read(cx)
-                .content
+                .words()
                 .split_whitespace()
                 .filter(|word| word.chars().any(char::is_alphanumeric))
                 .count()
@@ -700,6 +768,11 @@ impl Workspace {
             .child(self.document_bar(tab, path, cx))
             .when_some(self.editing.errors.get(path), |d, error| {
                 let retry = path.to_owned();
+                let action = if self.editing.gone(path) {
+                    "Restaurar nota"
+                } else {
+                    "Reintentar"
+                };
                 d.child(
                     div()
                         .flex_none()
@@ -716,7 +789,7 @@ impl Workspace {
                         .border_color(t.danger.opacity(0.5))
                         .child(ui::problem(error.clone(), t).flex_1().min_w_0())
                         .child(
-                            ui::button("retry", "Reintentar", ui::Kind::Plain, true, t).on_click(
+                            ui::button("retry", action, ui::Kind::Plain, true, t).on_click(
                                 cx.listener(move |v, _, w, cx| v.write_note(retry.clone(), w, cx)),
                             ),
                         ),
@@ -729,20 +802,19 @@ impl Workspace {
                     .min_h_0()
                     .overflow_y_scroll()
                     .track_scroll(&tab.scroll)
-                    .child(
-                        div().w_full().flex().justify_center().child(motion::rise(
-                            ("opened", tab.opened),
-                            210,
-                            9.,
-                            div()
-                                .w_full()
-                                .max_w(px(760.))
-                                .px(px(40.))
-                                .pt(px(28.))
-                                .pb(px(120.))
-                                .children(tab.editor.clone()),
-                        )),
-                    ),
+                    .child(motion::rise(
+                        ("opened", tab.opened),
+                        210,
+                        9.,
+                        div()
+                            .w_full()
+                            .flex()
+                            .flex_col()
+                            .items_center()
+                            .pb(px(120.))
+                            .child(self.header(tab, path, cx))
+                            .child(div().w_full().max_w(px(760.)).children(tab.editor.clone())),
+                    )),
             )
     }
 }

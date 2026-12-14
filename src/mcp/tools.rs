@@ -1,0 +1,177 @@
+//! Lo que el asistente ve de cada herramienta.
+use serde_json::{Map, Value, json};
+
+type Field = (&'static str, &'static str, bool);
+
+#[derive(PartialEq)]
+enum Kind {
+    Read,
+    Add,
+    Replace,
+}
+use Kind::{Add, Read, Replace};
+
+const VAULT: Field = ("vault", "Nombre de la bóveda, como lo da list_vaults", true);
+const PATH: Field = (
+    "path",
+    "Ruta de la nota desde la raíz, p. ej. «Proyectos/Web.md»",
+    true,
+);
+const ICON: Field = ("icon", "Un solo emoji. Vacío lo quita", false);
+const COVER: Field = (
+    "cover",
+    "Color o degradado de la lista, o ruta de una imagen de la bóveda. Vacío la quita",
+    false,
+);
+
+const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
+    (
+        "list_vaults",
+        Read,
+        "Bóvedas a las que tienes acceso y qué puedes hacer.",
+        &[],
+    ),
+    (
+        "create_vault",
+        Add,
+        "Crea una bóveda nueva. Con memory, la prepara como tu memoria entre conversaciones.",
+        &[
+            ("name", "Nombre de la bóveda", true),
+            ("memory", "Es la bóveda de memoria", false),
+        ],
+    ),
+    (
+        "list_notes",
+        Read,
+        "Carpetas (acaban en /) y notas de una bóveda, con su icono.",
+        &[VAULT, ("folder", "Solo lo que haya en esta carpeta", false)],
+    ),
+    (
+        "read_note",
+        Read,
+        "Texto completo de una nota, en Markdown.",
+        &[VAULT, PATH],
+    ),
+    (
+        "search_notes",
+        Read,
+        "Busca en nombres y texto, sin distinguir mayúsculas ni tildes.",
+        &[
+            ("query", "Texto que buscar", true),
+            ("vault", "Solo en esta bóveda", false),
+        ],
+    ),
+    (
+        "create_note",
+        Add,
+        "Crea una nota, y las carpetas que falten. Falla si ya existe.",
+        &[
+            VAULT,
+            PATH,
+            ("content", "Texto en Markdown, sin repetir el título", false),
+            ICON,
+            COVER,
+        ],
+    ),
+    (
+        "edit_note",
+        Add,
+        "Cambia un trozo de una nota. Es la forma preferida de editar.",
+        &[
+            VAULT,
+            PATH,
+            (
+                "old",
+                "Texto exacto que aparece una sola vez. Vacío para añadir al final",
+                true,
+            ),
+            ("new", "Texto que lo sustituye", true),
+        ],
+    ),
+    (
+        "replace_note",
+        Replace,
+        "Reescribe una nota entera. Antes hay que leerla con read_note.",
+        &[
+            VAULT,
+            PATH,
+            ("content", "Texto nuevo completo, con sus propiedades", true),
+        ],
+    ),
+    (
+        "create_folder",
+        Add,
+        "Crea una carpeta y las que falten por encima.",
+        &[VAULT, ("path", "Ruta de la carpeta", true)],
+    ),
+    (
+        "move_note",
+        Add,
+        "Mueve o renombra una nota. Nunca pisa otra.",
+        &[
+            VAULT,
+            ("from", "Ruta actual", true),
+            ("to", "Ruta nueva", true),
+        ],
+    ),
+    (
+        "delete_note",
+        Replace,
+        "Envía una nota a la papelera, si está permitido.",
+        &[VAULT, PATH],
+    ),
+    (
+        "set_look",
+        Add,
+        "Pone el icono y la cabecera de una nota.",
+        &[VAULT, PATH, ICON, COVER],
+    ),
+    (
+        "add_image",
+        Add,
+        "Copia una imagen de este equipo a la bóveda.",
+        &[
+            VAULT,
+            ("source", "Ruta completa de la imagen en este equipo", true),
+        ],
+    ),
+    (
+        "undo_change",
+        Replace,
+        "Deshace un cambio por su número, sin perder lo que se escribió después.",
+        &[("id", "Número que devolvió el cambio", true)],
+    ),
+];
+
+pub fn all() -> Vec<Value> {
+    TOOLS
+        .iter()
+        .map(|(name, kind, about, fields)| {
+            let mut properties = Map::new();
+            for (field, about, _) in *fields {
+                let form = if *field == "memory" {
+                    "boolean"
+                } else {
+                    "string"
+                };
+                let shape = json!({ "type": form, "description": about });
+                properties.insert((*field).into(), shape);
+            }
+            let required: Vec<_> = fields.iter().filter(|f| f.2).map(|f| f.0).collect();
+            json!({
+                "name": name,
+                "description": about,
+                "inputSchema": {
+                    "type": "object",
+                    "properties": properties,
+                    "required": required,
+                },
+                "annotations": {
+                    "readOnlyHint": *kind == Read,
+                    "destructiveHint": *kind == Replace,
+                    "openWorldHint": false,
+                },
+            })
+        })
+        .collect()
+}

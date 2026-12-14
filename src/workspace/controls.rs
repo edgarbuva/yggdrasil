@@ -30,7 +30,7 @@ pub(super) struct Draft {
     error: Option<String>,
 }
 
-pub(super) fn note_name(name: &str) -> io::Result<String> {
+pub(crate) fn note_name(name: &str) -> io::Result<String> {
     let name = name.trim();
     let base = name.trim_end_matches(".md");
     let file = format!("{base}.md");
@@ -205,6 +205,7 @@ impl Workspace {
         }
         if self.scope_key(key, window, cx)
             || self.palette_key(key, window, cx)
+            || self.dress_key(key, window, cx)
             || self.explorer_key(key, window, cx)
             || self.edit_key(key, window, cx)
         {
@@ -357,7 +358,15 @@ impl Workspace {
     }
 
     /// `top` y `corner` dicen si el panel toca la barra de la ventana y su esquina izquierda.
-    pub(super) fn layout(&self, node: &Layout, top: bool, corner: bool, cx: &Context<Self>) -> Div {
+    /// `corner` y `edge` marcan el panel que toca la esquina superior izquierda y la derecha.
+    pub(super) fn layout(
+        &self,
+        node: &Layout,
+        top: bool,
+        corner: bool,
+        edge: bool,
+        cx: &Context<Self>,
+    ) -> Div {
         let frame = div().flex().flex_1().min_w_0().min_h_0().overflow_hidden();
         match node {
             Layout::Split(direction, a, b) => {
@@ -366,7 +375,7 @@ impl Workspace {
                     .when(down, |d| d.flex_col())
                     .bg(theme::of(cx).line_strong)
                     .gap(px(1.))
-                    .child(self.layout(a, top, corner, cx))
+                    .child(self.layout(a, top, corner, edge && down, cx))
                     .child(match **b {
                         // El panel nuevo se abre paso desde el borde de la división.
                         Layout::Leaf(id) if self.motion.split(id) < 1. => {
@@ -381,12 +390,15 @@ impl Workspace {
                                 .min_h_0()
                                 .overflow_hidden()
                                 .bg(theme::of(cx).canvas)
-                                .child(self.layout(b, top && !down, false, cx).opacity(p))
+                                .child(
+                                    self.layout(b, top && !down, false, edge && !down, cx)
+                                        .opacity(p),
+                                )
                         }
-                        _ => self.layout(b, top && !down, false, cx),
+                        _ => self.layout(b, top && !down, false, edge && !down, cx),
                     })
             }
-            Layout::Leaf(id) => frame.child(self.panel(*id, top, corner, cx)),
+            Layout::Leaf(id) => frame.child(self.panel(*id, top, corner, edge, cx)),
         }
     }
 
@@ -413,6 +425,10 @@ impl Workspace {
                 .unwrap_or_else(|| "Nueva pestaña".into());
             let failed = item.path().is_some_and(|path| self.editing.failed(path));
             let current = index == pane.current;
+            let icon = item
+                .editor
+                .as_ref()
+                .and_then(|editor| header::icon_of(&editor.read(cx).content));
             let group = SharedString::from(format!("tab-{}", item.id));
             strip = strip.child(
                 div()
@@ -465,6 +481,10 @@ impl Workspace {
                             .active(move |s| s.bg(hover))
                     })
                     .when(failed, |d| d.child(ui::icon("alert", 14., t.danger)))
+                    .when_some(icon, |d, icon| {
+                        d.gap(px(6.))
+                            .child(header::badge(Some(&icon), 14., t.muted))
+                    })
                     .child(div().max_w(px(180.)).truncate().child(title))
                     .child(
                         ui::icon_button("close", "close", "Cerrar pestaña", Some(ui::keys("W")), t)
@@ -538,7 +558,14 @@ impl Workspace {
             .child(motion::rise(("waiting", loading.read_id), 200, 0., body))
     }
 
-    fn panel(&self, id: usize, top: bool, corner: bool, cx: &Context<Self>) -> Stateful<Div> {
+    fn panel(
+        &self,
+        id: usize,
+        top: bool,
+        corner: bool,
+        edge: bool,
+        cx: &Context<Self>,
+    ) -> Stateful<Div> {
         let t = theme::of(cx);
         let pane = &self.panes.items[&id];
         let tab = pane.tab();
@@ -597,7 +624,10 @@ impl Workspace {
                                 .child(motion::enter("split-menu", self.split_menu(id, cx))),
                         ))
                     }),
-            );
+            )
+            .when(cfg!(windows) && edge, |d| {
+                d.pr_0().child(ui::controls_room())
+            });
         let panel = div()
             .id(("panel", id))
             .drag_over::<DragTab>(move |s, _, _, _| s.bg(soft))

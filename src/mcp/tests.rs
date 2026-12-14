@@ -1,0 +1,305 @@
+use super::*;
+use crate::input::visual::property;
+
+const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
+
+struct Bench {
+    _dir: tempfile::TempDir,
+    session: Session,
+    base: PathBuf,
+    root: PathBuf,
+}
+
+/// Una bóveda «Notas» con permiso para escribir y otra «Privada» sin acceso.
+fn setup() -> io::Result<Bench> {
+    let dir = tempfile::tempdir()?;
+    let base = dir.path().canonicalize()?;
+    let data = base.join("datos");
+    let (root, secret) = (base.join("Notas"), base.join("Privada"));
+    for path in [&data, &root, &secret] {
+        fs::create_dir(path)?;
+    }
+    fs::write(secret.join("clave.md"), "tesoro")?;
+    fs::write(base.join("fuera.md"), "tesoro")?;
+    let registry = storage::registry_in(&data);
+    storage::register(
+        &registry,
+        &storage::Vault::new(root.clone(), storage::Scope::Global),
+    )?;
+    storage::register(
+        &registry,
+        &storage::Vault::new(secret.clone(), storage::Scope::Global),
+    )?;
+    Access::change(&data, |access| {
+        access.enabled = true;
+        access.set(&root, Level::Write);
+    })?;
+    Ok(Bench {
+        _dir: dir,
+        session: Session::new(data),
+        base,
+        root,
+    })
+}
+
+impl Bench {
+    fn run(&mut self, name: &str, mut args: Value) -> Result<String, String> {
+        if args["vault"].is_null() {
+            args["vault"] = "Notas".into();
+        }
+        let request = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": { "name": name, "arguments": args } });
+        let reply = self.session.receive(&request.to_string()).unwrap();
+        let result = &reply["result"];
+        let text = result["content"][0]["text"].as_str().unwrap().to_owned();
+        if result["isError"] == json!(true) {
+            Err(text)
+        } else {
+            Ok(text)
+        }
+    }
+
+    fn allow(&self, edit: impl FnOnce(&mut Access)) {
+        Access::change(&self.session.data, edit).unwrap();
+    }
+}
+
+fn id(message: &str) -> String {
+    let (_, rest) = message.split_once("Cambio ").unwrap();
+    rest.split('.').next().unwrap().to_owned()
+}
+
+#[test]
+fn speaks_the_protocol() -> io::Result<()> {
+    let mut b = setup()?;
+    let hello = json!({ "jsonrpc": "2.0", "id": 0, "method": "initialize",
+        "params": { "protocolVersion": "2025-06-18", "clientInfo": { "name": "claude" } } });
+    let reply = b.session.receive(&hello.to_string()).unwrap();
+    assert_eq!(reply["result"]["protocolVersion"], "2025-06-18");
+    assert_eq!(b.session.who, "claude");
+    let notice = r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#;
+    assert!(b.session.receive(notice).is_none());
+    assert_eq!(b.session.receive("{").unwrap()["error"]["code"], -32700);
+    let odd = r#"{"jsonrpc":"2.0","id":"x","method":"raro"}"#;
+    assert_eq!(b.session.receive(odd).unwrap()["error"]["code"], -32601);
+    for tool in tools::all() {
+        let result = b.run(tool["name"].as_str().unwrap(), json!({}));
+        assert_ne!(result, Err("No existe esa herramienta.".into()));
+    }
+    Ok(())
+}
+
+#[test]
+fn stays_inside_what_was_granted() -> io::Result<()> {
+    let mut b = setup()?;
+    let outside = b.base.join("fuera.md");
+    let absolute = outside.to_string_lossy().into_owned();
+    let bad = [
+        "../fuera.md",
+        "a/../../fuera.md",
+        "..\\fuera.md",
+        ".git/x.md",
+        "",
+        &absolute,
+    ];
+    // En Unix una ruta absoluta se lee como una ruta de la bóveda, que no existe.
+    for path in bad {
+        let read = b.run("read_note", json!({ "path": path }));
+        assert!(read.is_err(), "{path}");
+    }
+    for path in &bad[..5] {
+        let made = b.run("create_note", json!({ "path": path, "content": "x" }));
+        assert!(made.is_err(), "{path}");
+    }
+    assert_eq!(fs::read_to_string(&outside)?, "tesoro");
+    let secret = json!({ "vault": "Privada", "path": "clave.md" });
+    assert!(b.run("read_note", secret).is_err());
+    let vaults = b.run("list_vaults", json!({})).unwrap();
+    assert!(!vaults.contains("Privada"));
+    // Sin bóveda concreta busca en todas las permitidas, y solo en esas.
+    let found = b.run("search_notes", json!({ "vault": 0, "query": "tesoro" }));
+    assert_eq!(found.unwrap(), "Sin resultados.");
+    assert!(b.run("create_vault", json!({ "name": "Otra" })).is_err());
+    fs::write(b.root.join("a.md"), "x")?;
+    let denied = b.run("delete_note", json!({ "path": "a.md" }));
+    assert!(denied.unwrap_err().contains("permitido"));
+    assert!(b.root.join("a.md").exists());
+    let root = b.root.clone();
+    b.allow(|access| access.set(&root, Level::Read));
+    let denied = b.run("create_note", json!({ "path": "b.md" }));
+    assert!(denied.unwrap_err().contains("solo lectura"));
+    assert_eq!(b.run("read_note", json!({ "path": "a.md" })).unwrap(), "x");
+    // Apagarla corta también las sesiones abiertas.
+    b.allow(|access| access.enabled = false);
+    let denied = b.run("read_note", json!({ "path": "a.md" }));
+    assert!(denied.unwrap_err().contains("apagada"));
+    Ok(())
+}
+
+#[cfg(unix)]
+fn link(from: &Path, to: &Path) -> io::Result<()> {
+    std::os::unix::fs::symlink(to, from)
+}
+
+/// Una unión no necesita permisos especiales, a diferencia de un enlace simbólico.
+#[cfg(windows)]
+fn link(from: &Path, to: &Path) -> io::Result<()> {
+    let plain = |path: &Path| path.display().to_string().replace(r"\\?\", "");
+    let made = std::process::Command::new("cmd")
+        .args(["/C", "mklink", "/J", &plain(from), &plain(to)])
+        .output()?;
+    assert!(made.status.success());
+    Ok(())
+}
+
+#[test]
+fn links_lead_nowhere() -> io::Result<()> {
+    let mut b = setup()?;
+    link(&b.root.join("enlace"), &b.base)?;
+    assert!(b.root.join("enlace/fuera.md").exists());
+    let path = json!({ "path": "enlace/fuera.md" });
+    assert!(b.run("read_note", path).is_err());
+    let path = json!({ "path": "enlace/nueva.md" });
+    assert!(b.run("create_note", path).is_err());
+    assert!(!b.base.join("nueva.md").exists());
+    let notes = b.run("list_notes", json!({})).unwrap();
+    assert!(!notes.contains("fuera"));
+    Ok(())
+}
+
+#[test]
+fn builds_and_dresses_a_vault() -> io::Result<()> {
+    let mut b = setup()?;
+    let path = "Proyectos/Web/Plan.md";
+    let plan = b.root.join(path);
+    b.run("create_folder", json!({ "path": "Proyectos/Web" }))
+        .unwrap();
+    let note = json!({ "path": "Proyectos/Web/Plan", "content": "hola\n", "icon": "🌱" });
+    b.run("create_note", note.clone()).unwrap();
+    assert_eq!(fs::read_to_string(&plan)?, "---\nicon: 🌱\n---\nhola\n");
+    assert!(b.run("create_note", note).is_err());
+    b.run("set_look", json!({ "path": path, "cover": "color-bosque" }))
+        .unwrap();
+    let cover = |plan: &Path| property(&fs::read_to_string(plan).unwrap(), "cover");
+    assert_eq!(cover(&plan).as_deref(), Some("color-bosque"));
+    let bad = json!({ "path": path, "icon": "dos 🌱" });
+    assert!(b.run("set_look", bad).is_err());
+    let bad = json!({ "path": path, "cover": "../x.png" });
+    assert!(b.run("set_look", bad).is_err());
+    let photo = b.base.join("foto.png");
+    fs::write(&photo, PNG)?;
+    b.run("add_image", json!({ "source": photo })).unwrap();
+    b.run(
+        "set_look",
+        json!({ "path": path, "cover": "adjuntos/foto.png" }),
+    )
+    .unwrap();
+    assert_eq!(cover(&plan).as_deref(), Some("adjuntos/foto.png"));
+    let other = b.session.data.join("settings.json");
+    assert!(b.run("add_image", json!({ "source": other })).is_err());
+    let moved = b
+        .run("move_note", json!({ "from": path, "to": "Archivo/Plan" }))
+        .unwrap();
+    let listed = b.run("list_notes", json!({ "folder": "Archivo" }));
+    assert_eq!(listed.unwrap(), "Archivo/Plan.md 🌱");
+    let found = b.run("search_notes", json!({ "query": "HOLÁ" }));
+    assert!(found.unwrap().contains("Archivo/Plan.md"));
+    b.run("undo_change", json!({ "id": id(&moved) })).unwrap();
+    assert!(plan.is_file());
+    Ok(())
+}
+
+#[test]
+fn never_overwrites_what_a_person_wrote() -> io::Result<()> {
+    let mut b = setup()?;
+    let path = b.root.join("a.md");
+    fs::write(&path, "uno\r\n\r\ndos\r\n\r\ntres\r\n")?;
+    let replace = json!({ "path": "a.md", "content": "uno\n\ndos\n\ntres IA\n" });
+    assert!(b.run("replace_note", replace.clone()).is_err());
+    b.run("read_note", json!({ "path": "a.md" })).unwrap();
+    fs::write(&path, "uno mío\r\n\r\ndos\r\n\r\ntres\r\n")?;
+    let done = b.run("replace_note", replace).unwrap();
+    assert!(done.contains("Se unió"));
+    let both = "uno mío\r\n\r\ndos\r\n\r\ntres IA\r\n";
+    assert_eq!(fs::read_to_string(&path)?, both);
+    let edit = |old: &str, new: &str| json!({ "path": "a.md", "old": old, "new": new });
+    let edited = b.run("edit_note", edit("dos\n", "dos IA\n")).unwrap();
+    let twice = b.run("edit_note", edit("IA", ""));
+    assert!(twice.unwrap_err().contains("2 veces"));
+    b.run("edit_note", edit("", "fin\n")).unwrap();
+    b.run("undo_change", json!({ "id": id(&edited) })).unwrap();
+    assert_eq!(fs::read_to_string(&path)?, format!("{both}fin\r\n"));
+    Ok(())
+}
+
+#[test]
+fn images_come_only_from_where_they_may() -> io::Result<()> {
+    let mut b = setup()?;
+    let (base, root) = (b.base.clone(), b.root.clone());
+    let mut add = |path: &Path| b.run("add_image", json!({ "source": path }));
+    let secret = base.join("Privada/foto.png");
+    fs::write(&secret, PNG)?;
+    assert!(add(&secret).unwrap_err().contains("permiso"));
+    // Ni con otro nombre ni a través de un enlace.
+    let disguised = base.join("clave.png");
+    fs::write(&disguised, "contraseña")?;
+    assert!(add(&disguised).unwrap_err().contains("no es una imagen"));
+    let door = base.join("puerta");
+    link(&door, &base.join("Privada"))?;
+    assert!(add(&door.join("foto.png")).unwrap_err().contains("permiso"));
+    #[cfg(windows)]
+    for path in [
+        r"\\equipo\c\a.png",
+        r"\\?\UNC\equipo\c\a.png",
+        r"\\?\GLOBALROOT\Device\Mup\equipo\c\a.png",
+        r"\\.\UNC\equipo\c\a.png",
+        "//equipo/c/a.png",
+    ] {
+        assert!(
+            add(Path::new(path)).unwrap_err().contains("de este equipo"),
+            "{path}"
+        );
+    }
+    assert!(!root.join("adjuntos").exists());
+    Ok(())
+}
+
+#[test]
+fn undoing_does_not_follow_new_links() -> io::Result<()> {
+    let mut b = setup()?;
+    let away = b.base.join("lejos");
+    fs::create_dir(&away)?;
+    b.run(
+        "create_note",
+        json!({ "path": "sub/a.md", "content": "uno" }),
+    )
+    .unwrap();
+    let edited = b
+        .run(
+            "edit_note",
+            json!({ "path": "sub/a.md", "old": "uno", "new": "dos" }),
+        )
+        .unwrap();
+    let moved = b
+        .run("move_note", json!({ "from": "sub/a.md", "to": "b.md" }))
+        .unwrap();
+    // La carpeta se cambia por un enlace a otra con una nota igual.
+    fs::remove_dir(b.root.join("sub"))?;
+    link(&b.root.join("sub"), &away)?;
+    assert!(b.run("undo_change", json!({ "id": id(&moved) })).is_err());
+    assert!(b.root.join("b.md").exists() && !away.join("a.md").exists());
+    fs::write(away.join("a.md"), "dos")?;
+    assert!(b.run("undo_change", json!({ "id": id(&edited) })).is_err());
+    assert_eq!(fs::read_to_string(away.join("a.md"))?, "dos");
+    // Tampoco al recuperar una nota borrada.
+    let mut gone = Change::new(&b.root, "sub/c.md", Action::Delete, "prueba");
+    gone.before = Some("tres".into());
+    let (gone, ()) = gone.run(&b.session.data, |_| Ok(()))?;
+    assert!(b.run("undo_change", json!({ "id": gone })).is_err());
+    let mut bad = Change::new(&b.root, "../c.md", Action::Delete, "prueba");
+    bad.before = Some("tres".into());
+    let (bad, ()) = bad.run(&b.session.data, |_| Ok(()))?;
+    assert!(b.run("undo_change", json!({ "id": bad })).is_err());
+    assert!(!away.join("c.md").exists() && !b.base.join("c.md").exists());
+    Ok(())
+}

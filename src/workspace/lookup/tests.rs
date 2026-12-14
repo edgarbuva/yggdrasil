@@ -348,7 +348,9 @@ fn cancel_global_jump_in_workspace() {
         text: Some("PostgreSQL descartado".into()),
         scroll: ScrollHandle::new(),
     });
-    fs::write(&path, "externo").unwrap();
+    // A valid external edit now merges or gets a conflict copy. An unreadable
+    // revision still requires a decision before leaving the workspace.
+    fs::write(&path, [0xff]).unwrap();
     let origin = vault.id;
     let destination = vaults[1].id;
     let original_path = path.clone();
@@ -423,7 +425,7 @@ fn cancel_global_jump_in_workspace() {
                             let l = v.lookup.as_ref().unwrap();
                             assert_eq!(l.field.read(cx).content.as_ref(), "descartado");
                             assert!(l.search.detail.is_some());
-                            assert_eq!(fs::read_to_string(&path).unwrap(), "externo");
+                            assert_eq!(fs::read(&path).unwrap(), [0xff]);
                             fs::write(&path, &saved).unwrap();
                             v.open_fragment(w, cx);
                             assert!(v.editing.pending.is_some());

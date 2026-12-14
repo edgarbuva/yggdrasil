@@ -6273,6 +6273,7 @@ dependencies = [
  "dirs",
  "gpui",
  "gpui_platform",
+ "image",
  "objc2 0.6.5",
  "pulldown-cmark",
  "rusqlite",

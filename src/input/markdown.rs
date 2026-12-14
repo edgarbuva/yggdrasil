@@ -1,20 +1,38 @@
-use super::*;
-use crate::{motion, theme::Theme, ui};
+use super::{
+    chrome::{BlockDrag, Menu},
+    typing,
+    visual::{self, Edit, Mark, Span},
+    *,
+};
+use crate::{
+    merge, motion,
+    pictures::{Look as Seen, Pictures, Want},
+    theme::Theme,
+    ui,
+};
 use gpui::{
-    Corners, FontStyle, FontWeight, HighlightStyle, ScrollHandle, StyledText, TextLayout, canvas,
+    Corners, DragMoveEvent, FontStyle, FontWeight, HighlightStyle, ScrollHandle, StyledText,
+    TextLayout, canvas,
 };
 use gpui::{StrikethroughStyle, transparent_black};
 use pulldown_cmark::{CodeBlockKind, Event, LinkType, Options, Parser, Tag, TagEnd};
 use std::{
-    cell::Cell,
+    cell::{Cell, RefCell},
     collections::HashMap,
+    path::{Path, PathBuf},
     rc::Rc,
     time::{Duration, Instant},
 };
 
 const LINE: f32 = 27.;
 const CODE: f32 = 21.;
-const BLANK: f32 = 20.;
+/// Separación entre dos bloques.
+const GAP: f32 = 12.;
+/// Margen izquierdo, donde viven las asas.
+pub const GUTTER: f32 = 56.;
+const MARGIN: f32 = 40.;
+/// Lo más ancha y alta que se ve una imagen. El ancho es el de la columna de texto.
+const PICTURE: (f32, f32) = (760. - GUTTER - MARGIN - 4., 520.);
 const CARET: f32 = 20.;
 /// Tamaño e interlineado de cada nivel de encabezado.
 const HEADINGS: [(f32, f32); 6] = [
@@ -28,14 +46,41 @@ const HEADINGS: [(f32, f32); 6] = [
 
 pub(super) struct Body {
     pieces: Vec<Piece>,
-    parsed: Option<(SharedString, Rc<Vec<Block>>)>,
+    pub(super) parsed: Option<(SharedString, Rc<Vec<Block>>)>,
     previews: HashMap<String, Preview>,
     // Los estilos en caché llevan colores: se descartan al cambiar de tema.
     theme: &'static Theme,
     caret: Cell<Option<Glide>>,
-    scroll: ScrollHandle,
+    pub(super) scroll: ScrollHandle,
     highlight: Option<(Range<usize>, Instant, SharedString)>,
     pub(super) reveal: bool,
+    /// Carpeta de la nota: de ella parten las rutas de las imágenes.
+    base: PathBuf,
+    root: PathBuf,
+    pub(super) pictures: Pictures,
+    origin: Cell<Point<Pixels>>,
+    /// Desplazamiento que había cuando se apuntó `origin`.
+    scrolled: Cell<Pixels>,
+    /// Huella de cada bloque de `parsed`, para saber si su alto sigue valiendo.
+    keys: Rc<Vec<u64>>,
+    heights: Rc<RefCell<Heights>>,
+    pub(super) menu: Option<Menu>,
+    /// Destino de un arrastre: delante de ese bloque o, si es `None`, al final.
+    pub(super) drop: Option<Option<usize>>,
+    /// Formatos para lo siguiente que se escriba.
+    pub(super) pending: Vec<Mark>,
+    /// Símbolos de cierre que esperan a la palabra siguiente, y dónde está el cursor.
+    pub(super) carry: Option<(usize, String)>,
+    /// Salto de línea recién escrito dentro de un párrafo.
+    pub(super) soft: Option<usize>,
+    pub(super) link: Option<Entity<TextInput>>,
+}
+
+/// Altos ya medidos. Los bloques lejos de la pantalla se sustituyen por un hueco igual.
+#[derive(Default)]
+struct Heights {
+    width: Pixels,
+    known: HashMap<u64, Pixels>,
 }
 
 struct Piece {
@@ -161,6 +206,94 @@ impl Preview {
     }
 }
 
+/// Superpone un estilo a los que ya había, partiéndolos donde haga falta.
+fn layer(
+    styles: &mut Vec<(Range<usize>, HighlightStyle)>,
+    range: Range<usize>,
+    style: HighlightStyle,
+) {
+    if range.is_empty() {
+        return;
+    }
+    let mut out = Vec::with_capacity(styles.len() + 2);
+    let mut at = range.start;
+    for (old, look) in styles.drain(..) {
+        if old.end <= range.start || old.start >= range.end {
+            if old.start >= range.end && at < range.end {
+                out.push((at..range.end, style));
+                at = range.end;
+            }
+            out.push((old, look));
+            continue;
+        }
+        if old.start < range.start {
+            out.push((old.start..range.start, look));
+        }
+        let (from, to) = (old.start.max(range.start), old.end.min(range.end));
+        if at < from {
+            out.push((at..from, style));
+        }
+        out.push((from..to, look.highlight(style)));
+        at = to;
+        if old.end > range.end {
+            out.push((range.end..old.end, look));
+        }
+    }
+    if at < range.end {
+        out.push((at..range.end, style));
+    }
+    *styles = out;
+}
+
+/// Texto tal como se edita: todo el contenido menos los símbolos de Markdown.
+fn rich(raw: &str, t: &Theme) -> Preview {
+    let spans = visual::spans(raw, 0..raw.len());
+    let mut out = Preview::default();
+    let mut source = Vec::with_capacity(raw.len());
+    let mut at = 0;
+    for veil in typing::hidden(raw, &spans)
+        .into_iter()
+        .chain(std::iter::once(raw.len()..raw.len()))
+    {
+        out.text.push_str(&raw[at..veil.start]);
+        source.extend(at..veil.start);
+        at = veil.end;
+    }
+    let shown = |range: &Range<usize>| {
+        source.partition_point(|i| *i < range.start)..source.partition_point(|i| *i < range.end)
+    };
+    for Span { inner, mark, .. } in &spans {
+        let range = shown(inner);
+        let mut style = HighlightStyle::default();
+        match mark {
+            Mark::Bold => style.font_weight = Some(FontWeight::BOLD),
+            Mark::Italic => style.font_style = Some(FontStyle::Italic),
+            Mark::Strike => {
+                style.strikethrough = Some(StrikethroughStyle {
+                    thickness: px(1.),
+                    color: None,
+                });
+                style.color = Some(t.muted);
+            }
+            Mark::Code => {
+                style.background_color = Some(t.active);
+                out.mono.push(range.clone());
+            }
+            Mark::Link => {
+                style.color = Some(t.accent_text);
+                style.underline = Some(UnderlineStyle {
+                    thickness: px(1.),
+                    color: Some(t.accent_text.opacity(0.5)),
+                    wavy: false,
+                });
+            }
+        }
+        layer(&mut out.styles, range, style);
+    }
+    out.source = Rc::new(source);
+    out
+}
+
 fn inline(raw: &str, offset: usize, t: &Theme) -> Preview {
     let mut out = Preview::default();
     let mut style = HighlightStyle::default();
@@ -230,30 +363,41 @@ fn inline(raw: &str, offset: usize, t: &Theme) -> Preview {
     out
 }
 
-enum Marker {
+pub(super) enum Marker {
     Bullet,
     Number(String),
     /// Casilla y posición del carácter que la marca.
     Task(bool, usize),
 }
 
-struct Item {
-    depth: usize,
-    marker: Marker,
-    content: usize,
+pub(super) struct Item {
+    pub depth: usize,
+    pub marker: Marker,
+    pub content: usize,
 }
 
 #[derive(Default)]
-struct Block {
-    range: Range<usize>,
-    heading: usize,
-    code: bool,
-    fenced: bool,
-    quote: bool,
-    rule: bool,
-    item: Option<Item>,
-    rows: Vec<Vec<Range<usize>>>,
-    literal: bool,
+pub(super) struct Block {
+    pub range: Range<usize>,
+    pub heading: usize,
+    pub code: bool,
+    pub fenced: bool,
+    /// Contenido de un bloque de código, sin las vallas.
+    pub inside: Option<Range<usize>>,
+    pub quote: bool,
+    /// Una línea de una cita sencilla: se edita sin ver el «>».
+    pub line: bool,
+    pub rule: bool,
+    pub item: Option<Item>,
+    /// Destino y texto alternativo de una imagen que ocupa su propia línea.
+    pub image: Option<(String, String)>,
+    pub rows: Vec<Vec<Range<usize>>>,
+    pub literal: bool,
+    /// Propiedades del principio: no se dibujan como texto.
+    pub meta: bool,
+    pub blank: bool,
+    /// Línea vacía que solo separa dos bloques. El cursor la salta.
+    pub gap: bool,
 }
 
 // Accept compact ATX headings in ordinary paragraphs only. Keep the original
@@ -296,23 +440,89 @@ fn paragraph_lines(result: &mut Vec<Block>, text: &str, range: Range<usize>) {
 }
 
 impl Block {
-    fn display_range(&self, text: &str, active: bool) -> Range<usize> {
-        let mut range = self.range.clone();
-        if active {
-            return range;
-        }
-        if self.heading > 0 && compact_level(&text[range.clone()]) == Some(self.heading) {
-            range.start += self.heading;
+    /// Se edita tal como se ve, sin enseñar los símbolos de Markdown.
+    pub fn visual(&self) -> bool {
+        self.inside.is_some()
+            || !(self.literal
+                || self.code
+                || self.rule
+                || self.image.is_some()
+                || self.quote && !self.line
+                || !self.rows.is_empty())
+    }
+
+    /// Se selecciona y se borra entero: no tiene texto propio.
+    pub fn solid(&self) -> bool {
+        self.rule || self.image.is_some()
+    }
+
+    /// Parte que se puede editar, sin el prefijo que da tipo al bloque.
+    pub fn content(&self, text: &str) -> Range<usize> {
+        let Range { mut start, end } = self.range.clone();
+        if let Some(inside) = &self.inside {
+            return inside.clone();
         }
         if let Some(item) = &self.item {
-            range.start = item.content.min(range.end);
+            start = item.content;
+        } else if self.heading > 0 || self.line {
+            let raw = &text[start..end];
+            let body = raw.trim_start();
+            if self.heading > 0 && !body.starts_with('#') {
+                // Título subrayado: la raya de debajo no se edita.
+                let line = raw
+                    .rfind('\n')
+                    .map_or(raw.len(), |i| raw[..i].trim_end().len());
+                return start..start + line;
+            }
+            let mark = if self.line { '>' } else { '#' };
+            let rest = if self.line {
+                body.strip_prefix(mark).unwrap_or(body)
+            } else {
+                body.trim_start_matches(mark)
+            };
+            if rest.len() < body.len() {
+                let rest = if self.line {
+                    rest.strip_prefix(' ').unwrap_or(rest)
+                } else {
+                    rest.trim_start_matches([' ', '\t'])
+                };
+                start = end - rest.len();
+            }
         }
-        range
+        start.min(end)..end
+    }
+
+    /// Todo lo que decide el alto del bloque, aparte del ancho de la página.
+    fn key(&self, text: &str, first: bool) -> u64 {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        let mut hash = DefaultHasher::new();
+        text[self.range.clone()].hash(&mut hash);
+        let depth = self.item.as_ref().map(|item| item.depth);
+        (
+            first,
+            self.heading,
+            self.code,
+            self.quote,
+            self.literal,
+            depth,
+        )
+            .hash(&mut hash);
+        hash.finish()
+    }
+
+    fn display_range(&self, text: &str, active: bool) -> Range<usize> {
+        if active && !self.visual() {
+            return self.range.clone();
+        }
+        if self.item.is_some() || self.heading > 0 || self.line || self.inside.is_some() {
+            return self.content(text);
+        }
+        self.range.clone()
     }
 }
 
 /// Final de la línea que contiene `at`, sin su salto.
-fn line_end(text: &str, at: usize) -> usize {
+pub(super) fn line_end(text: &str, at: usize) -> usize {
     let end = text[at..].find('\n').map_or(text.len(), |i| at + i);
     if end > at && text[..end].ends_with('\r') {
         end - 1
@@ -321,7 +531,7 @@ fn line_end(text: &str, at: usize) -> usize {
     }
 }
 
-fn line_start(text: &str, at: usize) -> usize {
+pub(super) fn line_start(text: &str, at: usize) -> usize {
     text[..at].rfind('\n').map_or(0, |i| i + 1)
 }
 
@@ -458,22 +668,80 @@ impl Blocks<'_> {
         {
             end = at;
         }
+        // Una viñeta vacía no interrumpe un párrafo: para Markdown seguiría siendo texto del
+        // elemento de arriba. Aquí es el hijo que se está empezando a escribir.
+        let mut children = Vec::new();
+        while let Some((line, child)) = self.empty_child(span.start..end, item.depth + 1) {
+            end = span.start + self.text[span.start..line.start].trim_end().len();
+            children.push((line, child));
+        }
         self.push(Block {
             range: span.start..end,
             item: Some(item),
             ..Default::default()
         });
+        for (range, child) in children.into_iter().rev() {
+            self.push(Block {
+                range,
+                item: Some(child),
+                ..Default::default()
+            });
+        }
+    }
+
+    /// Última línea de un elemento, si es solo el símbolo de otro.
+    fn empty_child(&self, range: Range<usize>, depth: usize) -> Option<(Range<usize>, Item)> {
+        let start = line_start(self.text, range.end);
+        if start <= range.start {
+            return None;
+        }
+        let line = &self.text[start..range.end];
+        let body = line.trim_start();
+        let mark = body.trim_end();
+        let digits = mark.bytes().take_while(u8::is_ascii_digit).count();
+        let marker = match &mark[digits..] {
+            "-" | "*" | "+" if digits == 0 => Marker::Bullet,
+            "- [ ]" | "* [ ]" | "+ [ ]" if digits == 0 => {
+                Marker::Task(false, start + line.len() - body.len() + 3)
+            }
+            "." | ")" if (1..10).contains(&digits) => {
+                Marker::Number(format!("{}.", &mark[..digits]))
+            }
+            _ => return None,
+        };
+        // Sin espacio detrás todavía podría ser texto, como «-5».
+        (body.len() > mark.len() && body.len() < line.len()).then_some((
+            start..range.end,
+            Item {
+                depth,
+                marker,
+                content: range.end,
+            },
+        ))
     }
 }
 
-fn blocks(text: &str) -> Vec<Block> {
+pub(super) fn blocks(text: &str) -> Vec<Block> {
+    let front = visual::front(text);
     let mut out = Blocks {
         text,
         list: vec![],
         end: None,
     };
+    if front > 0 {
+        let end = text[..front].trim_end_matches(['\r', '\n']).len();
+        out.list.push(Block {
+            range: 0..end,
+            literal: true,
+            meta: true,
+            ..Default::default()
+        });
+        out.end = Some(end);
+    }
     let options = Options::ENABLE_TABLES | Options::ENABLE_TASKLISTS;
-    let mut parser = Parser::new_ext(text, options).into_offset_iter();
+    let mut parser = Parser::new_ext(&text[front..], options)
+        .into_offset_iter()
+        .map(|(event, span)| (event, span.start + front..span.end + front));
     let mut seen = 0;
     while let Some((event, span)) = parser.next() {
         if span.start < seen {
@@ -499,6 +767,9 @@ fn blocks(text: &str) -> Vec<Block> {
                         let line = line.trim();
                         line.len() >= count && line.chars().all(|c| c == fence)
                     });
+                    if !block.literal && line_start(text, span.start) == span.start {
+                        block.inside = code_inside(text, span.clone());
+                    }
                 }
             }
             Event::Start(Tag::Table(_)) => {
@@ -515,25 +786,134 @@ fn blocks(text: &str) -> Vec<Block> {
                     }
                 }
             }
-            Event::Start(Tag::BlockQuote(_)) => block.quote = true,
+            Event::Start(Tag::BlockQuote(_)) => {
+                block.quote = true;
+                let mut simple = true;
+                let mut depth = 1;
+                for (event, _) in parser.by_ref() {
+                    match event {
+                        Event::Start(Tag::BlockQuote(_)) => {
+                            depth += 1;
+                            simple = false;
+                        }
+                        Event::End(TagEnd::BlockQuote(_)) => {
+                            depth -= 1;
+                            if depth == 0 {
+                                break;
+                            }
+                        }
+                        Event::Start(
+                            Tag::List(_)
+                            | Tag::Heading { .. }
+                            | Tag::CodeBlock(_)
+                            | Tag::Table(_)
+                            | Tag::HtmlBlock,
+                        )
+                        | Event::Rule => simple = false,
+                        _ => {}
+                    }
+                }
+                let end = span.start + text[span.clone()].trim_end_matches(['\r', '\n']).len();
+                let end = line_end(text, end);
+                let raw = &text[span.start..end];
+                if simple && raw.lines().all(|line| line.trim_start().starts_with('>')) {
+                    let mut at = span.start;
+                    for line in raw.split_inclusive('\n') {
+                        out.push(Block {
+                            range: at..at + line.trim_end_matches(['\r', '\n']).len(),
+                            quote: true,
+                            line: true,
+                            ..Default::default()
+                        });
+                        at += line.len();
+                    }
+                    seen = span.end.max(end);
+                    continue;
+                }
+            }
             Event::Start(Tag::Paragraph) => {}
             Event::Start(_) => block.literal = true,
             _ => continue,
         }
         let trimmed = span.start + text[span.clone()].trim_end_matches(['\r', '\n']).len();
         block.range = span.start..line_end(text, trimmed);
+        let raw = &text[block.range.clone()];
+        if block.heading > 0 && raw.trim().bytes().all(|b| b == b'#') && !raw.ends_with([' ', '\t'])
+        {
+            // «#» a secas todavía no es un título: falta el espacio.
+            block.heading = 0;
+            block.literal = true;
+        } else if raw.starts_with("![") {
+            block.image = image(raw);
+        }
         seen = span.end.max(block.range.end);
         out.push(block);
     }
     out.fill(text.len());
-    if text.is_empty() || text.ends_with('\n') {
+    if text.is_empty() || text.ends_with('\n') || front == text.len() {
         out.list.push(Block {
             range: text.len()..text.len(),
             literal: true,
             ..Default::default()
         });
     }
+    mark_gaps(text, &mut out.list);
     out.list
+}
+
+/// Entre dos bloques, la primera y la última línea vacía solo separan; las demás son
+/// bloques vacíos donde se puede escribir.
+fn mark_gaps(text: &str, list: &mut [Block]) {
+    for block in list.iter_mut() {
+        block.blank = block.literal && !block.meta && text[block.range.clone()].trim().is_empty();
+    }
+    let mut i = 0;
+    while i < list.len() {
+        if !list[i].blank {
+            i += 1;
+            continue;
+        }
+        let start = i;
+        while i < list.len() && list[i].blank {
+            i += 1;
+        }
+        let count = i - start;
+        let (first, last) = (start == 0 || list[start - 1].meta, i == list.len());
+        list[start].gap = !first;
+        list[i - 1].gap |= !last && count > 1 && (first || count > 2);
+    }
+}
+
+fn code_inside(text: &str, span: Range<usize>) -> Option<Range<usize>> {
+    let raw = text[span.clone()].trim_end();
+    let start = raw.find('\n')? + 1;
+    let close = raw.rfind('\n')?;
+    let end = raw[..close.max(start)].len();
+    if close < start {
+        return None;
+    }
+    let end = end - usize::from(raw[start..end].ends_with('\r'));
+    Some(span.start + start..span.start + end)
+}
+
+/// Imagen que ocupa todo el párrafo.
+fn image(raw: &str) -> Option<(String, String)> {
+    let mut events = Parser::new(raw);
+    let mut found = None;
+    let mut open = false;
+    for event in events.by_ref() {
+        match event {
+            Event::Start(Tag::Paragraph) | Event::End(TagEnd::Paragraph) => {}
+            Event::Start(Tag::Image { dest_url, .. }) if found.is_none() => {
+                found = Some((dest_url.to_string(), String::new()));
+                open = true;
+            }
+            Event::End(TagEnd::Image) => open = false,
+            Event::Text(text) if open => found.as_mut()?.1.push_str(&text),
+            _ => return None,
+        }
+    }
+    found
 }
 
 /// Prefijo que hereda la línea siguiente al pulsar Intro dentro de una lista o cita.
@@ -594,11 +974,18 @@ impl TextInput {
         .detach();
     }
 
-    pub fn markdown(content: SharedString, scroll: ScrollHandle, cx: &mut Context<Self>) -> Self {
+    pub fn markdown(
+        content: SharedString,
+        base: &Path,
+        root: &Path,
+        scroll: ScrollHandle,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let mut input = new(cx);
         input.content = content;
-        input.selected_range = 0..0;
-        input.placeholder = "Escribe aquí. Markdown se formatea solo.".into();
+        let start = typing::settle(&input.content, &blocks(&input.content), 0);
+        input.selected_range = start..start;
+        input.placeholder = "Escribe, o pulsa «/» para insertar".into();
         input.body = Some(Body {
             pieces: vec![],
             parsed: None,
@@ -608,8 +995,28 @@ impl TextInput {
             scroll,
             highlight: None,
             reveal: false,
+            base: base.to_owned(),
+            root: root.to_owned(),
+            pictures: Pictures::default(),
+            origin: Cell::default(),
+            scrolled: Cell::default(),
+            keys: Rc::default(),
+            heights: Rc::default(),
+            menu: None,
+            drop: None,
+            pending: vec![],
+            carry: None,
+            soft: None,
+            link: None,
         });
         input
+    }
+
+    /// La nota ya no se ve: suelta sus imágenes hasta que vuelva a dibujarse.
+    pub fn rest(&self) {
+        if let Some(body) = &self.body {
+            body.pictures.rest();
+        }
     }
 
     pub fn sync(&mut self, content: SharedString, cx: &mut Context<Self>) {
@@ -621,7 +1028,47 @@ impl TextInput {
         }
         self.content = content;
         self.marked_range = None;
+        self.close_menus(cx);
         cx.notify();
+    }
+
+    /// Hay un gesto o una composición a medias que un cambio de texto rompería.
+    pub fn engaged(&self) -> bool {
+        self.marked_range.is_some() || self.is_selecting
+    }
+
+    /// Recibe cambios hechos fuera. El cursor sigue junto a su texto, y deshacer solo retira
+    /// lo escrito aquí, no lo que llegó.
+    pub fn absorb(&mut self, text: SharedString, cx: &mut Context<Self>) {
+        const STEPS: usize = 60;
+        if self.content == text {
+            return;
+        }
+        let old = self.content.clone();
+        for steps in [&mut self.undo, &mut self.redo] {
+            let mut kept: Vec<_> = steps
+                .iter()
+                .rev()
+                .take(STEPS)
+                .map_while(|(past, range)| {
+                    let both = merge::merge(&old, past, &text)?;
+                    let range = merge::shift(past, &both, range.start)
+                        ..merge::shift(past, &both, range.end);
+                    Some((both.into(), range))
+                })
+                .collect();
+            kept.reverse();
+            *steps = kept;
+        }
+        let range = merge::shift(&old, &text, self.selected_range.start)
+            ..merge::shift(&old, &text, self.selected_range.end);
+        self.sync(text, cx);
+        self.selected_range = range;
+        self.typed = None;
+        if let Some(body) = &mut self.body {
+            (body.soft, body.carry) = (None, None);
+            body.pending.clear();
+        }
     }
 
     /// Destino del enlace que hay en `offset`, si es una dirección que se pueda abrir.
@@ -651,44 +1098,261 @@ impl TextInput {
         cx.notify();
     }
 
-    fn new_line(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let cursor = self.cursor_offset();
-        let start = line_start(&self.content, cursor);
-        let line = &self.content[start..cursor];
-        let prefix = if self.selected_range.is_empty() {
-            continuation(line)
-        } else {
-            None
-        };
-        match prefix {
-            // Un segundo Intro sobre un elemento vacío termina la lista.
-            Some(prefix) if prefix.is_empty() => {
-                self.selected_range = start..cursor;
-                self.replace_text_in_range(None, "", window, cx);
+    /// Sustituye `range` respetando formato y estructura. Devuelve dónde queda el cursor.
+    pub(super) fn write(&mut self, range: &Range<usize>, new: &str) -> usize {
+        let list = self.list();
+        let body = self.body.as_mut().unwrap();
+        let carry = body
+            .carry
+            .take()
+            .filter(|(at, _)| range.is_empty() && *at == range.start);
+        let soft = body.soft.take() == Some(range.start) && range.is_empty();
+        let pending = std::mem::take(&mut body.pending);
+        let space = !new.is_empty() && new.chars().all(|c| c == ' ');
+        let word = !new.is_empty() && !new.contains('\n') && !space;
+        if soft {
+            self.splice(range, new);
+            return range.start + new.len();
+        }
+        if let Some((at, close)) = carry {
+            if space {
+                self.splice(range, new);
+                let end = at + new.len();
+                self.body.as_mut().unwrap().carry = Some((end, close));
+                return end;
             }
-            Some(prefix) => self.replace_text_in_range(None, &format!("\n{prefix}"), window, cx),
-            None => self.replace_text_in_range(None, "\n", window, cx),
+            let head = self.content[..at].trim_end_matches(' ');
+            if word && head.ends_with(&close) {
+                // La frase sigue: el formato se alarga hasta lo nuevo.
+                let inner = head.len() - close.len();
+                let gap = self.content[head.len()..at].to_owned();
+                self.splice(&(inner..at), &format!("{gap}{new}{close}"));
+                return inner + gap.len() + new.len();
+            }
+        }
+        if word && range.is_empty() && !pending.is_empty() {
+            let open: String = pending.iter().map(|mark| mark.token()).collect();
+            let close: String = pending.iter().rev().map(|mark| mark.token()).collect();
+            let edit = typing::insert(&self.content, &list, range, &format!("{open}{new}{close}"));
+            self.content = edit.text.into();
+            return edit.caret - close.len();
+        }
+        let edit = typing::insert(&self.content, &list, range, new);
+        let caret = edit.caret;
+        self.body.as_mut().unwrap().carry = edit.carry.map(|close| (caret, close));
+        self.content = edit.text.into();
+        if new.is_empty() {
+            self.settled(caret)
+        } else {
+            caret
         }
     }
 
-    fn indent(&mut self, back: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let cursor = self.cursor_offset();
-        let start = line_start(&self.content, cursor);
-        let line = &self.content[start..line_end(&self.content, start)];
-        if back {
-            let spaces = line.bytes().take(2).take_while(|b| *b == b' ').count();
-            if spaces > 0 {
-                self.snapshot(false);
-                self.splice(&(start..start + spaces), "");
-                self.move_to(cursor.saturating_sub(spaces).max(start), window, cx);
-                cx.emit(Edited);
+    /// Lo que se acaba de escribir puede abrir un menú o cambiar el tipo del bloque.
+    pub(super) fn autoformat(&mut self, typed: &str) {
+        let at = self.cursor_offset();
+        let list = self.list();
+        let i = typing::home(&list, at);
+        let block = &list[i];
+        let start = line_start(&self.content, at);
+        match typed {
+            "/" if block.visual() && block.inside.is_none() || typed == "/" && block.blank => {
+                let before = self.content[..at - 1].chars().next_back();
+                if at - 1 == block.content(&self.content).start
+                    || before.is_none_or(char::is_whitespace)
+                {
+                    self.body.as_mut().unwrap().menu = Some(Menu::Insert {
+                        start: at - 1,
+                        selected: 0,
+                    });
+                }
             }
-        } else if continuation(line).is_some() {
-            self.snapshot(false);
-            self.splice(&(start..start), "  ");
-            self.move_to(cursor + 2, window, cx);
-            cx.emit(Edited);
+            "`" if &self.content[start..at] == "```" && line_end(&self.content, at) == at => {
+                // Una valla sin cerrar se tragaría el resto de la nota.
+                let eol = visual::eol(&self.content);
+                let tail = format!("{eol}{eol}```");
+                self.splice(&(at..at), &tail);
+                let at = at + eol.len();
+                self.selected_range = at..at;
+            }
+            " " if matches!(&self.content[start..at], "[] " | "[ ] " | "[x] ")
+                && block.range.start == start =>
+            {
+                let done = if self.content[start..at].contains('x') {
+                    "x"
+                } else {
+                    " "
+                };
+                self.splice(&(start..at), &format!("- [{done}] "));
+                self.selected_range = start + 6..start + 6;
+            }
+            _ => {}
+        }
+    }
+
+    pub(super) fn erase(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let at = self.settled(self.cursor_offset());
+        let list = self.list();
+        let edit = if forward {
+            typing::forward(&self.content, &list, at)
         } else {
+            typing::back(&self.content, &list, at)
+        };
+        match edit {
+            Some(edit) => {
+                // Borrar la búsqueda de «/» no cierra el menú.
+                let menu = self.body.as_mut().unwrap().menu.take();
+                self.commit(edit, window, cx);
+                self.body.as_mut().unwrap().menu = menu;
+            }
+            None => window.play_system_bell(),
+        }
+    }
+
+    /// Markdown de la selección, completo por sí mismo.
+    pub(super) fn selected_source(&self) -> String {
+        let range = self.selected_range.clone();
+        if self.body.is_none() {
+            return self.content[range].to_owned();
+        }
+        let list = self.list();
+        let first = &list[typing::home(&list, range.start)];
+        let last = &list[visual::block_at(&list, range.end)];
+        if range.end > first.range.end {
+            let mut range = range;
+            if range.start
+                <= typing::edges(&self.content, &list, typing::home(&list, range.start)).start
+            {
+                // Desde el principio del bloque: se lleva también su tipo.
+                range.start = first.range.start;
+            }
+            let mut spans = typing::spans(&self.content, first);
+            spans.extend(typing::spans(&self.content, last));
+            return visual::excerpt(&self.content, &spans, &range);
+        }
+        visual::excerpt(&self.content, &typing::spans(&self.content, first), &range)
+    }
+
+    pub(super) fn paste_blocks(
+        &mut self,
+        text: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let eol = visual::eol(&self.content);
+        let text = text.replace("\r\n", "\n").replace('\n', eol);
+        let list = self.list();
+        let block = &list[typing::home(&list, self.selected_range.start)];
+        let url = text.trim();
+        let web = ["https://", "http://", "mailto:"]
+            .iter()
+            .any(|scheme| url.starts_with(scheme))
+            && !url.contains(char::is_whitespace);
+        if web && !self.selected_range.is_empty() && block.visual() && block.inside.is_none() {
+            let before = self.content.clone();
+            self.set_link(url, window, cx);
+            if before != self.content {
+                return;
+            }
+        }
+        // Bloques pegados al final de un texto: empiezan debajo.
+        let heads = blocks(&text);
+        let structured = heads
+            .iter()
+            .any(|b| b.item.is_some() || b.heading > 0 || b.code || b.quote || b.rule);
+        let edges = typing::edges(
+            &self.content,
+            &list,
+            typing::home(&list, self.selected_range.start),
+        );
+        if structured
+            && self.selected_range.is_empty()
+            && !block.blank
+            && block.visual()
+            && block.inside.is_none()
+            && self.cursor_offset() == edges.end
+        {
+            let item = block.item.is_some() && heads[0].item.is_some();
+            let text = format!(
+                "{}{}",
+                eol.repeat(if item { 1 } else { 2 }),
+                text.trim_end()
+            );
+            let at = block.range.end;
+            let content = format!("{}{text}{}", &self.content[..at], &self.content[at..]);
+            self.commit(Edit::new(content, at + text.len()), window, cx);
+            return;
+        }
+        self.replace_text_in_range(None, &text, window, cx);
+    }
+
+    /// Un clic bajo el último bloque permite seguir escribiendo si en él no se puede.
+    pub(super) fn click_below(
+        &mut self,
+        pos: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let list = self.list();
+        let last = typing::home(&list, self.content.len());
+        let body = self.body.as_ref().unwrap();
+        let bottom = body
+            .pieces
+            .last()
+            .map(|piece| piece.layout.bounds().bottom());
+        if bottom.is_none_or(|bottom| pos.y < bottom + px(26.)) || !self.closed(&list[last]) {
+            return false;
+        }
+        self.commit(typing::append(&self.content), window, cx);
+        true
+    }
+
+    /// Bloque tras el que no se puede escribir sin añadir otro.
+    fn closed(&self, block: &Block) -> bool {
+        !block.blank && (!block.visual() || block.inside.is_some())
+    }
+
+    fn new_line(&mut self, soft: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.selected_range.is_empty() {
+            let range = self.selected_range.clone();
+            let edit = typing::insert(&self.content, &self.list(), &range, "");
+            self.commit(edit, window, cx);
+        }
+        let at = self.cursor_offset();
+        let list = self.list();
+        let i = typing::home(&list, at);
+        let block = &list[i];
+        if soft && block.visual() && block.inside.is_none() && block.heading == 0 && !block.line {
+            let eol = visual::eol(&self.content);
+            // Dentro de una lista, la línea sigue siendo del elemento si lleva su sangría.
+            let indent = block
+                .item
+                .as_ref()
+                .map_or(0, |item| item.content - block.range.start);
+            let new = format!("{eol}{}", " ".repeat(indent.min(12)));
+            self.snapshot(false);
+            self.splice(&(at..at), &new);
+            let end = at + new.len();
+            self.move_to(end, window, cx);
+            self.body.as_mut().unwrap().soft = Some(end);
+            cx.emit(Edited);
+            return;
+        }
+        let edit = typing::enter(&self.content, &list, at);
+        self.commit(edit, window, cx);
+    }
+
+    fn indent(&mut self, back: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let at = self.cursor_offset();
+        let list = self.list();
+        let i = typing::home(&list, at);
+        if list[i].item.is_some() {
+            if let Some(edit) = visual::shift(&self.content, i, !back, at) {
+                self.commit(edit, window, cx);
+            }
+        } else if !back && !list[i].visual() && !list[i].blank && !list[i].solid()
+            || !back && list[i].inside.is_some()
+        {
             self.replace_text_in_range(None, "  ", window, cx);
         }
     }
@@ -704,8 +1368,20 @@ impl TextInput {
         if held.platform || held.control || held.alt {
             return;
         }
+        if self.insert_key(&key.key, window, cx) {
+            cx.stop_propagation();
+            window.prevent_default();
+            return;
+        }
         match key.key.as_str() {
-            "enter" => self.new_line(window, cx),
+            "escape" => {
+                let body = self.body.as_ref().unwrap();
+                if body.menu.is_none() && body.link.is_none() {
+                    return;
+                }
+                self.close_menus(cx);
+            }
+            "enter" => self.new_line(held.shift, window, cx),
             "tab" => self.indent(held.shift, window, cx),
             "up" | "down" => {
                 let up = key.key == "up";
@@ -714,9 +1390,11 @@ impl TextInput {
                 let Some(pos) = body.position(cursor) else {
                     return;
                 };
+                let list = self.list();
+                let here = typing::home(&list, cursor);
                 let height = body.piece_at(cursor).map_or(px(LINE), |p| p.height);
                 // Los bloques llevan márgenes: avanza hasta dar con otra línea.
-                let index = [4., 14., 28., 48.].into_iter().find_map(|step| {
+                let mut index = [4., 14., 28.].into_iter().find_map(|step| {
                     let mut next = pos;
                     next.y += if up { px(-step) } else { height + px(step) };
                     let index = self.index_for_mouse_position(next);
@@ -725,7 +1403,25 @@ impl TextInput {
                         .is_some_and(|p| if up { p.y < pos.y } else { p.y > pos.y });
                     moved.then_some(index)
                 });
-                let index = index.unwrap_or(if up { 0 } else { self.content.len() });
+                // Nada de saltarse un bloque: una imagen no tiene líneas que encontrar.
+                let near = if up {
+                    typing::previous(&list, here)
+                } else {
+                    typing::next(&list, here)
+                };
+                if let Some(near) = near {
+                    let found = index.map(|at| typing::home(&list, at));
+                    if found.is_none_or(|j| if up { j < near } else { j > near }) {
+                        let edges = typing::edges(&self.content, &list, near);
+                        index = Some(if up { edges.end } else { edges.start });
+                    }
+                } else if index.is_none() && !up && !held.shift && self.closed(&list[here]) {
+                    self.commit(typing::append(&self.content), window, cx);
+                    cx.stop_propagation();
+                    return;
+                }
+                let edges = typing::edges(&self.content, &list, here);
+                let index = self.settled(index.unwrap_or(if up { edges.start } else { edges.end }));
                 if held.shift {
                     self.select_to(index, window, cx)
                 } else {
@@ -772,6 +1468,18 @@ impl TextInput {
                 }
             }
             state.previews = retained;
+            state.keys = Rc::new(
+                parsed
+                    .iter()
+                    .enumerate()
+                    .map(|(i, block)| block.key(&self.content, i == 0))
+                    .collect(),
+            );
+            let mut heights = state.heights.borrow_mut();
+            if heights.known.len() > parsed.len() * 2 + 1000 {
+                heights.known.clear();
+            }
+            drop(heights);
             state.parsed = Some((self.content.clone(), Rc::new(parsed)));
         }
         if state
@@ -783,7 +1491,79 @@ impl TextInput {
         }
         let highlight = state.highlight.as_ref().map(|h| h.0.clone());
         let parsed = state.parsed.as_ref().unwrap().1.clone();
+        if !cx.has_active_drag() {
+            state.drop = None;
+        }
+        let drop = state.drop;
+        // Posición de la selección en el último cuadro, respecto al propio texto.
+        let anchor = state
+            .position(self.selected_range.start)
+            .map(|pos| pos - state.origin.get());
+        let hits = self.insert_hits();
+        let state = self.body.as_mut().unwrap();
+        if matches!(state.menu, Some(Menu::Insert { .. })) && hits.is_none() {
+            state.menu = None;
+        }
+        let menu = state.menu.clone();
+        let home = typing::home(&parsed, cursor);
+        let only = parsed.iter().filter(|b| !b.meta && !b.gap).count() == 1;
+        let bottom = (0..parsed.len()).rev().find(|i| !parsed[*i].gap);
+        // Solo se dibuja lo que está cerca de la pantalla y lo que rodea al cursor.
+        let state = self.body.as_ref().unwrap();
+        let viewport = state.scroll.bounds();
+        let reach = viewport.size.height.max(px(400.));
+        let near = viewport.top() - reach..viewport.bottom() + reach;
+        let mut y = state.origin.get().y + state.scroll.offset().y - state.scrolled.get();
+        let (keys, heights) = (state.keys.clone(), state.heights.clone());
+        let ends = [self.selected_range.start, self.selected_range.end]
+            .map(|at| typing::home(&parsed, at));
+        let open = match menu {
+            Some(Menu::Block(i)) => Some(i),
+            _ => None,
+        };
+        let mut measured = Vec::new();
+        let mut away = px(0.);
         for (index, block) in parsed.iter().enumerate() {
+            if block.meta
+                && !highlight
+                    .as_ref()
+                    .is_some_and(|h| h.start < block.range.end && h.end > block.range.start)
+            {
+                continue;
+            }
+            let known = if block.gap {
+                Some(px(GAP))
+            } else {
+                heights.borrow().known.get(&keys[index]).copied()
+            };
+            let needed = ends.iter().any(|end| end.abs_diff(index) <= 4)
+                || open == Some(index)
+                || bottom == Some(index);
+            let top = y;
+            y += known.unwrap_or(px(LINE));
+            if let Some(height) = known
+                && !needed
+                && (y < near.start || top > near.end)
+            {
+                away += height;
+                continue;
+            }
+            if away > px(0.) {
+                body = body.child(div().flex_none().h(std::mem::take(&mut away)));
+                measured.push(None);
+            }
+            if block.gap {
+                body = body.child(div().flex_none().h(px(GAP)));
+                measured.push(None);
+                continue;
+            }
+            // Con los altos aún por medir no se sabe qué imágenes caen cerca.
+            let want = match known {
+                None => Want::Keep,
+                Some(_) if y >= near.start && top <= near.end => Want::Load,
+                Some(_) => Want::Drop,
+            };
+            let mut settled = true;
             let start = block.range.start;
             let active = highlight
                 .as_ref()
@@ -791,11 +1571,11 @@ impl TextInput {
                 || focused
                     && self.selected_range.end >= start
                     && self.selected_range.start <= block.range.end;
-            let first_piece = pieces.len();
-            let blank = block.literal && self.content[block.range.clone()].trim().is_empty();
-            let height = if blank {
-                BLANK
-            } else if block.code {
+            // Tablas, HTML y demás se ven como Markdown solo mientras se editan.
+            let source = active && !block.visual() && !block.solid() && !block.blank;
+            let head = visual::head_of(&parsed, index);
+            let depth = block.item.as_ref().map_or(0, |item| item.depth);
+            let height = if block.code {
                 CODE
             } else if block.heading > 0 {
                 HEADINGS[block.heading - 1].1
@@ -807,45 +1587,51 @@ impl TextInput {
                 .flex_none()
                 .w_full()
                 .line_height(px(height));
+            let mut above = 0.;
             if block.heading > 0 {
+                above = if index > 0 { 8. } else { 0. };
                 row = row
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_size(px(HEADINGS[block.heading - 1].0))
-                    .when(index > 0, |d| d.pt(px(8.)));
+                    .text_size(px(HEADINGS[block.heading - 1].0));
             }
             if block.code {
-                // La vista oculta las vallas, pero conserva su alto: entrar no mueve el texto.
                 row = row
+                    .relative()
                     .bg(t.code)
                     .font_family(ui::mono())
                     .text_size(px(13.5))
-                    .px(px(14.))
-                    .py(px(if block.fenced && !block.literal && !active {
-                        CODE
-                    } else {
-                        0.
-                    } + 6.))
-                    .rounded_lg();
+                    .px(px(16.))
+                    .py(px(13.))
+                    .rounded_lg()
+                    .children(self.language(block).map(|name| {
+                        div()
+                            .absolute()
+                            .top(px(5.))
+                            .right(px(12.))
+                            .text_xs()
+                            .text_color(t.faint)
+                            .child(name)
+                    }));
             }
-            if block.quote && !active {
+            if block.quote && !source {
                 row = row
-                    .border_l_1()
+                    .border_l_2()
                     .border_color(t.line_strong)
                     .pl(px(16.))
                     .text_color(t.muted);
             }
-            if block.rule && !active {
-                row = row.relative().text_color(transparent_black()).child(
+            if block.rule {
+                row = row.relative().child(
                     div()
                         .absolute()
-                        .top(px(LINE / 2.))
+                        .top(px(LINE / 2. - if active { 1. } else { 0. }))
                         .left_0()
                         .w_full()
-                        .h(px(1.))
-                        .bg(t.line_strong),
+                        .h(px(if active { 2. } else { 1. }))
+                        .bg(if active { t.accent } else { t.line_strong }),
                 );
             }
-            if !active && !block.rows.is_empty() {
+            if !source && !block.rows.is_empty() {
                 let mut table = div()
                     .flex()
                     .flex_col()
@@ -863,7 +1649,7 @@ impl TextInput {
                         }
                     });
                     for cell in cells {
-                        let piece = self.piece(cell.clone(), false, height, t, &mut pieces);
+                        let piece = self.piece(cell.clone(), Look::Rich, height, t, &mut pieces);
                         line = line
                             .child(div().flex_1().min_w_0().px(px(12.)).py(px(5.)).child(piece));
                     }
@@ -871,15 +1657,47 @@ impl TextInput {
                 }
                 row = row.child(table);
             } else {
-                let piece = self.piece(
-                    block.display_range(&self.content, active),
-                    active || block.literal,
-                    height,
-                    t,
-                    &mut pieces,
-                );
-                row = match &block.item {
-                    Some(item) if !active => row
+                let look = if block.solid() {
+                    Look::Solid
+                } else if source || block.literal || block.inside.is_some() {
+                    Look::Raw
+                } else if block.visual() {
+                    Look::Rich
+                } else {
+                    Look::Loose
+                };
+                let range = block.display_range(&self.content, source);
+                let empty = self.content[range.clone()].trim().is_empty();
+                let piece = self.piece(range, look, height, t, &mut pieces);
+                let hint = match visual::kind(block) {
+                    _ if !empty || block.solid() || block.code => None,
+                    visual::Kind::Heading(level) => Some(format!("Título {level}")),
+                    visual::Kind::Task => Some("Tarea".into()),
+                    visual::Kind::Bullet | visual::Kind::Number => Some("Lista".into()),
+                    visual::Kind::Quote if active => Some("Cita".into()),
+                    _ if block.blank && (only || active && self.selected_range.is_empty()) => {
+                        Some(self.placeholder.to_string())
+                    }
+                    _ => None,
+                };
+                let hint = hint.map(|text| {
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left(px(1.))
+                        .text_color(t.faint)
+                        .whitespace_nowrap()
+                        .child(text)
+                });
+                let piece = div()
+                    .relative()
+                    .w_full()
+                    .min_w_0()
+                    .when(block.code, |d| d.min_h(px(CODE)))
+                    .children(hint)
+                    .child(piece);
+                row = match (&block.item, &block.image) {
+                    (Some(item), _) => row
                         .flex()
                         .pl(px(24. * item.depth as f32))
                         .child(self.marker(item, t, cx))
@@ -892,25 +1710,127 @@ impl TextInput {
                                 })
                                 .child(piece),
                         ),
+                    (_, Some((dest, alt))) => {
+                        let picture;
+                        (picture, settled) =
+                            self.picture(index, start, dest, alt, active, want, t, window, cx);
+                        row.relative()
+                            .child(div().absolute().top_0().left_0().child(piece))
+                            // Con el ancho ya decidido, el alto sale de la proporción.
+                            .child(div().flex_1().min_w_0().child(picture))
+                    }
                     _ => row.child(piece),
                 };
             }
-            debug_assert!(pieces.len() > first_piece || !block.rows.is_empty());
-            body = body.child(row);
+            measured.push((!source && settled).then(|| (keys[index], block.image.is_some())));
+            let group: SharedString = format!("block-{index}").into();
+            let held = menu == Some(Menu::Block(head));
+            let line = |d: gpui::Div, depth: usize| {
+                d.absolute()
+                    .left(px(GUTTER + 24. * depth as f32))
+                    .right(px(MARGIN))
+                    .h(px(3.))
+                    .rounded_full()
+                    .bg(t.accent)
+            };
+            let handle = self.handle(head, &parsed[head], height, group.clone(), t, cx);
+            let menus = if menu == Some(Menu::Block(index)) {
+                Some(self.block_menu(index, block, t, cx))
+            } else if index == home
+                && let (Some(hits), Some(Menu::Insert { selected, .. })) = (&hits, &menu)
+            {
+                Some(self.insert_menu(hits, *selected, t, cx))
+            } else {
+                None
+            };
+            body = body.child(
+                div()
+                    .relative()
+                    .flex_none()
+                    .w_full()
+                    .pl(px(GUTTER))
+                    .pr(px(MARGIN))
+                    .pt(px(above))
+                    .group(group)
+                    .on_drag_move(cx.listener(
+                        move |input, event: &DragMoveEvent<BlockDrag>, _, cx| {
+                            input.drag_over(index, event, cx)
+                        },
+                    ))
+                    .child(
+                        div()
+                            .relative()
+                            .when(held, |d| {
+                                d.child(
+                                    div()
+                                        .absolute()
+                                        .top_0()
+                                        .bottom_0()
+                                        .left(px(-6.))
+                                        .right(px(-6.))
+                                        .rounded_md()
+                                        .bg(t.accent_soft),
+                                )
+                            })
+                            .child(row),
+                    )
+                    .child(div().absolute().top(px(above)).left_0().child(handle))
+                    .when(drop == Some(Some(index)), |d| {
+                        d.child(line(div(), depth).top(px(-2.)))
+                    })
+                    .when(drop == Some(None) && bottom == Some(index), |d| {
+                        d.child(line(div(), 0).bottom(px(-3.)))
+                    })
+                    .children(menus.map(|menu| {
+                        div()
+                            .absolute()
+                            .top(relative(1.))
+                            .left(px(GUTTER - 4. + 24. * depth as f32))
+                            .child(menu)
+                    })),
+            );
         }
+        if away > px(0.) {
+            body = body.child(div().flex_none().h(away));
+            measured.push(None);
+        }
+        self.body.as_ref().unwrap().pictures.sweep();
+        let body = body.on_children_prepainted(move |bounds, window, _| {
+            let mut heights = heights.borrow_mut();
+            let Some(width) = bounds.first().map(|b| b.size.width) else {
+                return;
+            };
+            if heights.width != width {
+                // Con otro ancho las líneas se parten de otra manera.
+                heights.width = width;
+                heights.known.clear();
+                window.refresh();
+            }
+            for (key, bounds) in measured.iter().zip(bounds) {
+                if let Some((key, picture)) = key {
+                    let new = heights.known.insert(*key, bounds.size.height).is_none();
+                    if new && *picture {
+                        // Ya tiene su sitio: en el próximo cuadro se decide si se carga.
+                        window.refresh();
+                    }
+                }
+            }
+        });
         self.body.as_mut().unwrap().pieces = pieces;
-        let entity = cx.entity();
-        body.when(self.content.is_empty(), |d| {
-            d.child(
+        let linking = self.body.as_ref().unwrap().link.is_some();
+        let bar = if (focused || linking) && !self.is_selecting && !self.selected_range.is_empty() {
+            anchor.zip(self.format_bar(t, cx)).map(|(at, bar)| {
                 div()
                     .absolute()
-                    .top(px((BLANK - LINE) / 2.))
-                    .left(px(1.))
-                    .text_color(t.faint)
-                    .child(self.placeholder.clone()),
-            )
-        })
-        .child(
+                    .left(at.x - px(8.))
+                    .top(at.y - px(46.))
+                    .child(bar)
+            })
+        } else {
+            None
+        };
+        let entity = cx.entity();
+        body.children(bar).child(
             canvas(
                 |_, _, _| (),
                 move |bounds, _, window, cx| {
@@ -921,19 +1841,27 @@ impl TextInput {
                         cx,
                     );
                     let state = input.body.as_ref().unwrap();
+                    state.origin.set(bounds.origin);
+                    state.scrolled.set(state.scroll.offset().y);
+                    let list = input.list();
+                    let solid = list[typing::home(&list, cursor)].solid();
                     if !focused {
                         state.caret.set(None);
                         return;
                     }
                     if let Some(pos) = state.position(cursor) {
-                        let glide = state.glide(pos - bounds.origin, window, cx);
                         let line = state.piece_at(cursor).map_or(px(LINE), |p| p.height);
-                        let caret = px(CARET).max(line - px(10.)).min(line);
-                        let top = bounds.origin + glide + point(px(0.), (line - caret) / 2.);
-                        window.paint_quad(
-                            fill(Bounds::new(top, size(px(2.), caret)), theme::of(cx).accent)
-                                .corner_radii(Corners::all(px(1.))),
-                        );
+                        if solid {
+                            state.caret.set(None);
+                        } else {
+                            let glide = state.glide(pos - bounds.origin, window, cx);
+                            let caret = px(CARET).max(line - px(10.)).min(line);
+                            let top = bounds.origin + glide + point(px(0.), (line - caret) / 2.);
+                            window.paint_quad(
+                                fill(Bounds::new(top, size(px(2.), caret)), theme::of(cx).accent)
+                                    .corner_radii(Corners::all(px(1.))),
+                            );
+                        }
                         if state.reveal {
                             let viewport = state.scroll.bounds();
                             let mut offset = state.scroll.offset();
@@ -941,7 +1869,13 @@ impl TextInput {
                             let adjustment = (pos.y - margin - viewport.top()).min(px(0.))
                                 + (pos.y + line + margin - viewport.bottom()).max(px(0.));
                             if adjustment != px(0.) {
-                                offset.y = (offset.y - adjustment).min(px(0.));
+                                // Al llegar a la primera línea se ve también la cabecera.
+                                let first = adjustment < px(0.) && pos.y - bounds.top() < px(LINE);
+                                offset.y = if first {
+                                    px(0.)
+                                } else {
+                                    (offset.y - adjustment).min(px(0.))
+                                };
                                 state.scroll.set_offset(offset);
                                 window.refresh();
                             }
@@ -954,6 +1888,114 @@ impl TextInput {
             .absolute()
             .inset_0(),
         )
+    }
+
+    /// Lenguaje escrito en la valla de un bloque de código.
+    fn language(&self, block: &Block) -> Option<String> {
+        let start = block.inside.as_ref()?.start;
+        let fence = self.content[block.range.start..start].trim();
+        let name = fence.trim_matches(['`', '~']).trim();
+        (!name.is_empty() && name.len() < 24).then(|| name.to_owned())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn picture(
+        &self,
+        index: usize,
+        start: usize,
+        dest: &str,
+        alt: &str,
+        active: bool,
+        want: Want,
+        t: &'static Theme,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> (gpui::Stateful<gpui::Div>, bool) {
+        let missing = |text: String| {
+            div()
+                .w_full()
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .px(px(16.))
+                .py(px(14.))
+                .rounded_lg()
+                .bg(t.code)
+                .text_size(px(14.))
+                .text_color(t.muted)
+                .child(ui::icon("image", 18., t.faint))
+                .child(div().min_w_0().truncate().child(text))
+        };
+        let frame = div()
+            .id(("picture", index))
+            .role(gpui::Role::Image)
+            .aria_label(alt.to_owned())
+            .rounded_lg()
+            .border_2()
+            .border_color(if active {
+                t.accent
+            } else {
+                transparent_black()
+            })
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |input, _, window, cx| {
+                    cx.stop_propagation();
+                    input.close_menus(cx);
+                    window.focus(&input.focus_handle, cx);
+                    input.move_to(start, window, cx);
+                }),
+            );
+        let body = self.body.as_ref().unwrap();
+        let Some(path) = local(&body.base, dest) else {
+            // Las de internet no se descargan: abrir una nota no debe avisar a nadie.
+            return (
+                frame.child(missing(format!("Imagen de fuera de este equipo: {dest}"))),
+                true,
+            );
+        };
+        // Si la nota cambió de carpeta, la imagen se busca desde la raíz de la bóveda.
+        let spare = local(&body.root, dest.trim_start_matches("../"));
+        // Ni más ancha que el original ni tan alta que tape la nota.
+        let seen = |(width, height): (u32, u32)| {
+            let ratio = width.max(1) as f32 / height.max(1) as f32;
+            ((width as f32).min(ratio * PICTURE.1), ratio)
+        };
+        let scale = window.scale_factor();
+        let view = cx.entity_id();
+        let mut look = |path: &Path| {
+            let fit = |extent| seen(extent).0.min(PICTURE.0) * scale;
+            body.pictures.look(path, want, fit, view, cx)
+        };
+        let found = match (look(&path), spare) {
+            (Seen::Missing, Some(spare)) if spare != path => look(&spare),
+            (found, _) => found,
+        };
+        match found {
+            Seen::Ready(extent, data) => {
+                let (width, ratio) = seen(extent);
+                // La imagen sola ocuparía su alto original aunque se estreche.
+                let place = div().relative().w_full().aspect_ratio(ratio).rounded_lg();
+                let place = match data {
+                    Some(data) => place.child(
+                        gpui::img(data)
+                            .absolute()
+                            .inset_0()
+                            .size_full()
+                            // Al reducirla se redondea el alto: que no deje una rendija.
+                            .object_fit(gpui::ObjectFit::Fill)
+                            .rounded_lg(),
+                    ),
+                    None => place.bg(t.code),
+                };
+                (frame.max_w(px(width + 4.)).child(place), true)
+            }
+            Seen::Missing => (
+                frame.child(missing(format!("No se encuentra la imagen «{dest}»"))),
+                false,
+            ),
+            Seen::Waiting => (frame.child(missing("Cargando la imagen…".into())), false),
+        }
     }
 
     fn marker(&self, item: &Item, t: &Theme, cx: &mut Context<Self>) -> gpui::Div {
@@ -1006,33 +2048,45 @@ impl TextInput {
     fn piece(
         &mut self,
         range: Range<usize>,
-        literal: bool,
+        look: Look,
         height: f32,
         t: &Theme,
         pieces: &mut Vec<Piece>,
     ) -> StyledText {
         let raw = &self.content[range.clone()];
-        let mut preview = if literal {
-            Preview::default()
-        } else {
-            // Relative offsets stay valid when typing above an unchanged paragraph.
-            let cache = &mut self.body.as_mut().unwrap().previews;
-            if let Some(preview) = cache.get(raw) {
-                preview.clone()
-            } else {
-                let preview = inline(raw, 0, t);
-                cache.insert(raw.to_owned(), preview.clone());
-                preview
+        let mut preview = match look {
+            Look::Solid => Preview::default(),
+            Look::Raw => plain(raw),
+            Look::Rich | Look::Loose => {
+                // Relative offsets stay valid when typing above an unchanged paragraph.
+                let cache = &mut self.body.as_mut().unwrap().previews;
+                if let Some(preview) = cache.get(raw) {
+                    preview.clone()
+                } else {
+                    let mut preview = if look == Look::Rich {
+                        rich(raw, t)
+                    } else {
+                        inline(raw, 0, t)
+                    };
+                    if preview.text.is_empty() {
+                        preview = plain(raw);
+                    }
+                    cache.insert(raw.to_owned(), preview.clone());
+                    preview
+                }
             }
         };
         if preview.text.is_empty() {
-            preview = Preview {
-                text: if raw.is_empty() {
-                    " ".into()
+            preview.text = " ".into();
+            preview.source = Rc::default();
+        } else {
+            let shown = |at: usize| {
+                let at = at.clamp(range.start, range.end) - range.start;
+                if preview.source.is_empty() {
+                    at
                 } else {
-                    raw.into()
-                },
-                ..Default::default()
+                    preview.source.partition_point(|i| *i < at)
+                }
             };
             let selected = self
                 .body
@@ -1040,16 +2094,32 @@ impl TextInput {
                 .and_then(|b| b.highlight.as_ref())
                 .filter(|_| self.selected_range.is_empty())
                 .map_or(&self.selected_range, |h| &h.0);
-            let from = selected.start.max(range.start);
-            let to = selected.end.min(range.end);
-            if literal && from < to {
-                preview.styles.push((
-                    from - range.start..to - range.start,
+            let selected = shown(selected.start)..shown(selected.end);
+            let marked = self
+                .marked_range
+                .as_ref()
+                .map(|m| shown(m.start)..shown(m.end));
+            layer(
+                &mut preview.styles,
+                selected,
+                HighlightStyle {
+                    background_color: Some(t.selection),
+                    ..Default::default()
+                },
+            );
+            if let Some(marked) = marked {
+                layer(
+                    &mut preview.styles,
+                    marked,
                     HighlightStyle {
-                        background_color: Some(t.selection),
+                        underline: Some(UnderlineStyle {
+                            thickness: px(1.),
+                            color: None,
+                            wavy: false,
+                        }),
                         ..Default::default()
                     },
-                ));
+                );
             }
         }
         let mono = preview.mono.into_iter().map(|r| (r, ui::mono().into()));
@@ -1066,12 +2136,83 @@ impl TextInput {
     }
 }
 
+/// Cómo se dibuja un trozo de texto.
+#[derive(Clone, Copy, PartialEq)]
+enum Look {
+    /// Con formato y sin símbolos; es lo que se edita.
+    Rich,
+    /// Aproximación de solo lectura para lo que no se edita por bloques.
+    Loose,
+    Raw,
+    Solid,
+}
+
+fn plain(raw: &str) -> Preview {
+    let mut out = Preview {
+        text: raw.into(),
+        ..Default::default()
+    };
+    if raw.contains('\r') {
+        out.source = Rc::new(
+            (0..raw.len())
+                .filter(|i| raw.as_bytes()[*i] != b'\r')
+                .collect(),
+        );
+        out.text = raw.replace('\r', "");
+    }
+    out
+}
+
+/// Ruta de una imagen de la bóveda, o `None` si está en internet o en otro equipo.
+pub fn local(base: &Path, dest: &str) -> Option<PathBuf> {
+    if dest.contains("://") || dest.starts_with("data:") {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    let mut rest = dest.as_bytes();
+    while let Some((first, tail)) = rest.split_first() {
+        let code = (*first == b'%')
+            .then(|| std::str::from_utf8(tail.get(..2)?).ok())
+            .flatten()
+            .and_then(|hex| u8::from_str_radix(hex, 16).ok());
+        bytes.push(code.unwrap_or(*first));
+        rest = if code.is_some() { &tail[2..] } else { tail };
+    }
+    let dest = String::from_utf8(bytes).unwrap_or_else(|_| dest.into());
+    // La bóveda sí puede estar en una unidad de red: se mira lo que pone la nota.
+    (!crate::storage::networked(Path::new(&dest))).then(|| base.join(dest))
+}
+
 #[cfg(test)]
 mod tests {
     use super::{Marker, blocks, continuation};
 
     fn inline(raw: &str, offset: usize) -> super::Preview {
         super::inline(raw, offset, crate::theme::sample())
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn notes_cannot_reach_other_computers() {
+        let base = std::path::Path::new(r"C:\boveda");
+        for dest in [
+            "//equipo/c/a.png",
+            r"\\equipo\c\a.png",
+            "%5C%5Cequipo%5Cc%5Ca.png",
+            r"\\?\UNC\equipo\c\a.png",
+            r"\\?\GLOBALROOT\Device\Mup\equipo\c\a.png",
+            r"\\.\UNC\equipo\c\a.png",
+            "//?/UNC/equipo/c/a.png",
+        ] {
+            assert_eq!(super::local(base, dest), None, "{dest}");
+        }
+        assert_eq!(
+            super::local(base, "adjuntos/a%20b.png"),
+            Some(base.join("adjuntos/a b.png"))
+        );
+        // Una bóveda en la red sigue viendo sus propias imágenes.
+        let shared = std::path::Path::new(r"\\equipo\notas");
+        assert!(super::local(shared, "a.png").is_some());
     }
 
     // Si un byte quedara fuera de todos los bloques, el cursor desaparecería en él.
@@ -1260,7 +2401,7 @@ mod tests {
             [0, 2, 1, 0, 0]
         );
         assert_eq!(&text[parts[1].display_range(text, false)], "Hola");
-        assert_eq!(&text[parts[1].display_range(text, true)], "##Hola");
+        assert_eq!(&text[parts[1].display_range(text, true)], "Hola");
         assert_eq!(&text[parts[2].display_range(text, false)], "Árbol");
         assert_eq!(&text[parts[3].range.clone()], "después");
     }
