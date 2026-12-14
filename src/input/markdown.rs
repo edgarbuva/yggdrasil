@@ -4,7 +4,12 @@ use super::{
     visual::{self, Edit, Mark, Span},
     *,
 };
-use crate::{motion, theme::Theme, ui};
+use crate::{
+    motion,
+    pictures::{Look as Seen, Pictures, Want},
+    theme::Theme,
+    ui,
+};
 use gpui::{
     Corners, DragMoveEvent, FontStyle, FontWeight, HighlightStyle, ScrollHandle, StyledText,
     TextLayout, canvas,
@@ -26,6 +31,8 @@ const GAP: f32 = 12.;
 /// Margen izquierdo, donde viven las asas.
 pub const GUTTER: f32 = 56.;
 const MARGIN: f32 = 40.;
+/// Lo más ancha y alta que se ve una imagen. El ancho es el de la columna de texto.
+const PICTURE: (f32, f32) = (760. - GUTTER - MARGIN - 4., 520.);
 const CARET: f32 = 20.;
 /// Tamaño e interlineado de cada nivel de encabezado.
 const HEADINGS: [(f32, f32); 6] = [
@@ -49,6 +56,7 @@ pub(super) struct Body {
     /// Carpeta de la nota: de ella parten las rutas de las imágenes.
     base: PathBuf,
     root: PathBuf,
+    pub(super) pictures: Pictures,
     origin: Cell<Point<Pixels>>,
     /// Desplazamiento que había cuando se apuntó `origin`.
     scrolled: Cell<Pixels>,
@@ -961,6 +969,7 @@ impl TextInput {
             reveal: false,
             base: base.to_owned(),
             root: root.to_owned(),
+            pictures: Pictures::default(),
             origin: Cell::default(),
             scrolled: Cell::default(),
             keys: Rc::default(),
@@ -973,6 +982,13 @@ impl TextInput {
             link: None,
         });
         input
+    }
+
+    /// La nota ya no se ve: suelta sus imágenes hasta que vuelva a dibujarse.
+    pub fn rest(&self) {
+        if let Some(body) = &self.body {
+            body.pictures.rest();
+        }
     }
 
     pub fn sync(&mut self, content: SharedString, cx: &mut Context<Self>) {
@@ -1438,9 +1454,6 @@ impl TextInput {
             }
             let known = if block.gap {
                 Some(px(GAP))
-            } else if block.image.is_some() {
-                // Cambia de alto al terminar de cargar.
-                None
             } else {
                 heights.borrow().known.get(&keys[index]).copied()
             };
@@ -1465,13 +1478,19 @@ impl TextInput {
                 measured.push(None);
                 continue;
             }
+            // Con los altos aún por medir no se sabe qué imágenes caen cerca.
+            let want = match known {
+                None => Want::Keep,
+                Some(_) if y >= near.start && top <= near.end => Want::Load,
+                Some(_) => Want::Drop,
+            };
+            let mut settled = true;
             let start = block.range.start;
             let active = focused
                 && self.selected_range.end >= start
                 && self.selected_range.start <= block.range.end;
             // Tablas, HTML y demás se ven como Markdown solo mientras se editan.
             let source = active && !block.visual() && !block.solid() && !block.blank;
-            measured.push((!source && block.image.is_none()).then(|| keys[index]));
             let head = visual::head_of(&parsed, index);
             let depth = block.item.as_ref().map_or(0, |item| item.depth);
             let height = if block.code {
@@ -1609,18 +1628,19 @@ impl TextInput {
                                 })
                                 .child(piece),
                         ),
-                    (_, Some((dest, alt))) => row
-                        .relative()
-                        .child(div().absolute().top_0().left_0().child(piece))
-                        .child(
+                    (_, Some((dest, alt))) => {
+                        let picture;
+                        (picture, settled) =
+                            self.picture(index, start, dest, alt, active, want, t, window, cx);
+                        row.relative()
+                            .child(div().absolute().top_0().left_0().child(piece))
                             // Con el ancho ya decidido, el alto sale de la proporción.
-                            div().flex_1().min_w_0().child(
-                                self.picture(index, start, dest, alt, active, t, window, cx),
-                            ),
-                        ),
+                            .child(div().flex_1().min_w_0().child(picture))
+                    }
                     _ => row.child(piece),
                 };
             }
+            measured.push((!source && settled).then(|| (keys[index], block.image.is_some())));
             let group: SharedString = format!("block-{index}").into();
             let held = menu == Some(Menu::Block(head));
             let line = |d: gpui::Div, depth: usize| {
@@ -1692,6 +1712,7 @@ impl TextInput {
             body = body.child(div().flex_none().h(away));
             measured.push(None);
         }
+        self.body.as_ref().unwrap().pictures.sweep();
         let body = body.on_children_prepainted(move |bounds, window, _| {
             let mut heights = heights.borrow_mut();
             let Some(width) = bounds.first().map(|b| b.size.width) else {
@@ -1704,8 +1725,12 @@ impl TextInput {
                 window.refresh();
             }
             for (key, bounds) in measured.iter().zip(bounds) {
-                if let Some(key) = key {
-                    heights.known.insert(*key, bounds.size.height);
+                if let Some((key, picture)) = key {
+                    let new = heights.known.insert(*key, bounds.size.height).is_none();
+                    if new && *picture {
+                        // Ya tiene su sitio: en el próximo cuadro se decide si se carga.
+                        window.refresh();
+                    }
                 }
             }
         });
@@ -1799,10 +1824,11 @@ impl TextInput {
         dest: &str,
         alt: &str,
         active: bool,
+        want: Want,
         t: &'static Theme,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> gpui::Stateful<gpui::Div> {
+    ) -> (gpui::Stateful<gpui::Div>, bool) {
         let missing = |text: String| {
             div()
                 .w_full()
@@ -1841,40 +1867,52 @@ impl TextInput {
         let body = self.body.as_ref().unwrap();
         let Some(path) = local(&body.base, dest) else {
             // Las de internet no se descargan: abrir una nota no debe avisar a nadie.
-            return frame.child(missing(format!("Imagen de internet: {dest}")));
+            return (
+                frame.child(missing(format!("Imagen de internet: {dest}"))),
+                true,
+            );
         };
         // Si la nota cambió de carpeta, la imagen se busca desde la raíz de la bóveda.
         let spare = local(&body.root, dest.trim_start_matches("../"));
-        let mut load = |path: PathBuf| {
-            let source = gpui::Resource::Path(path.into());
-            window.use_asset::<gpui::ImgResourceLoader>(&source, cx)
+        // Ni más ancha que el original ni tan alta que tape la nota.
+        let seen = |(width, height): (u32, u32)| {
+            let ratio = width.max(1) as f32 / height.max(1) as f32;
+            ((width as f32).min(ratio * PICTURE.1), ratio)
         };
-        let found = match (load(path.clone()), spare) {
-            (Some(Err(_)), Some(spare)) if spare != path => load(spare),
+        let scale = window.scale_factor();
+        let view = cx.entity_id();
+        let mut look = |path: &Path| {
+            let fit = |extent| seen(extent).0.min(PICTURE.0) * scale;
+            body.pictures.look(path, want, fit, view, cx)
+        };
+        let found = match (look(&path), spare) {
+            (Seen::Missing, Some(spare)) if spare != path => look(&spare),
             (found, _) => found,
         };
         match found {
-            Some(Ok(data)) => {
-                // Ni más ancha que el original ni tan alta que tape la nota.
-                let size = data.size(0);
-                let (width, height) = (size.width.0 as f32, size.height.0 as f32);
-                let ratio = width.max(1.) / height.max(1.);
-                let width = width.min(ratio * 520.);
-                frame
-                    .max_w(px(width + 4.))
-                    // La imagen sola ocuparía su alto original aunque se estreche.
-                    .child(
-                        div().relative().w_full().aspect_ratio(ratio).child(
-                            gpui::img(data)
-                                .absolute()
-                                .inset_0()
-                                .size_full()
-                                .rounded_lg(),
-                        ),
-                    )
+            Seen::Ready(extent, data) => {
+                let (width, ratio) = seen(extent);
+                // La imagen sola ocuparía su alto original aunque se estreche.
+                let place = div().relative().w_full().aspect_ratio(ratio).rounded_lg();
+                let place = match data {
+                    Some(data) => place.child(
+                        gpui::img(data)
+                            .absolute()
+                            .inset_0()
+                            .size_full()
+                            // Al reducirla se redondea el alto: que no deje una rendija.
+                            .object_fit(gpui::ObjectFit::Fill)
+                            .rounded_lg(),
+                    ),
+                    None => place.bg(t.code),
+                };
+                (frame.max_w(px(width + 4.)).child(place), true)
             }
-            Some(Err(_)) => frame.child(missing(format!("No se encuentra la imagen «{dest}»"))),
-            None => frame.child(missing("Cargando la imagen…".into())),
+            Seen::Missing => (
+                frame.child(missing(format!("No se encuentra la imagen «{dest}»"))),
+                false,
+            ),
+            Seen::Waiting => (frame.child(missing("Cargando la imagen…".into())), false),
         }
     }
 

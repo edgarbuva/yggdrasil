@@ -5,6 +5,7 @@ mod emoji;
 mod input;
 mod motion;
 mod picker;
+mod pictures;
 mod storage;
 mod theme;
 mod ui;

@@ -110,6 +110,13 @@ fn paint(name: &str) -> Option<Background> {
     ))
 }
 
+/// Ancho con el que la imagen tapa la cabecera. Va a saltos para no volver a cargarla con
+/// cada píxel que cambie la ventana.
+fn cover_width((width, height): (u32, u32), window: f32) -> f32 {
+    let wide = (window / 512.).ceil() * 512.;
+    wide.max(COVER * width as f32 / height.max(1) as f32)
+}
+
 fn drawable(path: &Path) -> bool {
     path.extension()
         .is_some_and(|ext| IMAGES.contains(&ext.to_string_lossy().to_lowercase().as_str()))
@@ -445,24 +452,37 @@ impl Workspace {
                         .h(px(COVER))
                         .when_some(fill, |d, fill| d.bg(fill))
                         .when_some(picture, |d, path| {
+                            let covers = self.covers.clone();
+                            let view = cx.entity_id();
                             d.overflow_hidden().child(
-                                img(path)
-                                    .absolute()
-                                    .inset_0()
-                                    .size_full()
-                                    .object_fit(ObjectFit::Cover)
-                                    .with_fallback(move || {
-                                        div()
-                                            .size_full()
-                                            .bg(t.code)
-                                            .flex()
-                                            .items_center()
-                                            .justify_center()
-                                            .text_size(px(13.5))
-                                            .text_color(t.muted)
-                                            .child("No se encuentra la imagen de la cabecera")
-                                            .into_any_element()
-                                    }),
+                                img(move |w: &mut Window, cx: &mut App| {
+                                    let wide = f32::from(w.viewport_size().width);
+                                    let scale = w.scale_factor();
+                                    let fit = |extent| cover_width(extent, wide) * scale;
+                                    match covers.look(&path, Want::Load, fit, view, cx) {
+                                        Look::Ready(_, data) => data.map(Ok),
+                                        Look::Waiting => None,
+                                        Look::Missing => {
+                                            Some(Err(ImageCacheError::Asset("cover".into())))
+                                        }
+                                    }
+                                })
+                                .absolute()
+                                .inset_0()
+                                .size_full()
+                                .object_fit(ObjectFit::Cover)
+                                .with_fallback(move || {
+                                    div()
+                                        .size_full()
+                                        .bg(t.code)
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .text_size(px(13.5))
+                                        .text_color(t.muted)
+                                        .child("No se encuentra la imagen de la cabecera")
+                                        .into_any_element()
+                                }),
                             )
                         })
                         .child(seen(

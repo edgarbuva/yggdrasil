@@ -6,6 +6,7 @@ mod note_drag;
 mod palette;
 mod panes;
 use super::*;
+use crate::pictures::{Look, Pictures, Want};
 use editing::Navigation;
 use panes::Panes;
 use std::{
@@ -200,6 +201,7 @@ impl Home {
                                     menu: None,
                                     draft: None,
                                     dress: None,
+                                    covers: Pictures::default(),
                                     palette: None,
                                     sidebar: width.clamp(*SIDEBAR.start(), *SIDEBAR.end()),
                                     resizing: false,
@@ -330,6 +332,7 @@ pub(super) struct Workspace {
     menu: Option<usize>,
     draft: Option<controls::Draft>,
     dress: Option<header::Dress>,
+    covers: Pictures,
     editing: editing::Editing,
     palette: Option<palette::Palette>,
     sidebar: f32,
@@ -516,6 +519,16 @@ impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if self.motion.tick(cx.reduce_motion()) {
             window.request_animation_frame();
+        }
+        self.covers.sweep();
+        for pane in self.panes.items.values() {
+            for (i, tab) in pane.tabs.iter().enumerate() {
+                if i != pane.current
+                    && let Some(editor) = &tab.editor
+                {
+                    editor.read(cx).rest();
+                }
+            }
         }
         let t = theme::of(cx);
         let frame = div()
