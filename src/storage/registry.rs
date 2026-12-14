@@ -28,12 +28,20 @@ pub struct Vault {
     // Preserve unknown values when updating unrelated records.
     #[serde(default)]
     memory_scope: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub destination: Option<Scope>,
+    #[serde(default, skip_serializing_if = "is_initial")]
+    pub(crate) scope_version: u64,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) excluded: Vec<PathBuf>,
     #[serde(flatten)]
     extra: serde_json::Map<String, Value>,
     #[serde(skip)]
     problem: Option<&'static str>,
+}
+
+fn is_initial(version: &u64) -> bool {
+    *version == 0
 }
 
 impl Vault {
@@ -45,6 +53,8 @@ impl Vault {
             path,
             id: Uuid::new_v4(),
             memory_scope: serde_json::json!(scope),
+            destination: None,
+            scope_version: 0,
             excluded: vec![],
             extra: Default::default(),
             problem: None,
@@ -66,12 +76,15 @@ impl Vault {
         if self.pending() {
             return "Contexto pendiente";
         }
+        if self.destination.is_some() {
+            return "Cambio pendiente · memoria suspendida";
+        }
         self.scope().map_or("Contexto inválido", Scope::label)
     }
     pub fn blocked(&self) -> bool {
         self.problem.is_some()
     }
-    fn scope(&self) -> Option<Scope> {
+    pub fn scope(&self) -> Option<Scope> {
         if self.problem.is_some() {
             return None;
         }
@@ -186,7 +199,7 @@ pub(crate) fn set_excluded(file: &Path, id: Uuid, path: &Path, exclude: bool) ->
     let entry = data
         .vaults
         .iter_mut()
-        .find(|v| v.id == id && v.scope().is_some())
+        .find(|v| v.id == id && v.destination.is_none() && v.scope().is_some())
         .ok_or_else(|| io::Error::other("Bóveda no autorizada"))?;
     entry.excluded.retain(|p| p != path);
     if exclude {
@@ -207,7 +220,72 @@ pub fn authorized_scope(vaults: &[Vault], id: Uuid) -> Option<Scope> {
     if matches.next().is_some() {
         return None;
     }
+    if first.destination.is_some() {
+        return None;
+    }
     first.scope()
+}
+
+// Changes of scope manage their own indexes. A full registry scan would
+// unnecessarily rebuild other vaults and could remove the suspended source.
+pub(crate) fn begin_change(file: &Path, expected: &Vault, destination: Scope) -> io::Result<Vault> {
+    let _lock = lock_registry(file)?;
+    let mut data = Registry::read(file)?;
+    let entry = data
+        .vaults
+        .iter_mut()
+        .find(|v| v.id == expected.id && v.path == expected.path && v.scope().is_some())
+        .ok_or_else(|| io::Error::other("Bóveda no disponible"))?;
+    if entry.destination.is_some() {
+        if entry != expected || entry.destination != Some(destination) {
+            return Err(io::Error::other(
+                "Ya existe un cambio pendiente para esta bóveda.",
+            ));
+        }
+        return Ok(entry.clone());
+    }
+    if entry != expected {
+        return Err(io::Error::other(
+            "El registro cambió. Abre de nuevo el administrador.",
+        ));
+    }
+    if entry.scope() == Some(destination) {
+        return Ok(entry.clone());
+    }
+    entry.destination = Some(destination);
+    entry.scope_version = entry
+        .scope_version
+        .checked_add(1)
+        .ok_or_else(|| io::Error::other("Versión agotada"))?;
+    let updated = entry.clone();
+    prepare(file, &data)?.persist(file)?;
+    Ok(updated)
+}
+
+pub(crate) fn finish_change(file: &Path, expected: &Vault, snapshot: &[Vault]) -> io::Result<()> {
+    let _lock = lock_registry(file)?;
+    let mut data = Registry::read(file)?;
+    // Nested roots also determine which notes belong to this vault.
+    let nested = |v: &&Vault| v.path.starts_with(&expected.path);
+    if !data
+        .vaults
+        .iter()
+        .filter(nested)
+        .map(|v| (&v.path, v.id))
+        .eq(snapshot.iter().filter(nested).map(|v| (&v.path, v.id)))
+    {
+        return Err(io::Error::other(
+            "El registro cambió durante la reconstrucción",
+        ));
+    }
+    let v = data
+        .vaults
+        .iter_mut()
+        .find(|v| *v == expected && v.destination.is_some())
+        .ok_or_else(|| io::Error::other("Cambio obsoleto"))?;
+    v.memory_scope = serde_json::json!(v.destination.take());
+    prepare(file, &data)?.persist(file)?;
+    Ok(())
 }
 
 pub fn register(file: &Path, vault: &Vault) -> io::Result<Vec<Vault>> {

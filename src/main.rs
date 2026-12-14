@@ -1,6 +1,7 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
 mod assets;
+mod change_scope;
 mod input;
 mod motion;
 mod picker;
@@ -20,6 +21,7 @@ struct Home {
     owner: Option<WindowHandle<workspace::Workspace>>,
     vaults: Vec<Vault>,
     scope: Scope,
+    change: Option<change_scope::Dialog>,
     menu: Option<vault_menu::Menu>,
     rename: Option<vault_menu::Rename>,
     retry_open: Option<PathBuf>,
@@ -123,6 +125,7 @@ impl Home {
             "tab" if event.keystroke.modifiers.shift => window.focus_prev(cx),
             "tab" => window.focus_next(cx),
             "escape" if self.busy => return,
+            "escape" if self.change.is_some() => self.change = None,
             "escape" if self.menu.is_some() => self.menu = None,
             "escape" if self.rename.as_ref().is_some_and(|r| !r.pending()) => self.rename = None,
             "escape" if self.name.is_some() && self.rename.is_none() => self.close_form(),
@@ -571,6 +574,9 @@ impl Render for Home {
                     .p(px(12.))
                     .child(ui::theme_switch(cx)),
             )
+            .when_some(self.change.as_ref(), |frame, dialog| {
+                frame.child(self.change_dialog(dialog, cx))
+            })
             .when_some(self.rename.as_ref(), |frame, edit| {
                 frame.child(self.rename_dialog(edit, cx))
             })

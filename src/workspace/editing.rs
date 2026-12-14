@@ -15,7 +15,7 @@ pub(super) enum Navigation {
     Close(usize, usize),
     Open(PathBuf),
     Exit,
-    Switch(Vault, Vec<Entry>),
+    Switch(Box<Vault>, Vec<Entry>),
     Change(PathBuf, Option<PathBuf>),
 }
 
@@ -64,6 +64,7 @@ fn persist(path: &Path, base: &str, text: &str) -> io::Result<()> {
     temp.as_file().set_permissions(permissions)?;
     temp.as_file().sync_all()?;
     verify(path, base)?;
+    let _mutation = yggdrasil::memory::note_mutation();
     temp.persist(path)?;
     confirmed(Change::Saved(path.to_owned()));
     Ok(())
@@ -283,7 +284,7 @@ impl Workspace {
         match action {
             Navigation::Close(id, index) => self.panes.close(id, index),
             Navigation::Open(path) => self.select(path, window, cx),
-            Navigation::Switch(root, entries) => self.replace_session(root, entries, window, cx),
+            Navigation::Switch(root, entries) => self.replace_session(*root, entries, window, cx),
             Navigation::Change(path, new) => self.change_note(path, new, window, cx),
             Navigation::Exit => unreachable!(),
         }
@@ -440,6 +441,7 @@ impl Workspace {
                 if !meta.is_file() {
                     return Err(io::Error::other("Nota no disponible."));
                 }
+                let _mutation = yggdrasil::memory::note_mutation();
                 storage::move_exclusive(&old, &new)
                     .inspect(|_| confirmed(Change::Moved(old.clone(), new.clone())))
             });

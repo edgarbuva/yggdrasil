@@ -33,7 +33,7 @@ impl Home {
         cx: &Context<Self>,
     ) -> Stateful<Div> {
         let t = theme::of(cx);
-        let free = self.rename.is_none();
+        let free = self.rename.is_none() && self.change.is_none();
         let path = vault.path.as_path();
         let selected = path.to_owned();
         let open = self.menu.as_ref().filter(|menu| menu.path == path);
@@ -142,7 +142,7 @@ impl Home {
             };
         ui::menu(t)
             .track_focus(&menu.focus)
-            .w(px(250.))
+            .w(px(290.))
             .on_mouse_down_out(cx.listener(|home, _, _, cx| {
                 home.menu = None;
                 cx.notify();
@@ -152,6 +152,18 @@ impl Home {
                 "Mostrar en la carpeta",
                 |home, path, _, cx| home.manage(path, Operation::Explore, cx),
             ))
+            .when(
+                self.vaults
+                    .iter()
+                    .any(|v| v.path == menu.path && v.scope().is_some()),
+                |d| {
+                    d.child(item(
+                        "vault",
+                        "Cambiar contexto de memoria",
+                        |home, path, _, _| home.review_change(path),
+                    ))
+                },
+            )
             .child(item("pencil", "Renombrar", |home, path, window, cx| {
                 let name = path
                     .file_name()

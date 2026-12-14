@@ -43,6 +43,7 @@ pub(super) fn note_name(name: &str) -> io::Result<String> {
 }
 fn create_note(root: &Path, name: &str) -> io::Result<PathBuf> {
     let path = root.join(note_name(name)?);
+    let _mutation = yggdrasil::memory::note_mutation();
     fs::File::create_new(&path)?;
     confirmed(Change::Saved(path.clone()));
     Ok(path)

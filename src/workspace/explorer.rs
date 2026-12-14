@@ -5,7 +5,7 @@ pub(super) struct Explorer {
     /// Confirmación breve que se retira sola.
     notice: Option<(u64, &'static str)>,
     pub context: Option<NoteMenu>,
-    vaults: Option<Vec<Vault>>,
+    pub(super) vaults: Option<Vec<Vault>>,
     manager: Option<WindowHandle<Home>>,
     pub form: Option<Form>,
     pub busy: bool,
@@ -121,6 +121,7 @@ fn change_on_disk(
     base: Option<&str>,
     recycle: impl FnOnce(&Path) -> io::Result<()>,
 ) -> io::Result<()> {
+    let _mutation = yggdrasil::memory::note_mutation();
     regular(path)?;
     if let Some(base) = base {
         editing::verify(path, base)?;
@@ -514,7 +515,9 @@ impl Workspace {
             this.update_in(cx, |v, w, cx| {
                 v.explorer.busy = false;
                 match result {
-                    Ok((vault, entries)) => v.navigate(Navigation::Switch(vault, entries), w, cx),
+                    Ok((vault, entries)) => {
+                        v.navigate(Navigation::Switch(Box::new(vault), entries), w, cx)
+                    }
                     Err(e) => {
                         v.explorer.error = Some(format!("No se pudo abrir {}. {e}", root.display()))
                     }

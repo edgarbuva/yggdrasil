@@ -2,7 +2,7 @@ use super::*;
 use rusqlite::OptionalExtension;
 use std::collections::HashSet;
 
-fn blocked(v: &Vault, path: &Path, all: &[Vault]) -> bool {
+pub(super) fn blocked(v: &Vault, path: &Path, all: &[Vault]) -> bool {
     let Ok(rel) = path.strip_prefix(&v.path) else {
         return true;
     };
@@ -45,7 +45,7 @@ impl Store {
             Target::Isolated(id) => self.dir.join("isolated").join(format!("{id}.db")),
         }
     }
-    fn init(path: &Path) -> Result<Connection> {
+    pub(super) fn init(path: &Path) -> Result<Connection> {
         fs::create_dir_all(path.parent().unwrap())?;
         let db = Connection::open(path)?;
         db.execute_batch("PRAGMA foreign_keys=ON;")?;
@@ -62,6 +62,31 @@ impl Store {
             Connection::open_with_flags(self.path(t), rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
                 .map_err(Error::from),
         )
+    }
+    pub(super) fn write_note(
+        tx: &Connection,
+        vault: Uuid,
+        rel: &Path,
+        hash: &[u8; 32],
+        blocks: &[markdown::Fragment<'_>],
+    ) -> Result<()> {
+        let id = vault.to_string();
+        let path = rel.to_str().ok_or(Error::Denied)?;
+        let note: i64 = tx.query_row(
+            "INSERT INTO notas(vault,path,revision) VALUES(?,?,?)
+                 ON CONFLICT(vault,path) DO UPDATE SET revision=excluded.revision RETURNING id",
+            params![id, path, hash],
+            |r| r.get(0),
+        )?;
+        tx.execute("DELETE FROM fragmentos WHERE note=?", [note])?;
+        let title = rel.file_stem().unwrap_or_default().to_string_lossy();
+        let mut stmt = tx.prepare(
+            "INSERT INTO fragmentos(note,position,title,section,start,body) VALUES(?,?,?,?,?,?)",
+        )?;
+        for (i, b) in blocks.iter().enumerate() {
+            stmt.execute(params![note, i, title, b.section, b.start, b.text])?;
+        }
+        Ok(())
     }
     fn publish(
         &self,
@@ -111,20 +136,7 @@ impl Store {
             )?;
         }
         if let Some(hash) = &hash {
-            let note: i64 = tx.query_row(
-                "INSERT INTO notas(vault,path,revision) VALUES(?,?,?)
-                 ON CONFLICT(vault,path) DO UPDATE SET revision=excluded.revision RETURNING id",
-                params![id, path, hash],
-                |r| r.get(0),
-            )?;
-            tx.execute("DELETE FROM fragmentos WHERE note=?", [note])?;
-            let title = rel.file_stem().unwrap_or_default().to_string_lossy();
-            let mut stmt = tx.prepare(
-                "INSERT INTO fragmentos(note,position,title,section,start,body) VALUES(?,?,?,?,?,?)"
-            )?;
-            for (i, b) in blocks.iter().enumerate() {
-                stmt.execute(params![note, i, title, b.section, b.start, b.text])?;
-            }
+            Self::write_note(&tx, v.id, rel, hash, &blocks)?;
         } else {
             tx.execute(
                 "DELETE FROM notas WHERE vault=? AND path=?",
@@ -134,9 +146,7 @@ impl Store {
         // A queued event carries a path, never a draft. Discard stale work after parsing.
         let (_guard, current) = storage::locked_vaults(&self.file)?;
         if target(&current, v.id).ok() != Some(t)
-            || !current
-                .iter()
-                .any(|x| x.id == v.id && x.path == v.path && x.excluded == v.excluded)
+            || !current.iter().any(|x| x == v)
             || source(&current, v, rel) != text
         {
             return Ok(());
@@ -219,7 +229,11 @@ impl Store {
             return Err(Error::Stale);
         }
         for id in ids {
-            if !allowed.contains(&id) {
+            if !allowed.contains(&id)
+                && !all
+                    .iter()
+                    .any(|v| v.destination.is_some() && v.id.to_string() == id)
+            {
                 db.execute("DELETE FROM notas WHERE vault=?", [id])?;
             }
         }
@@ -228,7 +242,7 @@ impl Store {
         }
         Ok(())
     }
-    fn execute(&self, t: Target, action: impl FnOnce() -> Result<()>) -> Result<()> {
+    pub(super) fn execute(&self, t: Target, action: impl FnOnce() -> Result<()>) -> Result<()> {
         let _ = self.events.send(Progress::Started(t));
         // Serialize rebuild/replacement with other instances using the same data directory.
         let result = scoped(

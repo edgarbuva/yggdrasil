@@ -321,3 +321,148 @@ fn ordered_context_keeps_conflicting_sources_and_ranges() {
         assert_eq!(source[f.range.clone()], f.text);
     }
 }
+
+#[test]
+fn scope_roundtrip_preserves_files_and_revokes_old_results() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let file = dir.path().join("vaults.json");
+    let work = vault(&file, dir.path().join("Trabajo"), Scope::Global);
+    let study = vault(&file, dir.path().join("Estudios"), Scope::Global);
+    let client = vault(&file, dir.path().join("Cliente A"), Scope::Isolated);
+    let notes = [
+        (&work, "laboral"),
+        (&study, "academico"),
+        (&client, "contrato"),
+    ];
+    for (v, text) in notes {
+        fs::write(v.path.join("Plan.md"), text)?;
+    }
+    let (engine, _) = Engine::start(file.clone())?;
+    let s = engine.activate(study.id);
+    let old = hits(&s, "laboral").remove(0).reference;
+    assert!(hits(&s, "contrato").is_empty());
+    let late = s.search("laboral".into(), 10);
+    let unaffected = s.search("academico".into(), 10);
+    engine.run(|_| Ok(())).wait()?;
+    let before = fs::read(&file)?;
+    change_scope(&file, &work, Scope::Global)?;
+    assert_eq!(before, fs::read(&file)?);
+    change_scope(&file, &work, Scope::Isolated)?;
+    assert!(matches!(late.wait(), Err(Error::Stale)));
+    assert_eq!(unaffected.wait()?.hits.len(), 1);
+    assert!(s.resolve(old.clone()).wait()?.is_none());
+    assert!(hits(&s, "laboral").is_empty());
+    assert_eq!(hits(&s, "academico").len(), 1);
+    change_scope(&file, &client, Scope::Global)?;
+    assert_eq!(hits(&s, "contrato").len(), 1);
+    let (again, _) = Engine::start(file.clone())?;
+    let isolated = again.activate(work.id);
+    assert!(hits(&isolated, "contrato").is_empty());
+    assert!(hits(&isolated, "academico").is_empty());
+    assert_eq!(hits(&isolated, "laboral").len(), 1);
+    let records = storage::load(&file)?;
+    for (v, text) in notes {
+        assert!(records.iter().any(|r| r.id == v.id && r.path == v.path));
+        assert_eq!(fs::read_to_string(v.path.join("Plan.md"))?, text);
+    }
+    change_scope(&file, &records[0], Scope::Global)?;
+    assert!(s.resolve(old).wait()?.is_none());
+    assert_eq!(hits(&s, "laboral").len(), 1);
+    Ok(())
+}
+
+#[test]
+fn pending_change_survives_restart_and_failed_retries() -> Result<()> {
+    let (dir, a, engine, _) = setup();
+    let file = dir.path().join("vaults.json");
+    let b = vault(&file, dir.path().join("B"), Scope::Global);
+    fs::write(a.path.join("Plan.md"), "privado")?;
+    fs::write(b.path.join("Plan.md"), "visible")?;
+    engine.refresh(a.id).wait()?;
+    let mut stale = a.clone();
+    stale.path.push("otra");
+    assert!(change_scope(&file, &stale, Scope::Isolated).is_err());
+    assert_eq!(hits(&engine.activate(b.id), "privado").len(), 1);
+    let bad = a.path.join("bad.md");
+    fs::write(&bad, [255])?;
+    assert!(change_scope(&file, &a, Scope::Isolated).is_err());
+    let pending = storage::load(&file)?[0].clone();
+    assert_eq!(pending.destination, Some(Scope::Isolated));
+    fs::remove_file(bad)?;
+    assert!(change_scope(&file, &a, Scope::Global).is_err());
+    assert_eq!(storage::load(&file)?[0], pending);
+    let (restart, _) = Engine::start(file.clone())?;
+    let other = restart.activate(b.id);
+    assert!(hits(&other, "privado").is_empty());
+    assert_eq!(hits(&other, "visible").len(), 1);
+    let broken = dir
+        .path()
+        .join("memory/isolated")
+        .join(format!("{}.db", a.id));
+    fs::create_dir_all(&broken)?;
+    assert!(change_scope(&file, &pending, Scope::Isolated).is_err());
+    assert!(hits(&other, "privado").is_empty());
+    assert!(
+        restart
+            .activate(a.id)
+            .search("privado".into(), 1)
+            .wait()
+            .is_err()
+    );
+    fs::remove_dir(&broken)?;
+    let global = dir.path().join("memory/global.db");
+    let db = Connection::open(&global)?;
+    db.execute_batch(
+        "CREATE TRIGGER fail BEFORE DELETE ON notas BEGIN SELECT RAISE(ABORT,'blocked'); END;",
+    )?;
+    assert!(change_scope(&file, &pending, Scope::Isolated).is_err());
+    assert_eq!(storage::load(&file)?[0], pending);
+    db.execute_batch("DROP TRIGGER fail")?;
+    drop(db);
+    let (restart, _) = Engine::start(file.clone())?;
+    let other = restart.activate(b.id);
+    assert!(hits(&other, "privado").is_empty());
+    change_scope(&file, &pending, Scope::Isolated)?;
+    assert_eq!(hits(&other, "visible").len(), 1);
+    assert!(hits(&other, "privado").is_empty());
+    assert_eq!(hits(&restart.activate(a.id), "privado").len(), 1);
+    assert_eq!(
+        Connection::open(global)?.query_row(
+            "SELECT count(*) FROM notas WHERE vault=?",
+            [a.id.to_string()],
+            |r| r.get::<_, usize>(0)
+        )?,
+        0
+    );
+    Ok(())
+}
+
+#[test]
+fn only_one_confirmation_can_start_a_transition() -> Result<()> {
+    let (dir, v, engine, s) = setup();
+    let file = dir.path().join("vaults.json");
+    fs::write(v.path.join("Plan.md"), "registro")?;
+    engine.refresh(v.id).wait()?;
+    let bytes = fs::read(&file)?;
+    let barrier = std::sync::Barrier::new(2);
+    let start = || {
+        barrier.wait();
+        storage::begin_change(&file, &v, Scope::Isolated)
+    };
+    let results = thread::scope(|scope| {
+        let a = scope.spawn(start);
+        let b = start();
+        [a.join().unwrap(), b]
+    });
+    assert_eq!(results.iter().filter(|r| r.is_ok()).count(), 1);
+    let records = storage::load(&file)?;
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0].scope_version, 1);
+    assert_eq!(records[0].destination, Some(Scope::Isolated));
+    assert_ne!(fs::read(&file)?, bytes);
+    assert!(matches!(
+        s.search("registro".into(), 1).wait(),
+        Err(Error::Denied)
+    ));
+    Ok(())
+}

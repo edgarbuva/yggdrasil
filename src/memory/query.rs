@@ -4,12 +4,21 @@ use std::collections::HashMap;
 
 const FIELDS: &str = "SELECT n.vault,n.id,f.id,n.revision,n.path,f.title,f.section,f.start,f.body FROM fragmentos f JOIN notas n ON n.id=f.note";
 
-fn evidence(row: &Row<'_>, s: &Session) -> rusqlite::Result<Evidence> {
+fn evidence(row: &Row<'_>, s: &Session, all: &[Vault]) -> rusqlite::Result<Evidence> {
     let start: usize = row.get(7)?;
     let text: String = row.get(8)?;
+    let vault =
+        Uuid::parse_str(&row.get::<_, String>(0)?).map_err(|_| rusqlite::Error::InvalidQuery)?;
+    let version = |id| {
+        all.iter()
+            .find(|v| v.id == id)
+            .map(|v| v.scope_version)
+            .ok_or(rusqlite::Error::InvalidQuery)
+    };
     let reference = Reference {
-        vault: Uuid::parse_str(&row.get::<_, String>(0)?)
-            .map_err(|_| rusqlite::Error::InvalidQuery)?,
+        vault,
+        scope_version: version(vault)?,
+        owner_version: version(s.vault)?,
         note: row.get(1)?,
         fragment: row.get(2)?,
         revision: row.get(3)?,
@@ -77,7 +86,16 @@ impl Store {
         let out = scoped(t, action(&snapshot, &mut check))?;
         drop(snapshot);
         let (_lock, current) = storage::locked_vaults(&self.file)?;
-        if all != current {
+        // A different vault changing scope cannot invalidate unrelated
+        // results. Changes to roots still require rechecking nested notes.
+        let roots = |v: &Vault| (v.id, v.path.clone());
+        if all != current
+            && (!all.iter().map(roots).eq(current.iter().map(roots))
+                || all.iter().any(|v| {
+                    (v.id == s.vault || check.revisions.keys().any(|(id, _)| *id == v.id))
+                        && !current.contains(v)
+                }))
+        {
             return Err(Error::Stale);
         }
         s.check()?;
@@ -135,7 +153,7 @@ impl Store {
                  ORDER BY bm25(fragmentos_fts,8,4,1), n.id,f.position"
             );
             let mut stmt = db.prepare(&sql)?;
-            for row in stmt.query_map([terms], |r| evidence(r, s))? {
+            for row in stmt.query_map([terms], |r| evidence(r, s, check.all))? {
                 s.check()?;
                 let e = row?;
                 out.hits.push(Hit {
@@ -166,7 +184,7 @@ impl Store {
                 }
                 if let Some(e) = stmt
                     .query_row(params![r.fragment, r.note, r.vault.to_string()], |row| {
-                        evidence(row, s)
+                        evidence(row, s, check.all)
                     })
                     .optional()?
                     && e.reference == r

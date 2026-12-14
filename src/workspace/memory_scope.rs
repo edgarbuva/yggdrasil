@@ -14,6 +14,9 @@ impl Prompt {
 
 impl Workspace {
     pub(crate) fn refresh_registration(&mut self, records: &[Vault], cx: &mut Context<Self>) {
+        if let Some(list) = &mut self.explorer.vaults {
+            *list = records.to_vec();
+        }
         if let Some(current) = records
             .iter()
             .find(|v| v.id == self.vault.id && v.path == self.vault.path)

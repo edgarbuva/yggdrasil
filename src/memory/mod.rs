@@ -1,5 +1,7 @@
 //! Local memory. Each engine owns a serialized worker. Enqueuing a save never waits for SQLite.
 mod index;
+mod transition;
+pub use transition::{change_scope, note_mutation};
 mod markdown;
 mod query;
 use crate::storage::{self, Scope, Vault};
@@ -49,6 +51,8 @@ pub struct Reference {
     pub revision: [u8; 32],
     pub path: PathBuf,
     session: u64,
+    scope_version: u64,
+    owner_version: u64,
     engine: Uuid,
 }
 #[derive(Clone, Debug)]
@@ -100,6 +104,7 @@ struct Store {
 type Task = Box<dyn FnOnce(&Store) + Send>;
 #[derive(Clone)]
 pub struct Engine {
+    file: PathBuf,
     queue: mpsc::Sender<Task>,
     generation: Arc<AtomicU64>,
     id: Uuid,
@@ -110,15 +115,33 @@ pub struct Session {
     generation: u64,
     vault: Uuid,
 }
+type References<T> = fn(&T) -> Vec<&Reference>;
 pub struct Job<T> {
     rx: mpsc::Receiver<Result<T>>,
-    session: Option<Session>,
+    session: Option<(Session, References<T>)>,
 }
 impl<T> Job<T> {
     pub fn wait(self) -> Result<T> {
         let result = self.rx.recv().map_err(|_| Error::Stopped)?;
-        if let Some(s) = self.session {
+        if let Some((s, references)) = self.session {
             s.check()?;
+            if let Ok(value) = &result {
+                // The worker may have delivered to the channel before a scope
+                // change. Only revalidate the owner and returned sources.
+                let all = storage::load(&s.engine.file)?;
+                let scope = target(&all, s.vault)?;
+                let current =
+                    |id, version| all.iter().any(|v| v.id == id && v.scope_version == version);
+                for r in references(value) {
+                    if !current(s.vault, r.owner_version)
+                        || !current(r.vault, r.scope_version)
+                        || target(&all, r.vault).ok() != Some(scope)
+                    {
+                        return Err(Error::Stale);
+                    }
+                }
+                s.check()?;
+            }
         }
         result
     }
@@ -132,6 +155,7 @@ impl Engine {
             .join("memory");
         let (queue, rx) = mpsc::channel::<Task>();
         let (events, progress) = mpsc::channel();
+        let registry = file.clone();
         thread::Builder::new()
             .name("memory".into())
             .spawn(move || {
@@ -141,6 +165,7 @@ impl Engine {
                 }
             })?;
         let engine = Self {
+            file: registry,
             queue,
             generation: Default::default(),
             id: Uuid::new_v4(),
@@ -194,6 +219,7 @@ impl Session {
     }
     fn submit<T: Send + 'static>(
         &self,
+        references: References<T>,
         f: impl FnOnce(&Store, &Session) -> Result<T> + Send + 'static,
     ) -> Job<T> {
         let session = self.clone();
@@ -201,17 +227,26 @@ impl Session {
             session.check()?;
             f(s, &session)
         });
-        job.session = Some(self.clone());
+        job.session = Some((self.clone(), references));
         job
     }
     pub fn search(&self, text: String, limit: usize) -> Job<Results> {
-        self.submit(move |s, session| s.search(session, &text, limit))
+        self.submit(
+            |v: &Results| v.hits.iter().map(|h| &h.reference).collect(),
+            move |s, session| s.search(session, &text, limit),
+        )
     }
     pub fn resolve(&self, r: Reference) -> Job<Option<Evidence>> {
-        self.submit(move |s, session| Ok(s.context(session, vec![r])?.fragments.pop()))
+        self.submit(
+            |v: &Option<Evidence>| v.iter().map(|e| &e.reference).collect(),
+            move |s, session| Ok(s.context(session, vec![r])?.fragments.pop()),
+        )
     }
     pub fn context(&self, refs: Vec<Reference>) -> Job<Context> {
-        self.submit(move |s, session| s.context(session, refs))
+        self.submit(
+            |v: &Context| v.fragments.iter().map(|e| &e.reference).collect(),
+            move |s, session| s.context(session, refs),
+        )
     }
 }
 
