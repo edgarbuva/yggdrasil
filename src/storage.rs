@@ -360,7 +360,7 @@ mod tests {
         let path = create(root.path(), "Notas")?;
         fs::write(&file, "[]")?;
         register(&file, &path)?;
-        assert_eq!(paths(&file)?, [path.clone()]);
+        assert_eq!(paths(&file)?, std::slice::from_ref(&path));
         let unknown = br#"{"version":2,"vaults":[]}"#;
         fs::write(&file, unknown)?;
         assert!(forget(&file, &path).is_err());
