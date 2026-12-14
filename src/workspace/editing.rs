@@ -350,12 +350,13 @@ impl Workspace {
         }
         let base = tab.note.as_ref().unwrap().1.clone();
         let text = tab.editor.as_ref().unwrap().read(cx).content.clone();
+        let root = self.root.clone();
         self.editing.saving.insert(path.clone());
         self.editing.errors.remove(&path);
         cx.notify();
         let job = cx.background_executor().spawn(async move {
             let result = if gone {
-                outside::restore(&path, &text)
+                outside::restore(&root, &path, &text)
             } else {
                 outside::save(&path, &base, &text)
             };

@@ -23,7 +23,7 @@ pub(crate) struct Saved {
     pub copy: Option<PathBuf>,
 }
 
-fn read(path: &Path) -> io::Result<String> {
+pub(crate) fn read(path: &Path) -> io::Result<String> {
     if !fs::symlink_metadata(path)?.is_file() {
         return Err(io::Error::other("Nota no disponible."));
     }
@@ -98,9 +98,9 @@ pub(crate) fn save(path: &Path, base: &str, text: &str) -> io::Result<Saved> {
 }
 
 /// Vuelve a crear una nota que desapareció de la bóveda.
-pub(crate) fn restore(path: &Path, text: &str) -> io::Result<Saved> {
+pub(crate) fn restore(root: &Path, path: &Path, text: &str) -> io::Result<Saved> {
     let dir = path.parent().unwrap();
-    fs::create_dir_all(dir)?;
+    explorer::ensure_directory(root, dir)?;
     let mut temp = tempfile::NamedTempFile::new_in(dir)?;
     temp.write_all(text.as_bytes())?;
     temp.as_file().sync_all()?;
@@ -443,15 +443,15 @@ mod tests {
 
     #[test]
     fn a_missing_note_returns_only_on_request() -> io::Result<()> {
-        let (_dir, path) = note(BASE)?;
+        let (dir, path) = note(BASE)?;
         fs::remove_file(&path)?;
         assert!(save(&path, BASE, "mío").is_err());
         assert!(matches!(look(&path, BASE, None)?, State::Gone));
         assert!(!path.exists());
-        restore(&path, "mío")?;
+        restore(dir.path(), &path, "mío")?;
         assert_eq!(fs::read_to_string(&path)?, "mío");
         // Si volvió por su cuenta, no se pisa.
-        assert!(restore(&path, "otro").is_err());
+        assert!(restore(dir.path(), &path, "otro").is_err());
         assert_eq!(fs::read_to_string(&path)?, "mío");
         Ok(())
     }

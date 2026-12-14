@@ -68,6 +68,25 @@ pub(crate) fn check_directory(root: &Path, dir: &Path) -> io::Result<()> {
     Err(io::Error::other("Destino fuera de la bóveda."))
 }
 
+/// Crea las carpetas que falten hasta `dir`, comprobando cada tramo: ninguno puede ser un enlace.
+pub(crate) fn ensure_directory(root: &Path, dir: &Path) -> io::Result<()> {
+    let rest = dir.strip_prefix(root).map_err(io::Error::other)?;
+    let mut at = root.to_owned();
+    check_directory(root, &at)?;
+    for part in rest.components() {
+        if !matches!(part, std::path::Component::Normal(_)) {
+            return Err(io::Error::other("Destino fuera de la bóveda."));
+        }
+        at.push(part);
+        match fs::create_dir(&at) {
+            Ok(()) => {}
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => check_directory(root, &at)?,
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(())
+}
+
 fn relocate_on_disk(
     root: &Path,
     src: &Path,

@@ -1,6 +1,8 @@
 use super::*;
 use crate::input::visual::property;
 
+const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
+
 struct Bench {
     _dir: tempfile::TempDir,
     session: Session,
@@ -179,7 +181,7 @@ fn builds_and_dresses_a_vault() -> io::Result<()> {
     let bad = json!({ "path": path, "cover": "../x.png" });
     assert!(b.run("set_look", bad).is_err());
     let photo = b.base.join("foto.png");
-    fs::write(&photo, "imagen")?;
+    fs::write(&photo, PNG)?;
     b.run("add_image", json!({ "source": photo })).unwrap();
     b.run(
         "set_look",
@@ -221,5 +223,72 @@ fn never_overwrites_what_a_person_wrote() -> io::Result<()> {
     b.run("edit_note", edit("", "fin\n")).unwrap();
     b.run("undo_change", json!({ "id": id(&edited) })).unwrap();
     assert_eq!(fs::read_to_string(&path)?, format!("{both}fin\r\n"));
+    Ok(())
+}
+
+#[test]
+fn images_come_only_from_where_they_may() -> io::Result<()> {
+    let mut b = setup()?;
+    let (base, root) = (b.base.clone(), b.root.clone());
+    let mut add = |path: &Path| b.run("add_image", json!({ "source": path }));
+    let secret = base.join("Privada/foto.png");
+    fs::write(&secret, PNG)?;
+    assert!(add(&secret).unwrap_err().contains("permiso"));
+    // Ni con otro nombre ni a través de un enlace.
+    let disguised = base.join("clave.png");
+    fs::write(&disguised, "contraseña")?;
+    assert!(add(&disguised).unwrap_err().contains("no es una imagen"));
+    let door = base.join("puerta");
+    link(&door, &base.join("Privada"))?;
+    assert!(add(&door.join("foto.png")).unwrap_err().contains("permiso"));
+    for path in [
+        r"\\equipo\c\a.png",
+        r"\\?\UNC\equipo\c\a.png",
+        "//equipo/c/a.png",
+    ] {
+        assert!(networked(Path::new(path)), "{path}");
+    }
+    assert!(!networked(Path::new(r"\\?\C:\a.png")) && !networked(&base));
+    assert!(!root.join("adjuntos").exists());
+    Ok(())
+}
+
+#[test]
+fn undoing_does_not_follow_new_links() -> io::Result<()> {
+    let mut b = setup()?;
+    let away = b.base.join("lejos");
+    fs::create_dir(&away)?;
+    b.run(
+        "create_note",
+        json!({ "path": "sub/a.md", "content": "uno" }),
+    )
+    .unwrap();
+    let edited = b
+        .run(
+            "edit_note",
+            json!({ "path": "sub/a.md", "old": "uno", "new": "dos" }),
+        )
+        .unwrap();
+    let moved = b
+        .run("move_note", json!({ "from": "sub/a.md", "to": "b.md" }))
+        .unwrap();
+    // La carpeta se cambia por un enlace a otra con una nota igual.
+    fs::remove_dir(b.root.join("sub"))?;
+    link(&b.root.join("sub"), &away)?;
+    assert!(b.run("undo_change", json!({ "id": id(&moved) })).is_err());
+    assert!(b.root.join("b.md").exists() && !away.join("a.md").exists());
+    fs::write(away.join("a.md"), "dos")?;
+    assert!(b.run("undo_change", json!({ "id": id(&edited) })).is_err());
+    assert_eq!(fs::read_to_string(away.join("a.md"))?, "dos");
+    // Tampoco al recuperar una nota borrada.
+    let mut gone = Change::new(&b.root, "sub/c.md", Action::Delete, "prueba");
+    gone.before = Some("tres".into());
+    let (gone, ()) = gone.run(&b.session.data, |_| Ok(()))?;
+    assert!(b.run("undo_change", json!({ "id": gone })).is_err());
+    let mut bad = Change::new(&b.root, "../c.md", Action::Delete, "prueba");
+    bad.before = Some("tres".into());
+    let (bad, ()) = bad.run(&b.session.data, |_| Ok(()))?;
+    assert!(b.run("undo_change", json!({ "id": bad })).is_err());
+    assert!(!away.join("c.md").exists() && !b.base.join("c.md").exists());
     Ok(())
 }

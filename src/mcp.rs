@@ -7,14 +7,18 @@ use crate::{
     input::visual::set_property,
     storage,
     workspace::{
-        children, controls::note_name, explorer::check_directory, header, outside, palette::fold,
+        children,
+        controls::note_name,
+        explorer::{check_directory, ensure_directory},
+        header, outside,
+        palette::fold,
     },
 };
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
     fs,
-    io::{self, BufRead, Write},
+    io::{self, BufRead, Read, Write},
     path::{Path, PathBuf},
 };
 
@@ -93,17 +97,25 @@ fn directory(root: &Path, parts: &[&str]) -> io::Result<PathBuf> {
 
 /// Crea las carpetas que falten, comprobando cada tramo.
 fn ensure(root: &Path, parts: &[&str]) -> io::Result<PathBuf> {
-    let mut dir = root.to_owned();
-    check_directory(root, &dir)?;
-    for part in parts {
-        dir.push(part);
-        match fs::create_dir(&dir) {
-            Ok(()) => {}
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => check_directory(root, &dir)?,
-            Err(e) => return Err(e),
-        }
-    }
+    let dir = join(root, parts);
+    ensure_directory(root, &dir)?;
     Ok(dir)
+}
+
+/// Una ruta de red (`\\equipo\…`): solo mirarla ya envía credenciales a ese equipo.
+fn networked(path: &Path) -> bool {
+    let text = path.to_string_lossy().replace('/', "\\");
+    match text.strip_prefix(r"\\?\") {
+        Some(rest) => rest.to_uppercase().starts_with("UNC"),
+        None => text.starts_with(r"\\"),
+    }
+}
+
+/// Es una imagen por lo que contiene, no por cómo se llama.
+fn pictured(path: &Path) -> io::Result<bool> {
+    let mut start = Vec::new();
+    fs::File::open(path)?.take(4096).read_to_end(&mut start)?;
+    Ok(image::guess_format(&start).is_ok() || String::from_utf8_lossy(&start).contains("<svg"))
 }
 
 /// Separa la carpeta y el nombre de archivo de una nota.
@@ -477,7 +489,7 @@ impl Session {
         let mut change = self.change(&vault, &path, Action::Create);
         change.after = Some(text.clone());
         let (id, _) = change
-            .run(&self.data, |_| outside::restore(&path, &text))
+            .run(&self.data, |_| outside::restore(&vault.root, &path, &text))
             .map_err(|e| match e.kind() {
                 io::ErrorKind::AlreadyExists => {
                     io::Error::other("Ya existe una nota ahí. Léela y edítala.")
@@ -612,6 +624,25 @@ impl Session {
         let source = PathBuf::from(arg(args, "source")?);
         if !source.is_absolute() {
             return fail("«source» debe ser la ruta completa de una imagen de este equipo.");
+        }
+        if networked(&source) {
+            return fail("La imagen debe estar en este equipo, no en una ruta de red.");
+        }
+        // Desde aquí cuenta el archivo de verdad, no un enlace que lleve a él.
+        let source = source.canonicalize()?;
+        if networked(&source) {
+            return fail("La imagen debe estar en este equipo, no en una ruta de red.");
+        }
+        let access = Access::load(&self.data);
+        let closed = storage::load(&storage::registry_in(&self.data))?
+            .iter()
+            .filter(|path| access.level(path) == Level::None)
+            .any(|path| source.starts_with(path.canonicalize().as_ref().unwrap_or(path)));
+        if closed || source.starts_with(self.data.canonicalize()?) {
+            return fail("No hay permiso para leer esa carpeta.");
+        }
+        if !header::drawable(&source) || !pictured(&source)? {
+            return fail("Ese archivo no es una imagen.");
         }
         let (_, path) =
             self.change(&vault, &vault.root, Action::Image)

@@ -1,9 +1,13 @@
 //! Lo que cambió la IA y cómo estaba antes. Se guarda fuera de las bóvedas.
-use crate::{merge::merge, storage, workspace::outside};
+use crate::{
+    merge::merge,
+    storage,
+    workspace::{explorer, outside},
+};
 use serde_json::{Value, json};
 use std::{
     fs, io,
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
@@ -195,6 +199,15 @@ pub fn get(data: &Path, id: &str) -> io::Result<Change> {
     Change::parse(id, &serde_json::from_slice(&bytes)?).ok_or_else(missing)
 }
 
+/// Ruta apuntada en el historial, que nunca puede salir de su bóveda.
+fn place(vault: &Path, path: &str) -> io::Result<PathBuf> {
+    let parts = Path::new(path).components();
+    if path.is_empty() || !parts.clone().all(|p| matches!(p, Component::Normal(_))) {
+        return Err(io::Error::other("Ruta inválida en el historial."));
+    }
+    Ok(vault.join(parts))
+}
+
 /// Deshace un cambio y conserva lo que se haya escrito después. Devuelve qué pasó.
 pub fn undo(
     data: &Path,
@@ -205,14 +218,19 @@ pub fn undo(
     if change.undone || !change.action.reversible() {
         return Err(io::Error::other("Ese cambio no se puede deshacer."));
     }
-    let path = change.vault.join(&change.path);
+    let path = place(&change.vault, &change.path)?;
+    // La carpeta pudo cambiarse por un enlace desde entonces. Al recuperar una nota borrada
+    // se comprueba mientras se crea.
+    if change.action != Action::Delete {
+        explorer::check_directory(&change.vault, path.parent().unwrap())?;
+    }
     let (before, after) = (
         change.before.clone().unwrap_or_default(),
         change.after.clone().unwrap_or_default(),
     );
     let message = match change.action {
         Action::Edit => {
-            let now = fs::read_to_string(&path)
+            let now = outside::read(&path)
                 .map_err(|_| io::Error::other("La nota ya no está en ese sitio."))?;
             if merge(&after, &before, &now).is_none() {
                 return Err(io::Error::other(
@@ -223,7 +241,7 @@ pub fn undo(
             "La nota volvió a como estaba, con lo que se escribió después."
         }
         Action::Create => {
-            if fs::read_to_string(&path)
+            if outside::read(&path)
                 .map_err(|_| io::Error::other("La nota ya no está en ese sitio."))?
                 != after
             {
@@ -235,12 +253,16 @@ pub fn undo(
             "La nota está en la papelera."
         }
         Action::Move => {
-            let from = change.vault.join(change.to.as_deref().unwrap_or_default());
+            let from = place(&change.vault, change.to.as_deref().unwrap_or_default())?;
+            explorer::check_directory(&change.vault, from.parent().unwrap())?;
+            if !fs::symlink_metadata(&from)?.is_file() {
+                return Err(io::Error::other("La nota ya no está en ese sitio."));
+            }
             storage::move_exclusive(&from, &path)?;
             "Volvió a su sitio."
         }
         Action::Delete => {
-            outside::restore(&path, &before)?;
+            outside::restore(&change.vault, &path, &before)?;
             "La nota volvió a la bóveda."
         }
         _ => unreachable!(),
