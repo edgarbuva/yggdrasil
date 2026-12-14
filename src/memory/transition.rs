@@ -7,7 +7,7 @@ use std::{
 // Only hold this guard across the actual file mutation or final registry
 // commit. Parsing and SQLite work must never block the editor.
 static CHANGES: Mutex<u64> = Mutex::new(0);
-fn changes() -> MutexGuard<'static, u64> {
+pub(super) fn changes() -> MutexGuard<'static, u64> {
     CHANGES.lock().unwrap_or_else(|e| e.into_inner())
 }
 pub fn note_mutation() -> impl Drop {

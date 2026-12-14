@@ -900,3 +900,74 @@ fn concurrent_global_requests_join_and_scoped_retries_never_redirect() -> Result
     );
     Ok(())
 }
+
+#[test]
+fn refresh_reconciles_external_edits_offline_sources_and_concurrent_save() -> Result<()> {
+    let (dir, a, engine, s) = setup();
+    let b = vault(
+        &dir.path().join("vaults.json"),
+        dir.path().join("B"),
+        Scope::Global,
+    );
+    for name in ["edit", "move", "delete"] {
+        fs::write(a.path.join(format!("{name}.md")), name)?;
+    }
+    fs::write(b.path.join("b.md"), "offline")?;
+    engine.refresh(a.id).wait()?;
+    let path = a.path.join("edit.md");
+    fs::write(&path, "changed")?;
+    fs::rename(a.path.join("move.md"), a.path.join("new.md"))?;
+    fs::remove_file(a.path.join("delete.md"))?;
+    fs::write(a.path.join("add.md"), "added")?;
+    fs::rename(&b.path, dir.path().join("away"))?;
+    assert!(engine.refresh(a.id).wait().is_err());
+    let result = s.search("changed".into(), 10).wait()?;
+    assert!(result.incomplete);
+    assert_eq!(result.hits.len(), 1);
+    assert!(hits(&s, "offline").is_empty() && hits(&s, "delete").is_empty());
+    assert_eq!(hits(&s, "move")[0].reference.path, Path::new("new.md"));
+    assert_eq!(hits(&s, "added").len(), 1);
+    fs::rename(dir.path().join("away"), &b.path)?;
+    let (writer, events) = Engine::start(dir.path().join("vaults.json"))?;
+    writer.run(|_| Ok(())).wait()?;
+    events.try_iter().for_each(drop);
+    fs::write(&path, "intermedia")?;
+    let (started, received) = mpsc::channel();
+    let (resume, paused) = mpsc::channel();
+    writer
+        .run(move |_| {
+            index::BEFORE_PUBLISH.set(Some(Box::new(move || {
+                started.send(()).unwrap();
+                paused.recv().unwrap();
+            })));
+            Ok(())
+        })
+        .wait()?;
+    writer.notify(Change::Opened(a.id));
+    received
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .unwrap();
+    assert!(matches!(
+        events.recv().unwrap(),
+        Progress::Started(Target::Global, Operation::Refresh)
+    ));
+    let joined = writer.refresh(b.id);
+    {
+        let _guard = note_mutation();
+        fs::write(&path, format!("{}\n\nultimo", "contenido ".repeat(20000)))?;
+    }
+    writer.notify(Change::Saved(path));
+    resume.send(()).unwrap();
+    assert!(joined.wait().is_err());
+    writer.refresh(a.id).wait()?;
+    assert_eq!(
+        events
+            .try_iter()
+            .filter(|e| matches!(e, Progress::Started(_, Operation::Refresh)))
+            .count(),
+        1
+    );
+    assert_eq!(hits(&s, "ultimo").len(), 1);
+    assert!(hits(&s, "changed").is_empty());
+    Ok(())
+}

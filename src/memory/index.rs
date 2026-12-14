@@ -124,6 +124,12 @@ impl Store {
             return Ok(true);
         }
         let blocks = markdown::fragments(text.as_deref().unwrap_or_default());
+        #[cfg(test)]
+        BEFORE_PUBLISH.with(|hook| {
+            if let Some(save) = hook.take() {
+                save();
+            }
+        });
         let tx = db.transaction()?;
         if let Some(from) = from.filter(|_| moving) {
             tx.execute(
@@ -144,10 +150,20 @@ impl Store {
             )?;
         }
         // A queued event carries a path, never a draft. Discard stale work after parsing.
+        let _mutation = loop {
+            let version = *transition::changes();
+            if source(all, v, rel) != text {
+                return Ok(false);
+            }
+            let guard = transition::changes();
+            if *guard == version {
+                break guard;
+            }
+        };
         let (_guard, current) = storage::locked_vaults(&self.file)?;
         if target(&current, v.id).ok() != Some(t)
             || !current.iter().any(|x| x == v)
-            || source(&current, v, rel) != text
+            || current != all
         {
             return Ok(false);
         }
@@ -212,10 +228,11 @@ impl Store {
                 drop(stmt);
                 for path in paths {
                     if !seen.contains(Path::new(&path)) {
-                        self.publish(db, t, v, Path::new(&path), None, all)?;
+                        complete &= self.publish(db, t, v, Path::new(&path), None, all)?;
                     }
                 }
-            } else {
+            }
+            if !complete {
                 failure = Some(io::Error::other(format!(
                     "Recorrido incompleto de {}",
                     v.id
@@ -405,4 +422,9 @@ impl Store {
             }
         })
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    pub(super) static BEFORE_PUBLISH: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const {std::cell::Cell::new(None)};
 }

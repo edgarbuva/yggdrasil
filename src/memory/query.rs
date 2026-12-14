@@ -103,10 +103,24 @@ impl Store {
     }
     pub(super) fn search(&self, s: &Session, text: &str, limit: usize) -> Result<Results> {
         self.query(s, |db, check| {
+            let status = s.engine.status(check.t);
             let mut out = Results {
                 target: check.t,
                 hits: vec![],
-                incomplete: false,
+                incomplete: status
+                    .scan
+                    .as_ref()
+                    .is_some_and(|r| r.phase == Phase::Failed)
+                    || check.all.iter().any(|v| {
+                        target(check.all, v.id).ok() == Some(check.t)
+                            && (fs::read_dir(&v.path).is_err()
+                                || status.writes.get(&v.id) == Some(&Phase::Failed)
+                                || status
+                                    .scan
+                                    .as_ref()
+                                    .and_then(|r| r.counts.get(&v.id))
+                                    .is_some_and(|(_, ok)| !ok))
+                    }),
             };
             // Quote each term so punctuation and FTS operators remain literal input.
             let terms = text

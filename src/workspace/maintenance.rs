@@ -3,6 +3,7 @@ use yggdrasil::memory::{self, Health, IndexScope, Operation, Phase, Target};
 
 pub(super) struct Panel {
     id: uuid::Uuid,
+    pending: bool,
     inspection: Option<memory::Result<(IndexScope, Health)>>,
 }
 
@@ -62,6 +63,7 @@ impl Workspace {
         let id = uuid::Uuid::new_v4();
         self.explorer.maintenance = Some(Panel {
             id,
+            pending: false,
             inspection: None,
         });
         cx.notify();
@@ -111,6 +113,29 @@ impl Workspace {
     pub(super) fn close_maintenance(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         self.explorer.maintenance = None;
         w.focus(&self.focus, cx);
+        cx.notify();
+    }
+
+    fn run_maintenance(&mut self, scope: IndexScope, op: Operation, cx: &mut Context<Self>) {
+        let (Some(engine), Some(panel)) = (&self.engine, &mut self.explorer.maintenance) else {
+            return;
+        };
+        if panel.pending || !matches!(&panel.inspection,Some(Ok((current,_))) if current==&scope) {
+            return;
+        }
+        panel.pending = true;
+        let id = panel.id;
+        let job = engine.maintain(scope, op);
+        let wait = cx.background_executor().spawn(async move { job.wait() });
+        cx.spawn(async move |this, cx| {
+            let _ = wait.await;
+            let _ = this.update(cx, |v, cx| {
+                if v.explorer.maintenance.as_ref().is_some_and(|p| p.id == id) {
+                    v.inspect_memory(false, cx);
+                }
+            });
+        })
+        .detach();
         cx.notify();
     }
 
@@ -246,6 +271,29 @@ impl Workspace {
             }
             Some(Ok((scope, health))) => {
                 content = content.child(self.index_diagnostics(scope, *health, cx));
+                let scan = self
+                    .engine
+                    .as_ref()
+                    .and_then(|e| e.status(scope.target).scan);
+                if p.pending || scan.as_ref().is_some_and(|r| r.phase == Phase::Running) {
+                    actions = actions.child("Mantenimiento en curso…");
+                } else {
+                    let selected = scope.clone();
+                    let label = if scan.as_ref().is_some_and(|r| {
+                        r.operation == Operation::Refresh && r.phase == Phase::Failed
+                    }) {
+                        "Reintentar actualización"
+                    } else {
+                        "Actualizar"
+                    };
+                    actions = actions.child(
+                        ui::button("refresh-index", label, ui::Kind::Primary, true, t).on_click(
+                            cx.listener(move |v, _, _, cx| {
+                                v.run_maintenance(selected.clone(), Operation::Refresh, cx)
+                            }),
+                        ),
+                    );
+                }
             }
         }
         let card = div()

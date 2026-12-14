@@ -33,7 +33,7 @@ impl Workspace {
             }
             Some(Ok(r)) if r.hits.is_empty() && r.incomplete => {
                 return message(
-                    "Sin resultados verificables. Una fuente cambió o dejó de estar disponible. Repite la consulta.",
+                    "Sin resultados verificables. Cobertura incompleta. Actualiza desde Estado de memoria.",
                 );
             }
             Some(Ok(r)) if r.hits.is_empty() => {
@@ -193,7 +193,7 @@ impl Workspace {
             .min_h_0()
             .when(results.incomplete, |d| {
                 d.child(message(
-                    "Se omitió evidencia que cambió o dejó de estar disponible.",
+                    "Cobertura incompleta. Revisa las fuentes en Estado de memoria.",
                 ))
             })
             .child(list)
