@@ -78,6 +78,8 @@ pub struct Hit {
 pub struct Results {
     pub target: Target,
     pub hits: Vec<Hit>,
+    /// At least one authorized matching source was unavailable or changed.
+    pub incomplete: bool,
 }
 #[derive(Debug)]
 pub struct Context {
@@ -140,6 +142,7 @@ impl<T> Job<T> {
                     if !current(s.vault, r.owner_version)
                         || !current(r.vault, r.scope_version)
                         || target(&all, r.vault).ok() != Some(scope)
+                        || !index::allowed(&all, r.vault, &r.path)
                     {
                         return Err(Error::Stale);
                     }

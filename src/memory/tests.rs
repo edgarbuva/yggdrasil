@@ -466,3 +466,36 @@ fn only_one_confirmation_can_start_a_transition() -> Result<()> {
     ));
     Ok(())
 }
+
+#[test]
+fn excluded_or_changed_sources_cannot_survive_delivery_or_detail() -> Result<()> {
+    let (_dir, a, engine, s) = setup();
+    let first = a.path.join("A.md");
+    fs::write(&first, "acuerdo privado")?;
+    fs::write(a.path.join("B.md"), "acuerdo publico")?;
+    engine.refresh(a.id).wait()?;
+    let refs = hits(&s, "acuerdo")
+        .into_iter()
+        .map(|h| h.reference)
+        .collect::<Vec<_>>();
+    assert_eq!(refs.len(), 2);
+    let late = s.search("privado".into(), 20);
+    engine.exclude(a.id, "A.md".into(), true).wait()?;
+    assert!(matches!(late.wait(), Err(Error::Stale)));
+    let (_, valid) = s.review(&refs)?;
+    for (r, visible) in refs.iter().zip(valid) {
+        assert_eq!(visible, r.path == Path::new("B.md"));
+        assert_eq!(s.resolve(r.clone()).wait()?.is_some(), visible);
+    }
+    let result = s.search("acuerdo".into(), 20).wait()?;
+    assert!(!result.incomplete);
+    assert_eq!(result.hits.len(), 1);
+    engine.exclude(a.id, "A.md".into(), false).wait()?;
+    fs::write(&first, "otra revisión")?;
+    let result = s.search("acuerdo".into(), 20).wait()?;
+    assert!(result.incomplete);
+    assert_eq!(result.hits.len(), 1);
+    assert_eq!(result.hits[0].reference.path, Path::new("B.md"));
+    engine.run(|_| Ok(())).wait()?;
+    Ok(())
+}

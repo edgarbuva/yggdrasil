@@ -22,10 +22,42 @@ impl Access {
 }
 
 impl Session {
+    /// Recheck only displayed references, reading each distinct source once.
+    /// No content is returned, even for removed or newly private sources.
+    pub fn review(&self, refs: &[Reference]) -> Result<(Access, Vec<bool>)> {
+        let all = storage::load(&self.engine.file)?;
+        let access = self.registered_access(&all)?;
+        let mut revisions = HashMap::new();
+        let mut valid = Vec::with_capacity(refs.len());
+        for r in refs {
+            let ok = r.engine == self.engine.id
+                && r.session == self.generation
+                && r.owner_version == access.version
+                && access.name(r.vault).is_some()
+                && all
+                    .iter()
+                    .find(|v| v.id == r.vault && v.scope_version == r.scope_version)
+                    .is_some_and(|v| {
+                        let hash = revisions
+                            .entry((r.vault, &r.path))
+                            .or_insert_with(|| index::source(&all, v, &r.path).map(|s| digest(&s)));
+                        *hash == Some(r.revision)
+                    });
+            valid.push(ok);
+        }
+        self.check()?;
+        if !refs.is_empty() && storage::load(&self.engine.file)? != all {
+            return Err(Error::Stale);
+        }
+        Ok((access, valid))
+    }
+
     /// Reads the registry synchronously. Call from a background executor.
     pub fn access(&self) -> Result<Access> {
         self.check()?;
-        let all = storage::load(&self.engine.file)?;
+        self.registered_access(&storage::load(&self.engine.file)?)
+    }
+    pub fn registered_access(&self, all: &[Vault]) -> Result<Access> {
         let owner = all
             .iter()
             .find(|v| v.id == self.vault)
@@ -33,12 +65,12 @@ impl Session {
         if owner.destination.is_some() && !owner.blocked() {
             return Err(Error::Suspended);
         }
-        let selected = target(&all, self.vault)?;
-        let scope = storage::authorized_scope(&all, self.vault).ok_or(Error::Denied)?;
+        let selected = target(all, self.vault)?;
+        let scope = storage::authorized_scope(all, self.vault).ok_or(Error::Denied)?;
         let mut names = HashMap::new();
         let mut counts = HashMap::new();
-        for v in &all {
-            if target(&all, v.id).ok() != Some(selected) {
+        for v in all {
+            if target(all, v.id).ok() != Some(selected) {
                 continue;
             }
             let name = v

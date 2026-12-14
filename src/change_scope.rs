@@ -111,6 +111,12 @@ impl Home {
             return;
         }
         self.busy = true;
+        for handle in cx.windows() {
+            if let Some(work) = handle.downcast::<workspace::Workspace>() {
+                work.update(cx, |v, _, cx| v.invalidate_lookup(vault.id, cx))
+                    .ok();
+            }
+        }
         let path = vault.path.clone();
         let task = cx.background_executor().spawn(async move {
             let file = storage::registry()?;

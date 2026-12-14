@@ -106,6 +106,7 @@ impl Store {
             let mut out = Results {
                 target: check.t,
                 hits: vec![],
+                incomplete: false,
             };
             // Quote each term so punctuation and FTS operators remain literal input.
             let terms = text
@@ -142,8 +143,14 @@ impl Store {
                 let vault =
                     Uuid::parse_str(&row.get::<_, String>(0)?).map_err(|_| Error::Denied)?;
                 let note: i64 = row.get(1)?;
-                if check.valid_note(vault, PathBuf::from(row.get::<_, String>(3)?), row.get(2)?) {
+                let path = PathBuf::from(row.get::<_, String>(3)?);
+                if !index::allowed(check.all, vault, &path) {
+                    continue;
+                }
+                if check.valid_note(vault, path, row.get(2)?) {
                     admit.execute([note])?;
+                } else {
+                    out.incomplete = true;
                 }
             }
             let sql = format!(

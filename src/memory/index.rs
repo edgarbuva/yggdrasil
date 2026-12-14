@@ -17,6 +17,19 @@ pub(super) fn blocked(v: &Vault, path: &Path, all: &[Vault]) -> bool {
     })
 }
 
+// Check every ancestor, including nested roots and aliases of exclusions.
+// This is also needed for results queued before a registry update.
+pub(super) fn allowed(all: &[Vault], id: Uuid, rel: &Path) -> bool {
+    let Some(v) = all.iter().find(|v| v.id == id) else {
+        return false;
+    };
+    relative(rel)
+        && rel
+            .ancestors()
+            .take_while(|p| !p.as_os_str().is_empty())
+            .all(|p| !blocked(v, &v.path.join(p), all))
+}
+
 pub(super) fn source(all: &[Vault], v: &Vault, rel: &Path) -> Option<String> {
     if !relative(rel) || !rel.extension()?.eq_ignore_ascii_case("md") {
         return None;
