@@ -5,6 +5,19 @@ use std::{
 };
 use tempfile::NamedTempFile;
 
+/// Una ruta que Windows puede buscar en otro equipo (`\\equipo\…`). Solo mirarla ya le envía
+/// credenciales, así que se admiten únicamente las que empiezan por una letra de disco: hay
+/// demasiadas formas de escribir las demás.
+pub fn networked(path: &Path) -> bool {
+    use std::path::{Component, Prefix};
+    match path.components().next() {
+        Some(Component::Prefix(prefix)) => {
+            !matches!(prefix.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_))
+        }
+        _ => false,
+    }
+}
+
 /// Carpeta de datos de la aplicación. `YGGDRASIL_DATA` la cambia, para probar sin tocar lo real.
 pub fn data() -> io::Result<PathBuf> {
     std::env::var_os("YGGDRASIL_DATA")

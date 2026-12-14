@@ -1907,7 +1907,7 @@ impl TextInput {
         let Some(path) = local(&body.base, dest) else {
             // Las de internet no se descargan: abrir una nota no debe avisar a nadie.
             return (
-                frame.child(missing(format!("Imagen de internet: {dest}"))),
+                frame.child(missing(format!("Imagen de fuera de este equipo: {dest}"))),
                 true,
             );
         };
@@ -2114,7 +2114,7 @@ fn plain(raw: &str) -> Preview {
     out
 }
 
-/// Ruta de una imagen de la bóveda, o `None` si está en internet.
+/// Ruta de una imagen de la bóveda, o `None` si está en internet o en otro equipo.
 pub fn local(base: &Path, dest: &str) -> Option<PathBuf> {
     if dest.contains("://") || dest.starts_with("data:") {
         return None;
@@ -2129,7 +2129,9 @@ pub fn local(base: &Path, dest: &str) -> Option<PathBuf> {
         bytes.push(code.unwrap_or(*first));
         rest = if code.is_some() { &tail[2..] } else { tail };
     }
-    Some(base.join(String::from_utf8(bytes).unwrap_or_else(|_| dest.into())))
+    let dest = String::from_utf8(bytes).unwrap_or_else(|_| dest.into());
+    // La bóveda sí puede estar en una unidad de red: se mira lo que pone la nota.
+    (!crate::storage::networked(Path::new(&dest))).then(|| base.join(dest))
 }
 
 #[cfg(test)]
@@ -2138,6 +2140,30 @@ mod tests {
 
     fn inline(raw: &str, offset: usize) -> super::Preview {
         super::inline(raw, offset, crate::theme::sample())
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn notes_cannot_reach_other_computers() {
+        let base = std::path::Path::new(r"C:\boveda");
+        for dest in [
+            "//equipo/c/a.png",
+            r"\\equipo\c\a.png",
+            "%5C%5Cequipo%5Cc%5Ca.png",
+            r"\\?\UNC\equipo\c\a.png",
+            r"\\?\GLOBALROOT\Device\Mup\equipo\c\a.png",
+            r"\\.\UNC\equipo\c\a.png",
+            "//?/UNC/equipo/c/a.png",
+        ] {
+            assert_eq!(super::local(base, dest), None, "{dest}");
+        }
+        assert_eq!(
+            super::local(base, "adjuntos/a%20b.png"),
+            Some(base.join("adjuntos/a b.png"))
+        );
+        // Una bóveda en la red sigue viendo sus propias imágenes.
+        let shared = std::path::Path::new(r"\\equipo\notas");
+        assert!(super::local(shared, "a.png").is_some());
     }
 
     // Si un byte quedara fuera de todos los bloques, el cursor desaparecería en él.

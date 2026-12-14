@@ -241,14 +241,19 @@ fn images_come_only_from_where_they_may() -> io::Result<()> {
     let door = base.join("puerta");
     link(&door, &base.join("Privada"))?;
     assert!(add(&door.join("foto.png")).unwrap_err().contains("permiso"));
+    #[cfg(windows)]
     for path in [
         r"\\equipo\c\a.png",
         r"\\?\UNC\equipo\c\a.png",
+        r"\\?\GLOBALROOT\Device\Mup\equipo\c\a.png",
+        r"\\.\UNC\equipo\c\a.png",
         "//equipo/c/a.png",
     ] {
-        assert!(networked(Path::new(path)), "{path}");
+        assert!(
+            add(Path::new(path)).unwrap_err().contains("de red"),
+            "{path}"
+        );
     }
-    assert!(!networked(Path::new(r"\\?\C:\a.png")) && !networked(&base));
     assert!(!root.join("adjuntos").exists());
     Ok(())
 }

@@ -102,15 +102,6 @@ fn ensure(root: &Path, parts: &[&str]) -> io::Result<PathBuf> {
     Ok(dir)
 }
 
-/// Una ruta de red (`\\equipo\…`): solo mirarla ya envía credenciales a ese equipo.
-fn networked(path: &Path) -> bool {
-    let text = path.to_string_lossy().replace('/', "\\");
-    match text.strip_prefix(r"\\?\") {
-        Some(rest) => rest.to_uppercase().starts_with("UNC"),
-        None => text.starts_with(r"\\"),
-    }
-}
-
 /// Es una imagen por lo que contiene, no por cómo se llama.
 fn pictured(path: &Path) -> io::Result<bool> {
     let mut start = Vec::new();
@@ -625,12 +616,12 @@ impl Session {
         if !source.is_absolute() {
             return fail("«source» debe ser la ruta completa de una imagen de este equipo.");
         }
-        if networked(&source) {
+        if storage::networked(&source) {
             return fail("La imagen debe estar en este equipo, no en una ruta de red.");
         }
         // Desde aquí cuenta el archivo de verdad, no un enlace que lleve a él.
         let source = source.canonicalize()?;
-        if networked(&source) {
+        if storage::networked(&source) {
             return fail("La imagen debe estar en este equipo, no en una ruta de red.");
         }
         let access = Access::load(&self.data);

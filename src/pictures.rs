@@ -7,7 +7,7 @@ use std::{
     cell::RefCell,
     collections::HashMap,
     fs::File,
-    io::{self, BufReader},
+    io::{self, BufReader, Read},
     path::{Path, PathBuf},
     rc::Rc,
     sync::Arc,
@@ -145,7 +145,7 @@ impl Pictures {
     fn load(&self, path: &Path, width: Option<u32>, view: EntityId, cx: &mut App) -> Task<()> {
         let store = Rc::downgrade(&self.0);
         let path = path.to_owned();
-        let file = path.clone();
+        let (key, file) = (path.clone(), path.clone());
         let job = match width {
             Some(width) => cx
                 .background_executor()
@@ -153,6 +153,9 @@ impl Pictures {
             None => {
                 let whole = ImgResourceLoader::load(Resource::Path(file.into()), cx);
                 cx.background_executor().spawn(async move {
+                    if !harmless(&path) {
+                        return Err(());
+                    }
                     let image = whole.await.map_err(|_| ())?;
                     let size = image.size(0);
                     Ok((image, (size.width.0 as u32, size.height.0 as u32)))
@@ -166,7 +169,7 @@ impl Pictures {
             };
             {
                 let mut store = store.borrow_mut();
-                let Some(held) = store.held.get_mut(&path) else {
+                let Some(held) = store.held.get_mut(&key) else {
                     return;
                 };
                 let found = result.as_ref().ok().map(|(_, extent)| *extent);
@@ -177,7 +180,7 @@ impl Pictures {
                         Some(_) => Info::Still(extent),
                         None => Info::Whole(Some(extent)),
                     };
-                    store.info.insert(path, info);
+                    store.info.insert(key, info);
                 }
             }
             cx.update(|cx| cx.notify(view));
@@ -194,6 +197,45 @@ fn open(path: &Path) -> io::Result<Reader> {
         return Err(io::Error::other("No es una imagen que se pueda abrir."));
     }
     ImageReader::open(path)?.with_guessed_format()
+}
+
+/// Un dibujo SVG puede pedir otros archivos, también de otro equipo, con solo dibujarlo.
+/// Se admite si todo lo que lleva dentro va incluido en él.
+fn harmless(path: &Path) -> bool {
+    // Por el contenido, como GPUI: `open` se fiaría también de la extensión.
+    let mut start = Vec::new();
+    let read = open(path).and_then(|reader| reader.into_inner().take(4096).read_to_end(&mut start));
+    if read.is_err() {
+        return false;
+    }
+    if image::guess_format(&start).is_ok() {
+        return true;
+    }
+    // Comprimido no se puede revisar, y tampoco es texto.
+    std::fs::read_to_string(path).is_ok_and(|text| enclosed(&text))
+}
+
+fn enclosed(svg: &str) -> bool {
+    // Una entidad puede esconder cualquier cosa.
+    if svg.contains("<!ENTITY") {
+        return false;
+    }
+    if !["<image", ":image", "<feImage", ":feImage"]
+        .iter()
+        .any(|tag| svg.contains(tag))
+    {
+        return true;
+    }
+    svg.split("href").skip(1).all(|rest| {
+        let Some(value) = rest.trim_start().strip_prefix('=') else {
+            return true;
+        };
+        let value = value.trim_start().trim_start_matches(['"', '\'']);
+        value.starts_with('#')
+            || ["png", "jpeg", "jpg", "gif", "webp"]
+                .iter()
+                .any(|kind| value.starts_with(&format!("data:image/{kind};")))
+    })
 }
 
 /// Lee solo el principio del archivo.
@@ -270,7 +312,7 @@ fn reduce(image: DynamicImage, width: u32) -> image::RgbaImage {
 
 #[cfg(test)]
 mod tests {
-    use super::{measure, reduce, shrink};
+    use super::{enclosed, harmless, measure, reduce, shrink};
     use image::{DynamicImage, Rgba, RgbaImage};
 
     #[test]
@@ -302,6 +344,34 @@ mod tests {
         });
         let small = reduce(DynamicImage::ImageRgba8(image), 16);
         assert!(small.pixels().all(|p| p[3] < 8 || p[1] < 8), "{small:?}");
+    }
+
+    #[test]
+    fn drawings_cannot_ask_for_other_files() {
+        for svg in [
+            r#"<svg><image href="\\equipo\c\a.png"/></svg>"#,
+            r#"<svg><s:image x=">" xlink:href = '//equipo/c/a.png'/></svg>"#,
+            r#"<svg><image href="&#92;&#92;equipo/c/a.png"/></svg>"#,
+            r#"<svg><feImage href="C:/a.png"/></svg>"#,
+            r#"<svg><image href="data:image/svg+xml;base64,AA"/></svg>"#,
+            r#"<!DOCTYPE svg [<!ENTITY a "x">]><svg>&a;</svg>"#,
+        ] {
+            assert!(!enclosed(svg), "{svg}");
+        }
+        for svg in [
+            r##"<svg><a href="https://x.y"/><use href="#a"/></svg>"##,
+            r##"<svg><image href="data:image/png;base64,AA"/><use href="#a"/></svg>"##,
+        ] {
+            assert!(enclosed(svg), "{svg}");
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("comprimido.svg");
+        std::fs::write(&file, [0x1f, 0x8b, 8, 0, 0xff]).unwrap();
+        assert!(!harmless(&file));
+        // El nombre no cuenta: GPUI lo dibuja por lo que contiene.
+        let disguised = dir.path().join("foto.webp");
+        std::fs::write(&disguised, r#"<svg><image href="//equipo/c/a.png"/></svg>"#).unwrap();
+        assert!(!harmless(&disguised));
     }
 
     #[test]
