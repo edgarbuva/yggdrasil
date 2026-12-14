@@ -45,23 +45,80 @@ pub fn remember(cx: &gpui::App, key: &'static str, value: serde_json::Value) {
         .detach();
 }
 
+#[derive(serde::Deserialize, serde::Serialize)]
+struct VaultEntry {
+    path: PathBuf,
+    #[serde(flatten)]
+    metadata: serde_json::Map<String, serde_json::Value>,
+}
+
+#[derive(serde::Deserialize, serde::Serialize)]
+struct Registry {
+    version: u32,
+    vaults: Vec<VaultEntry>,
+    #[serde(flatten)]
+    metadata: serde_json::Map<String, serde_json::Value>,
+}
+
+impl Registry {
+    fn read(file: &Path) -> io::Result<Self> {
+        let bytes = match fs::read(file) {
+            Ok(bytes) => bytes,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Vec::new(),
+            Err(e) => return Err(e),
+        };
+        let value = if bytes.is_empty() {
+            serde_json::Value::Array(vec![])
+        } else {
+            serde_json::from_slice(&bytes)?
+        };
+        let registry = if value.is_array() {
+            let paths: Vec<PathBuf> = serde_json::from_value(value)?;
+            Self {
+                version: 0,
+                vaults: paths
+                    .into_iter()
+                    .map(|path| VaultEntry {
+                        path,
+                        metadata: Default::default(),
+                    })
+                    .collect(),
+                metadata: Default::default(),
+            }
+        } else {
+            let data: Self = serde_json::from_value(value)?;
+            if data.version != 1 {
+                return Err(io::Error::other("Versión de registro incompatible"));
+            }
+            data
+        };
+        if registry
+            .vaults
+            .iter()
+            .any(|v| !v.path.is_absolute() || v.path.file_name().is_none())
+        {
+            return Err(io::Error::other("Ruta inválida en el registro"));
+        }
+        Ok(registry)
+    }
+
+    fn paths(self) -> Vec<PathBuf> {
+        self.vaults.into_iter().map(|v| v.path).collect()
+    }
+
+    fn stage(&self, file: &Path) -> io::Result<NamedTempFile> {
+        // Preserve the original format, including fields owned by the memory engine.
+        if self.version == 0 {
+            let paths = self.vaults.iter().map(|v| &v.path).collect::<Vec<_>>();
+            prepare(file, &paths)
+        } else {
+            prepare(file, self)
+        }
+    }
+}
+
 pub fn load(file: &Path) -> io::Result<Vec<PathBuf>> {
-    let bytes = match fs::read(file) {
-        Ok(bytes) => bytes,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(vec![]),
-        Err(e) => return Err(e),
-    };
-    if bytes.is_empty() {
-        return Ok(vec![]);
-    }
-    let paths: Vec<PathBuf> = serde_json::from_slice(&bytes)?;
-    if paths
-        .iter()
-        .any(|p| !p.is_absolute() || p.file_name().is_none())
-    {
-        return Err(io::Error::other("Ruta inválida en el registro"));
-    }
-    Ok(paths)
+    Ok(Registry::read(file)?.paths())
 }
 
 /// La nota solo está en la nube: leerla obliga al sistema a descargarla.
@@ -118,20 +175,32 @@ fn prepare<T: serde::Serialize + ?Sized>(file: &Path, data: &T) -> io::Result<Na
 
 pub fn register(file: &Path, path: &Path) -> io::Result<Vec<PathBuf>> {
     let _lock = lock_registry(file)?;
-    let mut paths = load(file)?;
-    if !paths.iter().any(|p| p == path) {
-        paths.push(path.to_owned());
-        prepare(file, &paths)?.persist(file)?;
+    let mut data = Registry::read(file)?;
+    if !data
+        .vaults
+        .iter()
+        .any(|v| v.path == path || same_file::is_same_file(&v.path, path).unwrap_or(false))
+    {
+        let mut metadata = serde_json::Map::new();
+        if data.version == 1 {
+            metadata.insert("id".into(), serde_json::json!(uuid::Uuid::new_v4()));
+            metadata.insert("memory_scope".into(), serde_json::json!("global"));
+        }
+        data.vaults.push(VaultEntry {
+            path: path.to_owned(),
+            metadata,
+        });
+        data.stage(file)?.persist(file)?;
     }
-    Ok(paths)
+    Ok(data.paths())
 }
 
 pub fn forget(file: &Path, path: &Path) -> io::Result<Vec<PathBuf>> {
     let _lock = lock_registry(file)?;
-    let mut paths = load(file)?;
-    paths.retain(|entry| entry != path);
-    prepare(file, &paths)?.persist(file)?;
-    Ok(paths)
+    let mut data = Registry::read(file)?;
+    data.vaults.retain(|v| v.path != path);
+    data.stage(file)?.persist(file)?;
+    Ok(data.paths())
 }
 
 #[cfg(unix)]
@@ -166,14 +235,14 @@ pub fn rename(file: &Path, old: &Path, name: &str, retry: bool) -> io::Result<Re
     }
     let new = old.with_file_name(name);
     let _lock = lock_registry(file)?;
-    let mut paths = load(file)?;
-    if !paths.iter().any(|p| p == old) {
+    let mut data = Registry::read(file)?;
+    if !data.vaults.iter().any(|v| v.path == old) {
         return Err(io::Error::other("La bóveda ya no está registrada."));
     }
     if old == new {
-        return Ok(RegistryUpdate::Saved(paths));
+        return Ok(RegistryUpdate::Saved(data.paths()));
     }
-    if paths.iter().any(|p| p.starts_with(&new)) || (!retry && new.try_exists()?) {
+    if data.vaults.iter().any(|v| v.path.starts_with(&new)) || (!retry && new.try_exists()?) {
         return Err(io::Error::other(
             "El destino ya está ocupado. Elige otro nombre.",
         ));
@@ -182,7 +251,8 @@ pub fn rename(file: &Path, old: &Path, name: &str, retry: bool) -> io::Result<Re
     if !fs::symlink_metadata(source)?.is_dir() || file.starts_with(source) {
         return Err(io::Error::other("La carpeta no se puede renombrar."));
     }
-    for path in &mut paths {
+    for entry in &mut data.vaults {
+        let path = &mut entry.path;
         if let Ok(rest) = path.strip_prefix(old) {
             *path = if rest.as_os_str().is_empty() {
                 new.clone()
@@ -192,12 +262,12 @@ pub fn rename(file: &Path, old: &Path, name: &str, retry: bool) -> io::Result<Re
         }
     }
     // Stage the registry before moving anything on disk.
-    let temp = prepare(file, &paths)?;
+    let temp = data.stage(file)?;
     if !retry {
         move_exclusive(old, &new)?;
     }
     match temp.persist(file) {
-        Ok(_) => Ok(RegistryUpdate::Saved(paths)),
+        Ok(_) => Ok(RegistryUpdate::Saved(data.paths())),
         Err(e) => Ok(RegistryUpdate::Pending(new, e.error)),
     }
 }
@@ -395,6 +465,59 @@ mod tests {
         let all = read_settings(&file);
         assert_eq!(all["theme"], "dark");
         assert_eq!(all["sidebar"], 300);
+        Ok(())
+    }
+
+    #[test]
+    fn versioned_registry_keeps_identity_and_scope() -> io::Result<()> {
+        let root = tempfile::tempdir()?;
+        let file = root.path().join("vaults.json");
+        let old = create(root.path(), "Notas")?;
+        let child = create(&old, "Hija")?;
+        let extra = create(root.path(), "Otra")?;
+        let mut expected = serde_json::json!({
+            "version": 1, "future": true, "vaults": [
+                {"id": uuid::Uuid::new_v4(), "path": old, "memory_scope": "isolated", "excluded": ["privado"]},
+                {"id": uuid::Uuid::new_v4(), "path": child, "memory_scope": null}
+            ]
+        });
+        let bytes = serde_json::to_vec(&expected)?;
+        fs::write(&file, &bytes)?;
+        assert_eq!(load(&file)?, [old.clone(), child]);
+        register(&file, &old)?;
+        assert_eq!(fs::read(&file)?, bytes);
+        register(&file, &extra)?;
+        let added: serde_json::Value = serde_json::from_slice(&fs::read(&file)?)?;
+        let new_entry = &added["vaults"][2];
+        assert!(serde_json::from_value::<uuid::Uuid>(new_entry["id"].clone()).is_ok());
+        assert_eq!(new_entry["memory_scope"], "global");
+        rename(&file, &old, "Proyecto", false)?;
+        forget(&file, &extra)?;
+        let new = old.with_file_name("Proyecto");
+        expected["vaults"][0]["path"] = serde_json::json!(new);
+        expected["vaults"][1]["path"] = serde_json::json!(new.join("Hija"));
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&fs::read(&file)?)?,
+            expected
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn legacy_and_unsupported_registries_are_not_migrated() -> io::Result<()> {
+        let root = tempfile::tempdir()?;
+        let file = root.path().join("vaults.json");
+        let path = create(root.path(), "Notas")?;
+        fs::write(&file, "[]")?;
+        register(&file, &path)?;
+        assert_eq!(
+            serde_json::from_slice::<Vec<PathBuf>>(&fs::read(&file)?)?,
+            [path.clone()]
+        );
+        let unknown = br#"{"version":2,"vaults":[]}"#;
+        fs::write(&file, unknown)?;
+        assert!(forget(&file, &path).is_err());
+        assert_eq!(fs::read(&file)?, unknown);
         Ok(())
     }
 
