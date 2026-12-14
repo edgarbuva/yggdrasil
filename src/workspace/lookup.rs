@@ -1,6 +1,8 @@
 mod jump;
+mod selection;
 mod view;
 use super::*;
+use selection::Selection;
 use yggdrasil::memory::{self, Access, Reference, Results, Session};
 
 const PAGE: usize = 40;
@@ -89,6 +91,7 @@ pub(super) struct Lookup {
     previous: Option<FocusHandle>,
     session: Option<Session>,
     search: Search,
+    selection: Selection,
     scroll: ScrollHandle,
     _edits: Subscription,
     access: Option<memory::Result<Access>>,
@@ -112,6 +115,7 @@ impl Workspace {
         let session = memory::local().map(|engine| engine.activate(self.vault.id));
         let edits = cx.subscribe(&field, |v, field, _: &input::Edited, cx| {
             if let Some(l) = v.lookup.as_mut().filter(|l| l.field == field) {
+                l.selection.back();
                 l.search.clear();
                 cx.notify();
             }
@@ -119,6 +123,7 @@ impl Workspace {
         self.lookup = Some(Lookup {
             session: session.clone(),
             search: Search::default(),
+            selection: Selection::default(),
             scroll: ScrollHandle::new(),
             _edits: edits,
             field: field.clone(),
@@ -167,7 +172,7 @@ impl Workspace {
                 executor.timer(Duration::from_secs(2)).await;
                 let Ok(Some(snapshot)) = this.update(cx, |v, _| {
                     let l = v.lookup.as_ref().filter(|l| l.field == field)?;
-                    let refs = l
+                    let mut refs = l
                         .search
                         .results()
                         .map(|r| {
@@ -177,6 +182,7 @@ impl Workspace {
                                 .collect::<Vec<_>>()
                         })
                         .unwrap_or_default();
+                    refs.extend(l.selection.refs.iter().cloned());
                     Some(
                         (!l.search.pending && l.access.is_some())
                             .then_some((l.search.revision, refs)),
@@ -189,7 +195,13 @@ impl Workspace {
                 };
                 let session = session.clone();
                 let (review, refs) = executor
-                    .spawn(async move { (session.review(&refs), refs) })
+                    .spawn(async move {
+                        let review = match session.review(&refs) {
+                            Err(memory::Error::Stale) => session.review(&refs),
+                            other => other,
+                        };
+                        (review, refs)
+                    })
                     .await;
                 if this
                     .update(cx, |v, cx| {
@@ -205,6 +217,7 @@ impl Workspace {
                             .results()
                             .into_iter()
                             .flat_map(|r| r.hits.iter().map(|h| &h.reference))
+                            .chain(l.selection.refs.iter())
                             .eq(refs.iter())
                         {
                             return;
@@ -215,16 +228,19 @@ impl Workspace {
                                 if old == Some(&access) && valid.iter().all(|x| *x) {
                                     return;
                                 }
-                                if old.is_none_or(|a| !a.same_context(&access)) {
+                                if old.is_some_and(|a| !a.same_context(&access)) {
+                                    l.selection.retain(|_| false);
                                     l.search.clear();
                                 } else {
                                     let mut flags = valid.into_iter();
                                     l.search.retain(|_| flags.next().unwrap_or(false));
+                                    l.selection.retain(|_| flags.next().unwrap_or(false));
                                 }
                                 l.access = Some(Ok(access));
                             }
                             Err(e) => {
                                 l.search.clear();
+                                l.selection.back();
                                 l.access = Some(Err(e));
                             }
                         }
@@ -241,6 +257,7 @@ impl Workspace {
 
     pub(crate) fn invalidate_lookup(&mut self, id: uuid::Uuid, cx: &mut Context<Self>) {
         let Some(l) = &mut self.lookup else { return };
+        l.selection.retain(|r| self.vault.id != id && r.vault != id);
         if self.vault.id == id {
             l.search.clear();
             l.access = Some(Err(memory::Error::Suspended));
@@ -262,8 +279,11 @@ impl Workspace {
         {
             let access = session.registered_access(records);
             if let (Some(Ok(old)), Ok(new)) = (&l.access, &access) {
+                l.selection
+                    .retain(|r| old.same_context(new) && new.name(r.vault).is_some());
                 l.search.refresh_access(old, new);
             } else {
+                l.selection.retain(|_| false);
                 l.search.clear();
             }
             l.access = Some(access);
@@ -323,6 +343,8 @@ impl Workspace {
                     Ok(Some(e)) => detail.text = Some(e.text),
                     Ok(None) | Err(memory::Error::Stale | memory::Error::Denied) => {
                         let stale = detail.reference.clone();
+                        l.selection
+                            .retain(|r| r.vault != stale.vault || r.path != stale.path);
                         l.search
                             .retain(|r| r.vault != stale.vault || r.path != stale.path);
                     }
@@ -427,6 +449,11 @@ impl Workspace {
         let Some(l) = &mut self.lookup else {
             return false;
         };
+        if l.selection.preview.is_some() && matches!(key.key.as_str(), "escape" | "enter") {
+            l.selection.back();
+            cx.notify();
+            return true;
+        }
         let count = l.search.results().map_or(0, |r| r.hits.len());
         match key.key.as_str() {
             "escape" | "enter" if l.search.detail.is_some() => {

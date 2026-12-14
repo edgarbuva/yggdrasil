@@ -88,6 +88,7 @@ impl Workspace {
                     Ok(_) | Err(memory::Error::Denied | memory::Error::Pending | memory::Error::Stale) => {
                         if let Some(d) = &l.search.detail {
                             let stale = d.reference.clone();
+                            l.selection.retain(|r|r.vault!=stale.vault || r.path!=stale.path);
                             l.search
                                 .retain(|r| r.vault != stale.vault || r.path != stale.path);
                         }

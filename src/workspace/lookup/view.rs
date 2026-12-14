@@ -6,6 +6,9 @@ impl Workspace {
         let Some(Ok(access)) = &l.access else {
             return div();
         };
+        if let Some(items) = &l.selection.preview {
+            return self.selection_view(l, items, cx);
+        }
         if l.search.pending {
             return message("Buscando en las notas guardadas…");
         }
@@ -54,6 +57,7 @@ impl Workspace {
                         .gap_2()
                         .px_4()
                         .pb_2()
+                        .child(self.mark_button(l, &d.reference, 0, cx))
                         .map(|row| {
                             row.child(
                                 ui::button("open-fragment", "Abrir nota", ui::Kind::Plain, true, t)
@@ -132,7 +136,21 @@ impl Workspace {
                 .flex()
                 .flex_col()
                 .gap_1()
-                .child(div().text_xs().text_color(t.muted).child(path))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .text_xs()
+                                .text_color(t.muted)
+                                .child(path),
+                        )
+                        .child(self.mark_button(l, &h.reference, i, cx)),
+                )
                 .child(
                     div()
                         .font_weight(FontWeight::SEMIBOLD)
@@ -255,6 +273,7 @@ impl Workspace {
                     .child(ui::icon("search", 18., t.muted))
                     .child(div().flex_1().min_w_0().child(l.field.clone())),
             )
+            .child(self.selection_bar(l, cx))
             .child(self.lookup_results(l, cx));
         div()
             .absolute()

@@ -182,3 +182,22 @@ fn forgetting_a_global_source_rejects_already_computed_results() -> memory::Resu
     assert_eq!(again.results().unwrap().hits.len(), 1);
     Ok(())
 }
+
+#[test]
+fn selection_tracks_references_across_searches() -> memory::Result<()> {
+    let (_dir, engine, vaults) = fixture()?;
+    let s = engine.activate(vaults[0].id);
+    let mut chosen = super::Selection::default();
+    for term in ["aprobado", "aprobado", "descartado"] {
+        let search = query(&s, term, PAGE);
+        chosen.add(search.results().unwrap().hits[0].reference.clone());
+    }
+    assert_eq!(chosen.refs.len(), 2);
+    assert_eq!(chosen.refs[0].vault, vaults[0].id);
+    chosen.preview = Some(s.context(chosen.refs.clone()).wait()?.fragments);
+    fs::remove_file(vaults[0].path.join("Plan.md"))?;
+    let mut valid = s.review(&chosen.refs)?.1.into_iter();
+    chosen.retain(|_| valid.next().unwrap());
+    assert_eq!(chosen.preview.unwrap()[0].reference.vault, vaults[1].id);
+    Ok(())
+}
