@@ -7,6 +7,7 @@ mod memory_scope;
 mod note_drag;
 mod palette;
 mod panes;
+mod privacy;
 use super::*;
 use editing::Navigation;
 use panes::Panes;
@@ -360,6 +361,7 @@ impl Workspace {
     fn blocked(&self) -> bool {
         self.explorer.busy
             || self.draft.is_some()
+            || self.explorer.privacy.dialog.is_some()
             || self.explorer.form.is_some()
             || self.editing.pending.is_some()
             || self.editing.leaving.is_some()

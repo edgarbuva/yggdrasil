@@ -193,9 +193,25 @@ pub(crate) fn locked_vaults(file: &Path) -> io::Result<(fs::File, Vec<Vault>)> {
     Ok((lock, Registry::read(file)?.vaults))
 }
 
-pub(crate) fn set_excluded(file: &Path, id: Uuid, path: &Path, exclude: bool) -> io::Result<()> {
+pub(crate) fn set_excluded(
+    file: &Path,
+    id: Uuid,
+    path: &Path,
+    exclude: bool,
+) -> io::Result<Vec<Vault>> {
     let _lock = lock_registry(file)?;
     let mut data = Registry::read(file)?;
+    use crate::memory::{Participation, participation};
+    if exclude
+        && !matches!(
+            participation(&data.vaults, id, path),
+            Participation::Enabled | Participation::Explicit | Participation::Inherited(_)
+        )
+    {
+        return Err(io::Error::other(
+            "La fuente no pertenece a una bóveda activa.",
+        ));
+    }
     let entry = data
         .vaults
         .iter_mut()
@@ -205,7 +221,10 @@ pub(crate) fn set_excluded(file: &Path, id: Uuid, path: &Path, exclude: bool) ->
     if exclude {
         entry.excluded.push(path.to_owned());
     }
-    data.save(file)
+    // The exclusion job schedules its own targeted refresh after publication.
+    data.validate()?;
+    prepare(file, &data)?.persist(file)?;
+    Ok(data.vaults)
 }
 
 pub fn load(file: &Path) -> io::Result<Vec<Vault>> {

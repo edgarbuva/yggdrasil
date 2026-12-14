@@ -209,14 +209,40 @@ impl Engine {
     pub fn rebuild(&self, id: Uuid) -> Job<()> {
         self.run(move |s| s.refresh(id, true))
     }
-    pub fn exclude(&self, id: Uuid, path: PathBuf, exclude: bool) -> Job<()> {
-        self.run(move |s| {
-            if !relative(&path) {
-                return Err(Error::Denied);
+    pub fn exclude(&self, id: Uuid, path: PathBuf, exclude: bool) -> Exclusion {
+        let (tx, saved) = mpsc::channel();
+        let refresh = self.run(move |s| {
+            let result = if relative(&path) {
+                storage::set_excluded(&s.file, id, &path, exclude).map_err(Error::Io)
+            } else {
+                Err(Error::Denied)
+            };
+            let ok = result.is_ok();
+            let _ = tx.send(result);
+            if ok {
+                s.refresh(id, false)
+            } else {
+                Err(Error::Denied)
             }
-            storage::set_excluded(&s.file, id, &path, exclude)?;
-            s.refresh(id, false)
-        })
+        });
+        Exclusion { saved, refresh }
+    }
+}
+
+/// Persistence is the authorization boundary. Never wait for SQLite to update views.
+pub struct Exclusion {
+    saved: mpsc::Receiver<Result<Vec<Vault>>>,
+    refresh: Job<()>,
+}
+impl Exclusion {
+    pub fn persisted(self) -> Result<(Vec<Vault>, Job<()>)> {
+        Ok((
+            self.saved.recv().map_err(|_| Error::Stopped)??,
+            self.refresh,
+        ))
+    }
+    pub fn wait(self) -> Result<()> {
+        self.persisted()?.1.wait()
     }
 }
 impl Session {

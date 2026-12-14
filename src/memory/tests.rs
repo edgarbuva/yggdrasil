@@ -537,3 +537,43 @@ fn global_handoff_rechecks_scope_after_safe_exit() -> Result<()> {
     assert!(matches!(s.preview_arrival(dest), Err(Error::Denied)));
     Ok(())
 }
+
+#[test]
+fn exclusion_commit_rejects_suspended_nested_and_invalid_registry() -> Result<()> {
+    let (dir, a, engine, s) = setup();
+    let file = dir.path().join("vaults.json");
+    let child = vault(&file, a.path.join("anidada"), Scope::Isolated);
+    let unchanged = fs::read(&file)?;
+    assert!(
+        engine
+            .exclude(a.id, "anidada/Nota.md".into(), true)
+            .persisted()
+            .is_err()
+    );
+    assert_eq!(fs::read(&file)?, unchanged);
+    engine.exclude(a.id, "privada".into(), true).wait()?;
+    fs::create_dir(a.path.join("privada"))?;
+    let path = a.path.join("privada/Nueva.md");
+    fs::write(&path, "confidencial")?;
+    engine.notify(Change::Saved(path.clone())).wait()?;
+    assert!(hits(&s, "confidencial").is_empty());
+    assert_eq!(fs::read_to_string(&path)?, "confidencial");
+    storage::begin_change(&file, &child, Scope::Global)?;
+    let before = fs::read(&file)?;
+    assert!(
+        engine
+            .exclude(child.id, "Nota.md".into(), true)
+            .persisted()
+            .is_err()
+    );
+    assert_eq!(before, fs::read(&file)?);
+    fs::write(&file, "{")?;
+    assert!(
+        engine
+            .exclude(a.id, "privada".into(), false)
+            .persisted()
+            .is_err()
+    );
+    assert_eq!(fs::read_to_string(&file)?, "{");
+    Ok(())
+}

@@ -2,6 +2,7 @@ use super::*;
 
 #[derive(Default)]
 pub(super) struct Explorer {
+    pub privacy: privacy::Privacy,
     /// Confirmación breve que se retira sola.
     notice: Option<(u64, &'static str)>,
     pub context: Option<NoteMenu>,
@@ -160,6 +161,7 @@ impl Workspace {
         self.menu = None;
         self.explorer.vaults = None;
         self.explorer.error = None;
+        self.inspect_source(path.clone(), cx);
         self.explorer.context = Some(NoteMenu { path, pos, folder });
         w.focus(&self.focus, cx);
         cx.notify();
@@ -171,6 +173,13 @@ impl Workspace {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        if self.explorer.privacy.dialog.is_some() {
+            if key.key == "escape" {
+                self.explorer.privacy.dialog = None;
+                cx.notify();
+            }
+            return !matches!(key.key.as_str(), "tab" | "enter" | "space");
+        }
         if self.explorer.busy {
             return true;
         }
@@ -861,7 +870,9 @@ impl Workspace {
                 .on_click(cx.listener(move |v, _, w, cx| v.act(action, w, cx)))
         };
         let menu = ui::menu(t)
-            .w(px(232.))
+            .w(px(262.))
+            .child(self.source_actions(&m.path, cx))
+            .child(ui::separator(t))
             .on_mouse_down_out(cx.listener(|v, _, _, cx| {
                 v.explorer.context = None;
                 cx.notify();
@@ -955,6 +966,9 @@ impl Workspace {
             })
             .when_some(self.explorer.form.as_ref(), |d, f| {
                 d.child(self.change_dialog(f, cx))
+            })
+            .when_some(self.explorer.privacy.dialog.as_ref(), |d, dialog| {
+                d.child(self.privacy_dialog(dialog, cx))
             })
             .when(self.explorer.busy, |d| d.occlude())
     }
