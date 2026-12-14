@@ -1,13 +1,16 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
+mod assets;
 mod input;
 mod picker;
 mod storage;
+mod theme;
+mod ui;
 mod vault_menu;
 mod workspace;
 
 use gpui::{App, prelude::*, *};
-use std::{path::PathBuf, time::Instant};
+use std::path::PathBuf;
 
 #[derive(Default)]
 struct Home {
@@ -23,7 +26,6 @@ struct Home {
     created: Option<PathBuf>,
     error: Option<String>,
     busy: bool,
-    transition_start: Option<Instant>,
 }
 
 impl Home {
@@ -47,6 +49,82 @@ impl Home {
             .ok();
         })
         .detach();
+    }
+
+    fn start_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let input = cx.new(input::new);
+        window.focus(&input.read(cx).focus_handle(cx), cx);
+        self.name = Some(input);
+        self.menu = None;
+        self.error = None;
+        // Propone un sitio razonable: junto a la última bóveda o en Documentos.
+        self.parent = self
+            .paths
+            .last()
+            .and_then(|path| path.parent().map(PathBuf::from))
+            .filter(|path| path.is_dir())
+            .or_else(dirs::document_dir)
+            .or_else(dirs::home_dir);
+    }
+
+    /// Registra una carpeta que ya existe, sin tocar su contenido, y la abre.
+    fn adopt(&mut self, initial: AnyWindowHandle, cx: &mut Context<Self>) {
+        let dialog = picker::choose(cx);
+        self.busy = true;
+        self.vault_error = None;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let result = match dialog.await {
+                Ok(Some(path)) => cx
+                    .background_executor()
+                    .spawn(async move {
+                        let path = path.canonicalize()?;
+                        let paths = storage::register(&storage::registry()?, &path)?;
+                        Ok::<_, std::io::Error>(Some((path, paths)))
+                    })
+                    .await
+                    .map_err(|e| e.to_string()),
+                Ok(None) => Ok(None),
+                Err(e) => Err(e),
+            };
+            this.update(cx, |home, cx| {
+                home.busy = false;
+                match result {
+                    Ok(Some((path, paths))) => {
+                        home.paths = paths;
+                        home.open_vault(path, initial, cx);
+                    }
+                    Ok(None) => {}
+                    Err(e) => home.vault_error = Some(format!("No se pudo abrir la carpeta. {e}")),
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let editing = self
+            .rename
+            .as_ref()
+            .map(|edit| &edit.input)
+            .or(self.name.as_ref())
+            .is_some_and(|input| input.read(cx).focus_handle(cx).is_focused(window));
+        match event.keystroke.key.as_str() {
+            "tab" if event.keystroke.modifiers.shift => window.focus_prev(cx),
+            "tab" => window.focus_next(cx),
+            "escape" if self.busy => return,
+            "escape" if self.menu.is_some() => self.menu = None,
+            "escape" if self.rename.as_ref().is_some_and(|r| !r.pending()) => self.rename = None,
+            "escape" if self.name.is_some() && self.rename.is_none() => self.close_form(),
+            "enter" if editing && self.rename.is_some() => self.confirm_rename(cx),
+            "enter" if editing => self.submit(window.window_handle(), cx),
+            _ => return,
+        }
+        cx.stop_propagation();
+        window.prevent_default();
+        cx.notify();
     }
 
     fn choose(&mut self, cx: &mut Context<Self>) {
@@ -75,7 +153,6 @@ impl Home {
     }
 
     fn close_form(&mut self) {
-        self.transition_start = Some(Instant::now());
         self.name = None;
         self.parent = None;
         self.created = None;
@@ -141,238 +218,187 @@ impl Home {
     fn action(
         &self,
         label: &'static str,
-        primary: bool,
+        kind: ui::Kind,
         enabled: bool,
         cx: &Context<Self>,
         run: fn(&mut Self, &mut Window, &mut Context<Self>),
     ) -> Stateful<Div> {
-        div()
-            .id(label)
-            .rounded_md()
-            .px_4()
-            .py_2()
-            .text_sm()
-            .font_weight(FontWeight::SEMIBOLD)
-            .bg(rgb(if primary { 0x92e3ba } else { 0x344748 }))
-            .text_color(rgb(if primary { 0x102a23 } else { 0xe4eeec }))
-            .when(enabled && !self.busy, |d| {
-                d.cursor_pointer()
-                    .hover(|s| s.opacity(0.85))
-                    .on_click(cx.listener(move |home, _, window, cx| {
-                        if !home.busy {
-                            run(home, window, cx);
-                            cx.notify();
-                        }
-                    }))
-            })
-            .when(!enabled || self.busy, |d| d.opacity(0.45))
-            .child(label)
+        let enabled = enabled && !self.busy;
+        ui::button(label, label, kind, enabled, theme::of(cx)).when(enabled, |d| {
+            d.on_click(cx.listener(move |home, _, window, cx| {
+                if !home.busy {
+                    run(home, window, cx);
+                    cx.notify();
+                }
+            }))
+        })
     }
 
-    fn sidebar(&self, cx: &Context<Self>) -> impl IntoElement {
-        let mut list = div()
-            .id("vaults")
-            .flex()
-            .flex_col()
-            .gap_4()
-            .overflow_y_scroll()
-            .flex_1()
-            .min_h_0();
+    fn vaults(&self, cx: &Context<Self>) -> Div {
+        let t = theme::of(cx);
+        let free = self.rename.is_none();
+        let panel = div().flex().flex_col().gap(px(16.)).w_full();
         if let Some(error) = &self.load_error {
-            list = list
-                .child(div().text_color(rgb(0xffb9a9)).child(error.clone()))
-                .child(self.action(
-                    "Reintentar",
-                    false,
-                    self.name.is_none(),
-                    cx,
-                    |home, _, cx| home.load(cx),
-                ));
-        } else if self.paths.is_empty() {
-            list = list.child(if self.busy && self.name.is_none() {
-                "Cargando…"
-            } else {
-                "Aún no tienes bóvedas"
-            });
-        } else {
-            for (index, path) in self.paths.iter().enumerate() {
-                list = list.child(self.vault_row(index, path, cx));
-            }
+            return panel
+                .items_start()
+                .child(ui::problem(error.clone(), t))
+                .child(
+                    self.action("Reintentar", ui::Kind::Plain, free, cx, |home, _, cx| {
+                        home.load(cx)
+                    }),
+                );
         }
-        div()
+        let actions = div()
             .flex()
-            .flex_col()
-            .w(relative(0.34))
-            .h_full()
-            .bg(rgb(0x1d292c))
-            .p_6()
-            .gap_6()
-            .text_sm()
-            .text_color(rgb(0xb4c7c6))
+            .gap_2()
+            .child(self.action(
+                "Abrir carpeta…",
+                ui::Kind::Plain,
+                free,
+                cx,
+                |home, window, cx| home.adopt(window.window_handle(), cx),
+            ))
+            .child(self.action(
+                "Nueva bóveda",
+                ui::Kind::Primary,
+                free,
+                cx,
+                |home, window, cx| home.start_form(window, cx),
+            ));
+        if self.paths.is_empty() {
+            return panel.when(!self.busy, |d| {
+                d.gap(px(22.))
+                    .child(
+                        div()
+                            .text_color(t.muted)
+                            .text_size(px(15.))
+                            .line_height(px(23.))
+                            .child(
+                                "Una bóveda es una carpeta con tus notas en Markdown. \
+                                 Crea una nueva o abre una carpeta que ya tengas.",
+                            ),
+                    )
+                    .child(actions)
+                    .children(self.vault_error.clone().map(|e| ui::problem(e, t)))
+            });
+        }
+        let mut list = div().flex().flex_col().gap(px(2.)).mx(px(-12.));
+        for (index, path) in self.paths.iter().enumerate() {
+            list = list.child(self.vault_row(index, path, cx));
+        }
+        panel
             .child(
                 div()
-                    .text_lg()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(rgb(0xf3f8f5))
-                    .child("Bóvedas"),
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(ui::heading("Bóvedas"))
+                    .child(actions),
             )
-            .child(list)
+            .children(self.vault_error.clone().map(|e| ui::problem(e, t)))
             .when(self.retry_open.is_some(), |d| {
-                d.child(self.action(
+                d.child(div().flex().child(self.action(
                     "Reintentar apertura",
-                    false,
-                    true,
+                    ui::Kind::Plain,
+                    free,
                     cx,
                     |home, window, cx| {
                         if let Some(path) = home.retry_open.take() {
                             home.open_vault(path, window.window_handle(), cx);
                         }
                     },
-                ))
+                )))
             })
-            .when_some(self.vault_error.clone(), |d, error| {
-                d.child(div().text_color(rgb(0xffb9a9)).child(error))
-            })
+            .child(list)
     }
 
-    fn panel(&self, cx: &Context<Self>) -> Div {
-        let panel = div()
+    fn form(&self, input: &Entity<input::TextInput>, cx: &Context<Self>) -> Div {
+        let t = theme::of(cx);
+        let free = self.rename.is_none();
+        let label = |text: &'static str| {
+            div()
+                .text_size(px(13.))
+                .font_weight(FontWeight::MEDIUM)
+                .child(text)
+        };
+        let mut form = div()
             .flex()
             .flex_col()
-            .gap_4()
+            .gap(px(20.))
             .w_full()
-            .max_w(px(440.))
-            .rounded_xl()
-            .bg(rgb(0x233134))
-            .p_6()
-            .text_sm();
-        let Some(input) = &self.name else {
-            return panel
-                .items_start()
-                .child(div().text_lg().child("Nueva bóveda"))
+            .child(ui::heading("Nueva bóveda"));
+        if self.created.is_none() {
+            let name = input.read(cx).content.trim().to_owned();
+            form = form
                 .child(
                     div()
-                        .text_color(rgb(0xb4c7c6))
-                        .child("Elige dónde guardar tu colección de notas."),
+                        .flex()
+                        .flex_col()
+                        .gap(px(7.))
+                        .child(label("Nombre"))
+                        .child(input.clone()),
                 )
                 .child(
-                    self.action("Crear bóveda", true, true, cx, |home, window, cx| {
-                        let input = cx.new(input::new);
-                        window.focus(&input.read(cx).focus_handle(cx), cx);
-                        home.name = Some(input);
-                        home.transition_start = Some(Instant::now());
-                    }),
-                );
-        };
-        let back = div()
-            .id("back")
-            .text_color(rgb(0xb4c7c6))
-            .child("← Volver")
-            .when(!self.busy, |button| {
-                button
-                    .cursor_pointer()
-                    .hover(|style| style.text_color(rgb(0x92e3ba)))
-                    .on_click(cx.listener(|home, _, _, cx| {
-                        if !home.busy {
-                            home.close_form();
-                            cx.notify();
-                        }
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(7.))
+                        .child(label("Ubicación"))
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .child(ui::icon("folder", 17., t.muted))
+                                .child(
+                                    div().flex_1().min_w_0().truncate().child(
+                                        self.parent
+                                            .as_deref()
+                                            .map_or("Sin elegir".into(), ui::short_path),
+                                    ),
+                                )
+                                .child(self.action(
+                                    "Cambiar…",
+                                    ui::Kind::Plain,
+                                    free,
+                                    cx,
+                                    |home, _, cx| home.choose(cx),
+                                )),
+                        ),
+                )
+                .when(!name.is_empty() && storage::valid(&name), |d| {
+                    d.children(self.parent.as_ref().map(|parent| {
+                        div()
+                            .text_size(px(13.))
+                            .text_color(t.muted)
+                            .child(format!("Se creará {}", ui::short_path(&parent.join(&name))))
                     }))
-            });
-        let mut form = div()
-            .w_full()
-            .max_w(px(560.))
-            .flex()
-            .flex_col()
-            .gap_4()
-            .text_sm()
-            .child(div().flex().child(back))
+                });
+        }
+        let retry = self.created.is_some();
+        form.children(self.error.clone().map(|e| ui::problem(e, t)))
             .child(
                 div()
-                    .text_lg()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child("Crear bóveda local"),
-            );
-        if self.busy {
-            return form.child("Procesando…");
-        }
-        if self.created.is_none() {
-            let row = |title: &'static str, hint: &'static str| {
-                div()
                     .flex()
-                    .flex_wrap()
-                    .gap_3()
-                    .items_center()
-                    .justify_between()
-                    .py_5()
+                    .justify_end()
+                    .gap_2()
                     .child(
-                        div()
-                            .flex_1()
-                            .min_w(px(170.))
-                            .child(div().text_base().child(title))
-                            .child(div().mt_1().text_color(rgb(0xb4c7c6)).child(hint)),
+                        self.action("Cancelar", ui::Kind::Plain, free, cx, |home, _, _| {
+                            home.close_form()
+                        }),
                     )
-            };
-            let card =
-                div()
-                    .rounded_xl()
-                    .bg(rgb(0x233134))
-                    .px_6()
-                    .child(
-                        row("Nombre de la bóveda", "Elige un nombre para tu bóveda.")
-                            .border_b_1()
-                            .border_color(rgb(0x38494c))
-                            .child(div().w(px(200.)).max_w_full().child(input.clone())),
-                    )
-                    .child(
-                        row("Ubicación", "Elige dónde guardar tu nueva bóveda.").child(
-                            self.action("Explorar", false, true, cx, |home, _, cx| home.choose(cx)),
-                        ),
-                    )
-                    .when_some(self.parent.as_ref(), |card, path| {
-                        card.child(
-                            div()
-                                .pb_4()
-                                .text_color(rgb(0x92e3ba))
-                                .child(path.display().to_string()),
-                        )
-                    });
-            form = form.child(card);
-        }
-        if let Some(error) = &self.error {
-            form = form.child(div().text_color(rgb(0xffb9a9)).child(error.clone()));
-        }
-        let label = if self.created.is_some() {
-            "Reintentar registro"
-        } else {
-            "Crear"
-        };
-        form.child(div().flex().justify_center().child(self.action(
-            label,
-            true,
-            self.parent.is_some(),
-            cx,
-            |home, window, cx| home.submit(window.window_handle(), cx),
-        )))
-    }
-
-    fn animated_panel(&mut self, window: &mut Window, cx: &Context<Self>) -> Div {
-        let panel = self.panel(cx);
-        let Some(start) = self.transition_start else {
-            return panel;
-        };
-        let progress = start.elapsed().as_secs_f32() / 0.24;
-        if progress >= 1.0 {
-            self.transition_start = None;
-            return panel;
-        }
-        window.request_animation_frame();
-        let direction = if self.name.is_some() { -1.0 } else { 1.0 };
-        let eased = ease_in_out(progress);
-        panel
-            .relative()
-            .left(relative(direction * 0.35 * (1.0 - eased)))
-            .opacity(eased)
+                    .child(self.action(
+                        if retry {
+                            "Reintentar registro"
+                        } else {
+                            "Crear bóveda"
+                        },
+                        ui::Kind::Primary,
+                        free && self.parent.is_some(),
+                        cx,
+                        |home, window, cx| home.submit(window.window_handle(), cx),
+                    )),
+            )
     }
 }
 
@@ -381,96 +407,133 @@ fn titlebar(
     workspace: bool,
     window: &Window,
     close: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    t: &theme::Theme,
 ) -> Div {
-    let button = |id: &'static str, icon: &'static str, hover_color| {
+    let button = |id: &'static str, icon: &'static str, label: &'static str, hover: Hsla| {
         div()
             .id(id)
-            .w(px(48.))
+            .role(Role::Button)
+            .aria_label(label)
+            .w(px(46.))
             .h_full()
             .flex()
             .items_center()
             .justify_center()
-            .text_lg()
             .cursor_pointer()
-            .hover(move |style| style.bg(rgb(hover_color)))
-            .child(icon)
+            .hover(move |style| style.bg(hover))
+            .child(ui::icon(icon, 16., t.muted))
     };
     div()
         .flex()
         .flex_none()
         .h(px(36.))
-        .bg(rgb(0x1d292c))
+        .bg(t.side)
         .child(
             div()
                 .flex_1()
                 .h_full()
                 .flex()
                 .items_center()
-                .pl_6()
-                .text_sm()
-                .text_color(rgb(0xb4c7c6))
+                .pl_4()
+                .text_size(px(13.))
+                .text_color(t.muted)
                 .child("Yggdrasil")
                 .on_mouse_down(MouseButton::Left, |_, window, _| window.start_window_move()),
         )
-        .child(button("minimize", "−", 0x344748).on_click(|_, window, _| window.minimize_window()))
+        .child(
+            button("minimize", "minimize", "Minimizar", t.hover)
+                .on_click(|_, window, _| window.minimize_window()),
+        )
         .when(workspace, |bar| {
             bar.child(
                 button(
                     "maximize",
-                    if window.is_maximized() { "❐" } else { "□" },
-                    0x344748,
+                    if window.is_maximized() {
+                        "restore"
+                    } else {
+                        "maximize"
+                    },
+                    "Maximizar",
+                    t.hover,
                 )
                 .on_click(|_, window, _| window.zoom_window()),
             )
         })
-        .child(button("close", "×", 0xb63642).on_click(close))
+        .child(button("close", "close", "Cerrar", t.danger_fill).on_click(close))
 }
 
 impl Render for Home {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = theme::of(cx);
         let frame = div()
             .size_full()
             .flex()
             .flex_col()
-            .bg(rgb(0x121c20))
-            .text_color(rgb(0xeef6f2));
+            .bg(t.canvas)
+            .text_color(t.text)
+            .text_size(px(14.))
+            .on_key_down(cx.listener(Self::key));
         #[cfg(target_os = "linux")]
-        let frame = frame.child(titlebar(false, window, |_, window, _| {
-            window.remove_window()
-        }));
-        let content = div()
-            .flex()
-            .flex_1()
-            .min_h_0()
-            .child(self.sidebar(cx))
+        let frame = frame.child(titlebar(
+            false,
+            _window,
+            |_, window, _| window.remove_window(),
+            t,
+        ));
+        #[cfg(target_os = "macos")]
+        let frame = frame.child(ui::drag_region(div().flex_none().h(px(ui::BAR))));
+        let content = match &self.name {
+            Some(input) => ui::enter("form", self.form(input, cx)),
+            None => ui::enter("vaults", self.vaults(cx)),
+        };
+        frame
             .child(
                 div()
                     .id("main")
                     .flex_1()
-                    .min_w_0()
-                    .h_full()
+                    .min_h_0()
+                    .w_full()
                     .overflow_y_scroll()
                     .child(
                         div()
-                            .min_h_full()
                             .flex()
                             .flex_col()
                             .items_center()
-                            .justify_center()
-                            .gap_6()
-                            .p_6()
+                            .px(px(40.))
+                            .pt(px(40.))
+                            .pb(px(32.))
                             .child(
                                 div()
-                                    .text_3xl()
-                                    .font_weight(FontWeight::BOLD)
-                                    .text_color(rgb(0x92e3ba))
-                                    .child("Yggdrasil"),
-                            )
-                            .child(self.animated_panel(window, cx)),
+                                    .w_full()
+                                    .max_w(px(520.))
+                                    .flex()
+                                    .flex_col()
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .items_center()
+                                            .gap(px(12.))
+                                            .mb(px(44.))
+                                            .child(ui::icon("tree", 38., t.accent_text))
+                                            .child(
+                                                div()
+                                                    .text_size(px(27.))
+                                                    .font_weight(FontWeight::SEMIBOLD)
+                                                    .child("Yggdrasil"),
+                                            ),
+                                    )
+                                    .child(content),
+                            ),
                     ),
-            );
-        frame
-            .child(content)
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .justify_end()
+                    .p(px(12.))
+                    .child(ui::theme_switch(cx)),
+            )
             .when_some(self.rename.as_ref(), |frame, edit| {
                 frame.child(self.rename_dialog(edit, cx))
             })
@@ -478,31 +541,72 @@ impl Render for Home {
 }
 
 fn home_options(cx: &App) -> WindowOptions {
-    let bounds = Bounds::centered(None, size(px(960.), px(680.)), cx);
+    let bounds = Bounds::centered(None, size(px(760.), px(600.)), cx);
 
     WindowOptions {
         #[cfg(target_os = "linux")]
         window_decorations: Some(WindowDecorations::Client),
-        titlebar: Some(TitlebarOptions {
-            title: Some("Yggdrasil".into()),
-            ..Default::default()
-        }),
+        titlebar: Some(ui::titlebar("Yggdrasil".into())),
+        app_owns_titlebar_drag: cfg!(target_os = "macos"),
+        window_min_size: Some(size(px(520.), px(440.))),
         window_bounds: Some(WindowBounds::Windowed(bounds)),
         ..Default::default()
     }
 }
+
+actions!(yggdrasil, [Quit]);
+
+/// Cierra las ventanas por su vía normal: cada nota pendiente se guarda antes de salir.
+fn quit(_: &Quit, cx: &mut App) {
+    // La acción llega a mitad de una actualización de la ventana activa: hay que esperar
+    // a que termine para poder cerrarla.
+    cx.defer(|cx| {
+        for handle in cx.windows() {
+            if let Some(workspace) = handle.downcast::<workspace::Workspace>() {
+                workspace
+                    .update(cx, |view, window, cx| view.exit(window, cx))
+                    .ok();
+            } else {
+                handle
+                    .update(cx, |_, window, _| window.remove_window())
+                    .ok();
+            }
+        }
+    });
+}
+
+fn new_home(
+    window: &mut Window,
+    cx: &mut App,
+    owner: Option<WindowHandle<workspace::Workspace>>,
+) -> Entity<Home> {
+    window
+        .observe_window_appearance(|_, cx| theme::sync(cx))
+        .detach();
+    cx.new(|cx| {
+        let mut home = Home {
+            owner,
+            ..Default::default()
+        };
+        home.load(cx);
+        home
+    })
+}
+
 fn main() {
     gpui_platform::application()
+        .with_assets(assets::Assets)
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(|cx: &mut App| {
+            theme::init(cx);
             input::bind(cx);
-            let opening = cx.open_window(home_options(cx), |_, cx| {
-                cx.new(|cx| {
-                    let mut home = Home::default();
-                    home.load(cx);
-                    home
-                })
-            });
+            cx.on_action(quit);
+            cx.bind_keys([KeyBinding::new(input::shortcut("secondary-q"), Quit, None)]);
+            cx.set_menus([
+                Menu::new("Yggdrasil").items([MenuItem::action("Salir de Yggdrasil", Quit)]),
+                Menu::new("Edición").items(input::menu()),
+            ]);
+            let opening = cx.open_window(home_options(cx), |window, cx| new_home(window, cx, None));
             cx.spawn(async move |cx| match opening.await {
                 Ok(_) => (),
                 Err(error) => {

@@ -2,6 +2,8 @@ use super::*;
 
 #[derive(Default)]
 pub(super) struct Explorer {
+    /// Confirmación breve que se retira sola.
+    notice: Option<(u64, &'static str)>,
     pub context: Option<NoteMenu>,
     vaults: Option<Vec<PathBuf>>,
     manager: Option<WindowHandle<Home>>,
@@ -10,14 +12,20 @@ pub(super) struct Explorer {
     pub error: Option<String>,
     pub epoch: u64,
     pub drag: Option<WeakEntity<note_drag::Preview>>,
-    pub hover: Option<&'static str>,
     pub branch_id: u64,
+}
+
+impl Explorer {
+    pub fn dismiss(&mut self) {
+        self.context = None;
+        self.vaults = None;
+    }
 }
 
 pub(super) struct NoteMenu {
     pub path: PathBuf,
     pos: Point<Pixels>,
-    routes: bool,
+    folder: bool,
 }
 pub(super) struct Form {
     path: PathBuf,
@@ -27,7 +35,8 @@ pub(super) struct Form {
 #[derive(Clone, Copy)]
 enum Action {
     Tab,
-    Paths,
+    NewNote,
+    NewFolder,
     Relative,
     Absolute,
     Reveal,
@@ -44,7 +53,7 @@ fn regular(path: &Path) -> io::Result<()> {
 
 // Revalidate the tree path on disk, including parents that may have been
 // replaced by links since the tree was expanded.
-fn check_directory(root: &Path, dir: &Path) -> io::Result<()> {
+pub(super) fn check_directory(root: &Path, dir: &Path) -> io::Result<()> {
     for ancestor in dir.ancestors() {
         if !ancestor.starts_with(root) || !fs::symlink_metadata(ancestor)?.is_dir() {
             return Err(io::Error::other(
@@ -88,16 +97,21 @@ fn relocate_on_disk(
     Ok(entries)
 }
 
-fn insert_note(entries: &mut Vec<Entry>, path: &Path) {
+pub(super) fn insert_entry(entries: &mut Vec<Entry>, path: &Path, folder: bool) {
     entries.retain(|e| e.path != path);
-    let index = entries.partition_point(|e| e.folder || e.path.as_path() < path);
+    let index =
+        entries.partition_point(|e| (e.folder && !folder) || (e.folder == folder && e.path < path));
     entries.insert(
         index,
         Entry {
             path: path.to_owned(),
-            folder: false,
+            folder,
         },
     );
+}
+
+fn insert_note(entries: &mut Vec<Entry>, path: &Path) {
+    insert_entry(entries, path, false);
 }
 
 // Recheck the file after the final save, before mutating a possibly stale tree entry.
@@ -135,6 +149,7 @@ impl Workspace {
     pub(super) fn show_context(
         &mut self,
         path: PathBuf,
+        folder: bool,
         pos: Point<Pixels>,
         w: &mut Window,
         cx: &mut Context<Self>,
@@ -142,11 +157,7 @@ impl Workspace {
         self.menu = None;
         self.explorer.vaults = None;
         self.explorer.error = None;
-        self.explorer.context = Some(NoteMenu {
-            path,
-            pos,
-            routes: false,
-        });
+        self.explorer.context = Some(NoteMenu { path, pos, folder });
         w.focus(&self.focus, cx);
         cx.notify();
     }
@@ -172,24 +183,33 @@ impl Workspace {
             cx.notify();
             return true;
         }
-        if key.key == "enter" && self.explorer.form.is_some() {
-            self.confirm_change(w, cx);
-            return true;
+        if key.key == "enter"
+            && let Some(form) = &self.explorer.form
+        {
+            // Con un botón enfocado, Intro pulsa ese botón.
+            let confirm = match &form.name {
+                Some(field) => field.read(cx).focus_handle(cx).is_focused(w),
+                None => self.focus.is_focused(w),
+            };
+            if confirm {
+                self.confirm_change(w, cx);
+            }
+            return confirm;
         }
         false
     }
 
     fn act(&mut self, action: Action, w: &mut Window, cx: &mut Context<Self>) {
-        let Some(mut m) = self.explorer.context.take() else {
+        let Some(m) = self.explorer.context.take() else {
             return;
         };
         cx.notify();
-        if matches!(action, Action::Paths) {
-            m.routes = !m.routes;
-            self.explorer.context = Some(m);
+        let (path, folder) = (m.path, m.folder);
+        if matches!(action, Action::NewNote | Action::NewFolder) {
+            let folder = matches!(action, Action::NewFolder);
+            self.start_create(self.panes.active, path, folder, w, cx);
             return;
         }
-        let path = m.path;
         if matches!(action, Action::Rename | Action::Delete) {
             let name = matches!(action, Action::Rename).then(|| {
                 let field = cx.new(|cx| {
@@ -220,6 +240,7 @@ impl Workspace {
                 Action::Relative | Action::Absolute => {
                     copy_path(&root, &path, matches!(action, Action::Relative))
                 }
+                Action::Reveal if folder => storage::explore(&path).map(|_| String::new()),
                 Action::Reveal => regular(&path)
                     .and_then(|_| storage::reveal_note(&path))
                     .map(|_| String::new()),
@@ -256,12 +277,42 @@ impl Workspace {
                             {
                                 v.explorer.error =
                                     Some("No se pudo copiar la ruta al portapapeles.".into());
+                            } else {
+                                v.announce("Ruta copiada", cx);
                             }
                         }
                         _ => {}
                     },
                 }
                 cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    pub(super) fn open_in_tab(&mut self, path: PathBuf, w: &mut Window, cx: &mut Context<Self>) {
+        self.explorer.context = Some(NoteMenu {
+            path,
+            folder: false,
+            pos: Default::default(),
+        });
+        self.act(Action::Tab, w, cx);
+    }
+
+    fn announce(&mut self, text: &'static str, cx: &mut Context<Self>) {
+        let id = self.explorer.notice.map_or(0, |(id, _)| id + 1);
+        self.explorer.notice = Some((id, text));
+        let timer = cx
+            .background_executor()
+            .timer(std::time::Duration::from_millis(2200));
+        cx.spawn(async move |this, cx| {
+            timer.await;
+            this.update(cx, |v, cx| {
+                if v.explorer.notice.is_some_and(|(current, _)| current == id) {
+                    v.explorer.notice = None;
+                    cx.notify();
+                }
             })
             .ok();
         })
@@ -397,7 +448,7 @@ impl Workspace {
         }
     }
 
-    fn visible_entries(&mut self, dir: Option<&Path>) -> Option<&mut Vec<Entry>> {
+    pub(super) fn visible_entries(&mut self, dir: Option<&Path>) -> Option<&mut Vec<Entry>> {
         let dir = dir?;
         if dir == self.root {
             return Some(&mut self.entries);
@@ -497,7 +548,7 @@ impl Workspace {
         w.focus(&self.focus, cx);
     }
 
-    fn manage(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn manage(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         self.explorer.vaults = None;
         cx.notify();
         if let Some(handle) = self.explorer.manager
@@ -514,16 +565,7 @@ impl Workspace {
         }
         let owner = w.window_handle().downcast::<Workspace>();
         let options = home_options(cx);
-        let opening = cx.open_window(options, move |_, cx| {
-            cx.new(|cx| {
-                let mut home = Home {
-                    owner,
-                    ..Default::default()
-                };
-                home.load(cx);
-                home
-            })
-        });
+        let opening = cx.open_window(options, move |window, cx| new_home(window, cx, owner));
         cx.spawn(async move |this, cx| {
             let result = opening.await;
             this.update(cx, |v, cx| {
@@ -541,334 +583,323 @@ impl Workspace {
     }
 }
 
-fn icon(index: usize) -> impl IntoElement {
-    // Line icons share a 20 px grid and use the application's foreground color.
-    let lines: &[&[(f32, f32)]] = match index {
-        0 => &[
-            &[(10., 3.), (3., 3.), (3., 17.), (17., 17.), (17., 10.)],
-            &[
-                (8., 12.),
-                (9., 9.),
-                (16., 2.),
-                (18., 4.),
-                (11., 11.),
-                (8., 12.),
-            ],
-        ],
-        1 => &[
-            &[
-                (2., 16.),
-                (2., 4.),
-                (8., 4.),
-                (10., 6.),
-                (18., 6.),
-                (18., 16.),
-                (2., 16.),
-            ],
-            &[(10., 8.), (10., 14.)],
-            &[(7., 11.), (13., 11.)],
-        ],
-        _ => &[
-            &[(5., 3.), (10., 8.), (15., 3.)],
-            &[(5., 17.), (10., 12.), (15., 17.)],
-        ],
-    };
-    canvas(
-        |_, _, _| (),
-        move |bounds, _, w, _| {
-            let mut path = PathBuilder::stroke(px(1.5));
-            for line in lines {
-                let at = |(x, y)| bounds.origin + point(px(x), px(y));
-                path.move_to(at(line[0]));
-                for p in &line[1..] {
-                    path.line_to(at(*p));
-                }
-            }
-            if let Ok(path) = path.build() {
-                w.paint_path(path, rgb(0xb4d7ce));
-            }
-        },
-    )
-    .size(px(20.))
-}
-
-fn card() -> Div {
-    div()
-        .occlude()
-        .p_1()
-        .rounded_lg()
-        .bg(rgb(0x253538))
-        .border_1()
-        .border_color(rgb(0x465859))
-        .shadow_lg()
-        .text_sm()
-}
-
-fn item(id: &'static str) -> Stateful<Div> {
-    div()
-        .id(id)
-        .rounded_md()
-        .px_3()
-        .py_2()
-        .cursor_pointer()
-        .hover(|s| s.bg(rgb(0x405658)))
-        .child(id)
-}
-
 impl Workspace {
-    pub(super) fn toolbar(&self, cx: &Context<Self>) -> Div {
-        let mut bar = div()
-            .flex()
-            .flex_none()
-            .justify_center()
-            .gap_2()
-            .py_2()
-            .border_b_1()
-            .border_color(rgb(0x344748));
-        for (i, name) in ["Nueva nota", "Nueva carpeta", "Colapsar todo"]
-            .into_iter()
-            .enumerate()
-        {
-            bar = bar.child(
-                div()
-                    .id(("tool", i))
-                    .p_2()
-                    .rounded_md()
-                    .cursor_pointer()
-                    .hover(|s| s.bg(rgb(0x344748)))
-                    .child(icon(i))
-                    .on_hover(cx.listener(move |v, on: &bool, _, cx| {
-                        if *on {
-                            v.explorer.hover = Some(name)
-                        } else if v.explorer.hover == Some(name) {
-                            v.explorer.hover = None
-                        }
-                        cx.notify();
-                    }))
-                    .when(self.explorer.hover == Some(name), |d| {
-                        d.child(deferred(
-                            anchored()
-                                .offset(point(px(-12.), px(12.)))
-                                .snap_to_window()
-                                .child(
-                                    div()
-                                        .rounded_md()
-                                        .bg(rgb(0x0c1518))
-                                        .px_2()
-                                        .py_1()
-                                        .text_xs()
-                                        .child(name),
-                                ),
-                        ))
-                    })
-                    .on_click(cx.listener(move |v, _, w, cx| {
-                        v.explorer.hover = None;
-                        if i == 2 {
-                            v.explorer.branch_id += 1;
-                            v.branches.clear();
-                            cx.notify();
-                        } else {
-                            v.start_create(v.panes.active, i == 1, w, cx);
-                        }
-                    })),
-            );
-        }
-        bar
-    }
-
-    pub(super) fn footer(&self, cx: &Context<Self>) -> Div {
-        div()
-            .flex_none()
-            .p_2()
-            .border_t_1()
-            .border_color(rgb(0x344748))
-            .when_some(self.explorer.error.clone(), |d, e| {
-                d.child(
-                    div()
-                        .id("dismiss-error")
-                        .p_2()
-                        .text_xs()
-                        .text_color(rgb(0xffb9a9))
-                        .cursor_pointer()
-                        .child(format!("×  {e}"))
-                        .on_click(cx.listener(|v, _, _, cx| {
-                            v.explorer.error = None;
-                            cx.notify();
-                        })),
-                )
-            })
+    /// Cabecera de la barra lateral: bóveda activa, buscador y botón para plegarla.
+    pub(super) fn vault_header(&self, cx: &Context<Self>) -> Div {
+        let t = theme::of(cx);
+        let hover = t.hover;
+        let fold = ui::icon_button(
+            "hide-sidebar",
+            "sidebar",
+            "Ocultar la barra lateral",
+            Some(ui::keys("\\")),
+            t,
+        )
+        .on_click(cx.listener(|v, _, w, cx| v.run(palette::Command::Sidebar, w, cx)));
+        let picker = div()
+            .flex_1()
+            .min_w_0()
             .child(
                 div()
                     .id("vault-picker")
+                    .role(Role::Button)
+                    .aria_label("Cambiar de bóveda")
                     .flex()
                     .items_center()
-                    .gap_2()
-                    .p_2()
+                    .gap(px(9.))
+                    .h(px(34.))
+                    .px(px(8.))
                     .rounded_md()
                     .cursor_pointer()
-                    .hover(|s| s.bg(rgb(0x344748)))
-                    .child(div().text_color(rgb(0x92e3ba)).child("⌃"))
+                    .hover(move |s| s.bg(hover))
+                    .when(self.explorer.vaults.is_some(), |d| d.bg(t.hover))
+                    .child(ui::icon("vault", 18., t.accent_text))
                     .child(
                         div()
+                            .flex_1()
                             .min_w_0()
                             .truncate()
-                            .text_sm()
+                            .text_size(px(14.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(label(&self.root)),
                     )
-                    .on_click(cx.listener(|v, _, w, cx| v.vault_menu(w, cx))),
+                    .child(ui::icon("chevrons", 15., t.muted))
+                    .on_click(cx.listener(|v, _, w, cx| {
+                        if v.explorer.vaults.is_none() {
+                            v.vault_menu(w, cx)
+                        }
+                    })),
             )
+            .when_some(self.explorer.vaults.as_ref(), |d, paths| {
+                d.child(deferred(
+                    anchored()
+                        .offset(point(px(0.), px(4.)))
+                        .snap_to_window_with_margin(px(6.))
+                        .child(self.picker(paths, cx)),
+                ))
+            });
+        let search = div()
+            .id("search")
+            .role(Role::Button)
+            .aria_label("Buscar")
+            .mx(px(8.))
+            .flex()
+            .items_center()
+            .gap(px(9.))
+            .h(px(32.))
+            .px(px(8.))
+            .rounded_md()
+            .bg(t.hover)
+            .text_color(t.muted)
+            .cursor_pointer()
+            .hover(|s| s.opacity(0.85))
+            .child(ui::icon("search", 16., t.muted))
+            .child(div().flex_1().child("Buscar"))
+            .child(div().text_xs().child(ui::keys("K")))
+            .on_click(cx.listener(|v, _, w, cx| v.open_palette(w, cx)));
+        let header = div().flex_none().flex().flex_col().gap(px(6.));
+        if cfg!(target_os = "macos") {
+            header
+                .child(
+                    ui::drag_region(div())
+                        .h(px(ui::BAR))
+                        .flex()
+                        .items_center()
+                        .justify_end()
+                        .px(px(8.))
+                        .child(fold),
+                )
+                .child(div().flex().px(px(8.)).child(picker))
+                .child(search)
+        } else {
+            header
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(4.))
+                        .px(px(8.))
+                        .h(px(ui::BAR))
+                        .child(picker)
+                        .child(fold),
+                )
+                .child(search)
+        }
+    }
+
+    pub(super) fn toolbar(&self, cx: &Context<Self>) -> Div {
+        let t = theme::of(cx);
+        div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(2.))
+            .h(px(44.))
+            .pt(px(8.))
+            .pl(px(16.))
+            .pr(px(8.))
+            .child(
+                div()
+                    .flex_1()
+                    .text_size(px(12.5))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(t.muted)
+                    .child("Notas"),
+            )
+            .child(
+                ui::icon_button(
+                    "new-note",
+                    "note-plus",
+                    "Nueva nota",
+                    Some(ui::keys("N")),
+                    t,
+                )
+                .on_click(cx.listener(|v, _, w, cx| v.run(palette::Command::NewNote, w, cx))),
+            )
+            .child(
+                ui::icon_button(
+                    "new-folder",
+                    "folder-plus",
+                    "Nueva carpeta",
+                    Some(ui::keys("Mayús+N")),
+                    t,
+                )
+                .on_click(cx.listener(|v, _, w, cx| v.run(palette::Command::NewFolder, w, cx))),
+            )
+            .when(!self.branches.is_empty(), |d| {
+                d.child(
+                    ui::icon_button("collapse", "collapse", "Plegar todo", None, t).on_click(
+                        cx.listener(|v, _, _, cx| {
+                            v.explorer.branch_id += 1;
+                            v.branches.clear();
+                            cx.notify();
+                        }),
+                    ),
+                )
+            })
+    }
+
+    /// Avisos flotantes. Los errores se quedan hasta que alguien los cierra.
+    pub(super) fn toast(&self, cx: &Context<Self>) -> Option<Div> {
+        let t = theme::of(cx);
+        let card = ui::surface(t)
+            .occlude()
+            .flex()
+            .items_center()
+            .gap(px(10.))
+            .max_w(px(560.))
+            .px(px(14.))
+            .py(px(9.))
+            .rounded_lg();
+        let card = if let Some(error) = &self.explorer.error {
+            card.child(ui::problem(error.clone(), t).min_w_0()).child(
+                ui::icon_button("dismiss-error", "close", "Cerrar aviso", None, t).on_click(
+                    cx.listener(|v, _, _, cx| {
+                        v.explorer.error = None;
+                        cx.notify();
+                    }),
+                ),
+            )
+        } else {
+            let (_, text) = self.explorer.notice?;
+            card.child(ui::icon("check", 15., t.accent_text))
+                .child(text)
+        };
+        Some(
+            div()
+                .absolute()
+                .bottom(px(24.))
+                .left_0()
+                .w_full()
+                .flex()
+                .justify_center()
+                .px_4()
+                .child(ui::enter("toast", card)),
+        )
     }
 
     fn picker(&self, paths: &[PathBuf], cx: &Context<Self>) -> Div {
-        let mut list = div()
-            .id("registered")
-            .max_h(relative(0.6))
-            .overflow_y_scroll();
+        let t = theme::of(cx);
+        let mut list = div().id("registered").max_h(px(320.)).overflow_y_scroll();
         for (i, path) in paths.iter().enumerate() {
             let target = path.clone();
             let duplicate = paths
                 .iter()
                 .any(|p| p != path && p.file_name() == path.file_name());
+            let name = if duplicate {
+                ui::short_path(path)
+            } else {
+                label(path)
+            };
             list = list.child(
-                div()
-                    .id(("vault", i))
-                    .px_3()
-                    .py_2()
-                    .rounded_md()
-                    .cursor_pointer()
-                    .hover(|s| s.bg(rgb(0x405658)))
-                    .child(
-                        div()
-                            .flex()
-                            .justify_between()
-                            .child(label(path))
-                            .when(path == &self.root, |d| {
-                                d.child(div().text_color(rgb(0x92e3ba)).child("✓"))
-                            }),
-                    )
-                    .when(duplicate, |d| {
-                        d.child(
-                            div()
-                                .text_xs()
-                                .text_color(rgb(0xb4c7c6))
-                                .child(path.display().to_string()),
-                        )
+                ui::menu_item(("vault", i), "vault", name, t)
+                    .when(path == &self.root, |d| {
+                        d.child(ui::icon("check", 15., t.accent_text))
                     })
                     .on_click(cx.listener(move |v, _, w, cx| v.switch(target.clone(), w, cx))),
             );
         }
-        card()
-            .absolute()
-            .bottom(px(54.))
-            .left(px(10.))
-            .w(px(290.))
-            .max_w_full()
-            .flex()
-            .flex_col()
-            .max_h(relative(0.8))
+        ui::menu(t)
+            .w(px((self.sidebar - 16.).max(240.)))
             .on_mouse_down_out(cx.listener(|v, _, _, cx| {
                 v.explorer.vaults = None;
                 cx.notify();
             }))
             .child(list)
-            .child(div().border_t_1().border_color(rgb(0x465859)).child(
-                item("Administrar bóvedas…").on_click(cx.listener(|v, _, w, cx| v.manage(w, cx))),
-            ))
+            .child(ui::separator(t))
+            .child(
+                ui::menu_item("manage", "more", "Administrar bóvedas…", t)
+                    .on_click(cx.listener(|v, _, w, cx| v.manage(w, cx))),
+            )
     }
 
     fn context_menu(&self, m: &NoteMenu, cx: &Context<Self>) -> impl IntoElement {
-        let option = |name, action| {
-            item(name).on_click(cx.listener(move |v, _, w, cx| v.act(action, w, cx)))
+        let t = theme::of(cx);
+        let option = |icon, name: &'static str, action| {
+            ui::menu_item(name, icon, name, t)
+                .on_click(cx.listener(move |v, _, w, cx| v.act(action, w, cx)))
         };
+        let menu = ui::menu(t)
+            .w(px(232.))
+            .on_mouse_down_out(cx.listener(|v, _, _, cx| {
+                v.explorer.context = None;
+                cx.notify();
+            }));
         anchored()
             .position(m.pos)
             .snap_to_window_with_margin(px(6.))
-            .child(
-                div()
-                    .flex()
-                    .items_start()
-                    .on_mouse_down_out(cx.listener(|v, _, _, cx| {
-                        v.explorer.context = None;
-                        cx.notify();
-                    }))
+            .child(if m.folder {
+                menu.child(option("note-plus", "Nueva nota aquí", Action::NewNote))
+                    .child(option(
+                        "folder-plus",
+                        "Nueva carpeta aquí",
+                        Action::NewFolder,
+                    ))
+                    .child(ui::separator(t))
+                    .child(option("reveal", "Mostrar en la carpeta", Action::Reveal))
+            } else {
+                menu.child(option("plus", "Abrir en pestaña nueva", Action::Tab))
+                    .child(option("pencil", "Renombrar", Action::Rename))
+                    .child(ui::separator(t))
+                    .child(option("copy", "Copiar ruta relativa", Action::Relative))
+                    .child(option("copy", "Copiar ruta completa", Action::Absolute))
+                    .child(option("reveal", "Mostrar en la carpeta", Action::Reveal))
+                    .child(ui::separator(t))
                     .child(
-                        card()
-                            .w(px(226.))
-                            .child(option("Abrir en pestaña nueva", Action::Tab))
-                            .child(div().my_1().h(px(1.)).bg(rgb(0x465859)))
-                            .child(
-                                option("Copiar ruta", Action::Paths)
-                                    .flex()
-                                    .justify_between()
-                                    .child("›"),
-                            )
-                            .child(option("Mostrar en carpeta", Action::Reveal))
-                            .child(option("Renombrar", Action::Rename))
-                            .child(option("Eliminar", Action::Delete).text_color(rgb(0xff9587))),
+                        option("trash", "Enviar a la papelera", Action::Delete)
+                            .text_color(t.danger),
                     )
-                    .when(m.routes, |d| {
-                        d.child(
-                            card()
-                                .mt(px(46.))
-                                .w(px(262.))
-                                .child(option("Desde la carpeta de la bóveda", Action::Relative))
-                                .child(option("Desde la raíz del sistema", Action::Absolute)),
-                        )
-                    }),
-            )
+            })
     }
 
     fn change_dialog(&self, f: &Form, cx: &Context<Self>) -> Div {
+        let t = theme::of(cx);
         let rename = f.name.is_some();
-        let path = f.path.strip_prefix(&self.root).unwrap_or(&f.path);
-        div()
-            .absolute()
-            .inset_0()
-            .occlude()
-            .bg(rgba(0x00000080))
-            .flex()
-            .items_center()
-            .justify_center()
+        let (title, label) = if rename {
+            ("Renombrar nota", "Renombrar")
+        } else {
+            ("¿Enviar la nota a la papelera?", "Enviar a la papelera")
+        };
+        let card = div()
+            .child(ui::heading(title))
+            .when(!rename, |d| {
+                d.child(div().text_color(t.muted).child(format!(
+                    "«{}» se podrá recuperar desde la papelera del sistema.",
+                    note_drag::name(&f.path)
+                )))
+            })
+            .children(f.name.clone())
+            .children(f.error.clone().map(|e| ui::problem(e, t)))
             .child(
-                card()
-                    .w(px(436.))
-                    .max_w_full()
-                    .p_6()
+                div()
                     .flex()
-                    .flex_col()
-                    .gap_4()
-                    .child(div().text_lg().child(if rename {
-                        "Renombrar nota"
-                    } else {
-                        "¿Enviar la nota a la papelera?"
-                    }))
+                    .justify_end()
+                    .gap_2()
                     .child(
-                        div()
-                            .text_color(rgb(0xb4c7c6))
-                            .child(path.display().to_string()),
-                    )
-                    .children(f.name.clone())
-                    .when_some(f.error.clone(), |d, e| {
-                        d.child(div().text_color(rgb(0xffb9a9)).child(e))
-                    })
-                    .child(
-                        div()
-                            .flex()
-                            .justify_end()
-                            .gap_2()
-                            .child(item("Cancelar").on_click(cx.listener(|v, _, w, cx| {
+                        ui::button("cancel", "Cancelar", ui::Kind::Plain, true, t).on_click(
+                            cx.listener(|v, _, w, cx| {
                                 v.explorer.form = None;
                                 w.focus(&v.focus, cx);
                                 cx.notify();
-                            })))
-                            .child(
-                                item(if rename { "Renombrar" } else { "Eliminar" })
-                                    .bg(rgb(if rename { 0x30604e } else { 0x923f3b }))
-                                    .on_click(cx.listener(|v, _, w, cx| v.confirm_change(w, cx))),
-                            ),
+                            }),
+                        ),
+                    )
+                    .child(
+                        ui::button(
+                            "confirm",
+                            label,
+                            if rename {
+                                ui::Kind::Primary
+                            } else {
+                                ui::Kind::Danger
+                            },
+                            true,
+                            t,
+                        )
+                        .on_click(cx.listener(|v, _, w, cx| v.confirm_change(w, cx))),
                     ),
-            )
+            );
+        ui::modal("change-note", title, card, t)
     }
 
     pub(super) fn explorer_overlay(&self, cx: &Context<Self>) -> Div {
@@ -877,9 +908,6 @@ impl Workspace {
             .inset_0()
             .when_some(self.explorer.context.as_ref(), |d, m| {
                 d.child(self.context_menu(m, cx))
-            })
-            .when_some(self.explorer.vaults.as_ref(), |d, paths| {
-                d.child(self.picker(paths, cx))
             })
             .when_some(self.explorer.form.as_ref(), |d, f| {
                 d.child(self.change_dialog(f, cx))

@@ -2,15 +2,45 @@
 
 Yggdrasil es una aplicación de escritorio para organizar y editar notas Markdown en bóvedas locales. Está escrita en Rust con GPUI. Permite trabajar con pestañas y paneles divididos, mover notas entre carpetas y guardar los cambios automáticamente.
 
+- **Formato en vivo**: títulos, listas, tareas que se marcan con un clic, citas, tablas, enlaces y código. La línea que editas muestra su Markdown.
+- **Paleta**: busca por nombre o contenido, ejecuta órdenes y crea notas.
+- **Bóvedas**: crea una nueva o abre una carpeta que ya tengas. Son carpetas normales con archivos `.md`.
+- **Tema** claro, oscuro o el del sistema.
+
+## Atajos
+
+En Linux y Windows usa Ctrl en lugar de ⌘.
+
+| Acción | Atajo |
+| --- | --- |
+| Buscar notas, texto y órdenes | ⌘K o ⌘P |
+| Nueva nota / nueva carpeta | ⌘N / ⌘⇧N |
+| Nueva pestaña / cerrar pestaña | ⌘T / ⌘W |
+| Negrita / cursiva | ⌘B / ⌘I |
+| Deshacer / rehacer | ⌘Z / ⌘⇧Z |
+| Sangrar o reducir un elemento de lista | Tab / ⇧Tab |
+| Abrir un enlace | ⌘ + clic |
+
 ## Compilación
 
 Ejecuta los comandos desde la carpeta que contiene `Cargo.toml`. Instala [Rust con rustup](https://rustup.rs/) en el entorno donde vayas a compilar. El proyecto usa la edición 2024 de Rust. Para actualizar una instalación existente, ejecuta `rustup update stable`.
 
 | Plataforma de destino | Entorno de compilación | Ejecutable optimizado |
 | --- | --- | --- |
+| macOS | [macOS](#macos) | `target/release/yggdrasil` |
 | Linux x64 | [Ubuntu](#linux) | `target/release/yggdrasil` |
 | Windows x64 | [PowerShell](#windows-desde-powershell) | `target/x86_64-pc-windows-msvc/release/yggdrasil.exe` |
 | Windows x64 | [Ubuntu en WSL](#windows-desde-wsl) | `target/x86_64-pc-windows-gnu/release/yggdrasil.exe` |
+
+### macOS
+
+Instala las herramientas de línea de comandos con `xcode-select --install`. No hace falta Xcode completo: los shaders de Metal se compilan al abrir la aplicación.
+
+```bash
+cargo run --locked --release
+```
+
+GPUI necesita una versión reciente de Rust. Con la 1.98.1 no compila; con la 1.100.1 sí.
 
 ### Linux
 

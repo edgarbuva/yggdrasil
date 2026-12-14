@@ -11,6 +11,40 @@ pub fn registry() -> io::Result<PathBuf> {
         .ok_or_else(|| io::Error::other("Directorio de datos no disponible"))
 }
 
+fn settings() -> io::Result<PathBuf> {
+    Ok(registry()?.with_file_name("settings.json"))
+}
+
+fn read_settings(file: &Path) -> serde_json::Map<String, serde_json::Value> {
+    fs::read(file)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+
+pub fn setting(key: &str) -> Option<serde_json::Value> {
+    read_settings(&settings().ok()?).remove(key)
+}
+
+fn write_setting(file: &Path, key: &str, value: serde_json::Value) -> io::Result<()> {
+    let _lock = lock_registry(file)?;
+    let mut all = read_settings(file);
+    all.insert(key.to_owned(), value);
+    prepare(file, &all)?.persist(file)?;
+    Ok(())
+}
+
+/// Guarda una preferencia sin bloquear la interfaz. Perderla nunca afecta a las notas.
+pub fn remember(cx: &gpui::App, key: &'static str, value: serde_json::Value) {
+    cx.background_executor()
+        .spawn(async move {
+            if let Err(error) = settings().and_then(|file| write_setting(&file, key, value)) {
+                eprintln!("No se pudo guardar la preferencia {key}. {error}");
+            }
+        })
+        .detach();
+}
+
 pub fn load(file: &Path) -> io::Result<Vec<PathBuf>> {
     let bytes = match fs::read(file) {
         Ok(bytes) => bytes,
@@ -44,9 +78,9 @@ fn lock_registry(file: &Path) -> io::Result<fs::File> {
     Ok(lock)
 }
 
-fn prepare(file: &Path, paths: &[PathBuf]) -> io::Result<NamedTempFile> {
+fn prepare<T: serde::Serialize + ?Sized>(file: &Path, data: &T) -> io::Result<NamedTempFile> {
     let mut temp = NamedTempFile::new_in(file.parent().unwrap())?;
-    serde_json::to_writer(&mut temp, paths)?;
+    serde_json::to_writer(&mut temp, data)?;
     temp.flush()?;
     temp.as_file().sync_all()?;
     Ok(temp)
@@ -321,6 +355,19 @@ pub use recycle_bin::recycle;
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn settings_survive_damage_and_keep_other_keys() -> io::Result<()> {
+        let root = tempfile::tempdir()?;
+        let file = root.path().join("settings.json");
+        fs::write(&file, "{roto")?;
+        write_setting(&file, "theme", "dark".into())?;
+        write_setting(&file, "sidebar", 300.into())?;
+        let all = read_settings(&file);
+        assert_eq!(all["theme"], "dark");
+        assert_eq!(all["sidebar"], 300);
+        Ok(())
+    }
+
     #[test]
     fn rename_and_forget_preserve_files_and_other_vaults() -> io::Result<()> {
         let root = tempfile::tempdir()?;

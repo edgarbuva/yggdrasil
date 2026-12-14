@@ -2,6 +2,7 @@ mod controls;
 mod editing;
 mod explorer;
 mod note_drag;
+mod palette;
 mod panes;
 use super::*;
 use editing::Navigation;
@@ -22,6 +23,10 @@ fn list(dir: &Path) -> io::Result<Vec<Entry>> {
         let item = item?;
         let kind = item.file_type()?;
         let path = item.path();
+        // «.git», «.obsidian» y similares son de otras herramientas.
+        if item.file_name().as_encoded_bytes().starts_with(b".") {
+            continue;
+        }
         if kind.is_dir() || (kind.is_file() && path.extension().is_some_and(|ext| ext == "md")) {
             entries.push(Entry {
                 path,
@@ -29,8 +34,20 @@ fn list(dir: &Path) -> io::Result<Vec<Entry>> {
             });
         }
     }
-    entries.sort_by(|a, b| b.folder.cmp(&a.folder).then_with(|| a.path.cmp(&b.path)));
+    entries.sort_by_cached_key(|entry| {
+        let name = entry.path.file_name().unwrap_or_default();
+        let name = alphabetical(&name.to_string_lossy());
+        (!entry.folder, name, entry.path.clone())
+    });
     Ok(entries)
+}
+
+/// Orden de diccionario: sin mayúsculas ni tildes, y la «ñ» justo tras la «n».
+fn alphabetical(name: &str) -> Vec<(char, bool)> {
+    name.chars()
+        .map(palette::fold)
+        .map(|c| if c == 'ñ' { ('n', true) } else { (c, false) })
+        .collect()
 }
 
 fn label(path: &Path) -> String {
@@ -39,6 +56,20 @@ fn label(path: &Path) -> String {
         .to_string_lossy()
         .into_owned()
 }
+
+/// Carpetas que hay entre la bóveda y la nota.
+fn crumbs(root: &Path, path: &Path) -> Vec<String> {
+    path.parent()
+        .and_then(|dir| dir.strip_prefix(root).ok())
+        .map(|dir| {
+            dir.iter()
+                .map(|part| part.to_string_lossy().into_owned())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+const SIDEBAR: std::ops::RangeInclusive<f32> = 210. ..=440.;
 
 impl Home {
     pub(super) fn open_vault(
@@ -84,19 +115,30 @@ impl Home {
                     }
                     let root = path.clone();
                     let opening = cx.update(|cx| {
-                        let bounds = Bounds::centered(None, size(px(1100.), px(720.)), cx);
+                        let bounds = Bounds::centered(None, size(px(1180.), px(780.)), cx);
                         cx.open_window(
                             WindowOptions {
                                 #[cfg(target_os = "linux")]
                                 window_decorations: Some(WindowDecorations::Client),
-                                titlebar: Some(TitlebarOptions {
-                                    title: Some(format!("{} · Yggdrasil", label(&root)).into()),
-                                    ..Default::default()
-                                }),
+                                titlebar: Some(ui::titlebar(format!(
+                                    "{} · Yggdrasil",
+                                    label(&root)
+                                ))),
+                                app_owns_titlebar_drag: cfg!(target_os = "macos"),
+                                window_min_size: Some(size(px(640.), px(420.))),
                                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                                 ..Default::default()
                             },
                             move |window, cx| {
+                                window
+                                    .observe_window_appearance(|_, cx| theme::sync(cx))
+                                    .detach();
+                                let width = storage::setting("sidebar")
+                                    .and_then(|v| v.as_f64())
+                                    .map_or(264., |v| v as f32);
+                                let collapsed = storage::setting("collapsed")
+                                    .and_then(|v| v.as_bool())
+                                    .unwrap_or_default();
                                 let focus = cx.focus_handle();
                                 window.focus(&focus, cx);
                                 let view = cx.new(|_| Workspace {
@@ -109,6 +151,10 @@ impl Home {
                                     branches: HashMap::new(),
                                     menu: None,
                                     draft: None,
+                                    palette: None,
+                                    sidebar: width.clamp(*SIDEBAR.start(), *SIDEBAR.end()),
+                                    resizing: false,
+                                    collapsed,
                                 });
                                 let weak = view.downgrade();
                                 window.on_window_should_close(cx, move |window, cx| {
@@ -165,9 +211,27 @@ pub(super) struct Workspace {
     menu: Option<usize>,
     draft: Option<controls::Draft>,
     editing: editing::Editing,
+    palette: Option<palette::Palette>,
+    sidebar: f32,
+    resizing: bool,
+    collapsed: bool,
 }
 
 impl Workspace {
+    /// Hay un diálogo u operación que debe terminar antes de empezar otra cosa.
+    fn blocked(&self) -> bool {
+        self.explorer.busy
+            || self.draft.is_some()
+            || self.explorer.form.is_some()
+            || self.editing.pending.is_some()
+            || self.editing.leaving.is_some()
+            || self.editing.renaming
+    }
+
+    pub(super) fn exit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.navigate(Navigation::Exit, window, cx);
+    }
+
     fn toggle(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         match self.branches.get(&path) {
             Some(Branch::Loading) => return,
@@ -240,57 +304,118 @@ impl Workspace {
 
 impl Render for Workspace {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = theme::of(cx);
         let frame = div()
             .size_full()
             .flex()
             .flex_col()
-            .bg(rgb(0x121c20))
-            .text_color(rgb(0xeef6f2));
+            .bg(t.canvas)
+            .text_color(t.text)
+            .text_size(px(13.5));
         #[cfg(target_os = "linux")]
         let frame = frame.child(titlebar(
             true,
             _window,
             cx.listener(|view, _, window, cx| view.navigate(Navigation::Exit, window, cx)),
+            t,
         ));
+        let strong = t.line_strong;
+        let handle = div()
+            .id("resize")
+            .absolute()
+            .top_0()
+            .right(px(-3.))
+            .w(px(6.))
+            .h_full()
+            .cursor_col_resize()
+            .when(self.resizing, |d| d.bg(strong))
+            .hover(move |s| s.bg(strong))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|v, event: &MouseDownEvent, window, cx| {
+                    window.prevent_default();
+                    cx.stop_propagation();
+                    v.resizing = event.click_count == 1;
+                    if event.click_count == 2 {
+                        v.sidebar = 264.;
+                        storage::remember(cx, "sidebar", 264.into());
+                    }
+                    cx.notify();
+                }),
+            );
         let sidebar = div()
-            .w(relative(0.25))
-            .max_w(px(340.))
-            .min_w(px(160.))
+            .relative()
+            .w(px(self.sidebar))
             .flex_none()
             .flex()
             .flex_col()
-            .bg(rgb(0x282829))
-            .text_color(rgb(0xd4d4d8))
+            .bg(t.side)
             .border_r_1()
-            .border_color(rgb(0x344748))
+            .border_color(t.line)
+            .child(self.vault_header(cx))
             .child(self.tree_header(cx))
             .child(
                 div()
                     .id("tree")
+                    .role(Role::Group)
+                    .aria_label("Notas de la bóveda")
                     .overflow_y_scroll()
                     .min_h_0()
                     .flex_1()
-                    .px(px(6.))
-                    .py_1()
-                    .text_sm()
+                    .px(px(8.))
+                    .pb(px(12.))
                     .when(self.entries.is_empty(), |d| {
-                        d.child(div().p_3().text_color(rgb(0xb4c7c6)).child("Bóveda vacía"))
+                        d.child(
+                            div()
+                                .px(px(8.))
+                                .py(px(6.))
+                                .text_color(t.muted)
+                                .line_height(px(20.))
+                                .child("Aún no hay notas. Crea la primera con el botón de arriba."),
+                        )
                     })
                     .child(self.tree(&self.entries, cx)),
             )
-            .child(self.footer(cx));
+            .child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .px(px(8.))
+                    .py(px(7.))
+                    .child(ui::theme_switch(cx)),
+            )
+            .child(deferred(handle));
         frame
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::key))
+            .when(self.resizing, |d| {
+                d.cursor_col_resize()
+                    .on_mouse_move(cx.listener(|v, event: &MouseMoveEvent, _, cx| {
+                        v.sidebar =
+                            f32::from(event.position.x).clamp(*SIDEBAR.start(), *SIDEBAR.end());
+                        cx.notify();
+                    }))
+                    .on_mouse_up(
+                        MouseButton::Left,
+                        cx.listener(|v, _, _, cx| {
+                            v.resizing = false;
+                            storage::remember(cx, "sidebar", v.sidebar.round().into());
+                            cx.notify();
+                        }),
+                    )
+            })
             .child(
                 div()
                     .flex()
                     .flex_1()
                     .min_h_0()
-                    .child(sidebar)
-                    .child(self.layout(&self.panes.layout, cx)),
+                    .when(!self.collapsed, |d| d.child(sidebar))
+                    .child(self.layout(&self.panes.layout, true, true, cx)),
             )
             .child(self.explorer_overlay(cx))
+            .when_some(self.palette.as_ref(), |d, palette| {
+                d.child(self.palette_view(palette, cx))
+            })
             .when_some(self.draft.as_ref(), |d, draft| {
                 d.child(self.dialog(draft, cx))
             })
@@ -300,12 +425,23 @@ impl Render for Workspace {
             .when_some(self.editing.pending.as_ref(), |d, pending| {
                 d.child(self.confirmation(&pending.0, cx))
             })
+            .children(self.toast(cx))
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Path, fs, io, list, panes::Tab};
+    use super::{Path, alphabetical, fs, io, list, panes::Tab};
+
+    #[test]
+    fn names_follow_dictionary_order() {
+        let mut names = ["Zumo", "ñandú", "taller", "Óleo", "nuez", "Árbol", "dos"];
+        names.sort_by_key(|name| alphabetical(name));
+        assert_eq!(
+            names,
+            ["Árbol", "dos", "nuez", "ñandú", "Óleo", "taller", "Zumo"]
+        );
+    }
 
     #[test]
     fn list_only_direct_folders_and_markdown() -> io::Result<()> {

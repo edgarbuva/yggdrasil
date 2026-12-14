@@ -1,0 +1,570 @@
+//! Paleta: abre notas por nombre o contenido y ejecuta cualquier acción desde el teclado.
+use super::panes::Direction;
+use super::*;
+
+/// Límites de la lectura previa: una bóveda enorme no debe llenar la memoria.
+const MAX_NOTES: usize = 20_000;
+const MAX_NOTE_BYTES: u64 = 256 * 1024;
+const MAX_TOTAL_BYTES: u64 = 48 * 1024 * 1024;
+const MAX_HITS: usize = 40;
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(super) enum Command {
+    NewNote,
+    NewFolder,
+    NewTab,
+    SplitRight,
+    SplitDown,
+    Sidebar,
+    Theme,
+    Vaults,
+}
+
+const COMMANDS: [(Command, &str, &str, &str); 8] = [
+    (Command::NewNote, "note-plus", "Nueva nota", "N"),
+    (
+        Command::NewFolder,
+        "folder-plus",
+        "Nueva carpeta",
+        "Mayús+N",
+    ),
+    (Command::NewTab, "plus", "Nueva pestaña", "T"),
+    (
+        Command::SplitRight,
+        "split-right",
+        "Dividir a la derecha",
+        "",
+    ),
+    (Command::SplitDown, "split-down", "Dividir abajo", ""),
+    (
+        Command::Sidebar,
+        "sidebar",
+        "Mostrar u ocultar la barra lateral",
+        "\\",
+    ),
+    (
+        Command::Theme,
+        "sun",
+        "Cambiar entre tema claro y oscuro",
+        "",
+    ),
+    (Command::Vaults, "vault", "Administrar bóvedas", ""),
+];
+
+struct Doc {
+    path: PathBuf,
+    name: String,
+    folder: String,
+    folded: Vec<char>,
+    text: String,
+    folded_text: String,
+    modified: Option<std::time::SystemTime>,
+}
+
+enum Hit {
+    Note(usize, Option<String>),
+    Command(usize),
+    Create(String),
+}
+
+pub(super) struct Palette {
+    pub field: Entity<input::TextInput>,
+    previous: Option<FocusHandle>,
+    docs: Option<Vec<Doc>>,
+    hits: Vec<Hit>,
+    selected: usize,
+    scroll: ScrollHandle,
+    _edits: Subscription,
+}
+
+/// Minúsculas sin tildes, carácter a carácter: los índices siguen coincidiendo.
+pub(super) fn fold(c: char) -> char {
+    let c = c.to_lowercase().next().unwrap_or(c);
+    match c {
+        'á' | 'à' | 'ä' | 'â' | 'ã' | 'å' => 'a',
+        'é' | 'è' | 'ë' | 'ê' => 'e',
+        'í' | 'ì' | 'ï' | 'î' => 'i',
+        'ó' | 'ò' | 'ö' | 'ô' | 'õ' => 'o',
+        'ú' | 'ù' | 'ü' | 'û' => 'u',
+        _ => c,
+    }
+}
+
+/// Puntúa una subsecuencia. Premia letras seguidas y comienzos de palabra.
+fn score(query: &[char], target: &[char]) -> Option<i32> {
+    let mut total = 0;
+    let mut at = 0;
+    let mut last = None;
+    for &c in query.iter().filter(|c| !c.is_whitespace()) {
+        let found = at + target[at..].iter().position(|t| *t == c)?;
+        let starts_word = found == 0 || !target[found - 1].is_alphanumeric();
+        total += if last.is_some_and(|l: usize| l + 1 == found) {
+            12
+        } else if starts_word {
+            10
+        } else {
+            1
+        };
+        total -= (found - at).min(6) as i32;
+        last = Some(found);
+        at = found + 1;
+    }
+    Some(total - (target.len() / 8) as i32)
+}
+
+/// Fragmento de una línea alrededor de la primera coincidencia.
+fn snippet(doc: &Doc, query: &str) -> Option<String> {
+    let byte = doc.folded_text.find(query)?;
+    let at = doc.folded_text[..byte].chars().count();
+    let chars: Vec<char> = doc
+        .text
+        .chars()
+        .skip(at.saturating_sub(40))
+        .take(40.min(at) + 100)
+        .collect();
+    let hit = at.min(40);
+    let start = chars[..hit]
+        .iter()
+        .rposition(|c| *c == '\n')
+        .map_or(0, |i| i + 1);
+    let end = chars[hit..]
+        .iter()
+        .position(|c| *c == '\n')
+        .map_or(chars.len(), |i| hit + i);
+    let cut = start == 0 && at > 40;
+    let line: String = chars[start..end].iter().collect();
+    // Las marcas de título, lista, tarea o cita no dicen nada en el resultado.
+    let line = line
+        .trim()
+        .trim_start_matches(['#', '>', '-', '*', '+', ' ']);
+    let line = ["[ ] ", "[x] ", "[X] "]
+        .iter()
+        .find_map(|mark| line.strip_prefix(mark))
+        .unwrap_or(line);
+    Some(format!("{}{line}", if cut { "…" } else { "" }))
+}
+
+fn scan(root: &Path) -> Vec<Doc> {
+    let mut docs = Vec::new();
+    let mut pending = vec![root.to_owned()];
+    let mut budget = MAX_TOTAL_BYTES;
+    while let Some(dir) = pending.pop() {
+        // Una carpeta ilegible no impide buscar en las demás.
+        for entry in list(&dir).unwrap_or_default() {
+            if entry.folder {
+                pending.push(entry.path);
+                continue;
+            }
+            if docs.len() == MAX_NOTES {
+                return docs;
+            }
+            let meta = fs::metadata(&entry.path).ok();
+            let size = meta.as_ref().map_or(u64::MAX, fs::Metadata::len);
+            let text = if size <= MAX_NOTE_BYTES.min(budget) {
+                budget -= size;
+                fs::read_to_string(&entry.path).unwrap_or_default()
+            } else {
+                String::new()
+            };
+            let name = entry
+                .path
+                .file_stem()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned();
+            docs.push(Doc {
+                folder: crumbs(root, &entry.path).join(" / "),
+                folded: name.chars().map(fold).collect(),
+                folded_text: text.chars().map(fold).collect(),
+                modified: meta.and_then(|m| m.modified().ok()),
+                path: entry.path,
+                name,
+                text,
+            });
+        }
+    }
+    docs.sort_by(|a, b| {
+        b.modified
+            .cmp(&a.modified)
+            .then_with(|| a.path.cmp(&b.path))
+    });
+    docs
+}
+
+fn search(docs: &[Doc], query: &str) -> Vec<Hit> {
+    let query = query.trim();
+    if query.is_empty() {
+        return (0..docs.len().min(6))
+            .map(|i| Hit::Note(i, None))
+            .chain((0..COMMANDS.len()).map(Hit::Command))
+            .collect();
+    }
+    let folded: Vec<char> = query.chars().map(fold).collect();
+    let needle: String = folded.iter().collect();
+    let mut named: Vec<_> = docs
+        .iter()
+        .enumerate()
+        .filter_map(|(i, doc)| Some((score(&folded, &doc.folded)?, i)))
+        .collect();
+    named.sort_by_key(|(points, i)| (std::cmp::Reverse(*points), *i));
+    let mut hits: Vec<_> = named
+        .iter()
+        .take(MAX_HITS / 2)
+        .map(|(_, i)| Hit::Note(*i, None))
+        .collect();
+    for (i, (_, _, label, _)) in COMMANDS.iter().enumerate() {
+        let label: String = label.chars().map(fold).collect();
+        // Las órdenes piden el comienzo de una palabra: no deben tapar a las notas.
+        if label.split(' ').any(|word| word.starts_with(&needle)) || label.starts_with(&needle) {
+            hits.push(Hit::Command(i));
+        }
+    }
+    if folded.len() >= 3 {
+        for (i, doc) in docs.iter().enumerate() {
+            if hits.len() >= MAX_HITS {
+                break;
+            }
+            if named.iter().take(MAX_HITS / 2).any(|(_, n)| *n == i) {
+                continue;
+            }
+            if let Some(line) = snippet(doc, &needle) {
+                hits.push(Hit::Note(i, Some(line)));
+            }
+        }
+    }
+    if controls::note_name(query).is_ok() && !docs.iter().any(|doc| doc.folded == folded) {
+        hits.push(Hit::Create(query.to_owned()));
+    }
+    hits
+}
+
+impl Workspace {
+    pub(super) fn open_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.palette.is_some() {
+            self.close_palette(window, cx);
+            return;
+        }
+        if self.blocked() {
+            return;
+        }
+        self.menu = None;
+        self.explorer.dismiss();
+        let field = cx.new(|cx| {
+            let mut field = input::new(cx);
+            field.placeholder = "Busca una nota, un texto o una acción".into();
+            field.bare = true;
+            field
+        });
+        let edits = cx.subscribe(&field, |view, _, _: &input::Edited, cx| {
+            view.refresh_palette(cx)
+        });
+        let previous = window.focused(cx);
+        window.focus(&field.read(cx).focus_handle(cx), cx);
+        self.palette = Some(Palette {
+            field,
+            previous,
+            docs: None,
+            hits: search(&[], ""),
+            selected: 0,
+            scroll: ScrollHandle::new(),
+            _edits: edits,
+        });
+        cx.notify();
+        let root = self.root.clone();
+        let job = cx.background_executor().spawn(async move { scan(&root) });
+        cx.spawn(async move |this, cx| {
+            let docs = job.await;
+            this.update(cx, |view, cx| {
+                if let Some(palette) = &mut view.palette {
+                    palette.docs = Some(docs);
+                    view.refresh_palette(cx);
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn refresh_palette(&mut self, cx: &mut Context<Self>) {
+        if let Some(palette) = &mut self.palette {
+            let query = palette.field.read(cx).content.clone();
+            palette.hits = search(palette.docs.as_deref().unwrap_or_default(), &query);
+            // Hasta leer la bóveda no se sabe si la nota ya existe.
+            if palette.docs.is_none() {
+                palette.hits.retain(|hit| !matches!(hit, Hit::Create(_)));
+            }
+            palette.selected = 0;
+            palette.scroll.scroll_to_item(0);
+            cx.notify();
+        }
+    }
+
+    pub(super) fn close_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(palette) = self.palette.take() {
+            window.focus(palette.previous.as_ref().unwrap_or(&self.focus), cx);
+            cx.notify();
+        }
+    }
+
+    pub(super) fn palette_key(
+        &mut self,
+        key: &Keystroke,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(palette) = &mut self.palette else {
+            return false;
+        };
+        let command = key.modifiers.secondary(cx);
+        let count = palette.hits.len();
+        match key.key.as_str() {
+            "escape" => self.close_palette(window, cx),
+            "k" | "p" if command => self.close_palette(window, cx),
+            "enter" => {
+                let index = palette.selected;
+                self.run_hit(index, command, window, cx)
+            }
+            "up" | "down" if count > 0 => {
+                let step = if key.key == "up" { count - 1 } else { 1 };
+                palette.selected = (palette.selected + step) % count;
+                palette.scroll.scroll_to_item(palette.selected);
+                cx.notify();
+            }
+            // El resto de atajos espera a que la paleta se cierre.
+            _ => return command || key.key == "tab",
+        }
+        true
+    }
+
+    fn run_hit(&mut self, index: usize, tab: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(palette) = &self.palette else { return };
+        match palette.hits.get(index) {
+            Some(Hit::Note(doc, _)) => {
+                let path = palette.docs.as_ref().unwrap()[*doc].path.clone();
+                self.close_palette(window, cx);
+                if tab {
+                    self.open_in_tab(path, window, cx);
+                } else {
+                    self.navigate(Navigation::Open(path), window, cx);
+                }
+            }
+            Some(Hit::Command(command)) => {
+                let command = COMMANDS[*command].0;
+                self.close_palette(window, cx);
+                self.run(command, window, cx);
+            }
+            Some(Hit::Create(name)) => {
+                let name = name.clone();
+                self.close_palette(window, cx);
+                self.create_named(name, window, cx);
+            }
+            None => {}
+        }
+    }
+
+    pub(super) fn run(&mut self, command: Command, window: &mut Window, cx: &mut Context<Self>) {
+        let pane = self.panes.active;
+        let root = self.root.clone();
+        match command {
+            Command::NewNote => self.start_create(pane, root, false, window, cx),
+            Command::NewFolder => self.start_create(pane, root, true, window, cx),
+            Command::NewTab => {
+                self.panes.add(pane);
+                window.focus(&self.focus, cx);
+            }
+            Command::SplitRight => self.panes.split(pane, Direction::Right),
+            Command::SplitDown => self.panes.split(pane, Direction::Down),
+            Command::Sidebar => {
+                self.collapsed = !self.collapsed;
+                storage::remember(cx, "collapsed", self.collapsed.into());
+            }
+            Command::Theme => theme::toggle(cx),
+            Command::Vaults => self.manage(window, cx),
+        }
+        cx.notify();
+    }
+
+    pub(super) fn palette_view(&self, palette: &Palette, cx: &Context<Self>) -> Div {
+        let t = theme::of(cx);
+        let query = palette.field.read(cx).content.trim().to_owned();
+        let mut list = div()
+            .id("hits")
+            .role(Role::Group)
+            .aria_label("Resultados")
+            .max_h(px(380.))
+            .overflow_y_scroll()
+            .track_scroll(&palette.scroll)
+            .p(px(6.))
+            .flex()
+            .flex_col();
+        for (index, hit) in palette.hits.iter().enumerate() {
+            let on = index == palette.selected;
+            let (icon, title, detail, keys) = match hit {
+                Hit::Note(doc, line) => {
+                    let doc = &palette.docs.as_ref().unwrap()[*doc];
+                    (
+                        "note",
+                        doc.name.clone(),
+                        line.clone().unwrap_or_else(|| doc.folder.clone()),
+                        None,
+                    )
+                }
+                Hit::Command(i) => {
+                    let (_, icon, label, key) = COMMANDS[*i];
+                    (
+                        icon,
+                        label.to_owned(),
+                        String::new(),
+                        (!key.is_empty()).then(|| ui::keys(key)),
+                    )
+                }
+                Hit::Create(name) => (
+                    "note-plus",
+                    format!("Crear la nota «{name}»"),
+                    String::new(),
+                    None,
+                ),
+            };
+            let hover = t.hover;
+            list = list.child(
+                div()
+                    .id(("hit", index))
+                    .role(Role::Button)
+                    .aria_label(title.clone())
+                    .aria_selected(on)
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap(px(11.))
+                    .h(px(38.))
+                    .px(px(10.))
+                    .rounded_md()
+                    .cursor_pointer()
+                    .when(on, |d| d.bg(t.accent_soft))
+                    .when(!on, |d| d.hover(move |s| s.bg(hover)))
+                    .child(ui::icon(
+                        icon,
+                        17.,
+                        if on { t.accent_text } else { t.muted },
+                    ))
+                    .child(div().flex_none().max_w(px(330.)).truncate().child(title))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_size(px(12.5))
+                            .text_color(t.muted)
+                            .child(detail),
+                    )
+                    .children(keys.map(|k| ui::kbd(k, t)))
+                    .when(on && matches!(hit, Hit::Note(..)), |d| {
+                        d.child(ui::icon("enter", 15., t.muted))
+                    })
+                    .on_click(cx.listener(move |v, event: &ClickEvent, w, cx| {
+                        let tab = event.modifiers().secondary(cx);
+                        v.run_hit(index, tab, w, cx)
+                    })),
+            );
+        }
+        let card = ui::menu(t)
+            .p_0()
+            .w(px(600.))
+            .max_w_full()
+            .rounded_xl()
+            .overflow_hidden()
+            .on_mouse_down_out(cx.listener(|v, _, w, cx| v.close_palette(w, cx)))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(11.))
+                    .px(px(16.))
+                    .h(px(50.))
+                    .border_b_1()
+                    .border_color(t.line)
+                    .text_size(px(15.5))
+                    .child(ui::icon("search", 18., t.muted))
+                    .child(div().flex_1().min_w_0().child(palette.field.clone())),
+            )
+            .map(|d| {
+                if palette.hits.is_empty() {
+                    let text = if palette.docs.is_none() {
+                        "Leyendo las notas…".to_owned()
+                    } else {
+                        format!("Nada coincide con «{query}».")
+                    };
+                    d.child(div().p(px(16.)).text_color(t.muted).child(text))
+                } else {
+                    d.child(list)
+                }
+            })
+            .child(
+                div()
+                    .flex()
+                    .gap(px(16.))
+                    .px(px(16.))
+                    .py(px(8.))
+                    .border_t_1()
+                    .border_color(t.line)
+                    .text_xs()
+                    .text_color(t.muted)
+                    .child("↑↓ elegir")
+                    .child("Intro abrir")
+                    .child(format!("{} en pestaña nueva", ui::keys("Intro"))),
+            );
+        div()
+            .absolute()
+            .inset_0()
+            .occlude()
+            .bg(t.scrim.opacity(0.6))
+            .flex()
+            .justify_center()
+            .items_start()
+            .pt(px(88.))
+            .px_4()
+            .child(ui::enter("palette", card))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Hit, fold, fs, io, scan, score, search};
+
+    fn points(query: &str, target: &str) -> Option<i32> {
+        let f = |s: &str| s.chars().map(fold).collect::<Vec<_>>();
+        score(&f(query), &f(target))
+    }
+
+    #[test]
+    fn fuzzy_ignores_accents_and_prefers_word_starts() {
+        assert!(points("arbol", "Árbol").is_some());
+        assert!(points("ph", "Plan del huerto") > points("ph", "Alphabeto"));
+        assert!(points("huerto", "Plan del huerto") > points("huerto", "hacer un resumen todo"));
+        assert!(points("xyz", "Plan").is_none());
+    }
+
+    #[test]
+    fn search_finds_names_content_and_offers_creation() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let sub = dir.path().join("Diario");
+        fs::create_dir(&sub)?;
+        fs::create_dir(dir.path().join(".git"))?;
+        fs::write(dir.path().join(".git/Oculta.md"), "camión")?;
+        fs::write(
+            sub.join("Lunes.md"),
+            "# Lunes\n\nVi un Camión rojo en la calle.\nfin",
+        )?;
+        fs::write(dir.path().join("Camión.md"), "")?;
+        let docs = scan(dir.path());
+        assert_eq!(docs.len(), 2);
+        let hits = search(&docs, "camion");
+        assert!(matches!(&hits[0], Hit::Note(i, None) if docs[*i].name == "Camión"));
+        assert!(matches!(&hits[1], Hit::Note(i, Some(line))
+            if docs[*i].folder == "Diario" && line == "Vi un Camión rojo en la calle."));
+        assert_eq!(hits.len(), 2);
+        assert!(matches!(search(&docs, "martes").last(), Some(Hit::Create(n)) if n == "martes"));
+        assert!(search(&docs, "a/b").is_empty());
+        Ok(())
+    }
+}

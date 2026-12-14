@@ -6208,6 +6208,7 @@ dependencies = [
  "gpui_platform",
  "pulldown-cmark",
  "rustix",
+ "serde",
  "serde_json",
  "tempfile",
  "unicode-segmentation",

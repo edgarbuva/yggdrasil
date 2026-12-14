@@ -8,9 +8,16 @@ pub(super) struct Menu {
 
 pub(super) struct Rename {
     path: PathBuf,
-    input: Entity<input::TextInput>,
+    pub(super) input: Entity<input::TextInput>,
     moved: Option<PathBuf>,
     error: Option<String>,
+}
+
+impl Rename {
+    /// La carpeta ya se movió y falta registrarla: no se puede abandonar a medias.
+    pub(super) fn pending(&self) -> bool {
+        self.moved.is_some()
+    }
 }
 
 enum Operation {
@@ -20,124 +27,126 @@ enum Operation {
 }
 
 impl Home {
-    pub(super) fn vault_row(&self, index: usize, path: &Path, cx: &Context<Self>) -> Div {
+    pub(super) fn vault_row(&self, index: usize, path: &Path, cx: &Context<Self>) -> Stateful<Div> {
+        let t = theme::of(cx);
+        let free = self.rename.is_none();
         let selected = path.to_owned();
-        let button = div()
-            .id(("vault-options", index))
-            .flex_none()
-            .text_lg()
-            .px_2()
-            .rounded_md()
-            .hover(|s| s.bg(rgb(0x415557)))
-            .cursor_pointer()
-            .child("⋮")
-            .on_click(cx.listener(move |home, _, window, cx| {
-                if home.busy {
-                    return;
-                }
-                let focus = cx.focus_handle();
-                window.focus(&focus, cx);
-                home.vault_error = None;
-                home.retry_open = None;
-                home.menu = Some(Menu {
-                    path: selected.clone(),
-                    focus,
-                });
-                cx.notify();
-            }));
+        let open = self.menu.as_ref().filter(|menu| menu.path == path);
+        let options = ui::icon_button(
+            ("vault-options", index),
+            "more",
+            "Opciones de la bóveda",
+            None,
+            t,
+        )
+        .on_click(cx.listener(move |home, _, window, cx| {
+            cx.stop_propagation();
+            if home.busy {
+                return;
+            }
+            let focus = cx.focus_handle();
+            window.focus(&focus, cx);
+            home.vault_error = None;
+            home.retry_open = None;
+            home.menu = Some(Menu {
+                path: selected.clone(),
+                focus,
+            });
+            cx.notify();
+        }));
         let target = path.to_owned();
+        let name = path
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned();
+        let (hover, ring) = (t.hover, t.accent);
         div()
+            .id(("open-vault", index))
+            .role(Role::Button)
+            .aria_label(format!("Abrir {name}"))
+            .when(free, |d| d.tab_index(0))
             .flex_none()
-            .rounded_md()
-            .hover(|s| s.bg(rgb(0x2b3e40)))
+            .flex()
+            .items_center()
+            .gap(px(14.))
+            .px(px(12.))
+            .py(px(10.))
+            .rounded_lg()
+            .border_1()
+            .border_color(transparent_black())
+            .cursor_pointer()
+            .hover(move |s| s.bg(hover))
+            .focus_visible(move |s| s.border_color(ring))
+            .when(open.is_some(), |d| d.bg(t.hover))
+            .on_click(cx.listener(move |home, _, window, cx| {
+                home.open_vault(target.clone(), window.window_handle(), cx);
+            }))
+            .child(ui::icon("vault", 22., t.accent_text))
             .child(
                 div()
-                    .flex()
-                    .items_center()
-                    .pr_2()
+                    .flex_1()
+                    .min_w_0()
                     .child(
                         div()
-                            .id(("open-vault", index))
-                            .p_2()
-                            .cursor_pointer()
-                            .on_click(cx.listener(move |home, _, window, cx| {
-                                home.open_vault(target.clone(), window.window_handle(), cx);
-                            }))
-                            .flex_1()
-                            .min_w_0()
-                            .child(
-                                div().text_base().text_color(rgb(0xf3f8f5)).child(
-                                    path.file_name()
-                                        .unwrap_or_default()
-                                        .to_string_lossy()
-                                        .into_owned(),
-                                ),
-                            )
-                            .child(div().mt_1().child(path.display().to_string())),
+                            .truncate()
+                            .text_size(px(15.))
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(name),
                     )
-                    .child(div().child(button).when_some(
-                        self.menu.as_ref().filter(|menu| menu.path == path),
-                        |d, menu| {
-                            d.child(
-                                deferred(
-                                    anchored()
-                                        .anchor(Anchor::TopLeft)
-                                        .offset(point(px(40.), px(-32.)))
-                                        .snap_to_window_with_margin(px(8.))
-                                        .child(self.options(menu, cx)),
-                                )
-                                .priority(1),
-                            )
-                        },
-                    )),
+                    .child(
+                        div()
+                            .text_ellipsis_middle()
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_size(px(12.5))
+                            .text_color(t.muted)
+                            .child(ui::short_path(path)),
+                    ),
             )
+            .child(div().child(options).when_some(open, |d, menu| {
+                d.child(
+                    deferred(
+                        anchored()
+                            .anchor(Anchor::TopRight)
+                            .offset(point(px(28.), px(4.)))
+                            .snap_to_window_with_margin(px(8.))
+                            .child(self.options(menu, cx)),
+                    )
+                    .priority(1),
+                )
+            }))
     }
 
     fn options(&self, menu: &Menu, cx: &Context<Self>) -> Div {
+        let t = theme::of(cx);
         let item =
-            |label: &'static str, run: fn(&mut Home, PathBuf, &mut Window, &mut Context<Home>)| {
-                div()
-                    .id(label)
-                    .rounded_md()
-                    .px_3()
-                    .py_2()
-                    .cursor_pointer()
-                    .hover(|s| s.bg(rgb(0x405658)))
-                    .on_click(cx.listener(move |home, _, window, cx| {
+            |icon,
+             label: &'static str,
+             run: fn(&mut Home, PathBuf, &mut Window, &mut Context<Home>)| {
+                ui::menu_item(label, icon, label, t).on_click(cx.listener(
+                    move |home, _, window, cx| {
+                        cx.stop_propagation();
                         if let Some(menu) = home.menu.take() {
                             run(home, menu.path, window, cx);
                             cx.notify();
                         }
-                    }))
-                    .child(label)
+                    },
+                ))
             };
-        div()
-            .occlude()
+        ui::menu(t)
             .track_focus(&menu.focus)
-            .w(px(300.))
-            .p_1()
-            .bg(rgb(0x27383b))
-            .text_sm()
-            .text_color(rgb(0xeef6f2))
-            .shadow_lg()
-            .rounded_lg()
-            .border_1()
-            .border_color(rgb(0x465859))
+            .w(px(250.))
             .on_mouse_down_out(cx.listener(|home, _, _, cx| {
                 home.menu = None;
                 cx.notify();
             }))
-            .on_key_down(cx.listener(|home, event: &KeyDownEvent, _, cx| {
-                if event.keystroke.key == "escape" {
-                    home.menu = None;
-                    cx.notify();
-                }
-            }))
             .child(item(
-                "Mostrar en el explorador de archivos",
+                "reveal",
+                "Mostrar en la carpeta",
                 |home, path, _, cx| home.manage(path, Operation::Explore, cx),
             ))
-            .child(item("Renombrar bóveda", |home, path, window, cx| {
+            .child(item("pencil", "Renombrar", |home, path, window, cx| {
                 let name = path
                     .file_name()
                     .unwrap_or_default()
@@ -152,79 +161,63 @@ impl Home {
                     error: None,
                 });
             }))
-            .child(
-                item("Eliminar de la lista", |home, path, _, cx| {
-                    home.manage(path, Operation::Forget, cx)
-                })
-                .text_color(rgb(0xffb9a9)),
-            )
+            .child(ui::separator(t))
+            // Solo olvida la ruta: las notas siguen en disco, así que no es una acción destructiva.
+            .child(item("close", "Quitar de la lista", |home, path, _, cx| {
+                home.manage(path, Operation::Forget, cx)
+            }))
+    }
+
+    pub(super) fn confirm_rename(&mut self, cx: &mut Context<Self>) {
+        let Some(edit) = &self.rename else { return };
+        if self.busy {
+            return;
+        }
+        let name = edit.input.read(cx).content.to_string();
+        self.manage(
+            edit.path.clone(),
+            Operation::Rename(name, edit.moved.is_some()),
+            cx,
+        );
     }
 
     pub(super) fn rename_dialog(&self, edit: &Rename, cx: &Context<Self>) -> Div {
+        let t = theme::of(cx);
         let retry = edit.moved.is_some();
-        let card =
-            div()
-                .flex()
-                .flex_col()
-                .gap_4()
-                .rounded_xl()
-                .bg(rgb(0x233134))
-                .w(px(420.))
-                .max_w_full()
-                .p_6()
-                .child(div().text_lg().child("Renombrar bóveda"))
-                .child(
-                    div().text_sm().text_color(rgb(0xb4c7c6)).child(
-                        edit.moved
-                            .as_ref()
-                            .unwrap_or(&edit.path)
-                            .display()
-                            .to_string(),
-                    ),
-                )
-                .when(!retry && !self.busy, |card| card.child(edit.input.clone()))
-                .when_some(edit.error.clone(), |d, error| {
-                    d.child(div().text_sm().text_color(rgb(0xffb9a9)).child(error))
-                })
-                .child(
-                    div()
-                        .flex()
-                        .justify_end()
-                        .gap_2()
-                        .when(!retry, |d| {
-                            d.child(self.action("Cancelar", false, true, cx, |home, _, _| {
+        let card = div()
+            .child(ui::heading("Renombrar bóveda"))
+            .child(
+                div()
+                    .text_color(t.muted)
+                    .child("También cambia el nombre de la carpeta en el disco."),
+            )
+            .when(!retry, |card| card.child(edit.input.clone()))
+            .children(edit.error.clone().map(|e| ui::problem(e, t)))
+            .child(
+                div()
+                    .flex()
+                    .justify_end()
+                    .gap_2()
+                    .when(!retry, |d| {
+                        d.child(
+                            self.action("Cancelar", ui::Kind::Plain, true, cx, |home, _, _| {
                                 home.rename = None
-                            }))
-                        })
-                        .child(self.action(
-                            if retry {
-                                "Reintentar registro"
-                            } else {
-                                "Renombrar"
-                            },
-                            true,
-                            true,
-                            cx,
-                            |home, _, cx| {
-                                let Some(edit) = &home.rename else { return };
-                                let name = edit.input.read(cx).content.to_string();
-                                home.manage(
-                                    edit.path.clone(),
-                                    Operation::Rename(name, edit.moved.is_some()),
-                                    cx,
-                                );
-                            },
-                        )),
-                );
-        div()
-            .absolute()
-            .inset_0()
-            .occlude()
-            .bg(rgba(0x00000080))
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(card)
+                            }),
+                        )
+                    })
+                    .child(self.action(
+                        if retry {
+                            "Reintentar registro"
+                        } else {
+                            "Renombrar"
+                        },
+                        ui::Kind::Primary,
+                        true,
+                        cx,
+                        |home, _, cx| home.confirm_rename(cx),
+                    )),
+            );
+        ui::modal("rename-vault", "Renombrar bóveda", card, t)
     }
 
     fn manage(&mut self, path: PathBuf, action: Operation, cx: &mut Context<Self>) {

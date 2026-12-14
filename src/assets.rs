@@ -1,0 +1,72 @@
+//! Iconos propios incrustados en el ejecutable. Todos comparten una rejilla de 24 px.
+use gpui::{AssetSource, Result, SharedString};
+use std::borrow::Cow;
+
+pub struct Assets;
+
+const ICONS: &[(&str, &[u8])] = &[
+    ("alert", include_bytes!("../assets/icons/alert.svg")),
+    ("back", include_bytes!("../assets/icons/back.svg")),
+    ("check", include_bytes!("../assets/icons/check.svg")),
+    (
+        "chevron-down",
+        include_bytes!("../assets/icons/chevron-down.svg"),
+    ),
+    (
+        "chevron-right",
+        include_bytes!("../assets/icons/chevron-right.svg"),
+    ),
+    ("chevrons", include_bytes!("../assets/icons/chevrons.svg")),
+    ("close", include_bytes!("../assets/icons/close.svg")),
+    ("collapse", include_bytes!("../assets/icons/collapse.svg")),
+    ("copy", include_bytes!("../assets/icons/copy.svg")),
+    ("enter", include_bytes!("../assets/icons/enter.svg")),
+    ("folder", include_bytes!("../assets/icons/folder.svg")),
+    (
+        "folder-open",
+        include_bytes!("../assets/icons/folder-open.svg"),
+    ),
+    (
+        "folder-plus",
+        include_bytes!("../assets/icons/folder-plus.svg"),
+    ),
+    ("maximize", include_bytes!("../assets/icons/maximize.svg")),
+    ("minimize", include_bytes!("../assets/icons/minimize.svg")),
+    ("minus", include_bytes!("../assets/icons/minus.svg")),
+    ("monitor", include_bytes!("../assets/icons/monitor.svg")),
+    ("moon", include_bytes!("../assets/icons/moon.svg")),
+    ("more", include_bytes!("../assets/icons/more.svg")),
+    ("note", include_bytes!("../assets/icons/note.svg")),
+    ("note-plus", include_bytes!("../assets/icons/note-plus.svg")),
+    ("pencil", include_bytes!("../assets/icons/pencil.svg")),
+    ("plus", include_bytes!("../assets/icons/plus.svg")),
+    ("restore", include_bytes!("../assets/icons/restore.svg")),
+    ("reveal", include_bytes!("../assets/icons/reveal.svg")),
+    ("search", include_bytes!("../assets/icons/search.svg")),
+    ("sidebar", include_bytes!("../assets/icons/sidebar.svg")),
+    (
+        "split-down",
+        include_bytes!("../assets/icons/split-down.svg"),
+    ),
+    (
+        "split-right",
+        include_bytes!("../assets/icons/split-right.svg"),
+    ),
+    ("sun", include_bytes!("../assets/icons/sun.svg")),
+    ("trash", include_bytes!("../assets/icons/trash.svg")),
+    ("tree", include_bytes!("../assets/icons/tree.svg")),
+    ("vault", include_bytes!("../assets/icons/vault.svg")),
+];
+
+impl AssetSource for Assets {
+    fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
+        Ok(ICONS
+            .iter()
+            .find(|(name, _)| *name == path)
+            .map(|(_, bytes)| Cow::Borrowed(*bytes)))
+    }
+
+    fn list(&self, _: &str) -> Result<Vec<SharedString>> {
+        Ok(ICONS.iter().map(|(name, _)| (*name).into()).collect())
+    }
+}
