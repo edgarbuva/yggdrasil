@@ -1,0 +1,396 @@
+use std::{
+    fs,
+    io::{self, Write},
+    path::{Path, PathBuf},
+};
+use tempfile::NamedTempFile;
+
+pub fn registry() -> io::Result<PathBuf> {
+    dirs::data_local_dir()
+        .map(|p| p.join("yggdrasil/vaults.json"))
+        .ok_or_else(|| io::Error::other("Directorio de datos no disponible"))
+}
+
+pub fn load(file: &Path) -> io::Result<Vec<PathBuf>> {
+    let bytes = match fs::read(file) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(vec![]),
+        Err(e) => return Err(e),
+    };
+    if bytes.is_empty() {
+        return Ok(vec![]);
+    }
+    let paths: Vec<PathBuf> = serde_json::from_slice(&bytes)?;
+    if paths
+        .iter()
+        .any(|p| !p.is_absolute() || p.file_name().is_none())
+    {
+        return Err(io::Error::other("Ruta inválida en el registro"));
+    }
+    Ok(paths)
+}
+
+fn lock_registry(file: &Path) -> io::Result<fs::File> {
+    let dir = file
+        .parent()
+        .ok_or_else(|| io::Error::other("Registro sin directorio"))?;
+    fs::create_dir_all(dir)?;
+    let lock = fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(dir.join("vaults.lock"))?;
+    lock.lock()?;
+    Ok(lock)
+}
+
+fn prepare(file: &Path, paths: &[PathBuf]) -> io::Result<NamedTempFile> {
+    let mut temp = NamedTempFile::new_in(file.parent().unwrap())?;
+    serde_json::to_writer(&mut temp, paths)?;
+    temp.flush()?;
+    temp.as_file().sync_all()?;
+    Ok(temp)
+}
+
+pub fn register(file: &Path, path: &Path) -> io::Result<Vec<PathBuf>> {
+    let _lock = lock_registry(file)?;
+    let mut paths = load(file)?;
+    if !paths.iter().any(|p| p == path) {
+        paths.push(path.to_owned());
+        prepare(file, &paths)?.persist(file)?;
+    }
+    Ok(paths)
+}
+
+pub fn forget(file: &Path, path: &Path) -> io::Result<Vec<PathBuf>> {
+    let _lock = lock_registry(file)?;
+    let mut paths = load(file)?;
+    paths.retain(|entry| entry != path);
+    prepare(file, &paths)?.persist(file)?;
+    Ok(paths)
+}
+
+#[cfg(unix)]
+pub fn move_exclusive(old: &Path, new: &Path) -> io::Result<()> {
+    use rustix::fs::{CWD, RenameFlags, renameat_with};
+    Ok(renameat_with(CWD, old, CWD, new, RenameFlags::NOREPLACE)?)
+}
+
+#[cfg(windows)]
+pub fn move_exclusive(old: &Path, new: &Path) -> io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    let wide = |p: &Path| p.as_os_str().encode_wide().chain([0]).collect::<Vec<_>>();
+    let old = wide(old);
+    let new = wide(new);
+    // Both buffers are NUL-terminated and live through the call. MoveFileW refuses replacement.
+    if unsafe { windows_sys::Win32::Storage::FileSystem::MoveFileW(old.as_ptr(), new.as_ptr()) }
+        == 0
+    {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+pub enum RegistryUpdate {
+    Saved(Vec<PathBuf>),
+    Pending(PathBuf, io::Error),
+}
+
+pub fn rename(file: &Path, old: &Path, name: &str, retry: bool) -> io::Result<RegistryUpdate> {
+    if !valid(name) {
+        return Err(io::Error::other("Escribe un nombre de carpeta válido."));
+    }
+    let new = old.with_file_name(name);
+    let _lock = lock_registry(file)?;
+    let mut paths = load(file)?;
+    if !paths.iter().any(|p| p == old) {
+        return Err(io::Error::other("La bóveda ya no está registrada."));
+    }
+    if old == new {
+        return Ok(RegistryUpdate::Saved(paths));
+    }
+    if paths.iter().any(|p| p.starts_with(&new)) || (!retry && new.try_exists()?) {
+        return Err(io::Error::other(
+            "El destino ya está ocupado. Elige otro nombre.",
+        ));
+    }
+    let source = if retry { &new } else { old };
+    if !fs::symlink_metadata(source)?.is_dir() || file.starts_with(source) {
+        return Err(io::Error::other("La carpeta no se puede renombrar."));
+    }
+    for path in &mut paths {
+        if let Ok(rest) = path.strip_prefix(old) {
+            *path = if rest.as_os_str().is_empty() {
+                new.clone()
+            } else {
+                new.join(rest)
+            };
+        }
+    }
+    // Stage the registry before moving anything on disk.
+    let temp = prepare(file, &paths)?;
+    if !retry {
+        move_exclusive(old, &new)?;
+    }
+    match temp.persist(file) {
+        Ok(_) => Ok(RegistryUpdate::Saved(paths)),
+        Err(e) => Ok(RegistryUpdate::Pending(new, e.error)),
+    }
+}
+
+pub fn explore(path: &Path) -> io::Result<()> {
+    use std::process::Command;
+    fs::read_dir(path)?;
+    #[cfg(target_os = "linux")]
+    let status = if std::env::var_os("WSL_DISTRO_NAME").is_some() {
+        let output = Command::new("wslpath").arg("-w").arg(path).output()?;
+        if !output.status.success() {
+            return Err(io::Error::other(
+                "No se pudo convertir la ruta para Windows.",
+            ));
+        }
+        let folder = String::from_utf8(output.stdout).map_err(io::Error::other)?;
+        let mut child = Command::new("powershell.exe")
+            .args([
+                "-NoProfile",
+                "-Command",
+                concat!(
+                    "$ErrorActionPreference='Stop'; ",
+                    "[Console]::InputEncoding=[Text.UTF8Encoding]::new($false); ",
+                    "Invoke-Item -LiteralPath ([Console]::In.ReadToEnd())"
+                ),
+            ])
+            .stdin(std::process::Stdio::piped())
+            .spawn()?;
+        let written = child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(folder.trim_end_matches('\n').as_bytes());
+        let status = child.wait()?;
+        written?;
+        status
+    } else {
+        Command::new("xdg-open").arg(path).status()?
+    };
+    #[cfg(target_os = "macos")]
+    let status = Command::new("open").arg(path).status()?;
+    #[cfg(windows)]
+    use std::os::windows::process::CommandExt;
+    #[cfg(windows)]
+    let status = Command::new("powershell.exe")
+        .creation_flags(0x08000000) // CREATE_NO_WINDOW
+        .env("YGGDRASIL_FOLDER", path)
+        .args([
+            "-NoProfile",
+            "-Command",
+            "$ErrorActionPreference='Stop'; Invoke-Item -LiteralPath $env:YGGDRASIL_FOLDER",
+        ])
+        .status()?;
+    if !status.success() {
+        return Err(io::Error::other(
+            "No se pudo abrir el explorador de archivos.",
+        ));
+    }
+    Ok(())
+}
+
+pub fn valid(name: &str) -> bool {
+    if name.trim().is_empty() || name.contains(['\0', '/', '\\']) || matches!(name, "." | "..") {
+        return false;
+    }
+    if cfg!(windows) {
+        let stem = name
+            .split('.')
+            .next()
+            .unwrap_or_default()
+            .trim_end()
+            .to_ascii_uppercase();
+        if name.ends_with(['.', ' '])
+            || name.contains(['<', '>', ':', '"', '|', '?', '*'])
+            || name.chars().any(|c| c < ' ')
+            || matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+            || (stem.starts_with("COM") || stem.starts_with("LPT"))
+                && matches!(
+                    stem.get(3..),
+                    Some("1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³")
+                )
+        {
+            return false;
+        }
+        return name.encode_utf16().count() <= 255;
+    }
+    name.len() <= 255
+}
+
+pub fn create(parent: &Path, name: &str) -> io::Result<PathBuf> {
+    if !valid(name) {
+        return Err(io::Error::other("Nombre inválido"));
+    }
+    let path = parent.canonicalize()?.join(name);
+    fs::create_dir(&path)?;
+    Ok(path)
+}
+
+pub fn reveal_note(path: &Path) -> io::Result<()> {
+    use std::process::Command;
+    #[cfg(windows)]
+    {
+        Command::new("explorer.exe")
+            .arg("/select,")
+            .arg(path)
+            .spawn()?;
+        Ok(())
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let uri = path.as_os_str().as_encoded_bytes().iter().fold(
+            String::from("file://"),
+            |mut s, &c| {
+                use std::fmt::Write;
+                if c.is_ascii_alphanumeric() || b"/-._~".contains(&c) {
+                    s.push(c as char)
+                } else {
+                    write!(s, "%{c:02X}").unwrap();
+                }
+                s
+            },
+        );
+        if Command::new("gdbus")
+            .args([
+                "call",
+                "--session",
+                "--dest",
+                "org.freedesktop.FileManager1",
+                "--object-path",
+                "/org/freedesktop/FileManager1",
+                "--method",
+                "org.freedesktop.FileManager1.ShowItems",
+                &format!("['{uri}']"),
+                "",
+            ])
+            .output()
+            .is_ok_and(|o| o.status.success())
+        {
+            return Ok(());
+        }
+        explore(path.parent().unwrap())
+    }
+    #[cfg(target_os = "macos")]
+    if Command::new("open").arg("-R").arg(path).status()?.success() {
+        Ok(())
+    } else {
+        Err(io::Error::other("No se pudo mostrar la nota."))
+    }
+}
+
+#[cfg(unix)]
+pub fn recycle(path: &Path) -> io::Result<()> {
+    use std::process::Command;
+    #[cfg(target_os = "linux")]
+    let result = Command::new("gio")
+        .args(["trash", "--"])
+        .arg(path)
+        .output()?;
+    #[cfg(target_os = "macos")]
+    let result = Command::new("osascript")
+        .args([
+            "-e",
+            "on run argv",
+            "-e",
+            "tell application \"Finder\" to delete POSIX file (item 1 of argv)",
+            "-e",
+            "end run",
+        ])
+        .arg(path)
+        .output()?;
+    if result.status.success() {
+        Ok(())
+    } else {
+        Err(io::Error::other(
+            String::from_utf8_lossy(&result.stderr).into_owned(),
+        ))
+    }
+}
+
+#[cfg(windows)]
+mod recycle_bin;
+#[cfg(windows)]
+pub use recycle_bin::recycle;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn rename_and_forget_preserve_files_and_other_vaults() -> io::Result<()> {
+        let root = tempfile::tempdir()?;
+        let file = root.path().join("vaults.json");
+        let old = create(root.path(), "Notas")?;
+        let child = create(&old, "Hija")?;
+        let other = create(&create(root.path(), "Otro")?, "Notas")?;
+        fs::write(child.join("nota.md"), "contenido")?;
+        for path in [&old, &child, &other] {
+            register(&file, path)?;
+        }
+        for name in ["", "../Fuera", "Otro"] {
+            assert!(rename(&file, &old, name, false).is_err());
+        }
+        assert_eq!(load(&file)?, [old.clone(), child, other.clone()]);
+        assert!(matches!(
+            rename(&file, &old, "Árbol", false)?,
+            RegistryUpdate::Saved(_)
+        ));
+        let new = old.with_file_name("Árbol");
+        let nested = new.join("Hija");
+        assert_eq!(load(&file)?, [new.clone(), nested.clone(), other.clone()]);
+        forget(&file, &new)?;
+        assert_eq!(load(&file)?, [nested.clone(), other.clone()]);
+        forget(&file, &nested)?;
+        assert!(forget(&file, &other)?.is_empty());
+        assert_eq!(fs::read_to_string(nested.join("nota.md"))?, "contenido");
+        assert!(other.is_dir());
+        Ok(())
+    }
+
+    #[test]
+    fn retry_after_disk_move_only_updates_registry() -> io::Result<()> {
+        let root = tempfile::tempdir()?;
+        let file = root.path().join("vaults.json");
+        let old = create(root.path(), "Antes")?;
+        register(&file, &old)?;
+        let new = old.with_file_name("Ahora");
+        move_exclusive(&old, &new)?;
+        assert!(explore(&old).is_err());
+        rename(&file, &old, "Ahora", true)?;
+        assert_eq!(load(&file)?, [new]);
+        Ok(())
+    }
+
+    #[test]
+    fn exclusive_creation_and_retry() -> io::Result<()> {
+        let root = tempfile::tempdir()?;
+        let file = root.path().join("vaults.json");
+        assert!(load(&file)?.is_empty());
+        for name in ["", " ", "..", ".", "../test", "/test", "a/b", "a\0b"] {
+            assert!(!valid(name))
+        }
+        let path = create(root.path(), "Árbol")?;
+        assert_eq!(fs::read_dir(&path)?.count(), 0);
+        fs::write(path.join("nota.md"), "texto")?;
+        assert_eq!(
+            create(root.path(), "Árbol").unwrap_err().kind(),
+            io::ErrorKind::AlreadyExists
+        );
+        assert_eq!(fs::read_to_string(path.join("nota.md"))?, "texto");
+        fs::write(&file, "[")?;
+        assert!(register(&file, &path).is_err());
+        assert_eq!(fs::read_to_string(&file)?, "[");
+        fs::write(&file, "[]")?;
+        register(&file, &path)?;
+        register(&file, &path)?;
+        let other = create(&path, "Árbol")?;
+        register(&file, &other)?;
+        assert_eq!(load(&file)?, vec![path, other]);
+        Ok(())
+    }
+}

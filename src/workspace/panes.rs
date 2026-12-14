@@ -1,0 +1,279 @@
+use super::*;
+
+#[derive(Default)]
+pub(super) struct Tab {
+    pub id: usize,
+    pub note: Option<(PathBuf, SharedString)>,
+    pub editor: Option<Entity<input::TextInput>>,
+    pub read_id: u64,
+    pub error: Option<String>,
+    pub scroll: ScrollHandle,
+}
+
+impl Tab {
+    pub fn path(&self) -> Option<&Path> {
+        self.note.as_ref().map(|(path, _)| path.as_path())
+    }
+    pub fn dirty(&self, cx: &App) -> bool {
+        match (&self.note, &self.editor) {
+            (Some((_, base)), Some(editor)) => editor.read(cx).content != *base,
+            _ => false,
+        }
+    }
+    pub fn finish_read(&mut self, id: u64, path: PathBuf, result: io::Result<String>) {
+        if id != self.read_id {
+            return;
+        }
+        match result {
+            Ok(text) => {
+                self.note = Some((path, text.into()));
+                self.error = None;
+                self.scroll = ScrollHandle::new();
+            }
+            Err(e) => self.error = Some(format!("{} · {e}", path.display())),
+        }
+    }
+}
+
+pub(super) struct Pane {
+    pub tabs: Vec<Tab>,
+    pub current: usize,
+    pub strip: ScrollHandle,
+}
+
+impl Pane {
+    fn new(id: usize) -> Self {
+        Self {
+            tabs: vec![Tab {
+                id,
+                ..Default::default()
+            }],
+            current: 0,
+            strip: ScrollHandle::new(),
+        }
+    }
+    pub fn activate(&mut self, index: usize) {
+        self.current = index;
+        self.strip.scroll_to_item(index);
+    }
+    pub fn tab(&self) -> &Tab {
+        &self.tabs[self.current]
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Direction {
+    Right,
+    Down,
+}
+
+pub(super) enum Layout {
+    Leaf(usize),
+    Split(Direction, Box<Layout>, Box<Layout>),
+}
+
+impl Layout {
+    fn split(&mut self, target: usize, new: usize, direction: Direction) {
+        match self {
+            Self::Leaf(id) if *id == target => {
+                *self = Self::Split(
+                    direction,
+                    Box::new(Self::Leaf(target)),
+                    Box::new(Self::Leaf(new)),
+                )
+            }
+            Self::Leaf(_) => {}
+            Self::Split(_, a, b) => {
+                a.split(target, new, direction);
+                b.split(target, new, direction);
+            }
+        }
+    }
+
+    // Promote the sibling into the freed space and focus its nearest leaf.
+    fn remove(&mut self, target: usize) -> Option<usize> {
+        let Self::Split(_, first, second) = self else {
+            return None;
+        };
+        let sibling = match (&**first, &**second) {
+            (Self::Leaf(id), _) if *id == target => second,
+            (_, Self::Leaf(id)) if *id == target => first,
+            _ => return first.remove(target).or_else(|| second.remove(target)),
+        };
+        *self = std::mem::replace(sibling.as_mut(), Self::Leaf(target));
+        Some(self.first())
+    }
+
+    fn first(&self) -> usize {
+        match self {
+            Self::Leaf(id) => *id,
+            Self::Split(_, a, _) => a.first(),
+        }
+    }
+}
+
+pub(super) struct Panes {
+    pub layout: Layout,
+    pub items: HashMap<usize, Pane>,
+    pub active: usize,
+    next: usize,
+}
+
+impl Default for Panes {
+    fn default() -> Self {
+        Self {
+            layout: Layout::Leaf(0),
+            items: HashMap::from([(0, Pane::new(0))]),
+            active: 0,
+            next: 1,
+        }
+    }
+}
+
+impl Panes {
+    pub fn tabs(&self) -> impl Iterator<Item = &Tab> {
+        self.items.values().flat_map(|pane| &pane.tabs)
+    }
+    pub fn tabs_mut(&mut self) -> impl Iterator<Item = &mut Tab> {
+        self.items.values_mut().flat_map(|pane| &mut pane.tabs)
+    }
+    pub fn current(&mut self) -> &mut Tab {
+        let pane = self.items.get_mut(&self.active).unwrap();
+        &mut pane.tabs[pane.current]
+    }
+
+    pub fn add(&mut self, id: usize) {
+        let pane = self.items.get_mut(&id).unwrap();
+        pane.tabs.push(Tab {
+            id: self.next,
+            ..Default::default()
+        });
+        self.next += 1;
+        pane.activate(pane.tabs.len() - 1);
+        self.active = id;
+    }
+
+    pub fn split(&mut self, id: usize, direction: Direction) {
+        self.layout.split(id, self.next, direction);
+        self.active = self.next;
+        self.items.insert(self.next, Pane::new(self.next));
+        self.next += 1;
+    }
+
+    pub fn relocate(&mut self, tab_id: usize, destination: usize, slot: usize) {
+        let Some((source, index)) = self.items.iter().find_map(|(&id, pane)| {
+            pane.tabs
+                .iter()
+                .position(|t| t.id == tab_id)
+                .map(|i| (id, i))
+        }) else {
+            return;
+        };
+        if !self.items.contains_key(&destination) {
+            return;
+        }
+        let pane = self.items.get_mut(&source).unwrap();
+        let tab = pane.tabs.remove(index);
+        let mut slot = slot;
+        if source == destination {
+            if index < slot {
+                slot -= 1;
+            }
+        } else {
+            self.after_removal(source, index);
+        }
+        let target = self.items.get_mut(&destination).unwrap();
+        let slot = slot.min(target.tabs.len());
+        target.tabs.insert(slot, tab);
+        target.activate(slot);
+        self.active = destination;
+    }
+
+    pub fn close_path(&mut self, path: &Path) {
+        let targets: Vec<_> = self
+            .items
+            .iter()
+            .flat_map(|(&id, p)| {
+                p.tabs
+                    .iter()
+                    .enumerate()
+                    .rev()
+                    .filter_map(move |(i, t)| (t.path() == Some(path)).then_some((id, i)))
+            })
+            .collect();
+        for (id, i) in targets {
+            self.close(id, i);
+        }
+    }
+
+    pub fn close(&mut self, id: usize, index: usize) {
+        self.items.get_mut(&id).unwrap().tabs.remove(index);
+        self.after_removal(id, index);
+    }
+
+    fn after_removal(&mut self, id: usize, index: usize) {
+        let pane = self.items.get_mut(&id).unwrap();
+        if !pane.tabs.is_empty() {
+            let current = if index < pane.current {
+                pane.current - 1
+            } else {
+                pane.current.min(pane.tabs.len() - 1)
+            };
+            pane.activate(current);
+        } else if self.items.len() == 1 {
+            self.add(id);
+        } else {
+            self.items.remove(&id);
+            let neighbor = self.layout.remove(id).expect("panel in layout");
+            if self.active == id {
+                self.active = neighbor;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Direction, Panes};
+
+    #[test]
+    fn closing_nested_panels_restores_sibling_and_preserves_other_tabs() {
+        let mut panes = Panes::default();
+        panes.add(0);
+        let selected = panes.current().id;
+        panes.split(0, Direction::Right);
+        let right = panes.active;
+        panes.split(right, Direction::Down);
+        panes.close(panes.active, 0);
+        assert_eq!(panes.active, right);
+        panes.close(right, 0);
+        assert_eq!(panes.current().id, selected);
+        panes.close(0, 0);
+        assert_eq!(panes.current().id, selected);
+        panes.close(0, 0);
+        assert_ne!(panes.current().id, selected);
+        assert!(panes.current().note.is_none());
+        assert_eq!(panes.items.len(), 1);
+    }
+
+    #[test]
+    fn moves_tabs_without_replacing_identity_or_pending_reads() {
+        let mut panes = Panes::default();
+        panes.current().read_id = 9;
+        panes.add(0);
+        panes.relocate(0, 0, 2);
+        assert_eq!(panes.current().id, 0);
+        assert_eq!(panes.items[&0].current, 1);
+        panes.split(0, Direction::Right);
+        let right = panes.active;
+        panes.relocate(0, right, 0);
+        assert_eq!(panes.current().read_id, 9);
+        assert_eq!(panes.items[&right].current, 0);
+        panes.relocate(1, right, usize::MAX);
+        assert_eq!(panes.items.len(), 1);
+        assert_eq!(panes.items[&right].tabs.len(), 3);
+        assert_eq!(panes.current().id, 1);
+        panes.relocate(1, 42, 0);
+        assert_eq!(panes.current().id, 1);
+    }
+}
