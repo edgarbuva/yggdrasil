@@ -1,5 +1,7 @@
 //! Local memory. Each engine owns a serialized worker. Enqueuing a save never waits for SQLite.
+mod access;
 mod index;
+pub use access::Access;
 mod transition;
 pub use transition::{change_scope, note_mutation};
 mod markdown;
@@ -29,6 +31,8 @@ pub enum Target {
 pub enum Error {
     #[error("Contexto pendiente")]
     Pending,
+    #[error("Memoria suspendida. Completa el cambio de contexto en el administrador.")]
+    Suspended,
     #[error("Fuente no autorizada")]
     Denied,
     #[error("Sesión reemplazada")]
