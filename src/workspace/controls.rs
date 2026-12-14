@@ -188,6 +188,7 @@ impl Workspace {
     ) {
         let key = &event.keystroke;
         if self.palette_key(key, window, cx)
+            || self.dress_key(key, window, cx)
             || self.explorer_key(key, window, cx)
             || self.edit_key(key, window, cx)
         {
@@ -395,6 +396,10 @@ impl Workspace {
                 .unwrap_or_else(|| "Nueva pestaña".into());
             let failed = item.path().is_some_and(|path| self.editing.failed(path));
             let current = index == pane.current;
+            let icon = item
+                .editor
+                .as_ref()
+                .and_then(|editor| header::icon_of(&editor.read(cx).content));
             let group = SharedString::from(format!("tab-{}", item.id));
             strip = strip.child(
                 div()
@@ -447,6 +452,10 @@ impl Workspace {
                             .active(move |s| s.bg(hover))
                     })
                     .when(failed, |d| d.child(ui::icon("alert", 14., t.danger)))
+                    .when_some(icon, |d, icon| {
+                        d.gap(px(6.))
+                            .child(header::badge(Some(&icon), 14., t.muted))
+                    })
                     .child(div().max_w(px(180.)).truncate().child(title))
                     .child(
                         ui::icon_button("close", "close", "Cerrar pestaña", Some(ui::keys("W")), t)

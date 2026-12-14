@@ -83,7 +83,7 @@ fn relocate_on_disk(
             .ok_or_else(|| io::Error::other("Origen inválido."))?,
     )?;
     // Read first so a directory that cannot be displayed never receives the note.
-    let entries = list(dir)?;
+    let entries = browse(dir)?;
     change_on_disk(src, Some(dest), base, storage::recycle).map_err(|e| {
         if e.kind() == io::ErrorKind::AlreadyExists {
             io::Error::new(
@@ -106,6 +106,7 @@ pub(super) fn insert_entry(entries: &mut Vec<Entry>, path: &Path, folder: bool) 
         Entry {
             path: path.to_owned(),
             folder,
+            icon: None,
         },
     );
 }
@@ -435,13 +436,21 @@ impl Workspace {
         } else {
             self.panes.close_path(old);
         }
+        let mut icon = None;
         if let Some(entries) = self.visible_entries(old.parent()) {
+            icon = entries
+                .iter()
+                .find(|entry| entry.path == old)
+                .and_then(|entry| entry.icon.clone());
             entries.retain(|entry| entry.path != old);
         }
         if let Some(new) = new
             && let Some(entries) = self.visible_entries(new.parent())
         {
             insert_note(entries, new);
+            if let Some(entry) = entries.iter_mut().find(|entry| entry.path == new) {
+                entry.icon = icon;
+            }
         }
     }
 
@@ -502,7 +511,7 @@ impl Workspace {
         self.explorer.busy = true;
         w.focus(&self.focus, cx);
         let job = cx.background_executor().spawn(async move {
-            let entries = list(&path);
+            let entries = browse(&path);
             (path, entries)
         });
         cx.spawn_in(w, async move |this, cx| {

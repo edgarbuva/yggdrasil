@@ -2,7 +2,8 @@
 
 Yggdrasil es una aplicación de escritorio para organizar y editar notas Markdown en bóvedas locales. Está escrita en Rust con GPUI. Permite trabajar con pestañas y paneles divididos, mover notas entre carpetas y guardar los cambios automáticamente.
 
-- **Formato en vivo**: títulos, listas, tareas que se marcan con un clic, citas, tablas, enlaces y código. La línea que editas muestra su Markdown.
+- **Edición por bloques**: escribe sin ver los símbolos de Markdown. Con `+` o `/` añades títulos, listas, tareas, citas, código, separadores e imágenes. Arrastra `⠿` para reordenar o púlsalo para convertir, duplicar o eliminar el bloque. Las tablas se muestran con formato y se editan como texto.
+- **Icono y cabecera**: cada nota puede llevar un emoji y un color, un degradado o una imagen. Se guardan en las propiedades `icon` y `cover` del archivo. Las imágenes se copian en la carpeta `adjuntos` de la bóveda.
 - **Paleta**: busca por nombre o contenido, ejecuta órdenes y crea notas.
 - **Bóvedas**: crea una nueva o abre una carpeta que ya tengas. Son carpetas normales con archivos `.md`.
 - **Tema** claro, oscuro o el del sistema.
@@ -17,6 +18,10 @@ En Linux y Windows usa Ctrl en lugar de ⌘.
 | Nueva nota / nueva carpeta | ⌘N / ⌘⇧N |
 | Nueva pestaña / cerrar pestaña | ⌘T / ⌘W |
 | Negrita / cursiva | ⌘B / ⌘I |
+| Tachado / código | ⌘⇧S / ⌘E |
+| Poner o cambiar un enlace | ⌘⇧K |
+| Duplicar el bloque | ⌘D |
+| Subir / bajar el bloque | ⌥⇧↑ / ⌥⇧↓ |
 | Deshacer / rehacer | ⌘Z / ⌘⇧Z |
 | Sangrar o reducir un elemento de lista | Tab / ⇧Tab |
 | Abrir un enlace | ⌘ + clic |

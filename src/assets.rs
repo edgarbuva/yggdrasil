@@ -56,6 +56,27 @@ const ICONS: &[(&str, &[u8])] = &[
     ("trash", include_bytes!("../assets/icons/trash.svg")),
     ("tree", include_bytes!("../assets/icons/tree.svg")),
     ("vault", include_bytes!("../assets/icons/vault.svg")),
+    ("grip", include_bytes!("../assets/icons/grip.svg")),
+    ("text", include_bytes!("../assets/icons/text.svg")),
+    ("heading", include_bytes!("../assets/icons/heading.svg")),
+    ("list", include_bytes!("../assets/icons/list.svg")),
+    (
+        "list-number",
+        include_bytes!("../assets/icons/list-number.svg"),
+    ),
+    ("task", include_bytes!("../assets/icons/task.svg")),
+    ("quote", include_bytes!("../assets/icons/quote.svg")),
+    ("code", include_bytes!("../assets/icons/code.svg")),
+    ("divider", include_bytes!("../assets/icons/divider.svg")),
+    ("image", include_bytes!("../assets/icons/image.svg")),
+    ("bold", include_bytes!("../assets/icons/bold.svg")),
+    ("italic", include_bytes!("../assets/icons/italic.svg")),
+    ("strike", include_bytes!("../assets/icons/strike.svg")),
+    ("link", include_bytes!("../assets/icons/link.svg")),
+    ("smile", include_bytes!("../assets/icons/smile.svg")),
+    ("cover", include_bytes!("../assets/icons/cover.svg")),
+    ("up", include_bytes!("../assets/icons/up.svg")),
+    ("down", include_bytes!("../assets/icons/down.svg")),
 ];
 
 impl AssetSource for Assets {

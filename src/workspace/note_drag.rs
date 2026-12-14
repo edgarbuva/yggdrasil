@@ -7,6 +7,7 @@ struct DragNote {
 
 pub(super) struct Preview {
     source: PathBuf,
+    icon: Option<SharedString>,
     target: Option<PathBuf>,
     root: PathBuf,
     offset: Point<Pixels>,
@@ -44,7 +45,7 @@ impl Render for Preview {
                             .flex()
                             .items_center()
                             .gap_2()
-                            .child(ui::icon("note", 16., t.muted))
+                            .child(header::badge(self.icon.as_ref(), 16., t.muted))
                             .child(
                                 div()
                                     .font_weight(FontWeight::MEDIUM)
@@ -227,8 +228,11 @@ impl Workspace {
                     Some(Branch::Failed(_)) => ui::icon("alert", 16., t.danger).into_any_element(),
                     Some(_) if open => ui::icon("folder-open", 16., t.muted).into_any_element(),
                     _ if folder => ui::icon("folder", 16., t.muted).into_any_element(),
-                    _ => ui::icon("note", 16., if chosen { t.accent_text } else { t.faint })
-                        .into_any_element(),
+                    _ => header::badge(
+                        entry.icon.as_ref(),
+                        16.,
+                        if chosen { t.accent_text } else { t.faint },
+                    ),
                 })
                 .child(
                     div()
@@ -264,6 +268,7 @@ impl Workspace {
             } else {
                 let owner = cx.weak_entity();
                 let own = path.clone();
+                let icon = entry.icon.clone();
                 row = row
                     .on_drop(cx.listener(move |v, drag: &DragNote, w, cx| {
                         let slip = v
@@ -287,6 +292,7 @@ impl Workspace {
                             let root = owner.upgrade().unwrap().read(cx).root.clone();
                             let preview = cx.new(|_| Preview {
                                 source: drag.source.clone(),
+                                icon: icon.clone(),
                                 target: None,
                                 root,
                                 offset,

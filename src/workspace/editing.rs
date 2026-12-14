@@ -19,17 +19,19 @@ pub(super) enum Navigation {
     Change(PathBuf, Option<PathBuf>),
 }
 
-struct Title {
-    tab: usize,
+pub(super) struct Title {
+    pub tab: usize,
+    /// El de la cabecera de la nota, y no el de la barra.
+    pub large: bool,
     submitted: bool,
-    field: Entity<input::TextInput>,
-    error: Option<String>,
+    pub field: Entity<input::TextInput>,
+    pub error: Option<String>,
 }
 
 #[derive(Default)]
 pub(super) struct Editing {
     pub pending: Option<(PathBuf, Navigation)>,
-    title: Option<Title>,
+    pub title: Option<Title>,
     saving: HashSet<PathBuf>,
     timers: HashMap<PathBuf, (Instant, Task<()>)>,
     errors: HashMap<PathBuf, String>,
@@ -103,7 +105,14 @@ impl Workspace {
         } else {
             base.clone()
         };
-        let editor = cx.new(|cx| input::TextInput::markdown(content, tab.scroll.clone(), cx));
+        let folder = tab
+            .path()
+            .and_then(Path::parent)
+            .unwrap_or(&self.root)
+            .to_owned();
+        let editor = cx.new(|cx| {
+            input::TextInput::markdown(content, &folder, &self.root, tab.scroll.clone(), cx)
+        });
         let focus = editor.read(cx).focus_handle(cx);
         cx.subscribe_in(
             &editor,
@@ -125,9 +134,18 @@ impl Workspace {
                             other.update(cx, |field, cx| field.sync(text.clone(), cx));
                         }
                     }
+                    view.sync_icon(&path, &text);
                     view.schedule(path, window, cx);
                     cx.notify();
                 }
+            },
+        )
+        .detach();
+        cx.subscribe_in(
+            &editor,
+            window,
+            |view, source, _: &input::PickImage, window, cx| {
+                view.image_block(source.clone(), window, cx)
             },
         )
         .detach();
@@ -390,6 +408,52 @@ impl Workspace {
         .detach();
     }
 
+    pub(super) fn edit_title(
+        &mut self,
+        tab: usize,
+        large: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.editing.renaming {
+            return;
+        }
+        let Some(name) = self
+            .panes
+            .tabs()
+            .find(|t| t.id == tab)
+            .and_then(Tab::path)
+            .map(note_drag::name)
+        else {
+            return;
+        };
+        let field = cx.new(|cx| {
+            let mut field = input::with_name(cx, name);
+            field.placeholder = "Nombre de la nota".into();
+            field.bare = large;
+            field.large = large;
+            field
+        });
+        window.focus(&field.read(cx).focus_handle(cx), cx);
+        self.editing.title = Some(Title {
+            tab,
+            large,
+            submitted: false,
+            field,
+            error: None,
+        });
+        cx.notify();
+    }
+
+    pub(super) fn leave_title(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let submitted = self.editing.title.as_ref().is_some_and(|t| t.submitted);
+        if !self.editing.renaming && !submitted {
+            self.editing.title = None;
+            window.focus(&self.focus, cx);
+            cx.notify();
+        }
+    }
+
     fn rename_note(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(edit) = self.editing.title.as_mut() else {
             return;
@@ -577,25 +641,18 @@ impl Workspace {
                 .child(div().min_w_0().truncate().child(part))
                 .child(div().flex_none().text_color(t.faint).child("/"));
         }
-        trail = if let Some(edit) = self.editing.title.as_ref().filter(|e| e.tab == id) {
+        trail = if let Some(edit) = self
+            .editing
+            .title
+            .as_ref()
+            .filter(|e| e.tab == id && !e.large)
+        {
             trail
                 .child(
                     div()
                         .w(px(280.))
                         .flex_none()
-                        .on_mouse_down_out(cx.listener(|v, _, window, cx| {
-                            if !v.editing.renaming
-                                && !v
-                                    .editing
-                                    .title
-                                    .as_ref()
-                                    .is_some_and(|title| title.submitted)
-                            {
-                                v.editing.title = None;
-                                window.focus(&v.focus, cx);
-                                cx.notify();
-                            }
-                        }))
+                        .on_mouse_down_out(cx.listener(|v, _, w, cx| v.leave_title(w, cx)))
                         .child(edit.field.clone()),
                 )
                 .children(
@@ -622,26 +679,13 @@ impl Workspace {
                     .child(motion::hover(hover, 6.))
                     .tooltip(ui::hint("Renombrar", None))
                     .child(title.clone())
-                    .on_click(cx.listener(move |v, _, w, cx| {
-                        if v.editing.renaming {
-                            return;
-                        }
-                        let field = cx.new(|cx| input::with_name(cx, title.clone()));
-                        w.focus(&field.read(cx).focus_handle(cx), cx);
-                        v.editing.title = Some(Title {
-                            tab: id,
-                            submitted: false,
-                            field,
-                            error: None,
-                        });
-                        cx.notify();
-                    })),
+                    .on_click(cx.listener(move |v, _, w, cx| v.edit_title(id, false, w, cx))),
             )
         };
         let words = tab.editor.as_ref().map_or(0, |editor| {
             editor
                 .read(cx)
-                .content
+                .words()
                 .split_whitespace()
                 .filter(|word| word.chars().any(char::is_alphanumeric))
                 .count()
@@ -705,20 +749,19 @@ impl Workspace {
                     .min_h_0()
                     .overflow_y_scroll()
                     .track_scroll(&tab.scroll)
-                    .child(
-                        div().w_full().flex().justify_center().child(motion::rise(
-                            ("opened", tab.opened),
-                            210,
-                            9.,
-                            div()
-                                .w_full()
-                                .max_w(px(760.))
-                                .px(px(40.))
-                                .pt(px(28.))
-                                .pb(px(120.))
-                                .children(tab.editor.clone()),
-                        )),
-                    ),
+                    .child(motion::rise(
+                        ("opened", tab.opened),
+                        210,
+                        9.,
+                        div()
+                            .w_full()
+                            .flex()
+                            .flex_col()
+                            .items_center()
+                            .pb(px(120.))
+                            .child(self.header(tab, path, cx))
+                            .child(div().w_full().max_w(px(760.)).children(tab.editor.clone())),
+                    )),
             )
     }
 }

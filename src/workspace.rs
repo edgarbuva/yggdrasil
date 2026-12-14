@@ -1,6 +1,7 @@
 mod controls;
 mod editing;
 mod explorer;
+mod header;
 mod note_drag;
 mod palette;
 mod panes;
@@ -17,6 +18,7 @@ use std::{
 struct Entry {
     path: PathBuf,
     folder: bool,
+    icon: Option<SharedString>,
 }
 
 fn list(dir: &Path) -> io::Result<Vec<Entry>> {
@@ -36,6 +38,7 @@ fn list(dir: &Path) -> io::Result<Vec<Entry>> {
             entries.push(Entry {
                 path,
                 folder: kind.is_dir(),
+                icon: None,
             });
         }
     }
@@ -44,6 +47,15 @@ fn list(dir: &Path) -> io::Result<Vec<Entry>> {
         let name = alphabetical(&name.to_string_lossy());
         (!entry.folder, name, entry.path.clone())
     });
+    Ok(entries)
+}
+
+/// Como `list`, con el icono de cada nota. Lee el principio de cada archivo.
+fn browse(dir: &Path) -> io::Result<Vec<Entry>> {
+    let mut entries = list(dir)?;
+    for entry in entries.iter_mut().filter(|entry| !entry.folder) {
+        entry.icon = header::peek(&entry.path);
+    }
     Ok(entries)
 }
 
@@ -139,7 +151,7 @@ impl Home {
         self.vault_error = None;
         cx.notify();
         let root = path.clone();
-        let read = cx.background_executor().spawn(async move { list(&root) });
+        let read = cx.background_executor().spawn(async move { browse(&root) });
         cx.spawn(async move |this, cx| {
             let result = match read.await {
                 Err(e) => Err(e.to_string()),
@@ -187,6 +199,7 @@ impl Home {
                                     branches: HashMap::new(),
                                     menu: None,
                                     draft: None,
+                                    dress: None,
                                     palette: None,
                                     sidebar: width.clamp(*SIDEBAR.start(), *SIDEBAR.end()),
                                     resizing: false,
@@ -316,6 +329,7 @@ pub(super) struct Workspace {
     focus: FocusHandle,
     menu: Option<usize>,
     draft: Option<controls::Draft>,
+    dress: Option<header::Dress>,
     editing: editing::Editing,
     palette: Option<palette::Palette>,
     sidebar: f32,
@@ -352,7 +366,7 @@ impl Workspace {
         self.branches.insert(path.clone(), Branch::Loading);
         cx.notify();
         let task = cx.background_executor().spawn(async move {
-            let result = list(&path);
+            let result = browse(&path);
             (path, result)
         });
         cx.spawn(async move |this, cx| {
