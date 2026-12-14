@@ -3,6 +3,7 @@ mod controls;
 mod editing;
 mod explorer;
 mod lookup;
+mod maintenance;
 mod memory_scope;
 mod note_drag;
 mod palette;
@@ -363,6 +364,7 @@ impl Workspace {
     fn blocked(&self) -> bool {
         self.explorer.busy
             || self.draft.is_some()
+            || self.explorer.maintenance.is_some()
             || self.explorer.privacy.dialog.is_some()
             || self.explorer.form.is_some()
             || self.editing.pending.is_some()

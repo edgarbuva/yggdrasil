@@ -26,12 +26,15 @@ pub(super) fn source(all: &[Vault], v: &Vault, rel: &Path) -> Option<String> {
     fs::read_to_string(path).ok()
 }
 
+pub(super) fn database_path(dir: &Path, t: Target) -> PathBuf {
+    match t {
+        Target::Global => dir.join("global.db"),
+        Target::Isolated(id) => dir.join("isolated").join(format!("{id}.db")),
+    }
+}
 impl Store {
     pub(super) fn path(&self, t: Target) -> PathBuf {
-        match t {
-            Target::Global => self.dir.join("global.db"),
-            Target::Isolated(id) => self.dir.join("isolated").join(format!("{id}.db")),
-        }
+        database_path(&self.dir, t)
     }
     pub(super) fn init(path: &Path) -> Result<Connection> {
         fs::create_dir_all(path.parent().unwrap())?;

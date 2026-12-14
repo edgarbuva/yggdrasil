@@ -3,6 +3,7 @@ use super::*;
 #[derive(Default)]
 pub(super) struct Explorer {
     pub privacy: privacy::Privacy,
+    pub maintenance: Option<maintenance::Panel>,
     /// Confirmación breve que se retira sola.
     notice: Option<(u64, &'static str)>,
     pub context: Option<NoteMenu>,
@@ -172,6 +173,12 @@ impl Workspace {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        if self.explorer.maintenance.is_some() {
+            if key.key == "escape" {
+                self.close_maintenance(w, cx);
+            }
+            return !matches!(key.key.as_str(), "tab" | "enter" | "space");
+        }
         if self.explorer.privacy.dialog.is_some() {
             if key.key == "escape" {
                 self.explorer.privacy.dialog = None;
@@ -523,6 +530,7 @@ impl Workspace {
             || self.editing.leaving.is_some()
             || self.editing.renaming
             || self.explorer.form.is_some()
+            || self.explorer.maintenance.is_some()
             || self.explorer.privacy.dialog.is_some()
         {
             self.explorer.error =
@@ -694,6 +702,8 @@ impl Workspace {
             .on_click(cx.listener(|v, _, w, cx| v.open_palette(w, cx)));
         let memory = div()
             .id("consult-memory")
+            .flex_1()
+            .min_w_0()
             .role(Role::Button)
             .aria_label("Consultar memorias")
             .mx(px(8.))
@@ -718,6 +728,10 @@ impl Workspace {
                 cx.stop_propagation();
             })
             .on_click(cx.listener(|v, _, w, cx| v.open_lookup(w, cx)));
+        let memory = div().flex().items_center().pr_2().child(memory).child(
+            ui::icon_button("memory-status", "more", "Estado de memoria", None, t)
+                .on_click(cx.listener(|v, _, w, cx| v.open_maintenance(w, cx))),
+        );
         let header = div().flex_none().flex().flex_col().gap(px(6.));
         if cfg!(target_os = "macos") {
             header
@@ -989,6 +1003,9 @@ impl Workspace {
             })
             .when_some(self.explorer.privacy.dialog.as_ref(), |d, dialog| {
                 d.child(self.privacy_dialog(dialog, cx))
+            })
+            .when_some(self.explorer.maintenance.as_ref(), |d, p| {
+                d.child(self.maintenance_view(p, cx))
             })
             .when(self.explorer.busy, |d| d.occlude())
     }

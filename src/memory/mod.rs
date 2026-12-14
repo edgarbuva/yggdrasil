@@ -91,7 +91,9 @@ pub struct Context {
 }
 mod status;
 use status::Events;
-pub use status::{Operation, Phase, Progress, Report, Status, start_local, startup_error};
+pub use status::{
+    Health, IndexScope, Operation, Phase, Progress, Report, Status, start_local, startup_error,
+};
 #[derive(Debug)]
 pub enum Change {
     Saved(PathBuf),

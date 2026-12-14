@@ -278,6 +278,7 @@ impl Workspace {
     }
 
     pub(crate) fn invalidate_lookup(&mut self, id: uuid::Uuid, cx: &mut Context<Self>) {
+        self.pause_maintenance(id, cx);
         let Some(l) = &mut self.lookup else { return };
         l.selection.retain(|r| self.vault.id != id && r.vault != id);
         if self.vault.id == id {

@@ -169,6 +169,100 @@ pub fn start_local() {
     }
 }
 
+/// Only names authorized for the selected index leave the worker.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IndexScope {
+    pub owner: Uuid,
+    pub target: Target,
+    pub sources: Vec<(Uuid, String)>,
+    version: u64,
+    root: PathBuf,
+}
+
+impl IndexScope {
+    pub(super) fn resolve(all: &[Vault], id: Uuid) -> Result<Self> {
+        let v = all.iter().find(|v| v.id == id).ok_or(Error::Denied)?;
+        if v.destination.is_some() {
+            return Err(Error::Suspended);
+        }
+        let t = target(all, id)?;
+        let mut sources = all
+            .iter()
+            .filter(|s| target(all, s.id).ok() == Some(t))
+            .map(|s| {
+                let name = s
+                    .path
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned();
+                (s.id, name)
+            })
+            .collect::<Vec<_>>();
+        sources.sort_by(|a, b| a.1.cmp(&b.1).then(a.0.cmp(&b.0)));
+        for group in sources.chunk_by_mut(|a, b| a.1 == b.1) {
+            if group.len() > 1 {
+                for (id, name) in group {
+                    *name = format!("{name} · {id}");
+                }
+            }
+        }
+        Ok(Self {
+            owner: id,
+            target: t,
+            sources,
+            version: v.scope_version,
+            root: v.path.clone(),
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Health {
+    Ready,
+    Missing,
+    Unavailable,
+}
+
+impl Engine {
+    /// Registry and read-only SQLite probe. Run outside the UI and the index queue.
+    pub fn inspect(&self, owner: &Vault) -> Result<(IndexScope, Health)> {
+        let all = storage::load(&self.file)?;
+        let scope = IndexScope::resolve(&all, owner.id)?;
+        if owner.path != scope.root {
+            return Err(Error::Denied);
+        }
+        let path = index::database_path(
+            &self.file.parent().ok_or(Error::Denied)?.join("memory"),
+            scope.target,
+        );
+        let health = match path.try_exists() {
+            Ok(false) => Health::Missing,
+            Ok(true) if probe(&path).is_ok() => Health::Ready,
+            _ => Health::Unavailable,
+        };
+        if storage::load(&self.file)? != all {
+            return Err(Error::Stale);
+        }
+        Ok((scope, health))
+    }
+}
+
+fn probe(path: &Path) -> Result<()> {
+    let db = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    db.busy_timeout(std::time::Duration::from_millis(80))?;
+    if db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))? != 1 {
+        return Err(Error::Denied);
+    }
+    db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM notas n JOIN fragmentos f ON n.id=f.note
+        JOIN fragmentos_fts ON f.id=fragmentos_fts.rowid WHERE fragmentos_fts MATCH 'consulta')",
+        [],
+        |_| Ok(()),
+    )?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::{Events, Operation::*, Phase, Progress::*, Target, Uuid};

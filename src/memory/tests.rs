@@ -823,3 +823,28 @@ fn diagnostics_survive_late_observation_and_rejected_requests() -> Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn inspection_filters_names_and_distinguishes_corruption_from_suspension() -> Result<()> {
+    let (dir, a, engine, _) = setup();
+    let file = dir.path().join("vaults.json");
+    let b = vault(&file, dir.path().join("Otra"), Scope::Global);
+    let c = vault(&file, dir.path().join("Privada"), Scope::Isolated);
+    engine.notify(Change::Registry).wait()?;
+    let (global, health) = engine.inspect(&a)?;
+    assert_eq!(health, Health::Ready);
+    assert_eq!(global.sources, [(a.id, "A".into()), (b.id, "Otra".into())]);
+    let (local, health) = engine.inspect(&c)?;
+    assert_eq!(health, Health::Ready);
+    assert_eq!(local.sources, [(c.id, "Privada".into())]);
+    fs::write(
+        dir.path().join(format!("memory/isolated/{}.db", c.id)),
+        [0xcc; 4096],
+    )?;
+    assert_eq!(engine.inspect(&c)?.1, Health::Unavailable);
+    assert_eq!(engine.inspect(&a)?.1, Health::Ready);
+    storage::begin_change(&file, &b, Scope::Isolated)?;
+    assert!(matches!(engine.inspect(&b), Err(Error::Suspended)));
+    assert_eq!(engine.inspect(&a)?.0.sources.len(), 1);
+    Ok(())
+}

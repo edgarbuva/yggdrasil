@@ -30,6 +30,9 @@ impl Workspace {
         if !self.vault.pending() {
             self.prompt = None;
         }
+        if self.explorer.maintenance.is_some() {
+            self.inspect_memory(false, cx);
+        }
         self.load_badges(cx);
         cx.notify();
     }
