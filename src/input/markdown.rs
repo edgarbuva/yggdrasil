@@ -345,7 +345,12 @@ impl Blocks<'_> {
     ) {
         let mut lists = vec![first];
         let mut open: Option<(Range<usize>, Item)> = None;
-        for (event, span) in events.by_ref() {
+        for (event, mut span) in events.by_ref() {
+            // Con sangría de tabulador, la sublista llega incluyendo el salto anterior.
+            if matches!(event, Event::Start(Tag::Item | Tag::List(_))) {
+                let raw = &self.text[span.clone()];
+                span.start += raw.len() - raw.trim_start().len();
+            }
             match event {
                 Event::Start(Tag::Item) => {
                     let marker = match lists.last_mut() {
@@ -1011,6 +1016,95 @@ mod tests {
             }
             assert_eq!(list.last().unwrap().range.end, text.len(), "{text:?}");
         }
+    }
+
+    /// Cualquier texto a medio escribir debe poder dibujarse: un fallo aquí cierra la
+    /// aplicación y la nota no vuelve a abrirse.
+    #[test]
+    fn any_combination_of_marks_has_valid_blocks() {
+        let parts = [
+            "- ",
+            "1. ",
+            "[ ] ",
+            "> ",
+            "# ",
+            "```",
+            "---",
+            "|",
+            "  ",
+            "\t",
+            "\n",
+            "\r\n",
+            "ñ",
+            "`",
+            "**",
+            "~~",
+            "[a](b)",
+            "| a | b |\n|---|---|\n",
+            "x ",
+        ];
+        let valid = |text: &str| {
+            std::panic::catch_unwind(|| {
+                let mut end = 0;
+                for block in &blocks(text) {
+                    assert!(block.range.start >= end);
+                    assert!(text[end..block.range.start].trim().is_empty());
+                    end = block.range.end;
+                    for editing in [false, true] {
+                        inline(&text[block.display_range(text, editing)], 0);
+                    }
+                    for cell in block.rows.iter().flatten() {
+                        inline(&text[cell.clone()], 0);
+                    }
+                }
+                assert!(text[end..].trim().is_empty());
+            })
+            .is_ok()
+        };
+        let mut broken = Vec::new();
+        let mut check = |text: String| {
+            if !valid(&text) {
+                broken.push(text);
+            }
+        };
+        for length in 1..=4 {
+            for mut index in 0..parts.len().pow(length) {
+                let mut text = String::new();
+                for _ in 0..length {
+                    text.push_str(parts[index % parts.len()]);
+                    index /= parts.len();
+                }
+                check(text);
+            }
+        }
+        // Generador fijo: los textos largos son siempre los mismos.
+        let mut seed = 1_u64;
+        for _ in 0..40_000 {
+            let mut text = String::new();
+            for _ in 0..24 {
+                seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+                text.push_str(parts[(seed >> 33) as usize % parts.len()]);
+            }
+            check(text);
+        }
+        broken.truncate(12);
+        assert!(broken.is_empty(), "{broken:?}");
+    }
+
+    #[test]
+    fn tab_indented_sublists_keep_depth_and_content() {
+        let text = "- uno\n\t- dos\n\t\t- [ ] tres\n- \n\t- cuatro";
+        let items: Vec<_> = blocks(text)
+            .iter()
+            .filter_map(|b| {
+                let depth = b.item.as_ref()?.depth;
+                Some((depth, &text[b.display_range(text, false)]))
+            })
+            .collect();
+        assert_eq!(
+            items,
+            [(0, "uno"), (1, "dos"), (2, "tres"), (0, ""), (1, "cuatro")]
+        );
     }
 
     #[test]
