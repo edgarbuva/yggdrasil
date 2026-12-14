@@ -18,6 +18,60 @@ pub fn networked(path: &Path) -> bool {
     }
 }
 
+/// Si algún enlace del camino lleva a otro equipo. Lee a dónde apunta cada uno antes de
+/// pasar por él, porque seguirlo ya sería contactar. Ante la duda, dice que sí.
+pub fn strays(path: &Path) -> bool {
+    cfg!(windows)
+        && leaves(path, |at| {
+            let data = fs::symlink_metadata(at)?;
+            data.is_symlink().then(|| fs::read_link(at)).transpose()
+        })
+}
+
+/// `link` dice a dónde apunta una ruta, si es un enlace.
+fn leaves(path: &Path, link: impl Fn(&Path) -> io::Result<Option<PathBuf>>) -> bool {
+    use std::path::{Component, Prefix};
+    let mut pending = path.to_owned();
+    // Windows tampoco sigue cadenas más largas.
+    'link: for _ in 0..64 {
+        let mut at = PathBuf::new();
+        let mut parts = pending.components();
+        while let Some(part) = parts.next() {
+            match part {
+                Component::ParentDir => {
+                    at.pop();
+                    continue;
+                }
+                Component::Normal(name) => at.push(name),
+                other => {
+                    at.push(other);
+                    continue;
+                }
+            }
+            let target = match link(&at) {
+                Ok(Some(target)) => target,
+                Ok(None) => continue,
+                Err(_) => return true,
+            };
+            // Un disco montado en una carpeta sigue siendo de este equipo.
+            if let Some(Component::Prefix(prefix)) = target.components().next()
+                && let Prefix::Verbatim(name) = prefix.kind()
+                && name.to_string_lossy().starts_with("Volume{")
+            {
+                continue;
+            }
+            if networked(&target) {
+                return true;
+            }
+            at.pop();
+            pending = at.join(target).join(parts.as_path());
+            continue 'link;
+        }
+        return false;
+    }
+    true
+}
+
 /// Carpeta de datos de la aplicación. `YGGDRASIL_DATA` la cambia, para probar sin tocar lo real.
 pub fn data() -> io::Result<PathBuf> {
     std::env::var_os("YGGDRASIL_DATA")
@@ -427,6 +481,39 @@ pub use recycle_bin::recycle;
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(windows)]
+    #[test]
+    fn links_to_other_computers_are_never_crossed() {
+        let links = [
+            (r"C:\v\red", r"\\equipo\c"),
+            (r"C:\v\raro", r"\\?\GLOBALROOT\Device\Mup\equipo\c"),
+            (r"C:\v\paso", r"red"),
+            (r"C:\v\vuelta", r"vuelta"),
+            (r"C:\v\cerca", r"C:\otra"),
+            (r"C:\v\sube", r"..\otra"),
+            (r"C:\v\disco", r"\\?\Volume{1234}\"),
+        ];
+        let leaves = |path: &str| {
+            super::leaves(Path::new(path), |at| {
+                // Con solo preguntar por algo de otro equipo ya se habría contactado.
+                assert!(at.starts_with(r"C:\"), "{at:?}");
+                assert!(!at.starts_with(r"C:\v\red\a.png"), "{at:?}");
+                let found = links.iter().find(|(from, _)| at == Path::new(from));
+                Ok(found.map(|(_, to)| to.into()))
+            })
+        };
+        for path in ["red", "raro", "paso", "vuelta"] {
+            assert!(leaves(&format!(r"C:\v\{path}\a.png")), "{path}");
+        }
+        for path in ["cerca", "sube", "disco", "normal", r"red\..\normal"] {
+            let crossed = leaves(&format!(r"C:\v\{path}\a.png"));
+            assert_eq!(crossed, path.starts_with("red"), "{path}");
+        }
+        assert!(super::leaves(Path::new(r"C:\a"), |_| Err(
+            std::io::ErrorKind::PermissionDenied.into()
+        )));
+    }
+
     #[test]
     fn settings_survive_damage_and_keep_other_keys() -> io::Result<()> {
         let root = tempfile::tempdir()?;

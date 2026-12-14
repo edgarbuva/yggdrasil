@@ -250,7 +250,7 @@ fn images_come_only_from_where_they_may() -> io::Result<()> {
         "//equipo/c/a.png",
     ] {
         assert!(
-            add(Path::new(path)).unwrap_err().contains("de red"),
+            add(Path::new(path)).unwrap_err().contains("de este equipo"),
             "{path}"
         );
     }

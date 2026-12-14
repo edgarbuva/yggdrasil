@@ -616,8 +616,8 @@ impl Session {
         if !source.is_absolute() {
             return fail("«source» debe ser la ruta completa de una imagen de este equipo.");
         }
-        if storage::networked(&source) {
-            return fail("La imagen debe estar en este equipo, no en una ruta de red.");
+        if storage::networked(&source) || storage::strays(&source) {
+            return fail("La imagen no está, o no es de este equipo.");
         }
         // Desde aquí cuenta el archivo de verdad, no un enlace que lleve a él.
         let source = source.canonicalize()?;

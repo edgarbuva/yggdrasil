@@ -1,7 +1,8 @@
 //! Imágenes de las notas. Descomprimida, una captura de pantalla ocupa varios megas aunque
 //! el archivo pese unos kilobytes, así que solo se guardan las que se están viendo, y al
 //! tamaño con el que se ven. Lo único que se recuerda de las demás es su proporción.
-use gpui::{App, Asset, EntityId, ImgResourceLoader, RenderImage, Resource, Task};
+use crate::storage;
+use gpui::{App, EntityId, RenderImage, SvgRenderer, Task};
 use image::{DynamicImage, Frame, ImageDecoder, ImageFormat, ImageReader, Rgba, imageops};
 use std::{
     cell::RefCell,
@@ -145,18 +146,15 @@ impl Pictures {
     fn load(&self, path: &Path, width: Option<u32>, view: EntityId, cx: &mut App) -> Task<()> {
         let store = Rc::downgrade(&self.0);
         let path = path.to_owned();
-        let (key, file) = (path.clone(), path.clone());
+        let file = path.clone();
         let job = match width {
             Some(width) => cx
                 .background_executor()
                 .spawn(async move { shrink(&file, width).map_err(|_| ()) }),
             None => {
-                let whole = ImgResourceLoader::load(Resource::Path(file.into()), cx);
+                let svg = cx.svg_renderer();
                 cx.background_executor().spawn(async move {
-                    if !harmless(&path) {
-                        return Err(());
-                    }
-                    let image = whole.await.map_err(|_| ())?;
+                    let image = whole(&file, svg).ok_or(())?;
                     let size = image.size(0);
                     Ok((image, (size.width.0 as u32, size.height.0 as u32)))
                 })
@@ -169,7 +167,7 @@ impl Pictures {
             };
             {
                 let mut store = store.borrow_mut();
-                let Some(held) = store.held.get_mut(&key) else {
+                let Some(held) = store.held.get_mut(&path) else {
                     return;
                 };
                 let found = result.as_ref().ok().map(|(_, extent)| *extent);
@@ -180,7 +178,7 @@ impl Pictures {
                         Some(_) => Info::Still(extent),
                         None => Info::Whole(Some(extent)),
                     };
-                    store.info.insert(key, info);
+                    store.info.insert(path, info);
                 }
             }
             cx.update(|cx| cx.notify(view));
@@ -191,6 +189,9 @@ impl Pictures {
 type Reader = ImageReader<BufReader<File>>;
 
 fn open(path: &Path) -> io::Result<Reader> {
+    if storage::strays(path) {
+        return Err(io::Error::other("La imagen está en otro equipo."));
+    }
     // Abrir una tubería con nombre puede bloquear para siempre.
     let data = std::fs::metadata(path)?;
     if !data.is_file() || data.len() > MAX_BYTES {
@@ -199,22 +200,35 @@ fn open(path: &Path) -> io::Result<Reader> {
     ImageReader::open(path)?.with_guessed_format()
 }
 
-/// Un dibujo SVG puede pedir otros archivos, también de otro equipo, con solo dibujarlo.
-/// Se admite si todo lo que lleva dentro va incluido en él.
-fn harmless(path: &Path) -> bool {
-    // Por el contenido, como GPUI: `open` se fiaría también de la extensión.
-    let mut start = Vec::new();
-    let read = open(path).and_then(|reader| reader.into_inner().take(4096).read_to_end(&mut start));
-    if read.is_err() {
-        return false;
-    }
-    if image::guess_format(&start).is_ok() {
-        return true;
-    }
-    // Comprimido no se puede revisar, y tampoco es texto.
-    std::fs::read_to_string(path).is_ok_and(|text| enclosed(&text))
+/// Carga el archivo entero. Se lee una sola vez: lo que se dibuja es lo que se ha revisado.
+fn whole(path: &Path, svg: SvgRenderer) -> Option<Arc<RenderImage>> {
+    let mut bytes = Vec::new();
+    let file = open(path).ok()?.into_inner();
+    file.take(MAX_BYTES).read_to_end(&mut bytes).ok()?;
+    // Por el contenido: el nombre puede decir otra cosa.
+    let format = match image::guess_format(&bytes) {
+        Ok(ImageFormat::Gif) => gpui::ImageFormat::Gif,
+        Ok(ImageFormat::WebP) => gpui::ImageFormat::Webp,
+        Ok(ImageFormat::Png) => gpui::ImageFormat::Png,
+        Ok(ImageFormat::Jpeg) => gpui::ImageFormat::Jpeg,
+        Ok(ImageFormat::Bmp) => gpui::ImageFormat::Bmp,
+        Ok(ImageFormat::Tiff) => gpui::ImageFormat::Tiff,
+        Ok(_) => return None,
+        Err(_) => {
+            // Comprimido no se puede revisar, y tampoco es texto.
+            let text = std::str::from_utf8(&bytes).ok()?;
+            return enclosed(text)
+                .then(|| svg.render_single_frame(&bytes, 1.).ok())
+                .flatten();
+        }
+    };
+    gpui::Image::from_bytes(format, bytes)
+        .to_image_data(svg)
+        .ok()
 }
 
+/// Un dibujo SVG puede pedir otros archivos, también de otro equipo, con solo dibujarlo.
+/// Se admite si todo lo que lleva dentro va incluido en él.
 fn enclosed(svg: &str) -> bool {
     // Una entidad puede esconder cualquier cosa.
     if svg.contains("<!ENTITY") {
@@ -312,7 +326,7 @@ fn reduce(image: DynamicImage, width: u32) -> image::RgbaImage {
 
 #[cfg(test)]
 mod tests {
-    use super::{enclosed, harmless, measure, reduce, shrink};
+    use super::{enclosed, measure, reduce, shrink, whole};
     use image::{DynamicImage, Rgba, RgbaImage};
 
     #[test]
@@ -364,14 +378,51 @@ mod tests {
         ] {
             assert!(enclosed(svg), "{svg}");
         }
+    }
+
+    #[test]
+    fn files_are_drawn_by_what_they_hold() {
         let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("comprimido.svg");
-        std::fs::write(&file, [0x1f, 0x8b, 8, 0, 0xff]).unwrap();
-        assert!(!harmless(&file));
-        // El nombre no cuenta: GPUI lo dibuja por lo que contiene.
-        let disguised = dir.path().join("foto.webp");
-        std::fs::write(&disguised, r#"<svg><image href="//equipo/c/a.png"/></svg>"#).unwrap();
-        assert!(!harmless(&disguised));
+        let draw = |name: &str, bytes: &[u8]| {
+            let file = dir.path().join(name);
+            std::fs::write(&file, bytes).unwrap();
+            whole(&file, gpui::SvgRenderer::new(std::sync::Arc::new(())))
+        };
+        let open = r#"<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9">"#;
+        let good = format!("{open}<rect width='9' height='9'/></svg>");
+        let bad = format!("{open}<image href='//equipo/c/a.png'/></svg>");
+        assert!(draw("dibujo.svg", good.as_bytes()).is_some());
+        assert!(draw("dibujo.svg", bad.as_bytes()).is_none());
+        assert!(draw("foto.webp", bad.as_bytes()).is_none());
+        assert!(draw("comprimido.svg", &[0x1f, 0x8b, 8, 0, 0xff]).is_none());
+        let image = DynamicImage::ImageRgba8(RgbaImage::new(5, 4));
+        for format in [image::ImageFormat::Gif, image::ImageFormat::WebP] {
+            let mut bytes = std::io::Cursor::new(vec![]);
+            image.write_to(&mut bytes, format).unwrap();
+            let drawn = draw("animada", bytes.get_ref()).unwrap();
+            assert_eq!(drawn.size(0).width.0, 5);
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn links_are_followed_only_within_this_computer() {
+        use crate::storage::strays;
+        let dir = tempfile::tempdir().unwrap();
+        let here = dir.path().join("aqui");
+        std::fs::create_dir(&here).unwrap();
+        RgbaImage::new(5, 4).save(here.join("a.png")).unwrap();
+        let link = |name: &str, kind: &str, to: &str| {
+            let from = dir.path().join(name);
+            let made = std::process::Command::new("cmd")
+                .args(["/C", "mklink", kind, from.to_str().unwrap(), to])
+                .output()
+                .unwrap();
+            made.status.success().then_some(from)
+        };
+        let near = link("cerca", "/J", here.to_str().unwrap()).unwrap();
+        assert_eq!(measure(&near.join("a.png")), Some((5, 4)));
+        assert!(!strays(&near.join("../aqui/a.png")));
     }
 
     #[test]
