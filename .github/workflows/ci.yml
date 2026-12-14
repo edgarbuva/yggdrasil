@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  formato:
+    name: Formato
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install
+      - run: cargo fmt --check
+
+  pruebas:
+    name: Pruebas (${{ matrix.nombre }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { nombre: Linux, os: ubuntu-24.04 }
+          - { nombre: Windows, os: windows-2025 }
+          - { nombre: macOS, os: macos-15 }
+    steps:
+      - uses: actions/checkout@v7
+      - name: Instalar bibliotecas de escritorio
+        if: runner.os == 'Linux'
+        run: bash packaging/linux/dependencies.sh
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked

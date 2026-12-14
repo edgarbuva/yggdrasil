@@ -1,0 +1,94 @@
+# Publica una versión al subir una etiqueta como v0.2.0. La guía está en docs/publicar.md.
+# En una pull request que toque el empaquetado, o a mano, genera los paquetes sin publicarlos.
+name: Versión
+
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - packaging/**
+      - build.rs
+      - rust-toolchain.toml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  version:
+    name: Comprobar la versión
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.leer.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: leer
+        env:
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+          if [[ -n "$TAG" && "$TAG" != "v$version" ]]; then
+            echo "::error::La etiqueta es $TAG, pero Cargo.toml dice $version."
+            exit 1
+          fi
+          bash packaging/notes.sh "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  paquetes:
+    name: ${{ matrix.nombre }}
+    needs: version
+    runs-on: ${{ matrix.os }}
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { nombre: Windows, os: windows-2025, comando: ./packaging/windows/package.ps1 }
+          - { nombre: Linux, os: ubuntu-24.04, comando: bash packaging/linux/package.sh }
+          - { nombre: macOS, os: macos-15, comando: bash packaging/macos/package.sh }
+    steps:
+      - uses: actions/checkout@v7
+      - name: Instalar bibliotecas de escritorio
+        if: runner.os == 'Linux'
+        run: bash packaging/linux/dependencies.sh
+      - run: rustup toolchain install
+      - name: Compilar y empaquetar
+        run: ${{ matrix.comando }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: yggdrasil-${{ matrix.nombre }}
+          path: dist/*
+          if-no-files-found: error
+
+  publicar:
+    name: Publicar
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [version, paquetes]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Crear la versión en GitHub
+        run: |
+          bash packaging/notes.sh "$VERSION" > notes.md
+          (cd dist && sha256sum -- * > SHA256SUMS.txt)
+          options=()
+          # 0.2.0-beta.1 y similares no se anuncian como la última versión.
+          if [[ "$VERSION" == *-* ]]; then options+=(--prerelease); fi
+          gh release create "v$VERSION" dist/* --verify-tag \
+            --title "Yggdrasil $VERSION" --notes-file notes.md --generate-notes "${options[@]}"

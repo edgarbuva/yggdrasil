@@ -6271,6 +6271,7 @@ name = "yggdrasil"
 version = "0.1.0"
 dependencies = [
  "dirs",
+ "embed-resource",
  "gpui",
  "gpui_platform",
  "image",

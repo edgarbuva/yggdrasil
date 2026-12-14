@@ -2,6 +2,10 @@
 name = "yggdrasil"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.100"
+description = "Notas Markdown en bóvedas locales, con edición por bloques"
+repository = "https://github.com/edgarbuva/yggdrasil"
+publish = false
 
 [features]
 default = ["desktop"]
@@ -27,6 +31,10 @@ pulldown-cmark = { version = "0.13", default-features = false }
 rusqlite = { version = "0.37", features = ["bundled"] }
 sha2 = "0.11"
 thiserror = "2"
+
+# Pone el icono y los datos de versión en el ejecutable de Windows.
+[build-dependencies]
+embed-resource = "3"
 
 # Compila los shaders al arrancar: permite construir con solo las Command Line Tools.
 [target.'cfg(target_os = "macos")'.dependencies]
