@@ -1,12 +1,16 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
+mod access;
 mod assets;
 mod emoji;
+mod history;
 mod input;
+mod mcp;
 mod merge;
 mod motion;
 mod picker;
 mod pictures;
+mod settings;
 mod storage;
 mod theme;
 mod ui;
@@ -62,10 +66,8 @@ impl Home {
         self.menu = None;
         self.error = None;
         // Propone un sitio razonable: junto a la última bóveda o en Documentos.
-        self.parent = self
-            .paths
-            .last()
-            .and_then(|path| path.parent().map(PathBuf::from))
+        self.parent = settings::folder()
+            .or_else(|| Some(self.paths.last()?.parent()?.to_owned()))
             .filter(|path| path.is_dir())
             .or_else(dirs::document_dir)
             .or_else(dirs::home_dir);
@@ -560,7 +562,8 @@ impl Render for Home {
                     .flex()
                     .justify_end()
                     .p(px(12.))
-                    .child(ui::theme_switch(cx)),
+                    .child(ui::theme_switch(cx))
+                    .child(ui::settings_button(t)),
             )
             .when_some(self.rename.as_ref(), |frame, edit| {
                 frame.child(self.rename_dialog(edit, cx))
@@ -622,6 +625,14 @@ fn new_home(
 }
 
 fn main() {
+    // Lo arranca un asistente de IA: habla por la entrada y la salida, sin ventana.
+    if std::env::args().nth(1).as_deref() == Some("--mcp") {
+        if let Err(error) = mcp::serve() {
+            eprintln!("{error}");
+            std::process::exit(1);
+        }
+        return;
+    }
     gpui_platform::application()
         .with_assets(assets::Assets)
         .with_quit_mode(QuitMode::LastWindowClosed)
@@ -630,9 +641,16 @@ fn main() {
             motion::sync(cx);
             input::bind(cx);
             cx.on_action(quit);
-            cx.bind_keys([KeyBinding::new(input::shortcut("secondary-q"), Quit, None)]);
+            cx.on_action(|_: &settings::OpenSettings, cx| settings::open(cx));
+            cx.bind_keys([
+                KeyBinding::new(input::shortcut("secondary-q"), Quit, None),
+                KeyBinding::new(input::shortcut("secondary-,"), settings::OpenSettings, None),
+            ]);
             cx.set_menus([
-                Menu::new("Yggdrasil").items([MenuItem::action("Salir de Yggdrasil", Quit)]),
+                Menu::new("Yggdrasil").items([
+                    MenuItem::action("Configuración…", settings::OpenSettings),
+                    MenuItem::action("Salir de Yggdrasil", Quit),
+                ]),
                 Menu::new("Edición").items(input::menu()),
             ]);
             let opening = cx.open_window(home_options(cx), |window, cx| new_home(window, cx, None));

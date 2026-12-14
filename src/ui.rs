@@ -372,8 +372,19 @@ pub fn theme_switch(cx: &App) -> Div {
     group
 }
 
+pub fn settings_button(t: &Theme) -> Stateful<Div> {
+    icon_button("settings", "settings", "Configuración", Some(keys(",")), t)
+        .on_click(|_, _, cx| crate::settings::open(cx))
+}
+
 /// Sustituye la carpeta personal por «~» para que la ruta quepa y se lea.
 pub fn short_path(path: &std::path::Path) -> String {
+    // Windows antepone `\\?\` a las rutas completas; a la persona no le dice nada.
+    let plain = path
+        .to_str()
+        .and_then(|text| text.strip_prefix(r"\\?\"))
+        .filter(|text| !text.starts_with("UNC"));
+    let path = plain.map_or(path, std::path::Path::new);
     if let Some(home) = dirs::home_dir()
         && let Ok(rest) = path.strip_prefix(&home)
     {

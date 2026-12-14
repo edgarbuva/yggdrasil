@@ -30,7 +30,7 @@ pub(super) struct Draft {
     error: Option<String>,
 }
 
-pub(super) fn note_name(name: &str) -> io::Result<String> {
+pub(crate) fn note_name(name: &str) -> io::Result<String> {
     let name = name.trim();
     let base = name.trim_end_matches(".md");
     let file = format!("{base}.md");

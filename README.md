@@ -7,6 +7,7 @@ Yggdrasil es una aplicación de escritorio para organizar y editar notas Markdow
 - **Paleta**: busca por nombre o contenido, ejecuta órdenes y crea notas.
 - **Bóvedas**: crea una nueva o abre una carpeta que ya tengas. Son carpetas normales con archivos `.md`.
 - **Cambios de otros programas**: las notas y carpetas que cambian fuera de Yggdrasil se actualizan solas. Si editas una nota a la vez que otro programa, se reúnen los dos textos. Si ambos tocaron el mismo párrafo, o párrafos pegados, la otra versión queda al lado como `Nota (otra versión).md`.
+- **Conexión con IA**: un asistente como Claude puede crear bóvedas, carpetas y notas, con iconos e imágenes. Está apagada de fábrica y solo llega a las bóvedas que elijas. Cada cambio queda en el historial y se puede revertir.
 - **Tema** claro, oscuro o el del sistema.
 
 ## Atajos
@@ -17,6 +18,7 @@ En Linux y Windows usa Ctrl en lugar de ⌘.
 | --- | --- |
 | Buscar notas, texto y órdenes | ⌘K o ⌘P |
 | Nueva nota / nueva carpeta | ⌘N / ⌘⇧N |
+| Configuración | ⌘, |
 | Nueva pestaña / cerrar pestaña | ⌘T / ⌘W |
 | Negrita / cursiva | ⌘B / ⌘I |
 | Tachado / código | ⌘⇧S / ⌘E |
@@ -26,6 +28,12 @@ En Linux y Windows usa Ctrl en lugar de ⌘.
 | Deshacer / rehacer | ⌘Z / ⌘⇧Z |
 | Sangrar o reducir un elemento de lista | Tab / ⇧Tab |
 | Abrir un enlace | ⌘ + clic |
+
+## Conectar una IA
+
+En Configuración → Inteligencia artificial, activa la conexión, elige a qué bóvedas puede entrar y pulsa **Conectar** para Claude Code. Para otros programas, **Copiar** da el texto de su archivo de configuración.
+
+La IA arranca Yggdrasil con `--mcp` y habla con él por la entrada y la salida estándar ([MCP](https://modelcontextprotocol.io)). No se abre ningún puerto. Para probar sin tocar tus datos, la variable `YGGDRASIL_DATA` cambia la carpeta de ajustes e historial.
 
 ## Compilación
 

@@ -17,7 +17,7 @@ pub(super) struct Seen {
     missing: HashMap<PathBuf, u8>,
 }
 
-pub(super) struct Saved {
+pub(crate) struct Saved {
     pub text: String,
     /// Copia de la otra versión, cuando no se pudieron reunir.
     pub copy: Option<PathBuf>,
@@ -72,7 +72,7 @@ fn keep(path: &Path, text: &str) -> io::Result<PathBuf> {
 }
 
 /// Guarda `text`, escrito a partir de `base`, contando con que el archivo pudo cambiar.
-pub(super) fn save(path: &Path, base: &str, text: &str) -> io::Result<Saved> {
+pub(crate) fn save(path: &Path, base: &str, text: &str) -> io::Result<Saved> {
     let mut copy = None;
     for _ in 0..5 {
         let mut disk = read(path)?;
@@ -98,7 +98,7 @@ pub(super) fn save(path: &Path, base: &str, text: &str) -> io::Result<Saved> {
 }
 
 /// Vuelve a crear una nota que desapareció de la bóveda.
-pub(super) fn restore(path: &Path, text: &str) -> io::Result<Saved> {
+pub(crate) fn restore(path: &Path, text: &str) -> io::Result<Saved> {
     let dir = path.parent().unwrap();
     fs::create_dir_all(dir)?;
     let mut temp = tempfile::NamedTempFile::new_in(dir)?;

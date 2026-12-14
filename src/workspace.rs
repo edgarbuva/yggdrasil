@@ -1,10 +1,10 @@
-mod controls;
+pub(crate) mod controls;
 mod editing;
-mod explorer;
-mod header;
+pub(crate) mod explorer;
+pub(crate) mod header;
 mod note_drag;
-mod outside;
-mod palette;
+pub(crate) mod outside;
+pub(crate) mod palette;
 mod panes;
 use super::*;
 use crate::pictures::{Look, Pictures, Want};
@@ -50,6 +50,12 @@ fn list(dir: &Path) -> io::Result<Vec<Entry>> {
         (!entry.folder, name, entry.path.clone())
     });
     Ok(entries)
+}
+
+/// Notas y carpetas de una carpeta: ruta y si es carpeta.
+pub(crate) fn children(dir: &Path) -> io::Result<Vec<(PathBuf, bool)>> {
+    let entries = list(dir)?.into_iter();
+    Ok(entries.map(|entry| (entry.path, entry.folder)).collect())
 }
 
 /// Como `list`, con el icono de cada nota. Lee el principio de cada archivo.
@@ -613,7 +619,9 @@ impl Render for Workspace {
                     .flex()
                     .px(px(8.))
                     .py(px(7.))
-                    .child(ui::theme_switch(cx)),
+                    .child(ui::theme_switch(cx))
+                    .child(div().flex_1())
+                    .child(ui::settings_button(t)),
             );
         // El contenido conserva su ancho y se desliza; solo cambia el hueco que ocupa.
         let sidebar = div()

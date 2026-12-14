@@ -5,14 +5,43 @@ use std::{
 };
 use tempfile::NamedTempFile;
 
-pub fn registry() -> io::Result<PathBuf> {
-    dirs::data_local_dir()
-        .map(|p| p.join("yggdrasil/vaults.json"))
+/// Carpeta de datos de la aplicación. `YGGDRASIL_DATA` la cambia, para probar sin tocar lo real.
+pub fn data() -> io::Result<PathBuf> {
+    std::env::var_os("YGGDRASIL_DATA")
+        .map(PathBuf::from)
+        .or_else(|| dirs::data_local_dir().map(|p| p.join("yggdrasil")))
         .ok_or_else(|| io::Error::other("Directorio de datos no disponible"))
 }
 
+pub fn registry_in(data: &Path) -> PathBuf {
+    data.join("vaults.json")
+}
+
+pub fn registry() -> io::Result<PathBuf> {
+    Ok(registry_in(&data()?))
+}
+
 fn settings() -> io::Result<PathBuf> {
-    Ok(registry()?.with_file_name("settings.json"))
+    Ok(data()?.join("settings.json"))
+}
+
+pub fn setting_in(data: &Path, key: &str) -> Option<serde_json::Value> {
+    read_settings(&data.join("settings.json")).remove(key)
+}
+
+/// Cambia una preferencia a partir de su valor actual, sin que otro proceso se cruce.
+pub fn revise(
+    data: &Path,
+    key: &str,
+    edit: impl FnOnce(serde_json::Value) -> serde_json::Value,
+) -> io::Result<()> {
+    let file = data.join("settings.json");
+    let _lock = lock_registry(&file)?;
+    let mut all = read_settings(&file);
+    let value = edit(all.remove(key).unwrap_or_default());
+    all.insert(key.to_owned(), value);
+    prepare(&file, &all)?.persist(file)?;
+    Ok(())
 }
 
 fn read_settings(file: &Path) -> serde_json::Map<String, serde_json::Value> {
@@ -108,7 +137,7 @@ fn lock_registry(file: &Path) -> io::Result<fs::File> {
     Ok(lock)
 }
 
-fn prepare<T: serde::Serialize + ?Sized>(file: &Path, data: &T) -> io::Result<NamedTempFile> {
+pub fn prepare<T: serde::Serialize + ?Sized>(file: &Path, data: &T) -> io::Result<NamedTempFile> {
     let mut temp = NamedTempFile::new_in(file.parent().unwrap())?;
     serde_json::to_writer(&mut temp, data)?;
     temp.flush()?;

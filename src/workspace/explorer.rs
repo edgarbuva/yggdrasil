@@ -54,7 +54,7 @@ fn regular(path: &Path) -> io::Result<()> {
 
 // Revalidate the tree path on disk, including parents that may have been
 // replaced by links since the tree was expanded.
-pub(super) fn check_directory(root: &Path, dir: &Path) -> io::Result<()> {
+pub(crate) fn check_directory(root: &Path, dir: &Path) -> io::Result<()> {
     for ancestor in dir.ancestors() {
         if !ancestor.starts_with(root) || !fs::symlink_metadata(ancestor)?.is_dir() {
             return Err(io::Error::other(

@@ -63,7 +63,7 @@ pub(super) fn icon_of(text: &str) -> Option<SharedString> {
 }
 
 /// Icono de una nota sin abrirla entera. No descarga las que solo están en la nube.
-pub(super) fn peek(path: &Path) -> Option<SharedString> {
+pub(crate) fn peek(path: &Path) -> Option<SharedString> {
     use std::io::Read;
     if fs::metadata(path).is_ok_and(|meta| storage::remote(&meta)) {
         return None;
@@ -98,6 +98,12 @@ pub(super) fn badge(icon: Option<&SharedString>, side: f32, color: Hsla) -> AnyE
     }
 }
 
+/// Colores y degradados que admite `cover`.
+pub(crate) fn paints() -> impl Iterator<Item = &'static str> {
+    let colors = COLORS.iter().map(|(id, ..)| *id);
+    colors.chain(BLENDS.iter().map(|(id, ..)| *id))
+}
+
 fn paint(name: &str) -> Option<Background> {
     if let Some((.., color)) = COLORS.iter().find(|(id, ..)| *id == name) {
         return Some(rgb(*color).into());
@@ -117,14 +123,14 @@ fn cover_width((width, height): (u32, u32), window: f32) -> f32 {
     wide.max(COVER * width as f32 / height.max(1) as f32)
 }
 
-fn drawable(path: &Path) -> bool {
+pub(crate) fn drawable(path: &Path) -> bool {
     path.extension()
         .is_some_and(|ext| IMAGES.contains(&ext.to_string_lossy().to_lowercase().as_str()))
 }
 
 /// Copia una imagen a la bóveda y devuelve su ruta desde la raíz. Si ya estaba dentro,
 /// la usa donde está.
-fn adopt(root: &Path, source: &Path) -> io::Result<String> {
+pub(crate) fn adopt(root: &Path, source: &Path) -> io::Result<String> {
     if !drawable(source) {
         return Err(io::Error::other(
             "Elige una imagen PNG, JPG, GIF, WebP, SVG, BMP o TIFF.",
