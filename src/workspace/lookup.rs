@@ -8,12 +8,16 @@ struct Search {
     revision: u64,
     pending: bool,
     result: Option<memory::Result<Results>>,
+    limit: usize,
+    more: bool,
 }
 impl Search {
     fn clear(&mut self) {
         self.revision += 1;
         self.pending = false;
         self.result = None;
+        self.more = false;
+        self.limit = PAGE;
     }
     fn begin(&mut self, text: &str) -> Option<u64> {
         self.clear();
@@ -23,7 +27,11 @@ impl Search {
     fn complete(&mut self, revision: u64, result: memory::Result<Results>) {
         if self.revision == revision && self.pending {
             self.pending = false;
-            self.result = Some(result);
+            self.result = Some(result.map(|mut r| {
+                self.more = r.hits.len() > self.limit;
+                r.hits.truncate(self.limit);
+                r
+            }));
         }
     }
 }
@@ -33,6 +41,7 @@ pub(super) struct Lookup {
     previous: Option<FocusHandle>,
     session: Option<Session>,
     search: Search,
+    scroll: ScrollHandle,
     _edits: Subscription,
     access: Option<memory::Result<Access>>,
 }
@@ -62,6 +71,7 @@ impl Workspace {
         self.lookup = Some(Lookup {
             session: session.clone(),
             search: Search::default(),
+            scroll: ScrollHandle::new(),
             _edits: edits,
             field: field.clone(),
             previous,
@@ -90,6 +100,10 @@ impl Workspace {
     }
 
     fn submit_lookup(&mut self, cx: &mut Context<Self>) {
+        self.request_page(PAGE, cx);
+    }
+
+    fn request_page(&mut self, limit: usize, cx: &mut Context<Self>) {
         let Some(l) = self.lookup.as_mut() else {
             return;
         };
@@ -107,17 +121,25 @@ impl Workspace {
         let Some(revision) = l.search.begin(&text) else {
             return;
         };
+        l.search.limit = limit;
+        if limit == PAGE {
+            l.scroll = ScrollHandle::new();
+        }
         let access = access.clone();
         let job = cx.background_executor().spawn(async move {
             let current = session.access()?;
             if !access.same_context(&current) {
                 return Err(memory::Error::Stale);
             }
-            let result = session.search(text, PAGE).wait();
+            let result = session.search(text, limit + 1).wait();
             let after = session.access()?;
             if !current.same_context(&after) {
                 return Err(memory::Error::Stale);
             }
+            let result = result.map(|mut r| {
+                r.hits.retain(|h| after.name(h.reference.vault).is_some());
+                r
+            });
             Ok((after, result))
         });
         cx.spawn(async move |this, cx| {
@@ -134,6 +156,9 @@ impl Workspace {
                     Ok((access, result)) => {
                         l.access = Some(Ok(access));
                         l.search.complete(revision, result);
+                        if limit > PAGE {
+                            l.scroll.scroll_to_item(limit - PAGE);
+                        }
                     }
                     Err(e) => {
                         l.search.clear();
@@ -162,11 +187,112 @@ impl Workspace {
     ) -> bool {
         match key.key.as_str() {
             "escape" => self.close_lookup(w, cx),
+            "enter"
+                if key.modifiers.secondary(cx)
+                    && self.lookup.as_ref().is_some_and(|l| l.search.more) =>
+            {
+                let limit = self.lookup.as_ref().unwrap().search.limit;
+                self.request_page(limit + PAGE, cx);
+            }
             "enter" => self.submit_lookup(cx),
             "tab" => {}
             _ => return false,
         }
         true
+    }
+
+    fn lookup_results(&self, l: &Lookup, cx: &Context<Self>) -> Div {
+        let t = theme::of(cx);
+        let message = |text: &'static str| div().px_4().pb_3().text_color(t.muted).child(text);
+        let Some(Ok(access)) = &l.access else {
+            return div();
+        };
+        if l.search.pending {
+            return message("Buscando en las notas guardadas…");
+        }
+        let results = match &l.search.result {
+            None => return message("Pulsa Intro para buscar en este contexto."),
+            Some(Err(e)) => {
+                let text = match e {
+                    memory::Error::Stale | memory::Error::Denied => {
+                        "El alcance cambió. Repite la consulta."
+                    }
+                    _ => "No se pudo consultar el índice.",
+                };
+                return message(text)
+                    .text_color(t.danger)
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        ui::button("retry-memory", "Reintentar", ui::Kind::Plain, true, t)
+                            .on_click(cx.listener(|v, _, _, cx| v.submit_lookup(cx))),
+                    );
+            }
+            Some(Ok(r)) if r.hits.is_empty() => {
+                return message("Sin resultados verificables. Prueba con otros términos.");
+            }
+            Some(Ok(r)) => r,
+        };
+        let mut list = div()
+            .id("memory-hits")
+            .max_h(px(400.))
+            .min_h_0()
+            .overflow_y_scroll()
+            .track_scroll(&l.scroll)
+            .flex()
+            .flex_col()
+            .px_2();
+        for (i, h) in results.hits.iter().enumerate() {
+            let Some(name) = access.name(h.reference.vault) else {
+                continue;
+            };
+            let path = format!("{}  ·  {}", name, h.reference.path.display());
+            let row = div()
+                .id(("memory-hit", i))
+                .flex_none()
+                .rounded_lg()
+                .p_3()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(div().text_xs().text_color(t.muted).child(path))
+                .child(
+                    div()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(if h.section.is_empty() {
+                            h.title.clone()
+                        } else {
+                            format!("{}  ›  {}", h.title, h.section)
+                        }),
+                )
+                .child(div().child(h.excerpt.clone()));
+            list = list.child(row);
+        }
+        let limit = l.search.limit;
+        let footer = div()
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_between()
+            .px_4()
+            .py_2()
+            .border_t_1()
+            .border_color(t.line)
+            .text_xs()
+            .text_color(t.muted)
+            .child(match results.hits.len() {
+                1 => "1 fragmento visible".to_owned(),
+                n => format!("{n} fragmentos visibles"),
+            })
+            .when(l.search.more, |d| {
+                d.child(
+                    ui::button("more-memory", "Mostrar más", ui::Kind::Plain, true, t)
+                        .on_click(cx.listener(move |v, _, _, cx| v.request_page(limit + PAGE, cx))),
+                )
+                .child(ui::keys("Intro"))
+            });
+        div().flex().flex_col().min_h_0().child(list).child(footer)
     }
 
     pub(super) fn lookup_view(&self, l: &Lookup, cx: &Context<Self>) -> Div {
@@ -179,15 +305,6 @@ impl Workspace {
                 a.name(a.owner).unwrap_or_default(),
                 a.scope.label()
             ),
-        };
-        let status = if l.search.pending {
-            "Buscando…".to_owned()
-        } else {
-            match &l.search.result {
-                Some(Ok(r)) => format!("{} coincidencias", r.hits.len()),
-                Some(Err(_)) => "Falló la consulta".into(),
-                None => "Intro para buscar".into(),
-            }
         };
         let card = div()
             .id("memories")
@@ -243,7 +360,7 @@ impl Workspace {
                     .child(ui::icon("search", 18., t.muted))
                     .child(div().flex_1().min_w_0().child(l.field.clone())),
             )
-            .child(div().px_4().pb_3().text_color(t.muted).child(status));
+            .child(self.lookup_results(l, cx));
         div()
             .absolute()
             .inset_0()
