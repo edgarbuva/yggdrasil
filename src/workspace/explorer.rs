@@ -2,10 +2,12 @@ use super::*;
 
 #[derive(Default)]
 pub(super) struct Explorer {
+    pub privacy: privacy::Privacy,
+    pub maintenance: Option<maintenance::Panel>,
     /// Confirmación breve que se retira sola.
     notice: Option<(u64, &'static str)>,
     pub context: Option<NoteMenu>,
-    vaults: Option<Vec<PathBuf>>,
+    pub(super) vaults: Option<Vec<Vault>>,
     manager: Option<WindowHandle<Home>>,
     pub form: Option<Form>,
     pub busy: bool,
@@ -147,12 +149,14 @@ fn change_on_disk(
         editing::verify(path, base)?;
     }
     if let Some(dest) = new {
-        return storage::move_exclusive(path, dest);
+        return storage::move_exclusive(path, dest)
+            .inspect(|_| confirmed(Change::Moved(path.to_owned(), dest.to_owned())));
     }
     recycle(path)?;
     if path.try_exists()? {
         return Err(io::Error::other("La nota sigue en su carpeta."));
     }
+    confirmed(Change::Removed(path.to_owned()));
     Ok(())
 }
 
@@ -178,6 +182,7 @@ impl Workspace {
         self.menu = None;
         self.explorer.vaults = None;
         self.explorer.error = None;
+        self.inspect_source(path.clone(), cx);
         self.explorer.context = Some(NoteMenu { path, pos, folder });
         w.focus(&self.focus, cx);
         cx.notify();
@@ -189,6 +194,19 @@ impl Workspace {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        if self.explorer.maintenance.is_some() {
+            if key.key == "escape" {
+                self.close_maintenance(w, cx);
+            }
+            return !matches!(key.key.as_str(), "tab" | "enter" | "space");
+        }
+        if self.explorer.privacy.dialog.is_some() {
+            if key.key == "escape" {
+                self.explorer.privacy.dialog = None;
+                cx.notify();
+            }
+            return !matches!(key.key.as_str(), "tab" | "enter" | "space");
+        }
         if self.explorer.busy {
             return true;
         }
@@ -257,7 +275,7 @@ impl Workspace {
             });
             return;
         }
-        let root = self.root.clone();
+        let root = self.vault.path.clone();
         let epoch = self.explorer.epoch;
         let job = cx.background_executor().spawn(async move {
             let result = match action {
@@ -356,7 +374,7 @@ impl Workspace {
         let old = self.explorer.form.take().unwrap().path;
         w.focus(&self.focus, cx);
         if new.as_ref() != Some(&old) {
-            self.navigate(Navigation::Change(old, new), w, cx);
+            self.navigate(Navigation::Change(old, new, false), w, cx);
         }
         cx.notify();
     }
@@ -365,6 +383,7 @@ impl Workspace {
         &mut self,
         path: PathBuf,
         new: Option<PathBuf>,
+        consent: bool,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -381,7 +400,7 @@ impl Workspace {
             .find(|t| t.path() == Some(&path))
             .and_then(|t| t.note.as_ref().map(|n| n.1.clone()));
         self.explorer.busy = true;
-        let root = self.root.clone();
+        let root = self.vault.path.clone();
         let moving = new.as_ref().is_some_and(|n| n.parent() != path.parent());
         let focus = if moving {
             let previous = w.focused(cx);
@@ -390,13 +409,22 @@ impl Workspace {
         } else {
             None
         };
+        let registry = self.registry_file();
         let job = cx.background_executor().spawn(async move {
-            let result = match new.as_deref() {
-                Some(dest) if moving => {
-                    relocate_on_disk(&root, &path, dest, base.as_deref()).map(Some)
-                }
-                _ => change_on_disk(&path, new.as_deref(), base.as_deref(), storage::recycle)
-                    .map(|_| None),
+            let result = if let Some(dest) = &new {
+                registry().and_then(|file| {
+                    yggdrasil::memory::guarded_move(&file, &path, dest, consent, || {
+                        if moving {
+                            relocate_on_disk(&root, &path, dest, base.as_deref()).map(Some)
+                        } else {
+                            change_on_disk(&path, Some(dest), base.as_deref(), storage::recycle)
+                                .map(|_| None)
+                        }
+                    })
+                })
+            } else {
+                let _mutation = yggdrasil::memory::note_mutation();
+                change_on_disk(&path, None, base.as_deref(), storage::recycle).map(|_| Some(None))
             };
             (path, new, result)
         });
@@ -410,11 +438,16 @@ impl Workspace {
                 }
                 v.explorer.busy = false;
                 match result {
-                    Ok(listing) => {
+                    Ok(None) => {
+                        if let Some(dest) = new {
+                            v.explorer.privacy.dialog = Some(privacy::Dialog::Move(path, dest));
+                        }
+                    }
+                    Ok(Some(listing)) => {
                         if let Some(entries) = listing
                             && let Some(dir) = new.as_deref().and_then(Path::parent)
                         {
-                            if dir == v.root {
+                            if dir == v.vault.path {
                                 v.entries = entries;
                             } else {
                                 v.branches.insert(dir.to_owned(), Branch::Open(entries));
@@ -475,8 +508,9 @@ impl Workspace {
     }
 
     pub(super) fn visible_entries(&mut self, dir: Option<&Path>) -> Option<&mut Vec<Entry>> {
+        self.explorer.privacy.invalidate();
         let dir = dir?;
-        if dir == self.root {
+        if dir == self.vault.path {
             return Some(&mut self.entries);
         }
         match self.branches.get_mut(dir)? {
@@ -514,15 +548,19 @@ impl Workspace {
     pub(super) fn switch(&mut self, path: PathBuf, w: &mut Window, cx: &mut Context<Self>) {
         self.explorer.vaults = None;
         cx.notify();
-        if self.root == path {
+        if self.vault.path == path {
+            self.prompt = memory_scope::Prompt::for_vault(&self.vault);
             return;
         }
         if self.explorer.busy
+            || self.prompt.is_some()
             || self.draft.is_some()
             || self.editing.pending.is_some()
             || self.editing.leaving.is_some()
             || self.editing.renaming
             || self.explorer.form.is_some()
+            || self.explorer.maintenance.is_some()
+            || self.explorer.privacy.dialog.is_some()
         {
             self.explorer.error =
                 Some("Termina la operación actual antes de cambiar de bóveda.".into());
@@ -531,7 +569,7 @@ impl Workspace {
         self.explorer.busy = true;
         w.focus(&self.focus, cx);
         let job = cx.background_executor().spawn(async move {
-            let entries = browse(&path);
+            let entries = open_registered(&path);
             (path, entries)
         });
         cx.spawn_in(w, async move |this, cx| {
@@ -539,7 +577,9 @@ impl Workspace {
             this.update_in(cx, |v, w, cx| {
                 v.explorer.busy = false;
                 match result {
-                    Ok(entries) => v.navigate(Navigation::Switch(root, entries), w, cx),
+                    Ok((vault, entries)) => {
+                        v.navigate(Navigation::Switch(Box::new(vault), entries), w, cx)
+                    }
                     Err(e) => {
                         v.explorer.error = Some(format!("No se pudo abrir {}. {e}", root.display()))
                     }
@@ -553,21 +593,26 @@ impl Workspace {
 
     pub(super) fn replace_session(
         &mut self,
-        root: PathBuf,
+        vault: Vault,
         entries: Vec<Entry>,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        w.set_window_title(&format!("{} · Yggdrasil", label(&root)));
+        w.set_window_title(&format!("{} · Yggdrasil", label(&vault.path)));
         self.explorer = Explorer {
             epoch: self.explorer.epoch + 1,
             branch_id: self.explorer.branch_id + 1,
             manager: self.explorer.manager,
             ..Default::default()
         };
-        prefetch(root.clone());
+        prefetch(vault.path.clone());
         self.motion = Motion::new(self.collapsed);
-        self.root = root;
+        self.prompt = memory_scope::Prompt::for_vault(&vault);
+        confirmed(Change::Opened(vault.id));
+        self.lookup = None;
+        self.dress = None;
+        self.covers = Pictures::default();
+        self.vault = vault;
         self.entries = entries;
         self.panes = Default::default();
         self.branches.clear();
@@ -650,8 +695,9 @@ impl Workspace {
                             .truncate()
                             .text_size(px(14.))
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child(label(&self.root)),
+                            .child(label(&self.vault.path)),
                     )
+                    .child(scope::badge(&self.vault, t))
                     .child(ui::icon("chevrons", 15., t.muted))
                     .on_click(cx.listener(|v, _, w, cx| {
                         if v.explorer.vaults.is_none() {
@@ -686,6 +732,38 @@ impl Workspace {
             .child(div().flex_1().child("Buscar"))
             .child(div().text_xs().child(ui::keys("K")))
             .on_click(cx.listener(|v, _, w, cx| v.open_palette(w, cx)));
+        let memory = div()
+            .id("consult-memory")
+            .flex_1()
+            .min_w_0()
+            .role(Role::Button)
+            .aria_label("Consultar memorias")
+            .mx(px(8.))
+            .px(px(8.))
+            .h(px(32.))
+            .rounded_md()
+            .flex()
+            .items_center()
+            .gap(px(9.))
+            .cursor_pointer()
+            .hover(|s| s.bg(t.hover))
+            .child(ui::icon("tree", 16., t.accent_text))
+            .child(div().flex_1().min_w_0().truncate().child("Memorias"))
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(t.muted)
+                    .child(ui::keys("Mayús+F")),
+            )
+            .on_mouse_down(MouseButton::Left, |_, w, cx| {
+                w.prevent_default();
+                cx.stop_propagation();
+            })
+            .on_click(cx.listener(|v, _, w, cx| v.open_lookup(w, cx)));
+        let memory = div().flex().items_center().pr_2().child(memory).child(
+            ui::icon_button("memory-status", "more", "Estado de memoria", None, t)
+                .on_click(cx.listener(|v, _, w, cx| v.open_maintenance(w, cx))),
+        );
         let header = div().flex_none().flex().flex_col().gap(px(6.));
         if cfg!(target_os = "macos") {
             header
@@ -700,6 +778,7 @@ impl Workspace {
                 )
                 .child(div().flex().px(px(8.)).child(picker))
                 .child(search)
+                .child(memory)
         } else {
             header
                 .child(
@@ -716,6 +795,7 @@ impl Workspace {
                         .child(fold),
                 )
                 .child(search)
+                .child(memory)
         }
     }
 
@@ -737,6 +817,10 @@ impl Workspace {
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(t.muted)
                     .child("Notas"),
+            )
+            .child(
+                ui::icon_button("rules", "tree", "Exclusiones de memoria", None, t)
+                    .on_click(cx.listener(|v, _, w, cx| v.open_rules(w, cx))),
             )
             .child(
                 ui::icon_button(
@@ -811,14 +895,15 @@ impl Workspace {
         )
     }
 
-    fn picker(&self, paths: &[PathBuf], cx: &Context<Self>) -> Div {
+    fn picker(&self, paths: &[Vault], cx: &Context<Self>) -> Div {
         let t = theme::of(cx);
         let mut list = div().id("registered").max_h(px(320.)).overflow_y_scroll();
-        for (i, path) in paths.iter().enumerate() {
+        for (i, vault) in paths.iter().enumerate() {
+            let path = &vault.path;
             let target = path.clone();
             let duplicate = paths
                 .iter()
-                .any(|p| p != path && p.file_name() == path.file_name());
+                .any(|p| p.path != *path && p.path.file_name() == path.file_name());
             let name = if duplicate {
                 ui::short_path(path)
             } else {
@@ -826,7 +911,8 @@ impl Workspace {
             };
             list = list.child(
                 ui::menu_item(("vault", i), "vault", name, t)
-                    .when(path == &self.root, |d| {
+                    .child(scope::badge(vault, t))
+                    .when(path == &self.vault.path, |d| {
                         d.child(ui::icon("check", 15., t.accent_text))
                     })
                     .on_click(cx.listener(move |v, _, w, cx| v.switch(target.clone(), w, cx))),
@@ -853,7 +939,9 @@ impl Workspace {
                 .on_click(cx.listener(move |v, _, w, cx| v.act(action, w, cx)))
         };
         let menu = ui::menu(t)
-            .w(px(232.))
+            .w(px(262.))
+            .child(self.source_actions(&m.path, cx))
+            .child(ui::separator(t))
             .on_mouse_down_out(cx.listener(|v, _, _, cx| {
                 v.explorer.context = None;
                 cx.notify();
@@ -947,6 +1035,12 @@ impl Workspace {
             })
             .when_some(self.explorer.form.as_ref(), |d, f| {
                 d.child(self.change_dialog(f, cx))
+            })
+            .when_some(self.explorer.privacy.dialog.as_ref(), |d, dialog| {
+                d.child(self.privacy_dialog(dialog, cx))
+            })
+            .when_some(self.explorer.maintenance.as_ref(), |d, p| {
+                d.child(self.maintenance_view(p, cx))
             })
             .when(self.explorer.busy, |d| d.occlude())
     }

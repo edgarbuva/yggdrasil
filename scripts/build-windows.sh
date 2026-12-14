@@ -3,6 +3,33 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 target=x86_64-pc-windows-gnu
+# Cargo uses the development profile by default.
+args=()
+for arg in "$@"; do
+    if [[ "$arg" != --debug ]]; then
+        args+=("$arg")
+    fi
+done
+
+export PATH="$PATH:$HOME/.local/opt/mingw-w64/usr/bin"
+cc="${CC_x86_64_pc_windows_gnu:-}"
+if [[ -z "$cc" ]]; then
+    cc=$(command -v x86_64-w64-mingw32-gcc-posix || command -v x86_64-w64-mingw32-gcc || true)
+fi
+if ! command -v "$cc" >/dev/null; then
+    echo "Falta MinGW-w64. Ejecuta: sudo apt install gcc-mingw-w64-x86-64-posix binutils-mingw-w64-x86-64" >&2
+    exit 1
+fi
+# windres invokes the generic GCC name even on POSIX-only installations.
+if ! command -v x86_64-w64-mingw32-gcc >/dev/null; then
+    shim=$(mktemp -d)
+    trap 'rm -f "$shim/x86_64-w64-mingw32-gcc"; rmdir "$shim"' EXIT
+    ln -s "$(realpath "$(command -v "$cc")")" "$shim/x86_64-w64-mingw32-gcc"
+    export PATH="$shim:$PATH"
+fi
+export CC_x86_64_pc_windows_gnu="$cc"
+export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER="${CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER:-$cc}"
+
 export GPUI_SHADERS_DIR="$PWD/target/$target/gpui-shaders"
 mkdir -p "$GPUI_SHADERS_DIR"
 source_dir=$(cargo metadata --locked --filter-platform "$target" --format-version 1 |
@@ -10,6 +37,6 @@ source_dir=$(cargo metadata --locked --filter-platform "$target" --format-versio
 renderer, = (p for p in json.load(sys.stdin)["packages"] if p["name"] == "gpui_renderer_d3d11")
 print(pathlib.Path(renderer["manifest_path"]).parent / "src")')
 cp "$source_dir/shaders.hlsl" "$GPUI_SHADERS_DIR/"
-x86_64-w64-mingw32-gcc scripts/compile-shaders.c -ld3dcompiler_47 -o "$GPUI_SHADERS_DIR/compile-shaders.exe"
+"$cc" scripts/compile-shaders.c -ld3dcompiler_47 -o "$GPUI_SHADERS_DIR/compile-shaders.exe"
 (cd "$GPUI_SHADERS_DIR" && ./compile-shaders.exe)
-cargo build --locked --target "$target" "$@"
+cargo build --locked --target "$target" "${args[@]}"

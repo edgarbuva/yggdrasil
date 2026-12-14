@@ -128,7 +128,12 @@ pub fn create_vault(data: &Path, name: &str, memory: bool) -> io::Result<PathBuf
         }
         fs::write(root.join(INDEX_NAME), INDEX)?;
     }
-    storage::register(&storage::registry_in(data), &root)?;
+    let vault = storage::Vault::new(root.clone(), storage::Scope::Global);
+    let root = storage::register(&storage::registry_in(data), &vault)?
+        .into_iter()
+        .find(|v| v.id == vault.id || same_file::is_same_file(&v.path, &root).unwrap_or(false))
+        .ok_or_else(|| io::Error::other("No se pudo verificar la bóveda registrada."))?
+        .path;
     Access::change(data, |access| {
         access.set(&root, Level::Write);
         if memory {
@@ -184,7 +189,7 @@ mod tests {
         assert_eq!(access.level(&root), Level::Write);
         assert_eq!(access.memory.as_ref(), Some(&root));
         assert_eq!(
-            storage::load(&storage::registry_in(dir.path()))?,
+            storage::registered_paths(&storage::registry_in(dir.path()))?,
             std::slice::from_ref(&root)
         );
         assert!(create_vault(dir.path(), "Otra", true).is_err());

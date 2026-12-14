@@ -43,7 +43,9 @@ pub(crate) fn note_name(name: &str) -> io::Result<String> {
 }
 fn create_note(root: &Path, name: &str) -> io::Result<PathBuf> {
     let path = root.join(note_name(name)?);
+    let _mutation = yggdrasil::memory::note_mutation();
     fs::File::create_new(&path)?;
+    confirmed(Change::Saved(path.clone()));
     Ok(path)
 }
 
@@ -55,7 +57,13 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.start_create(self.panes.active, self.root.clone(), false, window, cx);
+        self.start_create(
+            self.panes.active,
+            self.vault.path.clone(),
+            false,
+            window,
+            cx,
+        );
         if let Some(draft) = &self.draft {
             draft
                 .name
@@ -123,7 +131,7 @@ impl Workspace {
         let pane = draft.pane;
         let folder = draft.folder;
         let name = draft.name.read(cx).content.clone();
-        let root = self.root.clone();
+        let root = self.vault.path.clone();
         let dir = draft.dir.clone();
         let target = dir.clone();
         let focus = self.focus.clone();
@@ -187,7 +195,16 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let key = &event.keystroke;
-        if self.palette_key(key, window, cx)
+        if self.lookup.is_some() && self.editing.pending.is_none() && self.editing.leaving.is_none()
+        {
+            if self.lookup_key(key, window, cx) {
+                cx.stop_propagation();
+                window.prevent_default();
+            }
+            return;
+        }
+        if self.scope_key(key, window, cx)
+            || self.palette_key(key, window, cx)
             || self.dress_key(key, window, cx)
             || self.explorer_key(key, window, cx)
             || self.edit_key(key, window, cx)
@@ -229,6 +246,7 @@ impl Workspace {
                     ("n", true) => self.run(Command::NewFolder, window, cx),
                     ("t", false) => self.run(Command::NewTab, window, cx),
                     ("\\", false) => self.run(Command::Sidebar, window, cx),
+                    ("f", true) => self.open_lookup(window, cx),
                     ("k" | "p", false) => self.open_palette(window, cx),
                     ("w", false) => {
                         let pane = self.panes.active;
@@ -283,8 +301,8 @@ impl Workspace {
         } else {
             "Nueva nota"
         };
-        let mut place = vec![label(&self.root)];
-        place.extend(crumbs(&self.root, &draft.dir.join("_")));
+        let mut place = vec![label(&self.vault.path)];
+        place.extend(crumbs(&self.vault.path, &draft.dir.join("_")));
         let card = div()
             .child(ui::heading(title))
             .child(draft.name.clone())

@@ -1191,7 +1191,10 @@ mod tests {
     // Un atajo mal escrito solo falla al arrancar.
     #[test]
     fn every_shortcut_parses() {
-        assert!(bindings().len() > 30);
+        let shortcuts = bindings();
+        let platform_specific = if cfg!(target_os = "macos") { 14 } else { 10 };
+        assert_eq!(shortcuts.len(), 26 + platform_specific);
+        assert!(shortcuts.iter().all(|b| !b.keystrokes().is_empty()));
     }
 
     #[test]

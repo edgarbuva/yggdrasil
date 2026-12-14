@@ -15,8 +15,9 @@ pub(super) enum Navigation {
     Close(usize, usize),
     Open(PathBuf),
     Exit,
-    Switch(PathBuf, Vec<Entry>),
-    Change(PathBuf, Option<PathBuf>),
+    Fragment(Box<yggdrasil::memory::Reference>),
+    Switch(Box<Vault>, Vec<Entry>),
+    Change(PathBuf, Option<PathBuf>, bool),
 }
 
 pub(super) struct Title {
@@ -73,7 +74,9 @@ pub(super) fn persist(path: &Path, base: &str, text: &str) -> io::Result<()> {
     temp.as_file().set_permissions(permissions)?;
     temp.as_file().sync_all()?;
     verify(path, base)?;
+    let _mutation = yggdrasil::memory::note_mutation();
     temp.persist(path)?;
+    confirmed(Change::Saved(path.to_owned()));
     Ok(())
 }
 
@@ -115,10 +118,10 @@ impl Workspace {
         let folder = tab
             .path()
             .and_then(Path::parent)
-            .unwrap_or(&self.root)
+            .unwrap_or(&self.vault.path)
             .to_owned();
         let editor = cx.new(|cx| {
-            input::TextInput::markdown(content, &folder, &self.root, tab.scroll.clone(), cx)
+            input::TextInput::markdown(content, &folder, &self.vault.path, tab.scroll.clone(), cx)
         });
         let focus = editor.read(cx).focus_handle(cx);
         cx.subscribe_in(
@@ -202,7 +205,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !matches!(action, Navigation::Change(_, Some(_))) {
+        if !matches!(action, Navigation::Change(_, Some(_), _)) {
             window.focus(&self.focus, cx);
         }
         if self.editing.errors.contains_key(&path) && matches!(action, Navigation::Change(..)) {
@@ -221,7 +224,7 @@ impl Workspace {
 
     fn needs_flush(&self, action: &Navigation, cx: &App) -> Option<PathBuf> {
         let tab = match action {
-            Navigation::Change(path, _) => {
+            Navigation::Change(path, _, _) => {
                 return (self.editing.saving.contains(path)
                     || self
                         .panes
@@ -229,7 +232,7 @@ impl Workspace {
                         .any(|t| t.path() == Some(path) && t.dirty(cx)))
                 .then(|| path.clone());
             }
-            Navigation::Switch(..) | Navigation::Exit => {
+            Navigation::Fragment(_) | Navigation::Switch(..) | Navigation::Exit => {
                 return self
                     .panes
                     .tabs()
@@ -307,8 +310,11 @@ impl Workspace {
         match action {
             Navigation::Close(id, index) => self.panes.close(id, index),
             Navigation::Open(path) => self.select(path, window, cx),
-            Navigation::Switch(root, entries) => self.replace_session(root, entries, window, cx),
-            Navigation::Change(path, new) => self.change_note(path, new, window, cx),
+            Navigation::Fragment(r) => self.resolve_fragment(*r, window, cx),
+            Navigation::Switch(root, entries) => self.replace_session(*root, entries, window, cx),
+            Navigation::Change(path, new, consent) => {
+                self.change_note(path, new, consent, window, cx)
+            }
             Navigation::Exit => unreachable!(),
         }
         cx.notify();
@@ -350,7 +356,8 @@ impl Workspace {
         }
         let base = tab.note.as_ref().unwrap().1.clone();
         let text = tab.editor.as_ref().unwrap().read(cx).content.clone();
-        let root = self.root.clone();
+        let root = self.vault.path.clone();
+        let registry = self.registry_file();
         self.editing.saving.insert(path.clone());
         self.editing.errors.remove(&path);
         cx.notify();
@@ -358,7 +365,7 @@ impl Workspace {
             let result = if gone {
                 outside::restore(&root, &path, &text)
             } else {
-                outside::save(&path, &base, &text)
+                outside::save(registry().ok().as_deref(), &path, &base, &text)
             };
             (path, text, result)
         });
@@ -519,12 +526,16 @@ impl Workspace {
         self.editing.timers.remove(&old);
         self.editing.renaming = true;
         window.focus(&self.focus, cx);
+        let registry = self.registry_file();
         let job = cx.background_executor().spawn(async move {
             let result = fs::symlink_metadata(&old).and_then(|meta| {
                 if !meta.is_file() {
                     return Err(io::Error::other("Nota no disponible."));
                 }
-                storage::move_exclusive(&old, &new)
+                yggdrasil::memory::guarded_move(&registry()?, &old, &new, false, || {
+                    storage::move_exclusive(&old, &new)
+                        .inspect(|_| confirmed(Change::Moved(old.clone(), new.clone())))
+                })
             });
             (old, new, result)
         });
@@ -532,7 +543,7 @@ impl Workspace {
             let (old, new, result) = job.await;
             this.update_in(cx, |view, window, cx| {
                 view.editing.renaming = false;
-                let target = if result.is_ok() {
+                let target = if matches!(result, Ok(Some(()))) {
                     if let Some(error) = view.editing.errors.remove(&old) {
                         view.editing.errors.insert(new.clone(), error);
                     }
@@ -541,7 +552,12 @@ impl Workspace {
                     old.clone()
                 };
                 match result {
-                    Ok(()) => {
+                    Ok(None) => {
+                        view.editing.title = None;
+                        view.explorer.privacy.dialog =
+                            Some(privacy::Dialog::Move(old.clone(), new.clone()));
+                    }
+                    Ok(Some(())) => {
                         view.editing.title = None;
                         view.apply_change(&old, Some(&new));
                     }
@@ -567,6 +583,20 @@ impl Workspace {
         .detach();
     }
 
+    pub(super) fn retry_exit(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if let Some((path, action)) = self.editing.pending.take() {
+            // write_note needs the original error to restore a missing file.
+            w.focus(&self.focus, cx);
+            self.editing.leaving = Some((path.clone(), action));
+            self.write_note(path, w, cx);
+        }
+    }
+
+    fn cancel_exit(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.editing.pending = None;
+        self.restore_lookup_focus(w, cx);
+    }
+
     pub(super) fn edit_key(
         &mut self,
         key: &Keystroke,
@@ -575,7 +605,7 @@ impl Workspace {
     ) -> bool {
         if self.editing.pending.is_some() {
             if key.key == "escape" {
-                self.editing.pending = None;
+                self.cancel_exit(window, cx);
                 cx.notify();
                 return true;
             }
@@ -622,8 +652,8 @@ impl Workspace {
                     .child(div().flex_1())
                     .child(
                         ui::button("cancel", "Cancelar", ui::Kind::Plain, true, t).on_click(
-                            cx.listener(|v, _, _, cx| {
-                                v.editing.pending = None;
+                            cx.listener(|v, _, w, cx| {
+                                v.cancel_exit(w, cx);
                                 cx.notify();
                             }),
                         ),
@@ -631,12 +661,7 @@ impl Workspace {
                     .child(
                         ui::button("retry", "Reintentar", ui::Kind::Primary, true, t).on_click(
                             cx.listener(|v, _, w, cx| {
-                                if let Some((path, action)) = v.editing.pending.take() {
-                                    // `write_note` mira el error para saber si debe recrearla.
-                                    w.focus(&v.focus, cx);
-                                    v.editing.leaving = Some((path.clone(), action));
-                                    v.write_note(path, w, cx);
-                                }
+                                v.retry_exit(w, cx);
                             }),
                         ),
                     ),
@@ -659,7 +684,7 @@ impl Workspace {
             .text_size(px(13.))
             .text_color(t.muted);
         let mut trail = div().flex_1().min_w_0().flex().items_center().gap(px(7.));
-        for part in crumbs(&self.root, path) {
+        for part in crumbs(&self.vault.path, path) {
             trail = trail
                 .child(div().min_w_0().truncate().child(part))
                 .child(div().flex_none().text_color(t.faint).child("/"));
@@ -834,6 +859,43 @@ mod tests {
         fs::remove_file(&path)?;
         assert!(persist(&path, source, "nuevo").is_err());
         assert!(!path.exists());
+        Ok(())
+    }
+
+    #[test]
+    fn global_navigation_conflict_keeps_origin_until_retry() -> yggdrasil::memory::Result<()> {
+        use yggdrasil::{
+            memory::Engine,
+            storage::{self, Scope, Vault},
+        };
+        let dir = tempfile::tempdir()?;
+        let file = dir.path().join("vaults.json");
+        let a = Vault::new(dir.path().join("A"), Scope::Global);
+        let b = Vault::new(dir.path().join("B"), Scope::Global);
+        for v in [&a, &b] {
+            fs::create_dir(&v.path)?;
+            storage::register(&file, v)?;
+        }
+        let path = a.path.join("Nota.md");
+        fs::write(&path, "base")?;
+        fs::write(b.path.join("Plan.md"), "pendiente")?;
+        let (engine, _) = Engine::start(file)?;
+        let session = engine.activate(a.id);
+        let r = session
+            .search("pendiente".into(), 1)
+            .wait()?
+            .hits
+            .remove(0)
+            .reference;
+        fs::write(&path, "externo")?;
+        assert!(persist(&path, "base", "borrador").is_err());
+        assert_eq!(fs::read_to_string(&path)?, "externo");
+        assert!(session.locate(r.clone())?.is_some());
+        fs::write(&path, "base")?;
+        persist(&path, "base", "borrador")?;
+        let (_, dest) = session.destination(r)?.unwrap();
+        assert!(session.preview_arrival(dest)?.is_some());
+        assert_eq!(fs::read_to_string(&path)?, "borrador");
         Ok(())
     }
 }

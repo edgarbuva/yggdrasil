@@ -2,10 +2,15 @@ pub(crate) mod controls;
 mod editing;
 pub(crate) mod explorer;
 pub(crate) mod header;
+use yggdrasil::memory::{Change, confirmed};
+mod lookup;
+mod maintenance;
+mod memory_scope;
 mod note_drag;
 pub(crate) mod outside;
 pub(crate) mod palette;
 mod panes;
+mod privacy;
 use super::*;
 use crate::pictures::{Look, Pictures, Want};
 use editing::Navigation;
@@ -125,6 +130,16 @@ fn crumbs(root: &Path, path: &Path) -> Vec<String> {
 
 const SIDEBAR: std::ops::RangeInclusive<f32> = 210. ..=440.;
 
+fn open_registered(path: &Path) -> io::Result<(Vault, Vec<Entry>)> {
+    let records = storage::load(&storage::registry()?)?;
+    let vault = records
+        .into_iter()
+        .find(|v| v.path == path || same_file::is_same_file(&v.path, path).unwrap_or(false))
+        .ok_or_else(|| io::Error::other("La bóveda ya no está registrada."))?;
+    let entries = browse(&vault.path)?;
+    Ok((vault, entries))
+}
+
 impl Home {
     pub(super) fn open_vault(
         &mut self,
@@ -159,11 +174,13 @@ impl Home {
         self.vault_error = None;
         cx.notify();
         let root = path.clone();
-        let read = cx.background_executor().spawn(async move { browse(&root) });
+        let read = cx
+            .background_executor()
+            .spawn(async move { open_registered(&root) });
         cx.spawn(async move |this, cx| {
             let result = match read.await {
                 Err(e) => Err(e.to_string()),
-                Ok(entries) => {
+                Ok((vault, entries)) => {
                     if this.upgrade().is_none() {
                         return;
                     }
@@ -197,23 +214,9 @@ impl Home {
                                 window.focus(&focus, cx);
                                 motion::sync(cx);
                                 prefetch(root.clone());
-                                let view = cx.new(|_| Workspace {
-                                    editing: Default::default(),
-                                    explorer: Default::default(),
-                                    focus,
-                                    root,
-                                    entries,
-                                    panes: Panes::default(),
-                                    branches: HashMap::new(),
-                                    menu: None,
-                                    draft: None,
-                                    dress: None,
-                                    covers: Pictures::default(),
-                                    palette: None,
-                                    sidebar: width.clamp(*SIDEBAR.start(), *SIDEBAR.end()),
-                                    resizing: false,
-                                    collapsed,
-                                    motion: Motion::new(collapsed),
+                                confirmed(Change::Opened(vault.id));
+                                let view = cx.new(|_| {
+                                    Workspace::new(vault, entries, focus, width, collapsed)
                                 });
                                 view.update(cx, |view, cx| view.follow(window, cx));
                                 let weak = view.downgrade();
@@ -331,8 +334,10 @@ impl Motion {
 }
 
 pub(super) struct Workspace {
+    engine: Option<yggdrasil::memory::Engine>,
     explorer: explorer::Explorer,
-    pub(super) root: PathBuf,
+    pub(super) vault: Vault,
+    prompt: Option<memory_scope::Prompt>,
     entries: Vec<Entry>,
     branches: HashMap<PathBuf, Branch>,
     panes: Panes,
@@ -342,6 +347,7 @@ pub(super) struct Workspace {
     dress: Option<header::Dress>,
     covers: Pictures,
     editing: editing::Editing,
+    lookup: Option<lookup::Lookup>,
     palette: Option<palette::Palette>,
     sidebar: f32,
     resizing: bool,
@@ -350,10 +356,41 @@ pub(super) struct Workspace {
 }
 
 impl Workspace {
+    fn new(
+        vault: Vault,
+        entries: Vec<Entry>,
+        focus: FocusHandle,
+        width: f32,
+        collapsed: bool,
+    ) -> Self {
+        Self {
+            dress: None,
+            covers: Pictures::default(),
+            engine: yggdrasil::memory::local().cloned(),
+            editing: Default::default(),
+            explorer: Default::default(),
+            focus,
+            prompt: memory_scope::Prompt::for_vault(&vault),
+            vault,
+            entries,
+            panes: Panes::default(),
+            branches: HashMap::new(),
+            menu: None,
+            draft: None,
+            palette: None,
+            lookup: None,
+            sidebar: width.clamp(*SIDEBAR.start(), *SIDEBAR.end()),
+            resizing: false,
+            collapsed,
+            motion: Motion::new(collapsed),
+        }
+    }
     /// Hay un diálogo u operación que debe terminar antes de empezar otra cosa.
     fn blocked(&self) -> bool {
         self.explorer.busy
             || self.draft.is_some()
+            || self.explorer.maintenance.is_some()
+            || self.explorer.privacy.dialog.is_some()
             || self.explorer.form.is_some()
             || self.editing.pending.is_some()
             || self.editing.leaving.is_some()
@@ -398,6 +435,7 @@ impl Workspace {
                     view.motion.folds.insert(path.clone(), fold);
                 }
                 view.branches.insert(path, branch);
+                view.explorer.privacy.invalidate();
                 cx.notify();
             })
             .ok();
@@ -525,6 +563,7 @@ impl Workspace {
 
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.load_badges(cx);
         if self.motion.tick(cx.reduce_motion()) {
             window.request_animation_frame();
         }
@@ -664,11 +703,17 @@ impl Render for Workspace {
                     .child(self.layout(&self.panes.layout, true, true, true, cx)),
             )
             .child(self.explorer_overlay(cx))
+            .when_some(self.lookup.as_ref(), |d, l| {
+                d.child(self.lookup_view(l, cx))
+            })
             .when_some(self.palette.as_ref(), |d, palette| {
                 d.child(self.palette_view(palette, cx))
             })
             .when_some(self.draft.as_ref(), |d, draft| {
                 d.child(self.dialog(draft, cx))
+            })
+            .when_some(self.prompt.as_ref(), |d, p| {
+                d.child(self.scope_dialog(p, cx))
             })
             .when(self.editing.leaving.is_some(), |d| {
                 d.child(div().absolute().inset_0().occlude())

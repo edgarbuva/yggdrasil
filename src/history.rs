@@ -237,7 +237,7 @@ pub fn undo(
                     "Lo que cambió la IA se volvió a editar después. Corrígelo a mano.",
                 ));
             }
-            outside::save(&path, &after, &before)?;
+            outside::save(Some(&storage::registry_in(data)), &path, &after, &before)?;
             "La nota volvió a como estaba, con lo que se escribió después."
         }
         Action::Create => {

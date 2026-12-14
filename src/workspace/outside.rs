@@ -44,8 +44,9 @@ fn settled(path: &Path, mut last: String) -> io::Result<String> {
 }
 
 /// Deja la otra versión junto a la nota, sin pisar nada.
-fn keep(path: &Path, text: &str) -> io::Result<PathBuf> {
+fn keep(path: &Path, text: &str, enabled: bool) -> io::Result<PathBuf> {
     let dir = path.parent().unwrap();
+    let extension = if enabled { "md" } else { "md.bak" };
     let stem = path.file_stem().unwrap_or_default().to_string_lossy();
     let mut temp = tempfile::NamedTempFile::new_in(dir)?;
     temp.write_all(text.as_bytes())?;
@@ -56,7 +57,7 @@ fn keep(path: &Path, text: &str) -> io::Result<PathBuf> {
         } else {
             format!(" {n}")
         };
-        let copy = dir.join(format!("{stem} (otra versión{number}).md"));
+        let copy = dir.join(format!("{stem} (otra versión{number}).{extension}"));
         match temp.persist_noclobber(&copy) {
             Ok(_) => return Ok(copy),
             Err(e) if e.error.kind() == io::ErrorKind::AlreadyExists => {
@@ -72,7 +73,12 @@ fn keep(path: &Path, text: &str) -> io::Result<PathBuf> {
 }
 
 /// Guarda `text`, escrito a partir de `base`, contando con que el archivo pudo cambiar.
-pub(crate) fn save(path: &Path, base: &str, text: &str) -> io::Result<Saved> {
+pub(crate) fn save(
+    registry: Option<&Path>,
+    path: &Path,
+    base: &str,
+    text: &str,
+) -> io::Result<Saved> {
     let mut copy = None;
     for _ in 0..5 {
         let mut disk = read(path)?;
@@ -81,7 +87,18 @@ pub(crate) fn save(path: &Path, base: &str, text: &str) -> io::Result<Saved> {
             disk = settled(path, disk)?;
             match merge(base, text, &disk) {
                 Some(both) => target = both,
-                None => copy = Some(keep(path, &disk)?),
+                None => {
+                    let saved = match registry {
+                        Some(file) => yggdrasil::memory::conflict_copy(file, path, |enabled| {
+                            keep(path, &disk, enabled)
+                        })?,
+                        None => keep(path, &disk, false)?,
+                    };
+                    if saved.extension().is_some_and(|e| e == "md") {
+                        confirmed(Change::Saved(saved.clone()));
+                    }
+                    copy = Some(saved);
+                }
             }
         }
         if target == disk {
@@ -104,7 +121,9 @@ pub(crate) fn restore(root: &Path, path: &Path, text: &str) -> io::Result<Saved>
     let mut temp = tempfile::NamedTempFile::new_in(dir)?;
     temp.write_all(text.as_bytes())?;
     temp.as_file().sync_all()?;
+    let _mutation = yggdrasil::memory::note_mutation();
     temp.persist_noclobber(path).map_err(|e| e.error)?;
+    confirmed(Change::Saved(path.to_owned()));
     Ok(Saved {
         text: text.into(),
         copy: None,
@@ -166,7 +185,14 @@ fn relist(
     seen: Option<SystemTime>,
 ) -> (Option<SystemTime>, Listing) {
     let time = match fs::symlink_metadata(dir) {
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return (None, Listing::Gone),
+        Err(e)
+            if matches!(
+                e.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+            ) =>
+        {
+            return (None, Listing::Gone);
+        }
         meta => meta.and_then(|meta| meta.modified()).ok(),
     };
     if time.is_some() && time == seen {
@@ -249,7 +275,7 @@ impl Workspace {
                 Branch::Open(entries) => Some((dir, entries)),
                 _ => None,
             });
-        let dirs = std::iter::once((&self.root, &self.entries))
+        let dirs = std::iter::once((&self.vault.path, &self.entries))
             .chain(open)
             .map(|(dir, entries)| (dir.clone(), names(entries), seen.dirs.get(dir).copied()))
             .collect();
@@ -278,7 +304,7 @@ impl Workspace {
                     *entries = new;
                     cx.notify();
                 }
-                Listing::Gone if dir != self.root => {
+                Listing::Gone if dir != self.vault.path => {
                     self.branches.remove(&dir);
                     self.motion.folds.remove(&dir);
                     cx.notify();
@@ -414,7 +440,7 @@ mod tests {
     #[test]
     fn saving_joins_what_others_wrote() -> io::Result<()> {
         let (dir, path) = note("uno ajeno\n\ndos\n\ntres\n")?;
-        let saved = save(&path, BASE, "uno\n\ndos\n\ntres mío\n")?;
+        let saved = save(None, &path, BASE, "uno\n\ndos\n\ntres mío\n")?;
         assert_eq!(saved.text, "uno ajeno\n\ndos\n\ntres mío\n");
         assert_eq!(fs::read_to_string(&path)?, saved.text);
         assert!(saved.copy.is_none());
@@ -425,19 +451,42 @@ mod tests {
     #[test]
     fn a_clash_keeps_both_versions() -> io::Result<()> {
         let (dir, path) = note("uno\n\ndos ajeno\n\ntres\n")?;
+        let data = tempfile::tempdir()?;
+        let registry = data.path().join("vaults.json");
+        let vault = super::Vault::new(dir.path().to_owned(), super::Scope::Global);
+        super::storage::register(&registry, &vault)?;
         let mine = "uno\n\ndos mío\n\ntres\n";
-        let saved = save(&path, BASE, mine)?;
+        let saved = save(Some(&registry), &path, BASE, mine)?;
         assert_eq!(fs::read_to_string(&path)?, mine);
         let copy = saved.copy.unwrap();
         assert_eq!(label(&copy), "Nota (otra versión).md");
         assert_eq!(fs::read_to_string(&copy)?, "uno\n\ndos ajeno\n\ntres\n");
         // Otro choque no pisa la primera copia; el mismo no la repite.
         fs::write(&path, "uno\n\ndos tercero\n\ntres\n")?;
-        let other = save(&path, BASE, mine)?.copy.unwrap();
+        let other = save(Some(&registry), &path, BASE, mine)?.copy.unwrap();
         assert_eq!(label(&other), "Nota (otra versión 2).md");
         fs::write(&path, "uno\n\ndos ajeno\n\ntres\n")?;
-        assert_eq!(save(&path, BASE, mine)?.copy, Some(copy));
+        assert_eq!(save(Some(&registry), &path, BASE, mine)?.copy, Some(copy));
         assert_eq!(fs::read_dir(dir.path())?.count(), 3);
+        let (engine, _) = yggdrasil::memory::Engine::start(registry.clone())?;
+        engine
+            .exclude(vault.id, "Nota.md".into(), true)
+            .wait()
+            .unwrap();
+        fs::write(&path, "uno\n\ndos confidencial\n\ntres\n")?;
+        let backup = save(Some(&registry), &path, BASE, mine)?.copy.unwrap();
+        assert_eq!(backup.extension().unwrap(), "bak");
+        assert!(fs::read_to_string(backup)?.contains("confidencial"));
+        engine.refresh(vault.id).wait().unwrap();
+        assert!(
+            engine
+                .activate(vault.id)
+                .search("confidencial".into(), 10)
+                .wait()
+                .unwrap()
+                .hits
+                .is_empty()
+        );
         Ok(())
     }
 
@@ -445,7 +494,7 @@ mod tests {
     fn a_missing_note_returns_only_on_request() -> io::Result<()> {
         let (dir, path) = note(BASE)?;
         fs::remove_file(&path)?;
-        assert!(save(&path, BASE, "mío").is_err());
+        assert!(save(None, &path, BASE, "mío").is_err());
         assert!(matches!(look(&path, BASE, None)?, State::Gone));
         assert!(!path.exists());
         restore(dir.path(), &path, "mío")?;
@@ -464,7 +513,7 @@ mod tests {
             std::thread::sleep(Duration::from_millis(100));
             fs::write(target, "uno ajeno\n\ndos\n\ntres\n")
         });
-        let saved = save(&path, BASE, "uno\n\ndos\n\ntres mío\n")?;
+        let saved = save(None, &path, BASE, "uno\n\ndos\n\ntres mío\n")?;
         writer.join().unwrap()?;
         assert_eq!(saved.text, "uno ajeno\n\ndos\n\ntres mío\n");
         Ok(())

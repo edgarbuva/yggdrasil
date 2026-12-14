@@ -22,8 +22,14 @@ fn setup() -> io::Result<Bench> {
     fs::write(secret.join("clave.md"), "tesoro")?;
     fs::write(base.join("fuera.md"), "tesoro")?;
     let registry = storage::registry_in(&data);
-    storage::register(&registry, &root)?;
-    storage::register(&registry, &secret)?;
+    storage::register(
+        &registry,
+        &storage::Vault::new(root.clone(), storage::Scope::Global),
+    )?;
+    storage::register(
+        &registry,
+        &storage::Vault::new(secret.clone(), storage::Scope::Global),
+    )?;
     Access::change(&data, |access| {
         access.enabled = true;
         access.set(&root, Level::Write);

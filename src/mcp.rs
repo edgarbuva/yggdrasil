@@ -239,7 +239,7 @@ impl Session {
                 "La conexión con IA está apagada. Se activa en Yggdrasil, en Configuración.",
             );
         }
-        let paths = storage::load(&storage::registry_in(&self.data))?;
+        let paths = storage::registered_paths(&storage::registry_in(&self.data))?;
         let name = |path: &Path| {
             let name = label(path);
             // Dos bóvedas que se llaman igual se distinguen por su ruta.
@@ -298,7 +298,7 @@ impl Session {
         change.before = Some(disk);
         change.after = Some(text.clone());
         let (id, saved) = change.run(&self.data, |change| {
-            let saved = outside::save(path, base, &text)?;
+            let saved = outside::save(Some(&storage::registry_in(&self.data)), path, base, &text)?;
             change.after = Some(saved.text.clone());
             Ok(saved)
         })?;
@@ -625,7 +625,7 @@ impl Session {
             return fail("La imagen debe estar en este equipo, no en una ruta de red.");
         }
         let access = Access::load(&self.data);
-        let closed = storage::load(&storage::registry_in(&self.data))?
+        let closed = storage::registered_paths(&storage::registry_in(&self.data))?
             .iter()
             .filter(|path| access.level(path) == Level::None)
             .any(|path| source.starts_with(path.canonicalize().as_ref().unwrap_or(path)));

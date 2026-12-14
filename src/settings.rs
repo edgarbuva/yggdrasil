@@ -56,7 +56,7 @@ fn load() -> io::Result<Loaded> {
     let data = storage::data()?;
     Ok(Loaded {
         access: Access::load(&data),
-        vaults: storage::load(&storage::registry_in(&data))?,
+        vaults: storage::registered_paths(&storage::registry_in(&data))?,
         changes: history::list(&data, MAX_CHANGES),
         folder: folder(),
     })

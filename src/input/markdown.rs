@@ -52,6 +52,7 @@ pub(super) struct Body {
     theme: &'static Theme,
     caret: Cell<Option<Glide>>,
     pub(super) scroll: ScrollHandle,
+    highlight: Option<(Range<usize>, Instant, SharedString)>,
     pub(super) reveal: bool,
     /// Carpeta de la nota: de ella parten las rutas de las imágenes.
     base: PathBuf,
@@ -947,6 +948,32 @@ pub(super) fn continuation(line: &str) -> Option<String> {
 }
 
 impl TextInput {
+    #[cfg(all(test, any(target_os = "linux", target_os = "windows")))]
+    pub fn highlighted_text(&self) -> Option<&str> {
+        self.content
+            .get(self.body.as_ref()?.highlight.as_ref()?.0.clone())
+    }
+
+    pub fn highlight_fragment(&mut self, range: Range<usize>, w: &Window, cx: &mut Context<Self>) {
+        self.move_to(range.start, w, cx);
+        let started = Instant::now();
+        self.body.as_mut().unwrap().highlight = Some((range, started, self.content.clone()));
+        let timer = cx.background_executor().timer(Duration::from_secs(3));
+        cx.spawn(async move |this, cx| {
+            timer.await;
+            this.update(cx, |input, cx| {
+                if let Some(body) = &mut input.body
+                    && body.highlight.as_ref().is_some_and(|h| h.1 == started)
+                {
+                    body.highlight = None;
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     pub fn markdown(
         content: SharedString,
         base: &Path,
@@ -966,6 +993,7 @@ impl TextInput {
             theme: theme::of(cx),
             caret: Cell::new(None),
             scroll,
+            highlight: None,
             reveal: false,
             base: base.to_owned(),
             root: root.to_owned(),
@@ -1454,6 +1482,14 @@ impl TextInput {
             drop(heights);
             state.parsed = Some((self.content.clone(), Rc::new(parsed)));
         }
+        if state
+            .highlight
+            .as_ref()
+            .is_some_and(|h| h.2 != self.content)
+        {
+            state.highlight = None;
+        }
+        let highlight = state.highlight.as_ref().map(|h| h.0.clone());
         let parsed = state.parsed.as_ref().unwrap().1.clone();
         if !cx.has_active_drag() {
             state.drop = None;
@@ -1488,7 +1524,11 @@ impl TextInput {
         let mut measured = Vec::new();
         let mut away = px(0.);
         for (index, block) in parsed.iter().enumerate() {
-            if block.meta {
+            if block.meta
+                && !highlight
+                    .as_ref()
+                    .is_some_and(|h| h.start < block.range.end && h.end > block.range.start)
+            {
                 continue;
             }
             let known = if block.gap {
@@ -1525,9 +1565,12 @@ impl TextInput {
             };
             let mut settled = true;
             let start = block.range.start;
-            let active = focused
-                && self.selected_range.end >= start
-                && self.selected_range.start <= block.range.end;
+            let active = highlight
+                .as_ref()
+                .is_some_and(|h| h.start < block.range.end && h.end > start)
+                || focused
+                    && self.selected_range.end >= start
+                    && self.selected_range.start <= block.range.end;
             // Tablas, HTML y demás se ven como Markdown solo mientras se editan.
             let source = active && !block.visual() && !block.solid() && !block.blank;
             let head = visual::head_of(&parsed, index);
@@ -2045,7 +2088,13 @@ impl TextInput {
                     preview.source.partition_point(|i| *i < at)
                 }
             };
-            let selected = shown(self.selected_range.start)..shown(self.selected_range.end);
+            let selected = self
+                .body
+                .as_ref()
+                .and_then(|b| b.highlight.as_ref())
+                .filter(|_| self.selected_range.is_empty())
+                .map_or(&self.selected_range, |h| &h.0);
+            let selected = shown(selected.start)..shown(selected.end);
             let marked = self
                 .marked_range
                 .as_ref()

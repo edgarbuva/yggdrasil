@@ -1,5 +1,4 @@
 use super::*;
-use std::path::Path;
 
 pub(super) struct Menu {
     path: PathBuf,
@@ -27,9 +26,15 @@ enum Operation {
 }
 
 impl Home {
-    pub(super) fn vault_row(&self, index: usize, path: &Path, cx: &Context<Self>) -> Stateful<Div> {
+    pub(super) fn vault_row(
+        &self,
+        index: usize,
+        vault: &Vault,
+        cx: &Context<Self>,
+    ) -> Stateful<Div> {
         let t = theme::of(cx);
-        let free = self.rename.is_none();
+        let free = self.rename.is_none() && self.change.is_none();
+        let path = vault.path.as_path();
         let selected = path.to_owned();
         let open = self.menu.as_ref().filter(|menu| menu.path == path);
         let options = ui::icon_button(
@@ -102,7 +107,8 @@ impl Home {
                             .text_size(px(12.5))
                             .text_color(t.muted)
                             .child(ui::short_path(path)),
-                    ),
+                    )
+                    .child(scope::badge(vault, t)),
             )
             .child(div().child(options).when_some(open, |d, menu| {
                 d.child(
@@ -136,7 +142,7 @@ impl Home {
             };
         ui::menu(t)
             .track_focus(&menu.focus)
-            .w(px(250.))
+            .w(px(290.))
             .on_mouse_down_out(cx.listener(|home, _, _, cx| {
                 home.menu = None;
                 cx.notify();
@@ -146,6 +152,18 @@ impl Home {
                 "Mostrar en la carpeta",
                 |home, path, _, cx| home.manage(path, Operation::Explore, cx),
             ))
+            .when(
+                self.vaults
+                    .iter()
+                    .any(|v| v.path == menu.path && v.scope().is_some()),
+                |d| {
+                    d.child(item(
+                        "vault",
+                        "Cambiar contexto de memoria",
+                        |home, path, _, _| home.review_change(path),
+                    ))
+                },
+            )
             .child(item("pencil", "Renombrar", |home, path, window, cx| {
                 let name = path
                     .file_name()
@@ -225,7 +243,7 @@ impl Home {
             && self
                 .owner
                 .and_then(|h| h.read(cx).ok())
-                .is_some_and(|v| v.root.starts_with(&path))
+                .is_some_and(|v| v.vault.path.starts_with(&path))
         {
             if let Some(edit) = &mut self.rename {
                 edit.error = Some("Cambia de bóveda antes de renombrar la que está en uso.".into());
@@ -234,6 +252,7 @@ impl Home {
             return;
         }
         self.busy = true;
+        let forgetting = matches!(action, Operation::Forget);
         let renamed = match &action {
             Operation::Rename(name, _) => Some(path.with_file_name(name)),
             _ => None,
@@ -257,15 +276,25 @@ impl Home {
                     Ok(None) => {}
                     Ok(Some(storage::RegistryUpdate::Saved(paths))) => {
                         if let Some(new) = renamed {
-                            for selected in
-                                [&mut home.parent, &mut home.created].into_iter().flatten()
+                            for selected in home
+                                .parent
+                                .iter_mut()
+                                .chain(home.created.iter_mut().map(|v| &mut v.path))
                             {
                                 if let Ok(rest) = selected.strip_prefix(&path) {
                                     *selected = new.join(rest);
                                 }
                             }
                         }
-                        home.paths = paths;
+                        if let Some(owner) = home.owner {
+                            owner
+                                .update(cx, |v, _, cx| v.refresh_registration(&paths, cx))
+                                .ok();
+                        }
+                        if forgetting {
+                            home.cleanup(cx);
+                        }
+                        home.vaults = paths;
                         home.rename = None;
                     }
                     Ok(Some(storage::RegistryUpdate::Pending(new, error))) => {

@@ -298,7 +298,7 @@ impl Workspace {
         then: impl FnOnce(&mut Self, Result<String, String>, &mut Window, &mut Context<Self>) + 'static,
     ) {
         let pick = picker::image(cx);
-        let root = self.root.clone();
+        let root = self.vault.path.clone();
         let pool = cx.background_executor().clone();
         cx.spawn_in(w, async move |this, cx| {
             let result = match pick.await {
@@ -328,7 +328,7 @@ impl Workspace {
                     .tabs()
                     .find(|tab| tab.editor.as_ref() == Some(&editor))
                     .and_then(Tab::path)
-                    .map_or(0, |note| crumbs(&v.root, note).len());
+                    .map_or(0, |note| crumbs(&v.vault.path, note).len());
                 let path = format!("{}{path}", "../".repeat(depth));
                 editor.update(cx, |editor, cx| editor.insert_image(&path, w, cx))
             }
@@ -367,7 +367,7 @@ impl Workspace {
         let picture = cover
             .as_deref()
             .filter(|cover| drawable(Path::new(cover)))
-            .and_then(|cover| input::local(&self.root, cover));
+            .and_then(|cover| input::local(&self.vault.path, cover));
         let fill = cover.as_deref().and_then(paint);
         let covered = picture.is_some() || fill.is_some();
         let dress = self.dress.as_ref().filter(|dress| dress.tab == id);
