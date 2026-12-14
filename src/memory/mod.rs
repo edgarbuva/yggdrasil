@@ -302,3 +302,50 @@ pub fn confirmed(change: Change) {
 }
 #[cfg(test)]
 mod tests;
+
+/// Saved bytes and their verified location. Load on a background executor.
+pub struct Location {
+    pub vault: Vault,
+    pub source: String,
+    pub evidence: Evidence,
+}
+
+impl Session {
+    pub fn locate(&self, reference: Reference) -> Result<Option<Location>> {
+        let Some(evidence) = self.resolve(reference).wait()? else {
+            return Ok(None);
+        };
+        let r = &evidence.reference;
+        let all = storage::load(&self.engine.file)?;
+        if !all
+            .iter()
+            .any(|v| v.id == self.vault && v.scope_version == r.owner_version)
+            || target(&all, self.vault)? != target(&all, r.vault)?
+        {
+            return Ok(None);
+        }
+        let Some(vault) = all
+            .iter()
+            .find(|v| v.id == r.vault && v.scope_version == r.scope_version)
+        else {
+            return Ok(None);
+        };
+        let Some(source) = index::source(&all, vault, &r.path) else {
+            return Ok(None);
+        };
+        if digest(&source) != r.revision
+            || source.get(evidence.range.clone()) != Some(evidence.text.as_str())
+        {
+            return Ok(None);
+        }
+        self.check()?;
+        if storage::load(&self.engine.file)? != all {
+            return Err(Error::Stale);
+        }
+        Ok(Some(Location {
+            vault: vault.clone(),
+            source,
+            evidence,
+        }))
+    }
+}

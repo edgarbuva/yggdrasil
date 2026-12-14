@@ -95,7 +95,13 @@ fn revision_replay_move_delete_exclusion() {
     fs::write(&p, "versión inicial").unwrap();
     engine.notify(Change::Saved(p.clone())).wait().unwrap();
     let r = hits(&s, "inicial")[0].reference.clone();
+    let location = s.locate(r.clone()).unwrap().unwrap();
+    assert_eq!(
+        &location.source[location.evidence.range],
+        location.evidence.text
+    );
     fs::write(&p, "versión actual").unwrap();
+    assert!(s.locate(r.clone()).unwrap().is_none());
     assert_eq!(s.context(vec![r.clone()]).wait().unwrap().omitted, 1);
     for _ in 0..2 {
         engine.notify(Change::Saved(p.clone())).wait().unwrap();
