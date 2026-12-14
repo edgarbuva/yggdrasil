@@ -6,45 +6,20 @@ pub(super) fn blocked(v: &Vault, path: &Path, all: &[Vault]) -> bool {
     let Ok(rel) = path.strip_prefix(&v.path) else {
         return true;
     };
-    if v.excluded.iter().any(|x| {
-        rel.starts_with(x) || same_file::is_same_file(v.path.join(x), path).unwrap_or(false)
-    }) {
-        return true;
-    }
-    all.iter().any(|other| {
-        other.id != v.id
-            && (other.path == path || same_file::is_same_file(&other.path, path).unwrap_or(false))
-    })
+    privacy::rule(v, rel, all) != Participation::Enabled
 }
 
-// Check every ancestor, including nested roots and aliases of exclusions.
-// This is also needed for results queued before a registry update.
 pub(super) fn allowed(all: &[Vault], id: Uuid, rel: &Path) -> bool {
-    let Some(v) = all.iter().find(|v| v.id == id) else {
-        return false;
-    };
-    relative(rel)
-        && rel
-            .ancestors()
-            .take_while(|p| !p.as_os_str().is_empty())
-            .all(|p| !blocked(v, &v.path.join(p), all))
+    participation(all, id, rel) == Participation::Enabled
 }
 
 pub(super) fn source(all: &[Vault], v: &Vault, rel: &Path) -> Option<String> {
-    if !relative(rel) || !rel.extension()?.eq_ignore_ascii_case("md") {
+    if privacy::rule(v, rel, all) != Participation::Enabled
+        || !rel.extension()?.eq_ignore_ascii_case("md")
+    {
         return None;
     }
-    let mut path = v.path.clone();
-    if !path.symlink_metadata().ok()?.is_dir() {
-        return None;
-    }
-    for part in rel.components() {
-        path.push(part);
-        let meta = path.symlink_metadata().ok()?;
-        if meta.is_symlink() || blocked(v, &path, all) {
-            return None;
-        }
-    }
+    let path = v.path.join(rel);
     if !path.is_file() {
         return None;
     }

@@ -1,7 +1,9 @@
 //! Local memory. Each engine owns a serialized worker. Enqueuing a save never waits for SQLite.
 mod access;
 mod index;
+mod privacy;
 pub use access::Access;
+pub use privacy::{Participation, participation};
 mod transition;
 pub use transition::{change_scope, note_mutation};
 mod markdown;
