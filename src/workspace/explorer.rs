@@ -547,6 +547,7 @@ impl Workspace {
         self.motion = Motion::new(self.collapsed);
         self.prompt = memory_scope::Prompt::for_vault(&vault);
         confirmed(Change::Opened(vault.id));
+        self.lookup = None;
         self.vault = vault;
         self.entries = entries;
         self.panes = Default::default();
@@ -666,6 +667,32 @@ impl Workspace {
             .child(div().flex_1().child("Buscar"))
             .child(div().text_xs().child(ui::keys("K")))
             .on_click(cx.listener(|v, _, w, cx| v.open_palette(w, cx)));
+        let memory = div()
+            .id("consult-memory")
+            .role(Role::Button)
+            .aria_label("Consultar memorias")
+            .mx(px(8.))
+            .px(px(8.))
+            .h(px(32.))
+            .rounded_md()
+            .flex()
+            .items_center()
+            .gap(px(9.))
+            .cursor_pointer()
+            .hover(|s| s.bg(t.hover))
+            .child(ui::icon("tree", 16., t.accent_text))
+            .child(div().flex_1().min_w_0().truncate().child("Memorias"))
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(t.muted)
+                    .child(ui::keys("Mayús+F")),
+            )
+            .on_mouse_down(MouseButton::Left, |_, w, cx| {
+                w.prevent_default();
+                cx.stop_propagation();
+            })
+            .on_click(cx.listener(|v, _, w, cx| v.open_lookup(w, cx)));
         let header = div().flex_none().flex().flex_col().gap(px(6.));
         if cfg!(target_os = "macos") {
             header
@@ -680,6 +707,7 @@ impl Workspace {
                 )
                 .child(div().flex().px(px(8.)).child(picker))
                 .child(search)
+                .child(memory)
         } else {
             header
                 .child(
@@ -693,6 +721,7 @@ impl Workspace {
                         .child(fold),
                 )
                 .child(search)
+                .child(memory)
         }
     }
 

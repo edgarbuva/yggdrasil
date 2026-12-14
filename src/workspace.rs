@@ -2,6 +2,7 @@ use yggdrasil::memory::{Change, confirmed};
 mod controls;
 mod editing;
 mod explorer;
+mod lookup;
 mod memory_scope;
 mod note_drag;
 mod palette;
@@ -204,6 +205,7 @@ impl Home {
                                     menu: None,
                                     draft: None,
                                     palette: None,
+                                    lookup: None,
                                     sidebar: width.clamp(*SIDEBAR.start(), *SIDEBAR.end()),
                                     resizing: false,
                                     collapsed,
@@ -334,6 +336,7 @@ pub(super) struct Workspace {
     menu: Option<usize>,
     draft: Option<controls::Draft>,
     editing: editing::Editing,
+    lookup: Option<lookup::Lookup>,
     palette: Option<palette::Palette>,
     sidebar: f32,
     resizing: bool,
@@ -644,6 +647,9 @@ impl Render for Workspace {
                     .child(self.layout(&self.panes.layout, true, true, cx)),
             )
             .child(self.explorer_overlay(cx))
+            .when_some(self.lookup.as_ref(), |d, l| {
+                d.child(self.lookup_view(l, cx))
+            })
             .when_some(self.palette.as_ref(), |d, palette| {
                 d.child(self.palette_view(palette, cx))
             })

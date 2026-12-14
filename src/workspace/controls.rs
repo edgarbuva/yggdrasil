@@ -195,6 +195,13 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let key = &event.keystroke;
+        if self.lookup.is_some() {
+            if self.lookup_key(key, window, cx) {
+                cx.stop_propagation();
+                window.prevent_default();
+            }
+            return;
+        }
         if self.scope_key(key, window, cx)
             || self.palette_key(key, window, cx)
             || self.explorer_key(key, window, cx)
@@ -237,6 +244,7 @@ impl Workspace {
                     ("n", true) => self.run(Command::NewFolder, window, cx),
                     ("t", false) => self.run(Command::NewTab, window, cx),
                     ("\\", false) => self.run(Command::Sidebar, window, cx),
+                    ("f", true) => self.open_lookup(window, cx),
                     ("k" | "p", false) => self.open_palette(window, cx),
                     ("w", false) => {
                         let pane = self.panes.active;

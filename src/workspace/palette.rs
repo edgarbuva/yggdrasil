@@ -18,9 +18,10 @@ pub(super) enum Command {
     Sidebar,
     Theme,
     Vaults,
+    Memory,
 }
 
-const COMMANDS: [(Command, &str, &str, &str); 8] = [
+const COMMANDS: [(Command, &str, &str, &str); 9] = [
     (Command::NewNote, "note-plus", "Nueva nota", "N"),
     (
         Command::NewFolder,
@@ -48,6 +49,7 @@ const COMMANDS: [(Command, &str, &str, &str); 8] = [
         "Cambiar entre tema claro y oscuro",
         "",
     ),
+    (Command::Memory, "tree", "Consultar memorias", "Mayús+F"),
     (Command::Vaults, "vault", "Administrar bóvedas", ""),
 ];
 
@@ -383,6 +385,7 @@ impl Workspace {
                 storage::remember(cx, "collapsed", self.collapsed.into());
             }
             Command::Theme => theme::toggle(cx),
+            Command::Memory => self.open_lookup(window, cx),
             Command::Vaults => self.manage(window, cx),
         }
         cx.notify();
