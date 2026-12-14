@@ -3,6 +3,7 @@
 mod assets;
 mod emoji;
 mod input;
+mod merge;
 mod motion;
 mod picker;
 mod pictures;

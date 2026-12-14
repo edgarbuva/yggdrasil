@@ -5,7 +5,7 @@ use super::{
     *,
 };
 use crate::{
-    motion,
+    merge, motion,
     pictures::{Look as Seen, Pictures, Want},
     theme::Theme,
     ui,
@@ -1002,6 +1002,45 @@ impl TextInput {
         self.marked_range = None;
         self.close_menus(cx);
         cx.notify();
+    }
+
+    /// Hay un gesto o una composición a medias que un cambio de texto rompería.
+    pub fn engaged(&self) -> bool {
+        self.marked_range.is_some() || self.is_selecting
+    }
+
+    /// Recibe cambios hechos fuera. El cursor sigue junto a su texto, y deshacer solo retira
+    /// lo escrito aquí, no lo que llegó.
+    pub fn absorb(&mut self, text: SharedString, cx: &mut Context<Self>) {
+        const STEPS: usize = 60;
+        if self.content == text {
+            return;
+        }
+        let old = self.content.clone();
+        for steps in [&mut self.undo, &mut self.redo] {
+            let mut kept: Vec<_> = steps
+                .iter()
+                .rev()
+                .take(STEPS)
+                .map_while(|(past, range)| {
+                    let both = merge::merge(&old, past, &text)?;
+                    let range = merge::shift(past, &both, range.start)
+                        ..merge::shift(past, &both, range.end);
+                    Some((both.into(), range))
+                })
+                .collect();
+            kept.reverse();
+            *steps = kept;
+        }
+        let range = merge::shift(&old, &text, self.selected_range.start)
+            ..merge::shift(&old, &text, self.selected_range.end);
+        self.sync(text, cx);
+        self.selected_range = range;
+        self.typed = None;
+        if let Some(body) = &mut self.body {
+            (body.soft, body.carry) = (None, None);
+            body.pending.clear();
+        }
     }
 
     /// Destino del enlace que hay en `offset`, si es una dirección que se pueda abrir.

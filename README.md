@@ -6,6 +6,7 @@ Yggdrasil es una aplicación de escritorio para organizar y editar notas Markdow
 - **Icono y cabecera**: cada nota puede llevar un emoji y un color, un degradado o una imagen. Se guardan en las propiedades `icon` y `cover` del archivo. Las imágenes se copian en la carpeta `adjuntos` de la bóveda.
 - **Paleta**: busca por nombre o contenido, ejecuta órdenes y crea notas.
 - **Bóvedas**: crea una nueva o abre una carpeta que ya tengas. Son carpetas normales con archivos `.md`.
+- **Cambios de otros programas**: las notas y carpetas que cambian fuera de Yggdrasil se actualizan solas. Si editas una nota a la vez que otro programa, se reúnen los dos textos. Si ambos tocaron el mismo párrafo, o párrafos pegados, la otra versión queda al lado como `Nota (otra versión).md`.
 - **Tema** claro, oscuro o el del sistema.
 
 ## Atajos

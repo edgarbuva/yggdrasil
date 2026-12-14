@@ -32,9 +32,9 @@ pub(super) struct Title {
 pub(super) struct Editing {
     pub pending: Option<(PathBuf, Navigation)>,
     pub title: Option<Title>,
-    saving: HashSet<PathBuf>,
-    timers: HashMap<PathBuf, (Instant, Task<()>)>,
-    errors: HashMap<PathBuf, String>,
+    pub saving: HashSet<PathBuf>,
+    pub timers: HashMap<PathBuf, (Instant, Task<()>)>,
+    pub errors: HashMap<PathBuf, String>,
     exit_after_rename: bool,
     pub renaming: bool,
     pub leaving: Option<(PathBuf, Navigation)>,
@@ -43,6 +43,13 @@ pub(super) struct Editing {
 impl Editing {
     pub fn failed(&self, path: &Path) -> bool {
         self.errors.contains_key(path)
+    }
+
+    /// Otro programa la borró o la movió.
+    pub fn gone(&self, path: &Path) -> bool {
+        self.errors
+            .get(path)
+            .is_some_and(|error| error == outside::GONE)
     }
 }
 
@@ -56,7 +63,7 @@ pub(super) fn verify(path: &Path, base: &str) -> io::Result<fs::Permissions> {
     Ok(meta.permissions())
 }
 
-fn persist(path: &Path, base: &str, text: &str) -> io::Result<()> {
+pub(super) fn persist(path: &Path, base: &str, text: &str) -> io::Result<()> {
     let permissions = verify(path, base)?;
     if permissions.readonly() {
         return Err(io::Error::other("El archivo es de solo lectura."));
@@ -156,7 +163,7 @@ impl Workspace {
         cx.notify();
     }
 
-    fn schedule(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn schedule(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         let first = self
             .editing
             .timers
@@ -336,7 +343,9 @@ impl Workspace {
         let Some(tab) = self.panes.tabs().find(|t| t.path() == Some(&path)) else {
             return;
         };
-        if !tab.dirty(cx) {
+        // Con la nota desaparecida solo se llega aquí al pedirlo: vuelve a crearse.
+        let gone = self.editing.gone(&path);
+        if !gone && !tab.dirty(cx) {
             return;
         }
         let base = tab.note.as_ref().unwrap().1.clone();
@@ -345,7 +354,11 @@ impl Workspace {
         self.editing.errors.remove(&path);
         cx.notify();
         let job = cx.background_executor().spawn(async move {
-            let result = persist(&path, &base, &text);
+            let result = if gone {
+                outside::restore(&path, &text)
+            } else {
+                outside::save(&path, &base, &text)
+            };
             (path, text, result)
         });
         cx.spawn_in(window, async move |this, cx| {
@@ -362,19 +375,26 @@ impl Workspace {
                 } else {
                     None
                 };
-                if let Err(e) = result {
+                let saved = result.map_err(|e| {
                     view.editing.errors.insert(
                         path.clone(),
                         format!("No se pudo guardar {}. {e}", label(&path)),
                     );
+                });
+                if saved.is_err() {
                     if matches!(leaving, Some((_, Navigation::Change(..)))) {
                         view.explorer.error = view.editing.errors.get(&path).cloned();
                     } else if leaving.is_some() {
                         view.editing.pending = leaving;
                     }
-                } else {
-                    for tab in view.panes.tabs_mut().filter(|t| t.path() == Some(&path)) {
-                        tab.note = Some((path.clone(), text.clone()));
+                } else if let Ok(saved) = saved {
+                    view.adopt(&path, &text, saved.text.into(), cx);
+                    if let Some(copy) = saved.copy {
+                        view.explorer.error = Some(format!(
+                            "{} se editó en dos sitios a la vez. La otra versión quedó en «{}».",
+                            label(&path),
+                            label(&copy)
+                        ));
                     }
                     if let Some((_, action)) = leaving {
                         view.navigate(action, window, cx);
@@ -611,8 +631,10 @@ impl Workspace {
                         ui::button("retry", "Reintentar", ui::Kind::Primary, true, t).on_click(
                             cx.listener(|v, _, w, cx| {
                                 if let Some((path, action)) = v.editing.pending.take() {
-                                    v.editing.errors.remove(&path);
-                                    v.flush(path, action, w, cx);
+                                    // `write_note` mira el error para saber si debe recrearla.
+                                    w.focus(&v.focus, cx);
+                                    v.editing.leaving = Some((path.clone(), action));
+                                    v.write_note(path, w, cx);
                                 }
                             }),
                         ),
@@ -720,6 +742,11 @@ impl Workspace {
             .child(self.document_bar(tab, path, cx))
             .when_some(self.editing.errors.get(path), |d, error| {
                 let retry = path.to_owned();
+                let action = if self.editing.gone(path) {
+                    "Restaurar nota"
+                } else {
+                    "Reintentar"
+                };
                 d.child(
                     div()
                         .flex_none()
@@ -736,7 +763,7 @@ impl Workspace {
                         .border_color(t.danger.opacity(0.5))
                         .child(ui::problem(error.clone(), t).flex_1().min_w_0())
                         .child(
-                            ui::button("retry", "Reintentar", ui::Kind::Plain, true, t).on_click(
+                            ui::button("retry", action, ui::Kind::Plain, true, t).on_click(
                                 cx.listener(move |v, _, w, cx| v.write_note(retry.clone(), w, cx)),
                             ),
                         ),

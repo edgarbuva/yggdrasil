@@ -3,6 +3,7 @@ mod editing;
 mod explorer;
 mod header;
 mod note_drag;
+mod outside;
 mod palette;
 mod panes;
 use super::*;
@@ -208,6 +209,7 @@ impl Home {
                                     collapsed,
                                     motion: Motion::new(collapsed),
                                 });
+                                view.update(cx, |view, cx| view.follow(window, cx));
                                 let weak = view.downgrade();
                                 window.on_window_should_close(cx, move |window, cx| {
                                     weak.update(cx, |view, cx| view.allow_exit(window, cx))
