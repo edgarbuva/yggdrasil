@@ -16,6 +16,7 @@ pulldown-cmark = { version = "0.13", default-features = false }
 # Compila los shaders al arrancar: permite construir con solo las Command Line Tools.
 [target.'cfg(target_os = "macos")'.dependencies]
 gpui_platform = { version = "0.3.0", features = ["runtime_shaders"] }
+objc2 = "0.6"
 
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1", features = ["fs"] }

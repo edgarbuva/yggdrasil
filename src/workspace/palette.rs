@@ -160,7 +160,9 @@ fn scan(root: &Path) -> Vec<Doc> {
             }
             let meta = fs::metadata(&entry.path).ok();
             let size = meta.as_ref().map_or(u64::MAX, fs::Metadata::len);
-            let text = if size <= MAX_NOTE_BYTES.min(budget) {
+            // Esperar a la nube dejaría la búsqueda en blanco: esas notas salen por nombre.
+            let here = meta.as_ref().is_some_and(|meta| !storage::remote(meta));
+            let text = if here && size <= MAX_NOTE_BYTES.min(budget) {
                 budget -= size;
                 fs::read_to_string(&entry.path).unwrap_or_default()
             } else {
@@ -372,10 +374,12 @@ impl Workspace {
                 self.panes.add(pane);
                 window.focus(&self.focus, cx);
             }
-            Command::SplitRight => self.panes.split(pane, Direction::Right),
-            Command::SplitDown => self.panes.split(pane, Direction::Down),
+            Command::SplitRight => self.split(pane, Direction::Right),
+            Command::SplitDown => self.split(pane, Direction::Down),
             Command::Sidebar => {
                 self.collapsed = !self.collapsed;
+                let (to, time) = if self.collapsed { (0., 190) } else { (1., 260) };
+                self.motion.side.go(to, time);
                 storage::remember(cx, "collapsed", self.collapsed.into());
             }
             Command::Theme => theme::toggle(cx),
@@ -441,7 +445,7 @@ impl Workspace {
                     .rounded_md()
                     .cursor_pointer()
                     .when(on, |d| d.bg(t.accent_soft))
-                    .when(!on, |d| d.hover(move |s| s.bg(hover)))
+                    .when(!on, |d| d.child(motion::hover(hover, 6.)))
                     .child(ui::icon(
                         icon,
                         17.,
@@ -523,7 +527,7 @@ impl Workspace {
             .items_start()
             .pt(px(88.))
             .px_4()
-            .child(ui::enter("palette", card))
+            .child(motion::enter("palette", card))
     }
 }
 

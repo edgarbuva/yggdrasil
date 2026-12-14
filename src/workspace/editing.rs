@@ -619,7 +619,7 @@ impl Workspace {
                     .text_color(t.text)
                     .font_weight(FontWeight::MEDIUM)
                     .cursor(CursorStyle::IBeam)
-                    .hover(move |s| s.bg(hover))
+                    .child(motion::hover(hover, 6.))
                     .tooltip(ui::hint("Renombrar", None))
                     .child(title.clone())
                     .on_click(cx.listener(move |v, _, w, cx| {
@@ -668,6 +668,7 @@ impl Workspace {
         let t = theme::of(cx);
         let id = tab.id;
         div()
+            .relative()
             .flex()
             .flex_col()
             .flex_1()
@@ -705,7 +706,10 @@ impl Workspace {
                     .overflow_y_scroll()
                     .track_scroll(&tab.scroll)
                     .child(
-                        div().w_full().flex().justify_center().child(
+                        div().w_full().flex().justify_center().child(motion::rise(
+                            ("opened", tab.opened),
+                            210,
+                            9.,
                             div()
                                 .w_full()
                                 .max_w(px(760.))
@@ -713,7 +717,7 @@ impl Workspace {
                                 .pt(px(28.))
                                 .pb(px(120.))
                                 .children(tab.editor.clone()),
-                        ),
+                        )),
                     ),
             )
     }

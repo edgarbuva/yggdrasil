@@ -76,7 +76,7 @@ impl Home {
             .border_1()
             .border_color(transparent_black())
             .cursor_pointer()
-            .hover(move |s| s.bg(hover))
+            .child(motion::hover(hover, 8.))
             .focus_visible(move |s| s.border_color(ring))
             .when(open.is_some(), |d| d.bg(t.hover))
             .on_click(cx.listener(move |home, _, window, cx| {

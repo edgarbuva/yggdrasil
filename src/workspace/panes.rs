@@ -1,11 +1,23 @@
 use super::*;
 
+/// Nota que se está leyendo. Vale mientras `read_id` siga siendo el de la pestaña.
+pub(super) struct Loading {
+    pub read_id: u64,
+    pub path: PathBuf,
+    /// La espera ya se nota: hay que enseñar que sigue en marcha.
+    pub slow: bool,
+    pub cloud: bool,
+}
+
 #[derive(Default)]
 pub(super) struct Tab {
     pub id: usize,
     pub note: Option<(PathBuf, SharedString)>,
     pub editor: Option<Entity<input::TextInput>>,
     pub read_id: u64,
+    pub loading: Option<Loading>,
+    /// Notas abiertas en esta pestaña: cada una entra con su propio gesto.
+    pub opened: usize,
     pub error: Option<String>,
     pub scroll: ScrollHandle,
 }
@@ -13,6 +25,17 @@ pub(super) struct Tab {
 impl Tab {
     pub fn path(&self) -> Option<&Path> {
         self.note.as_ref().map(|(path, _)| path.as_path())
+    }
+    pub fn loading(&self) -> Option<&Loading> {
+        self.loading
+            .as_ref()
+            .filter(|loading| loading.read_id == self.read_id)
+    }
+    /// Lo que la persona acaba de pedir, aunque todavía no haya llegado.
+    pub fn shown(&self) -> Option<&Path> {
+        self.loading()
+            .map(|loading| loading.path.as_path())
+            .or(self.path())
     }
     pub fn dirty(&self, cx: &App) -> bool {
         match (&self.note, &self.editor) {
@@ -24,8 +47,10 @@ impl Tab {
         if id != self.read_id {
             return;
         }
+        self.loading = None;
         match result {
             Ok(text) => {
+                self.opened += 1;
                 self.note = Some((path, text.into()));
                 self.error = None;
                 self.scroll = ScrollHandle::new();
@@ -275,5 +300,26 @@ mod tests {
         assert_eq!(panes.current().id, 1);
         panes.relocate(1, 42, 0);
         assert_eq!(panes.current().id, 1);
+    }
+
+    #[test]
+    fn a_requested_note_shows_at_once_until_it_arrives_or_is_replaced() {
+        use super::{Loading, Path};
+        let mut tab = super::Tab::default();
+        tab.finish_read(0, "A.md".into(), Ok("a".into()));
+        tab.read_id = 1;
+        tab.loading = Some(Loading {
+            read_id: 1,
+            path: "B.md".into(),
+            slow: false,
+            cloud: false,
+        });
+        assert_eq!(tab.shown(), Some(Path::new("B.md")));
+        assert_eq!(tab.path(), Some(Path::new("A.md")));
+        // Editar o volver a la nota anterior anula la lectura.
+        tab.read_id = 2;
+        assert_eq!(tab.shown(), Some(Path::new("A.md")));
+        tab.finish_read(1, "B.md".into(), Ok("b".into()));
+        assert_eq!(tab.path(), Some(Path::new("A.md")));
     }
 }

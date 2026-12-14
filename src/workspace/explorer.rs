@@ -205,6 +205,11 @@ impl Workspace {
         };
         cx.notify();
         let (path, folder) = (m.path, m.folder);
+        if matches!(action, Action::Tab) {
+            self.panes.add(self.panes.active);
+            self.select(path, w, cx);
+            return;
+        }
         if matches!(action, Action::NewNote | Action::NewFolder) {
             let folder = matches!(action, Action::NewFolder);
             self.start_create(self.panes.active, path, folder, w, cx);
@@ -233,10 +238,8 @@ impl Workspace {
         }
         let root = self.root.clone();
         let epoch = self.explorer.epoch;
-        let pane = self.panes.active;
         let job = cx.background_executor().spawn(async move {
             let result = match action {
-                Action::Tab => regular(&path).and_then(|_| fs::read_to_string(&path)),
                 Action::Relative | Action::Absolute => {
                     copy_path(&root, &path, matches!(action, Action::Relative))
                 }
@@ -250,14 +253,13 @@ impl Workspace {
         });
         cx.spawn_in(w, async move |this, cx| {
             let (path, result) = job.await;
-            this.update_in(cx, |v, w, cx| {
+            this.update_in(cx, |v, _, cx| {
                 if epoch != v.explorer.epoch {
                     return;
                 }
                 match result {
                     Err(e) => {
                         let verb = match action {
-                            Action::Tab => "abrir",
                             Action::Reveal => "mostrar en carpeta",
                             _ => "copiar la ruta de",
                         };
@@ -265,11 +267,6 @@ impl Workspace {
                             Some(format!("No se pudo {verb} {}. {e}", path.display()));
                     }
                     Ok(text) => match action {
-                        Action::Tab if v.panes.items.contains_key(&pane) => {
-                            v.panes.add(pane);
-                            let id = v.panes.current().id;
-                            v.install(id, path, Ok(text), false, w, cx);
-                        }
                         Action::Relative | Action::Absolute => {
                             cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
                             if cx.read_from_clipboard().and_then(|i| i.text()).as_deref()
@@ -539,6 +536,8 @@ impl Workspace {
             manager: self.explorer.manager,
             ..Default::default()
         };
+        prefetch(root.clone());
+        self.motion = Motion::new(self.collapsed);
         self.root = root;
         self.entries = entries;
         self.panes = Default::default();
@@ -611,7 +610,7 @@ impl Workspace {
                     .px(px(8.))
                     .rounded_md()
                     .cursor_pointer()
-                    .hover(move |s| s.bg(hover))
+                    .child(motion::hover(hover, 6.))
                     .when(self.explorer.vaults.is_some(), |d| d.bg(t.hover))
                     .child(ui::icon("vault", 18., t.accent_text))
                     .child(
@@ -635,7 +634,7 @@ impl Workspace {
                     anchored()
                         .offset(point(px(0.), px(4.)))
                         .snap_to_window_with_margin(px(6.))
-                        .child(self.picker(paths, cx)),
+                        .child(motion::enter("vault-list", self.picker(paths, cx))),
                 ))
             });
         let search = div()
@@ -652,7 +651,7 @@ impl Workspace {
             .bg(t.hover)
             .text_color(t.muted)
             .cursor_pointer()
-            .hover(|s| s.opacity(0.85))
+            .child(motion::hover(t.hover, 6.))
             .child(ui::icon("search", 16., t.muted))
             .child(div().flex_1().child("Buscar"))
             .child(div().text_xs().child(ui::keys("K")))
@@ -732,6 +731,7 @@ impl Workspace {
                         cx.listener(|v, _, _, cx| {
                             v.explorer.branch_id += 1;
                             v.branches.clear();
+                            v.motion.folds.clear();
                             cx.notify();
                         }),
                     ),
@@ -774,7 +774,7 @@ impl Workspace {
                 .flex()
                 .justify_center()
                 .px_4()
-                .child(ui::enter("toast", card)),
+                .child(motion::enter("toast", card)),
         )
     }
 
@@ -828,28 +828,31 @@ impl Workspace {
         anchored()
             .position(m.pos)
             .snap_to_window_with_margin(px(6.))
-            .child(if m.folder {
-                menu.child(option("note-plus", "Nueva nota aquí", Action::NewNote))
-                    .child(option(
-                        "folder-plus",
-                        "Nueva carpeta aquí",
-                        Action::NewFolder,
-                    ))
-                    .child(ui::separator(t))
-                    .child(option("reveal", "Mostrar en la carpeta", Action::Reveal))
-            } else {
-                menu.child(option("plus", "Abrir en pestaña nueva", Action::Tab))
-                    .child(option("pencil", "Renombrar", Action::Rename))
-                    .child(ui::separator(t))
-                    .child(option("copy", "Copiar ruta relativa", Action::Relative))
-                    .child(option("copy", "Copiar ruta completa", Action::Absolute))
-                    .child(option("reveal", "Mostrar en la carpeta", Action::Reveal))
-                    .child(ui::separator(t))
-                    .child(
-                        option("trash", "Enviar a la papelera", Action::Delete)
-                            .text_color(t.danger),
-                    )
-            })
+            .child(motion::enter(
+                "context",
+                if m.folder {
+                    menu.child(option("note-plus", "Nueva nota aquí", Action::NewNote))
+                        .child(option(
+                            "folder-plus",
+                            "Nueva carpeta aquí",
+                            Action::NewFolder,
+                        ))
+                        .child(ui::separator(t))
+                        .child(option("reveal", "Mostrar en la carpeta", Action::Reveal))
+                } else {
+                    menu.child(option("plus", "Abrir en pestaña nueva", Action::Tab))
+                        .child(option("pencil", "Renombrar", Action::Rename))
+                        .child(ui::separator(t))
+                        .child(option("copy", "Copiar ruta relativa", Action::Relative))
+                        .child(option("copy", "Copiar ruta completa", Action::Absolute))
+                        .child(option("reveal", "Mostrar en la carpeta", Action::Reveal))
+                        .child(ui::separator(t))
+                        .child(
+                            option("trash", "Enviar a la papelera", Action::Delete)
+                                .text_color(t.danger),
+                        )
+                },
+            ))
     }
 
     fn change_dialog(&self, f: &Form, cx: &Context<Self>) -> Div {

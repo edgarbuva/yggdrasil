@@ -320,7 +320,7 @@ impl Workspace {
         let option = |icon, name: &'static str, direction| {
             ui::menu_item(name, icon, name, t).on_click(cx.listener(move |v, _, _, cx| {
                 v.menu = None;
-                v.panes.split(id, direction);
+                v.split(id, direction);
                 cx.notify();
             }))
         };
@@ -349,7 +349,24 @@ impl Workspace {
                     .bg(theme::of(cx).line_strong)
                     .gap(px(1.))
                     .child(self.layout(a, top, corner, cx))
-                    .child(self.layout(b, top && !down, false, cx))
+                    .child(match **b {
+                        // El panel nuevo se abre paso desde el borde de la división.
+                        Layout::Leaf(id) if self.motion.split(id) < 1. => {
+                            let p = self.motion.split(id);
+                            // El fondo es opaco: solo el contenido se funde.
+                            div()
+                                .flex()
+                                .flex_grow(p)
+                                .flex_shrink_1()
+                                .flex_basis(px(0.))
+                                .min_w_0()
+                                .min_h_0()
+                                .overflow_hidden()
+                                .bg(theme::of(cx).canvas)
+                                .child(self.layout(b, top && !down, false, cx).opacity(p))
+                        }
+                        _ => self.layout(b, top && !down, false, cx),
+                    })
             }
             Layout::Leaf(id) => frame.child(self.panel(*id, top, corner, cx)),
         }
@@ -373,7 +390,7 @@ impl Workspace {
             .track_scroll(&pane.strip);
         for (index, item) in pane.tabs.iter().enumerate() {
             let title = item
-                .path()
+                .shown()
                 .map(note_drag::name)
                 .unwrap_or_else(|| "Nueva pestaña".into());
             let failed = item.path().is_some_and(|path| self.editing.failed(path));
@@ -422,11 +439,13 @@ impl Workspace {
                     .cursor_pointer()
                     .text_color(if current && focused { t.text } else { t.muted })
                     .when(current, |d| {
-                        d.bg(t.raised)
-                            .border_color(t.line)
-                            .font_weight(FontWeight::MEDIUM)
+                        d.border_color(t.line).font_weight(FontWeight::MEDIUM)
                     })
-                    .when(!current, |d| d.hover(move |s| s.bg(hover)))
+                    .child(motion::glow("current", t.raised, 7., current))
+                    .when(!current, |d| {
+                        d.child(motion::hover(hover, 7.))
+                            .active(move |s| s.bg(hover))
+                    })
                     .when(failed, |d| d.child(ui::icon("alert", 14., t.danger)))
                     .child(div().max_w(px(180.)).truncate().child(title))
                     .child(
@@ -459,11 +478,55 @@ impl Workspace {
         strip.child(if top { ui::drag_region(rest) } else { rest })
     }
 
+    /// Silueta de la nota mientras llega, con el nombre de lo que se pidió.
+    fn waiting(&self, loading: &panes::Loading, cx: &Context<Self>) -> impl IntoElement {
+        let t = theme::of(cx);
+        let line = |width: f32, height: f32| {
+            div()
+                .h(px(height))
+                .w(relative(width))
+                .rounded_md()
+                .bg(t.active)
+        };
+        let reason = if loading.cloud {
+            "Descargando la nota de iCloud…"
+        } else {
+            "Abriendo la nota…"
+        };
+        let body = div()
+            .w_full()
+            .max_w(px(760.))
+            .px(px(40.))
+            .pt(px(72.))
+            .flex()
+            .flex_col()
+            .gap(px(16.))
+            .child(div().text_color(t.muted).child(reason))
+            .child(motion::pulse(
+                "lines",
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(14.))
+                    .child(line(0.42, 26.).mb(px(8.)))
+                    .children([0.96, 0.9, 0.98, 0.55].map(|width| line(width, 12.))),
+            ));
+        div()
+            .flex_1()
+            .min_h_0()
+            .overflow_hidden()
+            .flex()
+            .justify_center()
+            .child(motion::rise(("waiting", loading.read_id), 200, 0., body))
+    }
+
     fn panel(&self, id: usize, top: bool, corner: bool, cx: &Context<Self>) -> Stateful<Div> {
         let t = theme::of(cx);
         let pane = &self.panes.items[&id];
         let tab = pane.tab();
-        let corner = corner && self.collapsed;
+        // Los botones de la ventana quedan libres al ritmo al que se retira la barra.
+        let free = 1. - self.motion.side();
+        let corner = corner && free > 0.;
         let soft = t.accent_soft;
         let bar = div()
             .flex()
@@ -476,7 +539,7 @@ impl Workspace {
             .border_b_1()
             .border_color(t.line)
             .when(corner, |d| {
-                d.pl(px(ui::LIGHTS.max(8.))).child(
+                d.pl(px(8. + (ui::LIGHTS.max(8.) - 8.) * free)).child(
                     ui::icon_button(
                         "show-sidebar",
                         "sidebar",
@@ -484,6 +547,7 @@ impl Workspace {
                         Some(ui::keys("\\")),
                         t,
                     )
+                    .opacity(free)
                     .on_click(cx.listener(|v, _, w, cx| v.run(Command::Sidebar, w, cx))),
                 )
             })
@@ -512,7 +576,7 @@ impl Workspace {
                                 .anchor(Anchor::TopRight)
                                 .offset(point(px(28.), px(4.)))
                                 .snap_to_window_with_margin(px(6.))
-                                .child(self.split_menu(id, cx)),
+                                .child(motion::enter("split-menu", self.split_menu(id, cx))),
                         ))
                     }),
             );
@@ -548,8 +612,13 @@ impl Workspace {
                     .clone()
                     .map(|e| ui::problem(e, t).flex_none().px(px(24.)).py(px(12.))),
             );
+        // Con varios paneles, un velo leve deja claro cuál recibe el teclado.
+        let veil = motion::glow("veil", t.canvas.opacity(0.28), 0., id != self.panes.active);
+        if let Some(loading) = tab.loading().filter(|loading| loading.slow) {
+            return panel.child(self.waiting(loading, cx));
+        }
         if let Some((path, _)) = &tab.note {
-            return panel.child(self.document(tab, path, cx));
+            return panel.child(self.document(tab, path, cx).child(veil));
         }
         let row = |name: &'static str, icon, key| {
             let hover = t.hover;
@@ -564,7 +633,7 @@ impl Workspace {
                 .px(px(12.))
                 .rounded_lg()
                 .cursor_pointer()
-                .hover(move |s| s.bg(hover))
+                .child(motion::hover(hover, 8.))
                 .child(ui::icon(icon, 18., t.muted))
                 .child(div().flex_1().child(name))
                 .child(ui::kbd(ui::keys(key), t))
@@ -576,7 +645,10 @@ impl Workspace {
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(
+                .child(motion::rise(
+                    ("empty", tab.id),
+                    260,
+                    10.,
                     div()
                         .w(px(320.))
                         .max_w_full()
@@ -602,7 +674,7 @@ impl Workspace {
                                 v.run(Command::NewFolder, w, cx)
                             }),
                         )),
-                ),
+                )),
         )
     }
 }

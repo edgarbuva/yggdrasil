@@ -2,6 +2,7 @@
 
 mod assets;
 mod input;
+mod motion;
 mod picker;
 mod storage;
 mod theme;
@@ -483,8 +484,8 @@ impl Render for Home {
         #[cfg(target_os = "macos")]
         let frame = frame.child(ui::drag_region(div().flex_none().h(px(ui::BAR))));
         let content = match &self.name {
-            Some(input) => ui::enter("form", self.form(input, cx)),
-            None => ui::enter("vaults", self.vaults(cx)),
+            Some(input) => motion::enter("form", self.form(input, cx)),
+            None => motion::enter("vaults", self.vaults(cx)),
         };
         frame
             .child(
@@ -514,7 +515,30 @@ impl Render for Home {
                                             .items_center()
                                             .gap(px(12.))
                                             .mb(px(44.))
-                                            .child(ui::icon("tree", 38., t.accent_text))
+                                            .child(
+                                                ui::icon("tree", 38., t.accent_text)
+                                                    .with_animation(
+                                                        "grow",
+                                                        Animation::new(
+                                                            std::time::Duration::from_millis(520),
+                                                        )
+                                                        .with_easing(motion::ease),
+                                                        |icon, p| {
+                                                            // Crece desde el suelo, como un árbol.
+                                                            let side = 0.5 + 0.5 * p;
+                                                            icon.with_transformation(
+                                                                Transformation::scale(size(
+                                                                    side, side,
+                                                                ))
+                                                                .with_translation(point(
+                                                                    px(0.),
+                                                                    px(19. * (1. - side)),
+                                                                ))
+                                                                .with_alpha(p),
+                                                            )
+                                                        },
+                                                    ),
+                                            )
                                             .child(
                                                 div()
                                                     .text_size(px(27.))
@@ -599,6 +623,7 @@ fn main() {
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(|cx: &mut App| {
             theme::init(cx);
+            motion::sync(cx);
             input::bind(cx);
             cx.on_action(quit);
             cx.bind_keys([KeyBinding::new(input::shortcut("secondary-q"), Quit, None)]);

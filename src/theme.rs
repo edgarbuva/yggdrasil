@@ -1,10 +1,12 @@
 //! Fresno y savia: neutros de corteza y un único acento ámbar.
 use crate::storage;
-use gpui::{App, Global, Hsla, WindowAppearance, rgb, rgba};
-use std::sync::LazyLock;
+use gpui::{App, Global, Hsla, Rgba, Task, WindowAppearance, rgb, rgba};
+use std::{
+    sync::LazyLock,
+    time::{Duration, Instant},
+};
 
 pub struct Theme {
-    pub dark: bool,
     /// Superficie del documento.
     pub canvas: Hsla,
     /// Barra lateral y tira de pestañas.
@@ -33,7 +35,6 @@ pub struct Theme {
 }
 
 static DARK: LazyLock<Theme> = LazyLock::new(|| Theme {
-    dark: true,
     canvas: rgb(0x161817).into(),
     side: rgb(0x1c1f1d).into(),
     raised: rgb(0x262a28).into(),
@@ -57,7 +58,6 @@ static DARK: LazyLock<Theme> = LazyLock::new(|| Theme {
 });
 
 static LIGHT: LazyLock<Theme> = LazyLock::new(|| Theme {
-    dark: false,
     canvas: rgb(0xffffff).into(),
     side: rgb(0xf2f4f2).into(),
     raised: rgb(0xffffff).into(),
@@ -79,6 +79,65 @@ static LIGHT: LazyLock<Theme> = LazyLock::new(|| Theme {
     scrim: rgba(0x1d211f4d).into(),
     shadow: rgba(0x1d211f2e).into(),
 });
+
+/// Tonos intermedios entre los dos temas. Son fijos para que `of` siga dando `'static`.
+const SHADES: usize = 16;
+const FADE: Duration = Duration::from_millis(240);
+
+static RAMP: LazyLock<Vec<Theme>> = LazyLock::new(|| {
+    (0..=SHADES)
+        .map(|i| between(&LIGHT, &DARK, i as f32 / SHADES as f32))
+        .collect()
+});
+
+fn mix(a: Hsla, b: Hsla, p: f32) -> Hsla {
+    // Los extremos se devuelven tal cual, sin redondeos de conversión.
+    if p <= 0. {
+        return a;
+    }
+    if p >= 1. {
+        return b;
+    }
+    let (a, b) = (Rgba::from(a), Rgba::from(b));
+    let f = |a: f32, b: f32| a + (b - a) * p;
+    Rgba {
+        r: f(a.r, b.r),
+        g: f(a.g, b.g),
+        b: f(a.b, b.b),
+        a: f(a.a, b.a),
+    }
+    .into()
+}
+
+fn between(a: &Theme, b: &Theme, p: f32) -> Theme {
+    let f = |pick: fn(&Theme) -> Hsla| mix(pick(a), pick(b), p);
+    // El texto cruza deprisa en el centro: si fuera al paso del fondo, ambos coincidirían
+    // en el mismo gris y las letras desaparecerían.
+    let quick = ((p - 0.4) / 0.2).clamp(0., 1.);
+    let ink = |pick: fn(&Theme) -> Hsla| mix(pick(a), pick(b), quick);
+    Theme {
+        canvas: f(|t| t.canvas),
+        side: f(|t| t.side),
+        raised: f(|t| t.raised),
+        hover: f(|t| t.hover),
+        active: f(|t| t.active),
+        line: f(|t| t.line),
+        line_strong: f(|t| t.line_strong),
+        text: ink(|t| t.text),
+        muted: ink(|t| t.muted),
+        faint: ink(|t| t.faint),
+        accent: f(|t| t.accent),
+        on_accent: ink(|t| t.on_accent),
+        accent_text: ink(|t| t.accent_text),
+        accent_soft: f(|t| t.accent_soft),
+        danger: ink(|t| t.danger),
+        danger_fill: f(|t| t.danger_fill),
+        code: f(|t| t.code),
+        selection: f(|t| t.selection),
+        scrim: f(|t| t.scrim),
+        shadow: f(|t| t.shadow),
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Mode {
@@ -122,15 +181,14 @@ impl Mode {
 struct Current {
     mode: Mode,
     dark: bool,
+    /// Tono que se está mostrando; solo difiere de `dark` durante el fundido.
+    shade: usize,
+    fade: Option<Task<()>>,
 }
 impl Global for Current {}
 
 pub fn of(cx: &App) -> &'static Theme {
-    if cx.global::<Current>().dark {
-        &DARK
-    } else {
-        &LIGHT
-    }
+    &RAMP[cx.global::<Current>().shade]
 }
 
 pub fn mode(cx: &App) -> Mode {
@@ -140,8 +198,17 @@ pub fn mode(cx: &App) -> Mode {
 pub fn init(cx: &mut App) {
     let saved = storage::setting("theme");
     let mode = Mode::parse(saved.as_ref().and_then(|v| v.as_str()).unwrap_or_default());
-    cx.set_global(Current { mode, dark: true });
+    cx.set_global(Current {
+        mode,
+        dark: true,
+        shade: SHADES,
+        fade: None,
+    });
     apply(mode, cx);
+    // Al arrancar no hay nada que fundir.
+    let current = cx.global_mut::<Current>();
+    current.fade = None;
+    current.shade = if current.dark { SHADES } else { 0 };
 }
 
 /// Cambia el tema y lo recuerda para la próxima sesión.
@@ -151,7 +218,11 @@ pub fn set(mode: Mode, cx: &mut App) {
 }
 
 pub fn toggle(cx: &mut App) {
-    let next = if of(cx).dark { Mode::Light } else { Mode::Dark };
+    let next = if cx.global::<Current>().dark {
+        Mode::Light
+    } else {
+        Mode::Dark
+    };
     set(next, cx);
 }
 
@@ -175,7 +246,37 @@ pub fn sync(cx: &mut App) {
             WindowAppearance::Dark | WindowAppearance::VibrantDark
         ),
     };
-    cx.global_mut::<Current>().dark = dark;
+    let current = cx.global_mut::<Current>();
+    let goal = if dark { SHADES } else { 0 };
+    if current.dark == dark && (current.shade == goal || current.fade.is_some()) {
+        cx.refresh_windows();
+        return;
+    }
+    current.dark = dark;
+    let from = current.shade as f32;
+    let start = Instant::now();
+    // Al sustituir la tarea, un cambio a mitad de camino sigue desde el tono actual.
+    let task = cx.spawn(async move |cx| {
+        loop {
+            let p = start.elapsed().as_secs_f32() / FADE.as_secs_f32();
+            let smooth = p.min(1.) * p.min(1.) * (3. - 2. * p.min(1.));
+            let shade = (from + (goal as f32 - from) * smooth).round() as usize;
+            cx.update(|cx| {
+                if cx.global::<Current>().shade != shade {
+                    cx.global_mut::<Current>().shade = shade;
+                    cx.refresh_windows();
+                }
+            });
+            if p >= 1. {
+                break;
+            }
+            cx.background_executor()
+                .timer(Duration::from_millis(12))
+                .await;
+        }
+        cx.update(|cx| cx.global_mut::<Current>().fade = None);
+    });
+    cx.global_mut::<Current>().fade = Some(task);
     cx.refresh_windows();
 }
 
@@ -206,8 +307,19 @@ mod tests {
     }
 
     #[test]
+    fn the_fade_starts_and_ends_on_the_exact_themes() {
+        let ramp = &*super::RAMP;
+        assert_eq!(ramp.len(), super::SHADES + 1);
+        for (shade, theme) in [(&ramp[0], &*LIGHT), (&ramp[super::SHADES], &*DARK)] {
+            assert_eq!(shade.canvas, theme.canvas);
+            assert_eq!(shade.text, theme.text);
+            assert_eq!(shade.accent_soft, theme.accent_soft);
+        }
+    }
+
+    #[test]
     fn text_meets_wcag_aa_on_every_surface() {
-        let check = |t: &Theme| {
+        let check = |kind: &str, t: &Theme| {
             for surface in [t.canvas, t.side, t.raised, t.code] {
                 let hovered = surface.blend(t.active);
                 for back in [surface, hovered] {
@@ -218,16 +330,16 @@ mod tests {
                         ("danger", t.danger),
                     ] {
                         let ratio = contrast(ink, back);
-                        assert!(ratio >= 4.5, "{name} dark={} {ratio}", t.dark);
+                        assert!(ratio >= 4.5, "{name} {kind} {ratio}");
                     }
                 }
                 let ratio = contrast(t.faint, surface);
-                assert!(ratio >= 4.5, "faint dark={} {ratio}", t.dark);
+                assert!(ratio >= 4.5, "faint {kind} {ratio}");
             }
             assert!(contrast(t.on_accent, t.accent) >= 4.5);
             assert!(contrast(gpui::white(), t.danger_fill) >= 4.5);
         };
-        check(&DARK);
-        check(&LIGHT);
+        check("dark", &DARK);
+        check("light", &LIGHT);
     }
 }

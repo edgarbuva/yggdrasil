@@ -7,7 +7,12 @@ mod panes;
 use super::*;
 use editing::Navigation;
 use panes::Panes;
-use std::{collections::HashMap, fs, io, path::Path};
+use std::{
+    collections::HashMap,
+    fs, io,
+    path::Path,
+    time::{Duration, Instant},
+};
 
 struct Entry {
     path: PathBuf,
@@ -48,6 +53,35 @@ fn alphabetical(name: &str) -> Vec<(char, bool)> {
         .map(palette::fold)
         .map(|c| if c == 'ñ' { ('n', true) } else { (c, false) })
         .collect()
+}
+
+/// Notas pequeñas que el sistema dejó solo en la nube. Sin esto, abrir cada una por primera
+/// vez costaría alrededor de un segundo.
+fn missing(root: &Path) -> Vec<PathBuf> {
+    const MAX_NOTES: usize = 2000;
+    const MAX_BYTES: u64 = 256 * 1024;
+    let (mut found, mut pending) = (Vec::new(), vec![root.to_owned()]);
+    while let Some(dir) = pending.pop() {
+        for entry in list(&dir).unwrap_or_default() {
+            if entry.folder {
+                pending.push(entry.path);
+            } else if fs::metadata(&entry.path)
+                .is_ok_and(|meta| storage::remote(&meta) && meta.len() <= MAX_BYTES)
+            {
+                found.push(entry.path);
+                if found.len() == MAX_NOTES {
+                    return found;
+                }
+            }
+        }
+    }
+    found
+}
+
+fn prefetch(root: PathBuf) {
+    if cfg!(target_os = "macos") {
+        std::thread::spawn(move || storage::download(missing(&root)));
+    }
 }
 
 fn label(path: &Path) -> String {
@@ -141,6 +175,8 @@ impl Home {
                                     .unwrap_or_default();
                                 let focus = cx.focus_handle();
                                 window.focus(&focus, cx);
+                                motion::sync(cx);
+                                prefetch(root.clone());
                                 let view = cx.new(|_| Workspace {
                                     editing: Default::default(),
                                     explorer: Default::default(),
@@ -155,6 +191,7 @@ impl Home {
                                     sidebar: width.clamp(*SIDEBAR.start(), *SIDEBAR.end()),
                                     resizing: false,
                                     collapsed,
+                                    motion: Motion::new(collapsed),
                                 });
                                 let weak = view.downgrade();
                                 window.on_window_should_close(cx, move |window, cx| {
@@ -201,6 +238,75 @@ enum Branch {
     Failed(String),
 }
 
+/// Movimientos de la ventana. Se calculan una vez por cuadro en `tick`.
+struct Motion {
+    now: Instant,
+    born: Instant,
+    side: motion::Slide,
+    split: Option<(usize, motion::Slide)>,
+    folds: HashMap<PathBuf, motion::Slide>,
+    still: bool,
+}
+
+impl Motion {
+    fn new(collapsed: bool) -> Self {
+        let now = Instant::now();
+        Self {
+            now,
+            born: now,
+            side: motion::Slide::at(if collapsed { 0. } else { 1. }),
+            split: None,
+            folds: HashMap::new(),
+            still: false,
+        }
+    }
+
+    /// Prepara el cuadro y dice si hará falta otro.
+    fn tick(&mut self, still: bool) -> bool {
+        let now = Instant::now();
+        (self.now, self.still) = (now, still);
+        self.folds
+            .retain(|_, fold| !fold.done(now) || fold.value(now) == 0.);
+        if self.split.is_some_and(|(_, slide)| slide.done(now)) {
+            self.split = None;
+        }
+        !still
+            && (now.duration_since(self.born) < Duration::from_millis(620)
+                || !self.side.done(now)
+                || self.split.is_some()
+                || self.folds.values().any(|fold| !fold.done(now)))
+    }
+
+    fn side(&self) -> f32 {
+        let end = self.now + Duration::from_secs(9);
+        self.side.value(if self.still { end } else { self.now })
+    }
+
+    /// Las filas de la raíz llegan una tras otra, pero todas en menos de medio segundo.
+    fn arrival(&self, index: usize) -> f32 {
+        if self.still {
+            return 1.;
+        }
+        let wait = 40. + 16. * index.min(16) as f32;
+        let passed = self.now.duration_since(self.born).as_secs_f32() * 1000. - wait;
+        motion::ease(passed / 280.)
+    }
+
+    fn split(&self, pane: usize) -> f32 {
+        match &self.split {
+            Some((id, slide)) if *id == pane && !self.still => slide.value(self.now),
+            _ => 1.,
+        }
+    }
+
+    fn fold(&self, path: &Path) -> f32 {
+        match self.folds.get(path) {
+            Some(fold) if !self.still => fold.value(self.now),
+            _ => 1.,
+        }
+    }
+}
+
 pub(super) struct Workspace {
     explorer: explorer::Explorer,
     pub(super) root: PathBuf,
@@ -215,6 +321,7 @@ pub(super) struct Workspace {
     sidebar: f32,
     resizing: bool,
     collapsed: bool,
+    motion: Motion,
 }
 
 impl Workspace {
@@ -236,8 +343,7 @@ impl Workspace {
         match self.branches.get(&path) {
             Some(Branch::Loading) => return,
             Some(Branch::Open(_)) => {
-                self.branches.remove(&path);
-                cx.notify();
+                self.fold(path, cx);
                 return;
             }
             _ => {}
@@ -261,12 +367,67 @@ impl Workspace {
                     Ok(entries) => Branch::Open(entries),
                     Err(e) => Branch::Failed(e.to_string()),
                 };
+                if matches!(branch, Branch::Open(_)) {
+                    let mut fold = motion::Slide::at(0.);
+                    fold.go(1., 220);
+                    view.motion.folds.insert(path.clone(), fold);
+                }
                 view.branches.insert(path, branch);
                 cx.notify();
             })
             .ok();
         })
         .detach();
+    }
+
+    /// Pliega una carpeta abierta. Otro clic a mitad de camino la vuelve a abrir.
+    fn fold(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        const CLOSE: u64 = 150;
+        let closing = self.closing(&path);
+        let fold = self
+            .motion
+            .folds
+            .entry(path.clone())
+            .or_insert_with(|| motion::Slide::at(1.));
+        fold.go(if closing { 1. } else { 0. }, CLOSE);
+        cx.notify();
+        if closing {
+            return;
+        }
+        let timer = cx
+            .background_executor()
+            .timer(Duration::from_millis(CLOSE + 10));
+        cx.spawn(async move |this, cx| {
+            timer.await;
+            this.update(cx, |view, cx| {
+                let done = view
+                    .motion
+                    .folds
+                    .get(&path)
+                    .is_some_and(|fold| fold.target() == 0. && fold.done(Instant::now()));
+                if done {
+                    view.motion.folds.remove(&path);
+                    view.branches.remove(&path);
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn closing(&self, path: &Path) -> bool {
+        self.motion
+            .folds
+            .get(path)
+            .is_some_and(|fold| fold.target() == 0.)
+    }
+
+    fn split(&mut self, pane: usize, direction: panes::Direction) {
+        self.panes.split(pane, direction);
+        let mut slide = motion::Slide::at(0.);
+        slide.go(1., 300);
+        self.motion.split = Some((self.panes.active, slide));
     }
 
     fn select(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
@@ -277,7 +438,15 @@ impl Workspace {
         let target = tab.id;
         window.focus(&self.focus, cx);
         tab.error = None;
+        // El clic se ve al momento, aunque la nota tarde en llegar.
+        tab.loading = Some(panes::Loading {
+            read_id: id,
+            path: path.clone(),
+            slow: false,
+            cloud: false,
+        });
         cx.notify();
+        self.watch(target, id, path.clone(), cx);
         let task = cx.background_executor().spawn(async move {
             let result = fs::symlink_metadata(&path).and_then(|meta| {
                 if !meta.is_file() {
@@ -302,8 +471,38 @@ impl Workspace {
     }
 }
 
+impl Workspace {
+    /// Si la lectura se alarga, cambia el documento anterior por un aviso de carga.
+    fn watch(&mut self, target: usize, read_id: u64, path: PathBuf, cx: &mut Context<Self>) {
+        let executor = cx.background_executor().clone();
+        let check = cx.background_executor().spawn(async move {
+            executor.timer(Duration::from_millis(120)).await;
+            fs::metadata(&path).is_ok_and(|meta| storage::remote(&meta))
+        });
+        cx.spawn(async move |this, cx| {
+            let cloud = check.await;
+            this.update(cx, |view, cx| {
+                let loading = view
+                    .panes
+                    .tabs_mut()
+                    .find(|tab| tab.id == target && tab.read_id == read_id)
+                    .and_then(|tab| tab.loading.as_mut());
+                if let Some(loading) = loading {
+                    (loading.slow, loading.cloud) = (true, cloud);
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+}
+
 impl Render for Workspace {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.motion.tick(cx.reduce_motion()) {
+            window.request_animation_frame();
+        }
         let t = theme::of(cx);
         let frame = div()
             .size_full()
@@ -315,7 +514,7 @@ impl Render for Workspace {
         #[cfg(target_os = "linux")]
         let frame = frame.child(titlebar(
             true,
-            _window,
+            window,
             cx.listener(|view, _, window, cx| view.navigate(Navigation::Exit, window, cx)),
             t,
         ));
@@ -343,10 +542,13 @@ impl Render for Workspace {
                     cx.notify();
                 }),
             );
-        let sidebar = div()
-            .relative()
+        let shown = self.motion.side();
+        let content = div()
+            .absolute()
+            .top_0()
+            .right_0()
+            .h_full()
             .w(px(self.sidebar))
-            .flex_none()
             .flex()
             .flex_col()
             .bg(t.side)
@@ -383,8 +585,20 @@ impl Render for Workspace {
                     .px(px(8.))
                     .py(px(7.))
                     .child(ui::theme_switch(cx)),
+            );
+        // El contenido conserva su ancho y se desliza; solo cambia el hueco que ocupa.
+        let sidebar = div()
+            .relative()
+            .flex_none()
+            .w(px(self.sidebar * shown))
+            .child(
+                div()
+                    .size_full()
+                    .relative()
+                    .overflow_hidden()
+                    .child(content),
             )
-            .child(deferred(handle));
+            .when(shown == 1., |d| d.child(deferred(handle)));
         frame
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::key))
@@ -409,7 +623,7 @@ impl Render for Workspace {
                     .flex()
                     .flex_1()
                     .min_h_0()
-                    .when(!self.collapsed, |d| d.child(sidebar))
+                    .when(shown > 0., |d| d.child(sidebar))
                     .child(self.layout(&self.panes.layout, true, true, cx)),
             )
             .child(self.explorer_overlay(cx))

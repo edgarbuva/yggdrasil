@@ -1,7 +1,7 @@
 //! Piezas compartidas: un solo vocabulario de botones, menús, diálogos y avisos.
+use crate::motion::{self, enter};
 use crate::theme::{self, Mode, Theme};
 use gpui::{prelude::*, *};
-use std::time::Duration;
 
 pub const BAR: f32 = 44.;
 /// Hueco que ocupan los botones de ventana de macOS cuando la barra es propia.
@@ -113,7 +113,7 @@ pub fn icon_button(
         .justify_center()
         .rounded_md()
         .cursor_pointer()
-        .hover(move |s| s.bg(hover))
+        .child(motion::hover(hover, 6.))
         .active(move |s| s.bg(active))
         .on_mouse_down(MouseButton::Left, |_, window, cx| {
             window.prevent_default();
@@ -161,11 +161,11 @@ pub fn button(
         .text_color(ink)
         .text_size(px(13.5))
         .font_weight(FontWeight::MEDIUM)
+        .when(enabled, |d| d.child(motion::hover(ink.opacity(0.1), 7.)))
         .child(label)
         .when(enabled, |d| {
             d.tab_index(0)
                 .cursor_pointer()
-                .hover(|s| s.opacity(0.88))
                 .active(|s| s.opacity(0.76))
                 .focus_visible(move |s| s.border_color(ring))
         })
@@ -202,7 +202,7 @@ pub fn menu_item(
     label: impl Into<SharedString>,
     t: &Theme,
 ) -> Stateful<Div> {
-    let hover = t.hover;
+    let (hover, active) = (t.hover, t.active);
     let label = label.into();
     div()
         .id(id)
@@ -215,7 +215,8 @@ pub fn menu_item(
         .px(px(9.))
         .rounded_md()
         .cursor_pointer()
-        .hover(move |s| s.bg(hover))
+        .active(move |s| s.bg(active))
+        .child(motion::hover(hover, 6.))
         .child(icon(name, 16., t.muted))
         .child(div().flex_1().min_w_0().truncate().child(label))
 }
@@ -270,27 +271,12 @@ pub fn modal(id: &'static str, label: &'static str, card: Div, t: &Theme) -> Div
         .absolute()
         .inset_0()
         .occlude()
-        .bg(t.scrim)
+        .child(motion::glow("scrim", t.scrim, 0., true).entering())
         .flex()
         .items_center()
         .justify_center()
         .p_4()
         .child(enter(id, card))
-}
-
-pub fn enter<E: IntoElement + Styled + 'static>(
-    id: &'static str,
-    element: E,
-) -> AnimationElement<E> {
-    element.with_animation(
-        id,
-        Animation::new(Duration::from_millis(170)).with_easing(ease_out_quint()),
-        |element, progress| {
-            element
-                .opacity(0.3 + 0.7 * progress)
-                .mt(px(8. * (1. - progress)))
-        },
-    )
 }
 
 pub fn heading(text: impl Into<SharedString>) -> Div {
@@ -310,7 +296,7 @@ pub fn theme_switch(cx: &App) -> Div {
         group = group.child(
             icon_button(mode.label(), mode.icon(), mode.label(), None, t)
                 .aria_selected(on)
-                .when(on, |d| d.bg(t.active))
+                .child(motion::glow("on", t.active, 6., on))
                 .on_click(move |_, _, cx| theme::set(mode, cx)),
         );
     }

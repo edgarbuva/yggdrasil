@@ -10,7 +10,12 @@ pub(super) struct Preview {
     target: Option<PathBuf>,
     root: PathBuf,
     offset: Point<Pixels>,
+    since: Instant,
 }
+
+/// GPUI ve un arrastre en cuanto el puntero se mueve dos píxeles. Soltar enseguida sobre la
+/// misma nota es un clic con mal pulso, no un movimiento.
+const SLIP: Duration = Duration::from_millis(450);
 
 pub(super) fn name(path: &Path) -> String {
     path.file_stem()
@@ -145,11 +150,29 @@ impl Workspace {
             .child(self.destination(root, &self.root, cx))
     }
 
+    /// Alto de una lista ya desplegada, para abrirla y cerrarla sin saltos.
+    fn span(&self, entries: &[Entry]) -> f32 {
+        if entries.is_empty() {
+            return 34.;
+        }
+        entries
+            .iter()
+            .map(|entry| match self.branches.get(&entry.path) {
+                Some(Branch::Open(children)) => {
+                    31. + self.span(children) * self.motion.fold(&entry.path)
+                }
+                Some(Branch::Failed(_)) => 110.,
+                _ => 31.,
+            })
+            .sum()
+    }
+
     pub(super) fn tree(&self, entries: &[Entry], cx: &Context<Self>) -> Div {
         let t = theme::of(cx);
-        let hover = t.hover;
+        let (hover, press) = (t.hover, t.active);
+        let root = std::ptr::eq(entries, self.entries.as_slice());
         let mut tree = div().flex_none().flex().flex_col().gap(px(1.));
-        let active = self.panes.items[&self.panes.active].tab().path();
+        let active = self.panes.items[&self.panes.active].tab().shown();
         let selected = self
             .explorer
             .context
@@ -164,7 +187,12 @@ impl Workspace {
             let source = drag.is_some_and(|d| &d.source == path);
             let target = drag.is_some_and(|d| d.target.as_ref() == Some(path));
             let title = if folder { label(path) } else { name(path) };
-            let open = matches!(branch, Some(Branch::Open(_)));
+            let open = matches!(branch, Some(Branch::Open(_))) && !self.closing(path);
+            let unfolded = if matches!(branch, Some(Branch::Open(_))) {
+                self.motion.fold(path)
+            } else {
+                0.
+            };
             let chosen = drag.is_none() && selected == Some(path);
             let mut row = div()
                 .id(("entry", i))
@@ -180,19 +208,27 @@ impl Workspace {
                 .items_center()
                 .gap(px(8.))
                 .text_color(if folder { t.text } else { t.muted })
-                .when(drag.is_none() && !chosen, |d| d.hover(move |s| s.bg(hover)))
+                .child(motion::glow("chosen", t.accent_soft, 6., chosen))
+                .when(drag.is_none() && !chosen, |d| {
+                    // Responde al pulsar, sin esperar a que se suelte el botón.
+                    d.child(motion::hover(hover, 6.))
+                        .active(move |s| s.bg(press))
+                })
                 .when(chosen, |d| {
-                    d.bg(t.accent_soft)
-                        .text_color(t.text)
-                        .font_weight(FontWeight::MEDIUM)
+                    d.text_color(t.text).font_weight(FontWeight::MEDIUM)
                 })
                 .when(source, |d| d.opacity(0.45))
                 .when(target, |d| d.text_color(t.accent_text))
                 .child(match branch {
-                    Some(Branch::Failed(_)) => ui::icon("alert", 16., t.danger),
-                    Some(_) => ui::icon("folder-open", 16., t.muted),
-                    None if folder => ui::icon("folder", 16., t.muted),
-                    None => ui::icon("note", 16., if chosen { t.accent_text } else { t.faint }),
+                    Some(Branch::Loading) => {
+                        motion::pulse("loading", ui::icon("folder", 16., t.accent_text))
+                            .into_any_element()
+                    }
+                    Some(Branch::Failed(_)) => ui::icon("alert", 16., t.danger).into_any_element(),
+                    Some(_) if open => ui::icon("folder-open", 16., t.muted).into_any_element(),
+                    _ if folder => ui::icon("folder", 16., t.muted).into_any_element(),
+                    _ => ui::icon("note", 16., if chosen { t.accent_text } else { t.faint })
+                        .into_any_element(),
                 })
                 .child(
                     div()
@@ -211,14 +247,8 @@ impl Workspace {
                         }),
                 )
                 .when(folder, |d| {
-                    d.child(ui::icon(
-                        if open {
-                            "chevron-down"
-                        } else {
-                            "chevron-right"
-                        },
-                        14.,
-                        t.faint,
+                    d.child(ui::icon("chevron-right", 14., t.faint).with_transformation(
+                        Transformation::rotate(radians(unfolded * std::f32::consts::FRAC_PI_2)),
                     ))
                 });
             let menu_path = path.clone();
@@ -233,7 +263,20 @@ impl Workspace {
                 row = self.destination(row, path, cx);
             } else {
                 let owner = cx.weak_entity();
+                let own = path.clone();
                 row = row
+                    .on_drop(cx.listener(move |v, drag: &DragNote, w, cx| {
+                        let slip = v
+                            .explorer
+                            .drag
+                            .take()
+                            .and_then(|preview| preview.upgrade())
+                            .is_some_and(|preview| preview.read(cx).since.elapsed() < SLIP);
+                        cx.notify();
+                        if slip && drag.source == own {
+                            v.navigate(Navigation::Open(own.clone()), w, cx);
+                        }
+                    }))
                     .on_mouse_down(MouseButton::Left, |_, w, _| w.prevent_default())
                     .on_drag(
                         DragNote {
@@ -247,6 +290,7 @@ impl Workspace {
                                 target: None,
                                 root,
                                 offset,
+                                since: Instant::now(),
                             });
                             owner
                                 .update(cx, |v, cx| {
@@ -272,24 +316,39 @@ impl Workspace {
                     }
                 })));
             if let Some(Branch::Open(children)) = branch {
+                let moving = unfolded < 1.;
+                let children_view = div()
+                    .ml(px(15.5))
+                    .border_l_1()
+                    .border_color(t.line)
+                    .pl(px(7.))
+                    .when(children.is_empty(), |d| {
+                        d.child(
+                            div()
+                                .px(px(8.))
+                                .py(px(6.))
+                                .text_size(px(12.5))
+                                .text_color(t.faint)
+                                .child("Carpeta vacía"),
+                        )
+                    })
+                    .child(self.tree(children, cx));
                 group = group.child(
                     div()
-                        .ml(px(15.5))
-                        .border_l_1()
-                        .border_color(t.line)
-                        .pl(px(7.))
-                        .when(children.is_empty(), |d| {
-                            d.child(
-                                div()
-                                    .px(px(8.))
-                                    .py(px(6.))
-                                    .text_size(px(12.5))
-                                    .text_color(t.faint)
-                                    .child("Carpeta vacía"),
-                            )
+                        .when(moving, |d| {
+                            d.max_h(px(self.span(children) * unfolded))
+                                .overflow_hidden()
+                                .opacity(unfolded)
                         })
-                        .child(self.tree(children, cx)),
+                        .child(children_view),
                 );
+            }
+            let arrival = if root { self.motion.arrival(i) } else { 1. };
+            if arrival < 1. {
+                group = group
+                    .relative()
+                    .left(px(-10. * (1. - arrival)))
+                    .opacity(arrival);
             }
             tree = tree.child(group);
         }

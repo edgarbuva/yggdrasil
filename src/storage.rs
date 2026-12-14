@@ -64,6 +64,36 @@ pub fn load(file: &Path) -> io::Result<Vec<PathBuf>> {
     Ok(paths)
 }
 
+/// La nota solo está en la nube: leerla obliga al sistema a descargarla.
+#[cfg(target_os = "macos")]
+pub fn remote(meta: &fs::Metadata) -> bool {
+    const SF_DATALESS: u32 = 0x4000_0000;
+    std::os::macos::fs::MetadataExt::st_flags(meta) & SF_DATALESS != 0
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn remote(_: &fs::Metadata) -> bool {
+    false
+}
+
+/// Pide al sistema las notas que faltan por descargar, varias a la vez. Usa hilos propios
+/// porque cada lectura espera a la red y agotaría los de la interfaz.
+pub fn download(paths: Vec<PathBuf>) {
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    std::thread::scope(|scope| {
+        for _ in 0..paths.len().min(8) {
+            scope.spawn(|| {
+                while let Some(path) =
+                    paths.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+                {
+                    // Sin conexión falla aquí; al abrir la nota se verá el error.
+                    fs::read(path).ok();
+                }
+            });
+        }
+    });
+}
+
 fn lock_registry(file: &Path) -> io::Result<fs::File> {
     let dir = file
         .parent()

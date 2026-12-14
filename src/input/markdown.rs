@@ -1,9 +1,16 @@
 use super::*;
-use crate::{theme::Theme, ui};
-use gpui::{FontStyle, FontWeight, HighlightStyle, ScrollHandle, StyledText, TextLayout, canvas};
+use crate::{motion, theme::Theme, ui};
+use gpui::{
+    Corners, FontStyle, FontWeight, HighlightStyle, ScrollHandle, StyledText, TextLayout, canvas,
+};
 use gpui::{StrikethroughStyle, transparent_black};
 use pulldown_cmark::{CodeBlockKind, Event, LinkType, Options, Parser, Tag, TagEnd};
-use std::{collections::HashMap, rc::Rc};
+use std::{
+    cell::Cell,
+    collections::HashMap,
+    rc::Rc,
+    time::{Duration, Instant},
+};
 
 const LINE: f32 = 27.;
 const CODE: f32 = 21.;
@@ -24,7 +31,8 @@ pub(super) struct Body {
     parsed: Option<(SharedString, Rc<Vec<Block>>)>,
     previews: HashMap<String, Preview>,
     // Los estilos en caché llevan colores: se descartan al cambiar de tema.
-    dark: bool,
+    theme: &'static Theme,
+    caret: Cell<Option<Glide>>,
     scroll: ScrollHandle,
     pub(super) reveal: bool,
 }
@@ -37,7 +45,47 @@ struct Piece {
     source: Rc<Vec<usize>>,
 }
 
+/// Viaje del cursor entre dos posiciones del texto.
+#[derive(Clone, Copy)]
+struct Glide {
+    from: Point<Pixels>,
+    to: Point<Pixels>,
+    start: Instant,
+}
+
+impl Glide {
+    const TIME: Duration = Duration::from_millis(85);
+
+    fn now(&self) -> Point<Pixels> {
+        let p = motion::ease(self.start.elapsed().as_secs_f32() / Self::TIME.as_secs_f32());
+        self.from + (self.to - self.from) * p
+    }
+}
+
 impl Body {
+    /// Dónde pintar el cursor en este cuadro. Se mide respecto al texto, así que
+    /// desplazar el documento no lo hace viajar.
+    fn glide(&self, to: Point<Pixels>, window: &mut Window, cx: &App) -> Point<Pixels> {
+        let glide = match self.caret.get() {
+            Some(glide) if glide.to == to => glide,
+            Some(glide) if !cx.reduce_motion() => Glide {
+                from: glide.now(),
+                to,
+                start: Instant::now(),
+            },
+            _ => Glide {
+                from: to,
+                to,
+                start: Instant::now(),
+            },
+        };
+        self.caret.set(Some(glide));
+        if glide.from != glide.to && glide.start.elapsed() < Glide::TIME {
+            window.request_animation_frame();
+        }
+        glide.now()
+    }
+
     pub(super) fn index(&self, pos: Point<Pixels>) -> usize {
         let Some(piece) = self.pieces.iter().min_by_key(|piece| {
             let b = piece.layout.bounds();
@@ -528,7 +576,8 @@ impl TextInput {
             pieces: vec![],
             parsed: None,
             previews: HashMap::new(),
-            dark: theme::of(cx).dark,
+            theme: theme::of(cx),
+            caret: Cell::new(None),
             scroll,
             reveal: false,
         });
@@ -675,8 +724,8 @@ impl TextInput {
             .text_size(px(16.));
         // Keep source offsets tied to the exact text used for this frame.
         let state = self.body.as_mut().unwrap();
-        if state.dark != t.dark {
-            state.dark = t.dark;
+        if !std::ptr::eq(state.theme, t) {
+            state.theme = t;
             state.previews.clear();
         }
         if state
@@ -832,18 +881,20 @@ impl TextInput {
                         ElementInputHandler::new(bounds, entity.clone()),
                         cx,
                     );
+                    let state = input.body.as_ref().unwrap();
                     if !focused {
+                        state.caret.set(None);
                         return;
                     }
-                    let state = input.body.as_ref().unwrap();
                     if let Some(pos) = state.position(cursor) {
+                        let glide = state.glide(pos - bounds.origin, window, cx);
                         let line = state.piece_at(cursor).map_or(px(LINE), |p| p.height);
                         let caret = px(CARET).max(line - px(10.)).min(line);
-                        let top = pos + point(px(0.), (line - caret) / 2.);
-                        window.paint_quad(fill(
-                            Bounds::new(top, size(px(2.), caret)),
-                            theme::of(cx).accent,
-                        ));
+                        let top = bounds.origin + glide + point(px(0.), (line - caret) / 2.);
+                        window.paint_quad(
+                            fill(Bounds::new(top, size(px(2.), caret)), theme::of(cx).accent)
+                                .corner_radii(Corners::all(px(1.))),
+                        );
                         if state.reveal {
                             let viewport = state.scroll.bounds();
                             let mut offset = state.scroll.offset();
@@ -899,9 +950,8 @@ impl TextInput {
                         .rounded(px(5.))
                         .border_1()
                         .border_color(if done { t.accent } else { t.faint })
-                        .when(done, |d| {
-                            d.bg(t.accent).child(ui::icon("check", 13., t.on_accent))
-                        })
+                        .child(motion::glow("done", t.accent, 4., done))
+                        .when(done, |d| d.child(ui::icon("check", 13., t.on_accent)))
                         .hover(move |s| s.border_color(hover))
                         .cursor_pointer()
                         .on_mouse_down(MouseButton::Left, |_, window, cx| {
