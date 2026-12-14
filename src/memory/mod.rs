@@ -1,0 +1,262 @@
+//! Local memory. Each engine owns a serialized worker. Enqueuing a save never waits for SQLite.
+mod index;
+mod markdown;
+mod query;
+use crate::storage::{self, Scope, Vault};
+use rusqlite::{Connection, params};
+use sha2::{Digest, Sha256};
+use std::{
+    fs, io,
+    path::{Component, Path, PathBuf},
+    sync::{
+        Arc, OnceLock,
+        atomic::{AtomicU64, Ordering},
+        mpsc,
+    },
+    thread,
+};
+use uuid::Uuid;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Target {
+    Global,
+    Isolated(Uuid),
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("Contexto pendiente")]
+    Pending,
+    #[error("Fuente no autorizada")]
+    Denied,
+    #[error("Sesión reemplazada")]
+    Stale,
+    #[error("Índice {0:?} no disponible: {1}")]
+    Unavailable(Target, String),
+    #[error("Motor detenido")]
+    Stopped,
+    #[error(transparent)]
+    Io(#[from] io::Error),
+    #[error(transparent)]
+    Sql(#[from] rusqlite::Error),
+}
+pub type Result<T> = std::result::Result<T, Error>;
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Reference {
+    pub vault: Uuid,
+    pub note: i64,
+    pub fragment: i64,
+    pub revision: [u8; 32],
+    pub path: PathBuf,
+    session: u64,
+    engine: Uuid,
+}
+#[derive(Clone, Debug)]
+pub struct Evidence {
+    pub reference: Reference,
+    pub title: String,
+    pub section: String,
+    pub range: std::ops::Range<usize>,
+    pub text: String,
+}
+#[derive(Debug)]
+pub struct Hit {
+    pub reference: Reference,
+    pub title: String,
+    pub section: String,
+    pub excerpt: String,
+}
+#[derive(Debug)]
+pub struct Results {
+    pub target: Target,
+    pub hits: Vec<Hit>,
+}
+#[derive(Debug)]
+pub struct Context {
+    pub fragments: Vec<Evidence>,
+    pub omitted: usize,
+}
+#[derive(Debug)]
+pub enum Progress {
+    Started(Target),
+    Indexed(Target, Uuid, usize),
+    Finished(Target),
+    Failed(Target, String),
+}
+#[derive(Debug)]
+pub enum Change {
+    Saved(PathBuf),
+    Moved(PathBuf, PathBuf),
+    Removed(PathBuf),
+    Registry,
+    Opened(Uuid),
+}
+
+struct Store {
+    file: PathBuf,
+    dir: PathBuf,
+    events: mpsc::Sender<Progress>,
+}
+type Task = Box<dyn FnOnce(&Store) + Send>;
+#[derive(Clone)]
+pub struct Engine {
+    queue: mpsc::Sender<Task>,
+    generation: Arc<AtomicU64>,
+    id: Uuid,
+}
+#[derive(Clone)]
+pub struct Session {
+    engine: Engine,
+    generation: u64,
+    vault: Uuid,
+}
+pub struct Job<T> {
+    rx: mpsc::Receiver<Result<T>>,
+    session: Option<Session>,
+}
+impl<T> Job<T> {
+    pub fn wait(self) -> Result<T> {
+        let result = self.rx.recv().map_err(|_| Error::Stopped)?;
+        if let Some(s) = self.session {
+            s.check()?;
+        }
+        result
+    }
+}
+
+impl Engine {
+    pub fn start(file: PathBuf) -> io::Result<(Self, mpsc::Receiver<Progress>)> {
+        let dir = file
+            .parent()
+            .ok_or(io::ErrorKind::InvalidInput)?
+            .join("memory");
+        let (queue, rx) = mpsc::channel::<Task>();
+        let (events, progress) = mpsc::channel();
+        thread::Builder::new()
+            .name("memory".into())
+            .spawn(move || {
+                let store = Store { file, dir, events };
+                for task in rx {
+                    task(&store);
+                }
+            })?;
+        let engine = Self {
+            queue,
+            generation: Default::default(),
+            id: Uuid::new_v4(),
+        };
+        engine.notify(Change::Registry);
+        Ok((engine, progress))
+    }
+    fn run<T: Send + 'static>(
+        &self,
+        f: impl FnOnce(&Store) -> Result<T> + Send + 'static,
+    ) -> Job<T> {
+        let (tx, rx) = mpsc::channel();
+        let _ = self.queue.send(Box::new(move |s| {
+            let _ = tx.send(f(s));
+        }));
+        Job { rx, session: None }
+    }
+    pub fn activate(&self, vault: Uuid) -> Session {
+        let generation = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
+        Session {
+            engine: self.clone(),
+            generation,
+            vault,
+        }
+    }
+    pub fn notify(&self, event: Change) -> Job<()> {
+        self.run(move |s| s.change(event))
+    }
+    pub fn refresh(&self, id: Uuid) -> Job<()> {
+        self.run(move |s| s.refresh(id, false))
+    }
+    pub fn rebuild(&self, id: Uuid) -> Job<()> {
+        self.run(move |s| s.refresh(id, true))
+    }
+    pub fn exclude(&self, id: Uuid, path: PathBuf, exclude: bool) -> Job<()> {
+        self.run(move |s| {
+            if !relative(&path) {
+                return Err(Error::Denied);
+            }
+            storage::set_excluded(&s.file, id, &path, exclude)?;
+            s.refresh(id, false)
+        })
+    }
+}
+impl Session {
+    fn check(&self) -> Result<()> {
+        if self.engine.generation.load(Ordering::SeqCst) != self.generation {
+            return Err(Error::Stale);
+        }
+        Ok(())
+    }
+    fn submit<T: Send + 'static>(
+        &self,
+        f: impl FnOnce(&Store, &Session) -> Result<T> + Send + 'static,
+    ) -> Job<T> {
+        let session = self.clone();
+        let mut job = self.engine.run(move |s| {
+            session.check()?;
+            f(s, &session)
+        });
+        job.session = Some(self.clone());
+        job
+    }
+    pub fn search(&self, text: String, limit: usize) -> Job<Results> {
+        self.submit(move |s, session| s.search(session, &text, limit))
+    }
+    pub fn resolve(&self, r: Reference) -> Job<Option<Evidence>> {
+        self.submit(move |s, session| Ok(s.context(session, vec![r])?.fragments.pop()))
+    }
+    pub fn context(&self, refs: Vec<Reference>) -> Job<Context> {
+        self.submit(move |s, session| s.context(session, refs))
+    }
+}
+
+fn relative(p: &Path) -> bool {
+    p.to_str().is_some()
+        && !p.as_os_str().is_empty()
+        && p.components().all(|x| matches!(x, Component::Normal(_)))
+}
+fn target(vaults: &[Vault], id: Uuid) -> Result<Target> {
+    match storage::authorized_scope(vaults, id) {
+        Some(Scope::Global) => Ok(Target::Global),
+        Some(Scope::Isolated) => Ok(Target::Isolated(id)),
+        None if vaults.iter().any(|v| v.id == id && v.pending()) => Err(Error::Pending),
+        None => Err(Error::Denied),
+    }
+}
+fn digest(text: &str) -> [u8; 32] {
+    Sha256::digest(text.as_bytes()).into()
+}
+fn scoped<T>(t: Target, res: Result<T>) -> Result<T> {
+    res.map_err(|e| match e {
+        Error::Sql(_) | Error::Io(_) => Error::Unavailable(t, e.to_string()),
+        _ => e,
+    })
+}
+
+static LOCAL: OnceLock<Engine> = OnceLock::new();
+pub fn local() -> Option<&'static Engine> {
+    LOCAL.get()
+}
+
+pub fn start_local() {
+    if let Ok(file) = storage::registry()
+        && let Ok((engine, _)) = Engine::start(file)
+    {
+        let _ = LOCAL.set(engine);
+    }
+}
+pub fn confirmed(change: Change) {
+    if let Some(engine) = LOCAL.get() {
+        if matches!(change, Change::Opened(_)) {
+            engine.generation.fetch_add(1, Ordering::SeqCst);
+        }
+        engine.notify(change);
+    }
+}
+#[cfg(test)]
+mod tests;

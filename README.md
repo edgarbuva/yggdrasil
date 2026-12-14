@@ -88,11 +88,9 @@ sudo apt install build-essential python3 gcc-mingw-w64-x86-64-posix binutils-min
 rustup target add x86_64-pc-windows-gnu
 ```
 
-Compila con el [script del proyecto](scripts/build-windows.sh). Las variables de entorno se aplican a la terminal actual.
+Compila con el [script del proyecto](scripts/build-windows.sh). El script detecta MinGW-w64 en el PATH o en `~/.local/opt/mingw-w64/usr/bin` y configura Cargo automáticamente.
 
 ```bash
-export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=x86_64-w64-mingw32-gcc-posix
-export CC_x86_64_pc_windows_gnu=x86_64-w64-mingw32-gcc-posix
 bash scripts/build-windows.sh --release
 ```
 
@@ -108,7 +106,7 @@ Si aparece `Exec format error` al ejecutar el auxiliar, comprueba que WSL tenga 
 
 ## Desarrollo y pruebas
 
-Para compilar en modo de desarrollo, omite `--release` y busca el ejecutable en la carpeta `debug` en lugar de `release`. Desde WSL, usa `bash scripts/build-windows.sh` para generar la versión de desarrollo de Windows.
+Para compilar en modo de desarrollo, omite `--release` y busca el ejecutable en la carpeta `debug` en lugar de `release`. Desde WSL, usa `bash scripts/build-windows.sh --debug` para generar la versión de desarrollo de Windows.
 
 Estos comandos verifican el formato, ejecutan las pruebas y analizan el código.
 

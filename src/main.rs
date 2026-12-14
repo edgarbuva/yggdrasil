@@ -5,10 +5,10 @@ mod input;
 mod motion;
 mod picker;
 mod scope;
-mod storage;
 mod theme;
 mod ui;
 use storage::{Scope, Vault};
+use yggdrasil::storage;
 mod vault_menu;
 mod workspace;
 
@@ -631,6 +631,7 @@ fn new_home(
 }
 
 fn main() {
+    yggdrasil::memory::start_local();
     gpui_platform::application()
         .with_assets(assets::Assets)
         .with_quit_mode(QuitMode::LastWindowClosed)

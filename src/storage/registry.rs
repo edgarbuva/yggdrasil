@@ -21,13 +21,15 @@ impl Scope {
     }
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Vault {
     pub id: Uuid,
     pub path: PathBuf,
     // Preserve unknown values when updating unrelated records.
     #[serde(default)]
     memory_scope: Value,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) excluded: Vec<PathBuf>,
     #[serde(flatten)]
     extra: serde_json::Map<String, Value>,
     #[serde(skip)]
@@ -43,6 +45,7 @@ impl Vault {
             path,
             id: Uuid::new_v4(),
             memory_scope: serde_json::json!(scope),
+            excluded: vec![],
             extra: Default::default(),
             problem: None,
         }
@@ -167,8 +170,29 @@ impl Registry {
     fn save(&mut self, file: &Path) -> io::Result<()> {
         self.validate()?;
         prepare(file, self)?.persist(file)?;
+        crate::memory::confirmed(crate::memory::Change::Registry);
         Ok(())
     }
+}
+
+pub(crate) fn locked_vaults(file: &Path) -> io::Result<(fs::File, Vec<Vault>)> {
+    let lock = lock_registry(file)?;
+    Ok((lock, Registry::read(file)?.vaults))
+}
+
+pub(crate) fn set_excluded(file: &Path, id: Uuid, path: &Path, exclude: bool) -> io::Result<()> {
+    let _lock = lock_registry(file)?;
+    let mut data = Registry::read(file)?;
+    let entry = data
+        .vaults
+        .iter_mut()
+        .find(|v| v.id == id && v.scope().is_some())
+        .ok_or_else(|| io::Error::other("Bóveda no autorizada"))?;
+    entry.excluded.retain(|p| p != path);
+    if exclude {
+        entry.excluded.push(path.to_owned());
+    }
+    data.save(file)
 }
 
 pub fn load(file: &Path) -> io::Result<Vec<Vault>> {
@@ -283,7 +307,10 @@ pub fn rename(file: &Path, old: &Path, name: &str, retry: bool) -> io::Result<Re
         move_exclusive(old, &new)?;
     }
     match temp.persist(file) {
-        Ok(_) => Ok(RegistryUpdate::Saved(data.vaults)),
+        Ok(_) => {
+            crate::memory::confirmed(crate::memory::Change::Registry);
+            Ok(RegistryUpdate::Saved(data.vaults))
+        }
         Err(e) => Ok(RegistryUpdate::Pending(new, e.error)),
     }
 }

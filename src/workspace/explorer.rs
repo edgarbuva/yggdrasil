@@ -126,12 +126,14 @@ fn change_on_disk(
         editing::verify(path, base)?;
     }
     if let Some(dest) = new {
-        return storage::move_exclusive(path, dest);
+        return storage::move_exclusive(path, dest)
+            .inspect(|_| confirmed(Change::Moved(path.to_owned(), dest.to_owned())));
     }
     recycle(path)?;
     if path.try_exists()? {
         return Err(io::Error::other("La nota sigue en su carpeta."));
     }
+    confirmed(Change::Removed(path.to_owned()));
     Ok(())
 }
 
@@ -541,6 +543,7 @@ impl Workspace {
         prefetch(vault.path.clone());
         self.motion = Motion::new(self.collapsed);
         self.prompt = memory_scope::Prompt::for_vault(&vault);
+        confirmed(Change::Opened(vault.id));
         self.vault = vault;
         self.entries = entries;
         self.panes = Default::default();

@@ -22,6 +22,7 @@ pub fn setting(key: &str) -> Option<serde_json::Value> {
     read_settings(&settings().ok()?).remove(key)
 }
 
+#[cfg(any(test, feature = "desktop"))]
 fn write_setting(file: &Path, key: &str, value: serde_json::Value) -> io::Result<()> {
     let _lock = lock_registry(file)?;
     let mut all = read_settings(file);
@@ -31,6 +32,7 @@ fn write_setting(file: &Path, key: &str, value: serde_json::Value) -> io::Result
 }
 
 /// Guarda una preferencia sin bloquear la interfaz. Perderla nunca afecta a las notas.
+#[cfg(feature = "desktop")]
 pub fn remember(cx: &gpui::App, key: &'static str, value: serde_json::Value) {
     cx.background_executor()
         .spawn(async move {

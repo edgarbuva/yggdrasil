@@ -65,6 +65,7 @@ fn persist(path: &Path, base: &str, text: &str) -> io::Result<()> {
     temp.as_file().sync_all()?;
     verify(path, base)?;
     temp.persist(path)?;
+    confirmed(Change::Saved(path.to_owned()));
     Ok(())
 }
 
@@ -440,6 +441,7 @@ impl Workspace {
                     return Err(io::Error::other("Nota no disponible."));
                 }
                 storage::move_exclusive(&old, &new)
+                    .inspect(|_| confirmed(Change::Moved(old.clone(), new.clone())))
             });
             (old, new, result)
         });

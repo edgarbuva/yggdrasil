@@ -1,3 +1,4 @@
+use yggdrasil::memory::{Change, confirmed};
 mod controls;
 mod editing;
 mod explorer;
@@ -190,6 +191,7 @@ impl Home {
                                 window.focus(&focus, cx);
                                 motion::sync(cx);
                                 prefetch(root.clone());
+                                confirmed(Change::Opened(vault.id));
                                 let view = cx.new(|_| Workspace {
                                     editing: Default::default(),
                                     explorer: Default::default(),
