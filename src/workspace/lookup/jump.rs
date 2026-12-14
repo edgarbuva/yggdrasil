@@ -57,6 +57,7 @@ impl Workspace {
             Here(memory::Location),
             Away(memory::Location, Vec<Entry>),
         }
+        let delivery = session.delivery();
         let task = cx.background_executor().spawn(async move {
             if local {
                 session.locate(reference).map(|l| l.map(Jump::Here))
@@ -74,7 +75,7 @@ impl Workspace {
         cx.spawn_in(w, async move |this, cx| {
             let result = task.await;
             this.update_in(cx, |v, w, cx| {
-                if v.blocked() {
+                if v.blocked() || !delivery() {
                     return;
                 }
                 let Some(l) = v

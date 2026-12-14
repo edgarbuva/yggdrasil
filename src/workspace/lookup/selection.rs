@@ -93,6 +93,7 @@ impl Workspace {
         let version = l.selection.version;
         l.selection.message = Some("Verificando citas…".into());
         cx.notify();
+        let delivery = session.delivery();
         let job = cx.background_executor().spawn(async move {
             let context = match session.context(refs.clone()).wait() {
                 Err(memory::Error::Stale) => session.context(refs).wait()?,
@@ -118,7 +119,9 @@ impl Workspace {
                 };
                 let s = &mut l.selection;
                 match result {
-                    Ok((access, context, markdown)) if same_context(&l.access, &access) => {
+                    Ok((access, context, markdown))
+                        if delivery() && same_context(&l.access, &access) =>
+                    {
                         l.search.retain(|r| {
                             !s.refs.contains(r)
                                 || context.fragments.iter().any(|e| &e.reference == r)

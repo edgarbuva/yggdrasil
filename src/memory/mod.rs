@@ -115,6 +115,7 @@ pub struct Engine {
     file: PathBuf,
     queue: mpsc::Sender<Task>,
     generation: Arc<AtomicU64>,
+    rules: Arc<AtomicU64>,
     id: Uuid,
 }
 #[derive(Clone)]
@@ -177,6 +178,7 @@ impl Engine {
             file: registry,
             queue,
             generation: Default::default(),
+            rules: Default::default(),
             id: Uuid::new_v4(),
         };
         engine.notify(Change::Registry);
@@ -210,6 +212,7 @@ impl Engine {
         self.run(move |s| s.refresh(id, true))
     }
     pub fn exclude(&self, id: Uuid, path: PathBuf, exclude: bool) -> Exclusion {
+        let rules = self.rules.clone();
         let (tx, saved) = mpsc::channel();
         let refresh = self.run(move |s| {
             let result = if relative(&path) {
@@ -218,6 +221,9 @@ impl Engine {
                 Err(Error::Denied)
             };
             let ok = result.is_ok();
+            if ok {
+                rules.fetch_add(1, Ordering::SeqCst);
+            }
             let _ = tx.send(result);
             if ok {
                 s.refresh(id, false)
@@ -246,6 +252,13 @@ impl Exclusion {
     }
 }
 impl Session {
+    /// Guard the interval between a worker finishing and the UI delivering its data.
+    pub fn delivery(&self) -> impl Fn() -> bool + use<> {
+        let session = self.clone();
+        let rules = self.engine.rules.load(Ordering::SeqCst);
+        move || session.check().is_ok() && session.engine.rules.load(Ordering::SeqCst) == rules
+    }
+
     fn check(&self) -> Result<()> {
         if self.engine.generation.load(Ordering::SeqCst) != self.generation {
             return Err(Error::Stale);

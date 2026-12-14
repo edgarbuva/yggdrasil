@@ -9,11 +9,22 @@ pub struct Access {
     pub scope: Scope,
     version: u64,
     names: HashMap<Uuid, String>,
+    exclusions: HashMap<Uuid, Vec<PathBuf>>,
 }
 
 impl Access {
     pub fn name(&self, id: Uuid) -> Option<&str> {
         self.names.get(&id).map(String::as_str)
+    }
+
+    /// Fast removal of displayed paths on registry publication. Disk identity and
+    /// alias checks still run in review/resolve, never on the window thread.
+    pub fn includes(&self, r: &Reference) -> bool {
+        self.names.contains_key(&r.vault)
+            && !self
+                .exclusions
+                .get(&r.vault)
+                .is_some_and(|rules| rules.iter().any(|p| r.path.starts_with(p)))
     }
 
     pub fn same_context(&self, other: &Self) -> bool {
@@ -92,6 +103,11 @@ impl Session {
             owner: self.vault,
             scope,
             version: owner.scope_version,
+            exclusions: all
+                .iter()
+                .filter(|v| names.contains_key(&v.id) && !v.excluded.is_empty())
+                .map(|v| (v.id, v.excluded.clone()))
+                .collect(),
             names,
         })
     }

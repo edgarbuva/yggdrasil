@@ -153,14 +153,43 @@ impl Workspace {
         self.explorer.privacy.saving = true;
         self.explorer.error = None;
         cx.notify();
-        let request = engine.exclude(id, path.clone(), exclude);
-        let saved = cx.background_executor().spawn(async move {
-            let (records, job) = request.persisted()?;
-            let state = memory::participation(&records, id, &path);
-            Ok::<_, memory::Error>((records, job, state))
-        });
         cx.spawn(async move |this, cx| {
-            let result = saved.await;
+            // Gather visible paths without running identity checks on the UI thread.
+            let mut visible = cx.update(|cx| {
+                let mut paths = std::collections::HashSet::new();
+                for window in cx.windows() {
+                    if let Some(work) = window.downcast::<Workspace>() {
+                        work.update(cx, |v, _, _| paths.extend(v.visible_sources(id)))
+                            .ok();
+                    }
+                }
+                paths
+            });
+            let request = engine.exclude(id, path.clone(), exclude);
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    let (records, job) = request.persisted()?;
+                    let state = memory::participation(&records, id, &path);
+                    visible.retain(|p| {
+                        memory::participation(&records, id, p) != Participation::Enabled
+                    });
+                    Ok::<_, memory::Error>((records, job, state, visible))
+                })
+                .await;
+            if let Ok((records, _, _, revoked)) = &result {
+                cx.update(|cx| {
+                    for window in cx.windows() {
+                        if let Some(work) = window.downcast::<Workspace>() {
+                            work.update(cx, |v, _, cx| {
+                                v.revoke_sources(id, revoked);
+                                v.refresh_registration(records, cx);
+                            })
+                            .ok();
+                        }
+                    }
+                });
+            }
             let Ok(Some(job)) = this.update(cx, |v, cx| {
                 if v.vault.id != id {
                     return None;
@@ -171,8 +200,7 @@ impl Workspace {
                 }
                 cx.notify();
                 match result {
-                    Ok((records, job, state)) => {
-                        v.refresh_registration(&records, cx);
+                    Ok((_, job, state, _)) => {
                         if !exclude && state != Participation::Enabled {
                             v.explorer.error =
                                 Some(format!("Regla retirada. {}", description(&state)));

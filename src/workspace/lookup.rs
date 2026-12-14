@@ -34,7 +34,7 @@ impl Search {
             self.clear();
             self.result = Some(Err(memory::Error::Stale));
         } else {
-            self.retain(|r| new.name(r.vault).is_some());
+            self.retain(|r| new.includes(r));
         }
     }
     fn dismiss(&mut self) {
@@ -201,6 +201,7 @@ impl Workspace {
                 let Some((revision, refs)) = snapshot else {
                     continue;
                 };
+                let delivery = session.delivery();
                 let session = session.clone();
                 let (review, refs) = executor
                     .spawn(async move {
@@ -220,6 +221,9 @@ impl Workspace {
                         else {
                             return;
                         };
+                        if !delivery() && review.is_ok() {
+                            return;
+                        }
                         if !l
                             .search
                             .results()
@@ -248,6 +252,14 @@ impl Workspace {
                             }
                             Err(e) => {
                                 l.search.clear();
+                                if matches!(
+                                    e,
+                                    memory::Error::Stale
+                                        | memory::Error::Denied
+                                        | memory::Error::Suspended
+                                ) {
+                                    l.selection.retain(|_| false);
+                                }
                                 l.selection.back();
                                 l.access = Some(Err(e));
                             }
@@ -281,6 +293,30 @@ impl Workspace {
         cx.notify();
     }
 
+    pub(super) fn visible_sources(&self, id: uuid::Uuid) -> Vec<PathBuf> {
+        let Some(l) = &self.lookup else { return vec![] };
+        l.search
+            .results()
+            .into_iter()
+            .flat_map(|r| r.hits.iter().map(|h| &h.reference))
+            .chain(&l.selection.refs)
+            .filter(|r| r.vault == id)
+            .map(|r| r.path.clone())
+            .collect()
+    }
+
+    pub(super) fn revoke_sources(
+        &mut self,
+        id: uuid::Uuid,
+        revoked: &std::collections::HashSet<PathBuf>,
+    ) {
+        if let Some(l) = &mut self.lookup {
+            let keep = |r: &Reference| r.vault != id || !revoked.contains(&r.path);
+            l.search.retain(keep);
+            l.selection.retain(keep);
+        }
+    }
+
     pub(super) fn refresh_lookup(&mut self, records: &[Vault]) {
         if let Some(l) = &mut self.lookup
             && let Some(session) = &l.session
@@ -288,7 +324,7 @@ impl Workspace {
             let access = session.registered_access(records);
             if let (Some(Ok(old)), Ok(new)) = (&l.access, &access) {
                 l.selection
-                    .retain(|r| old.same_context(new) && new.name(r.vault).is_some());
+                    .retain(|r| old.same_context(new) && new.includes(r));
                 l.search.refresh_access(old, new);
             } else {
                 l.selection.retain(|_| false);
@@ -317,6 +353,7 @@ impl Workspace {
             scroll: ScrollHandle::new(),
         });
         cx.notify();
+        let delivery = session.delivery();
         let job = cx.background_executor().spawn(async move {
             let resolved = session.resolve(reference).wait();
             (session.access(), resolved)
@@ -331,6 +368,11 @@ impl Workspace {
                 else {
                     return;
                 };
+                if !delivery() {
+                    l.search.dismiss();
+                    cx.notify();
+                    return;
+                }
                 let Ok(current) = &access else {
                     l.search.clear();
                     l.access = Some(access);
@@ -340,7 +382,7 @@ impl Workspace {
                 if !matches!(&l.access,Some(Ok(old)) if old.same_context(current)) {
                     l.search.clear();
                 } else {
-                    l.search.retain(|r| current.name(r.vault).is_some());
+                    l.search.retain(|r| current.includes(r));
                 }
                 l.access = Some(access);
                 cx.notify();
@@ -395,6 +437,7 @@ impl Workspace {
             l.scroll = ScrollHandle::new();
         }
         let access = access.clone();
+        let delivery = session.delivery();
         let job = cx.background_executor().spawn(async move {
             let current = session.access()?;
             if !access.same_context(&current) {
@@ -406,7 +449,7 @@ impl Workspace {
                 return Err(memory::Error::Stale);
             }
             let result = result.map(|mut r| {
-                r.hits.retain(|h| after.name(h.reference.vault).is_some());
+                r.hits.retain(|h| after.includes(&h.reference));
                 r
             });
             Ok((after, result))
@@ -421,6 +464,11 @@ impl Workspace {
                 else {
                     return;
                 };
+                if !delivery() {
+                    l.search.complete(revision, Err(memory::Error::Stale));
+                    cx.notify();
+                    return;
+                }
                 match response {
                     Ok((access, result)) => {
                         l.access = Some(Ok(access));

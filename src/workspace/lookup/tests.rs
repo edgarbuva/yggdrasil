@@ -444,3 +444,50 @@ fn cancel_global_jump_in_workspace() {
     assert!(completed.load(Ordering::SeqCst));
     assert_eq!(fs::read_to_string(original_path).unwrap(), "borrador");
 }
+
+#[test]
+fn committed_rule_revokes_foreign_hits_selection_and_queued_copy() -> memory::Result<()> {
+    let (_dir, engine, vaults) = fixture()?;
+    let session = engine.activate(vaults[0].id);
+    let old = session.access()?;
+    let mut search = query(&session, "PostgreSQL", PAGE);
+    let mut selected = super::Selection::default();
+    for h in &search.results().unwrap().hits {
+        selected.add(h.reference.clone())
+    }
+    let foreign = selected
+        .refs
+        .iter()
+        .find(|r| r.vault == vaults[1].id)
+        .unwrap()
+        .clone();
+    search.detail = Some(Detail {
+        reference: foreign.clone(),
+        text: Some("descartado".into()),
+        scroll: ScrollHandle::new(),
+    });
+    let delivery = session.delivery();
+    selected.preview = Some(session.context(selected.refs.clone()).wait()?.fragments);
+    let mut pending = Search::default();
+    let rev = pending.begin("descartado").unwrap();
+    let late = session.search("descartado".into(), PAGE).wait()?;
+    let (all, purge) = engine
+        .exclude(foreign.vault, foreign.path.clone(), true)
+        .persisted()?;
+    assert!(!delivery());
+    let access = session.registered_access(&all)?;
+    search.refresh_access(&old, &access);
+    selected.retain(|r| access.includes(r));
+    pending.refresh_access(&old, &access);
+    pending.complete(rev, Ok(late));
+    assert!(pending.results().is_none());
+    assert!(search.detail.is_none());
+    assert_eq!(search.results().unwrap().hits.len(), 1);
+    assert_eq!(selected.refs.len(), 1);
+    let preview = selected.preview.unwrap();
+    assert_eq!(preview.len(), 1);
+    assert_eq!(preview[0].reference.vault, vaults[0].id);
+    assert!(session.resolve(foreign.clone()).wait()?.is_none());
+    assert!(session.context(vec![foreign]).wait()?.fragments.is_empty());
+    purge.wait()
+}
