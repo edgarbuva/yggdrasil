@@ -104,7 +104,7 @@ Para comprobar la cancelación de una regla y del traslado de una nota excluida,
 cargo test --locked --bin yggdrasil cancel_rule_and_private_move_in_workspace -- --ignored
 ```
 
-GitHub ejecuta las comprobaciones anteriores, salvo las pruebas gráficas, en cada pull request. Están en [`ci.yml`](../.github/workflows/ci.yml).
+GitHub ejecuta las comprobaciones anteriores, salvo las pruebas gráficas, en cada pull request: en Linux si va hacia `develop` y en los tres sistemas si va hacia `main`. Están en [`ci.yml`](../.github/workflows/ci.yml).
 
 ## Probar sin tocar tus notas
 

@@ -17,9 +17,16 @@ flowchart LR
 
 ## Pasos
 
-1. En una rama, cambia `version` en `Cargo.toml` y ejecuta `cargo check` para que `Cargo.lock` la recoja.
+El trabajo se integra en `develop` y las versiones salen de `main`.
+
+| Pull request | Qué se comprueba |
+| --- | --- |
+| Hacia `develop` | Formato, clippy y pruebas en Linux |
+| De `develop` a `main` | Clippy y pruebas en los tres sistemas, formato y todos los paquetes |
+
+1. En una rama creada desde `develop`, cambia `version` en `Cargo.toml` y ejecuta `cargo check` para que `Cargo.lock` la recoja.
 2. En [`CHANGELOG.md`](../CHANGELOG.md), añade un apartado `## [0.2.0] - AAAA-MM-DD` con los cambios. Ese texto encabeza la página de la versión.
-3. Une la rama a `main` cuando pasen las comprobaciones.
+3. Une la rama a `develop`. Después abre una pull request de `develop` a `main` y únela cuando pasen las comprobaciones.
 4. Crea la etiqueta sobre `main` y súbela.
 
 ```bash
@@ -35,7 +42,7 @@ Una versión con guion, como `0.2.0-beta.1`, se publica como versión previa y n
 
 ## Ensayar sin publicar
 
-El mismo proceso se ejecuta sin publicar en las pull requests que cambian el empaquetado. También se puede lanzar en Actions → **Versión** → **Run workflow**. Los paquetes quedan adjuntos a esa ejecución.
+El mismo proceso se ejecuta sin publicar en las pull requests hacia `main`. También se puede lanzar en Actions → **Versión** → **Run workflow**. Los paquetes quedan adjuntos a esa ejecución.
 
 En tu equipo, cada script deja su resultado en `dist/`:
 

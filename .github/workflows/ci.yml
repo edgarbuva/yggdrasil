@@ -1,9 +1,11 @@
+# Hacia develop solo se revisa en Linux. Hacia main, en los tres sistemas.
 name: CI
 
 on:
   push:
     branches: [main]
   pull_request:
+    branches: [main, develop]
 
 permissions:
   contents: read
@@ -22,15 +24,12 @@ jobs:
       - run: cargo fmt --check
 
   pruebas:
-    name: Pruebas (${{ matrix.nombre }})
+    name: Pruebas (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { nombre: Linux, os: ubuntu-24.04 }
-          - { nombre: Windows, os: windows-2025 }
-          - { nombre: macOS, os: macos-15 }
+        os: ${{ fromJSON(github.base_ref == 'develop' && '["ubuntu-24.04"]' || '["ubuntu-24.04", "windows-2025", "macos-15"]') }}
     steps:
       - uses: actions/checkout@v7
       - name: Instalar bibliotecas de escritorio

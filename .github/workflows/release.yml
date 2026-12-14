@@ -1,16 +1,12 @@
 # Publica una versión al subir una etiqueta como v0.2.0. La guía está en docs/publicar.md.
-# En una pull request que toque el empaquetado, o a mano, genera los paquetes sin publicarlos.
+# En una pull request hacia main, o a mano, genera los paquetes sin publicarlos.
 name: Versión
 
 on:
   push:
     tags: ["v*"]
   pull_request:
-    paths:
-      - .github/workflows/release.yml
-      - packaging/**
-      - build.rs
-      - rust-toolchain.toml
+    branches: [main]
   workflow_dispatch:
 
 permissions:
