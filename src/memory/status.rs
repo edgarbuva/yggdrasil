@@ -54,6 +54,7 @@ struct History {
 
 #[derive(Clone, Default)]
 pub(super) struct Events {
+    pub(super) requests: Arc<maintenance::Requests>,
     history: Arc<Mutex<History>>,
     observer: Option<mpsc::Sender<Progress>>,
 }

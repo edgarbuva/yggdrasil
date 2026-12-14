@@ -236,8 +236,16 @@ impl Store {
         action: impl FnOnce() -> Result<()>,
     ) -> Result<()> {
         self.events.send(Progress::Started(t, op));
+        let result = self.locked(t, action);
+        self.events.send(match &result {
+            Ok(()) => Progress::Finished(t, op),
+            Err(e) => Progress::Failed(t, op, e.to_string()),
+        });
+        result
+    }
+    fn locked(&self, t: Target, action: impl FnOnce() -> Result<()>) -> Result<()> {
         // Serialize rebuild/replacement with other instances using the same data directory.
-        let result = scoped(
+        scoped(
             t,
             (|| {
                 let path = self.path(t).with_extension("lock");
@@ -250,47 +258,58 @@ impl Store {
                 lock.lock()?;
                 action()
             })(),
-        );
-        self.events.send(match &result {
-            Ok(()) => Progress::Finished(t, op),
-            Err(e) => Progress::Failed(t, op, e.to_string()),
-        });
-        result
+        )
     }
-    fn sync(&self, t: Target, all: &[Vault], rebuild: bool) -> Result<()> {
-        self.execute(
-            t,
-            if rebuild {
-                Operation::Rebuild
-            } else {
-                Operation::Refresh
-            },
-            || {
-                let path = self.path(t);
-                if rebuild
-                    && all.iter().any(|v| {
-                        v.destination.is_some()
-                            && (t == Target::Isolated(v.id) || t == Target::Global)
-                    })
-                {
-                    return Err(Error::Suspended);
-                }
-                if !rebuild {
-                    return self.scan(&mut Self::init(&path)?, t, all);
-                }
-                fs::create_dir_all(path.parent().unwrap())?;
-                let tmp = tempfile::NamedTempFile::new_in(path.parent().unwrap())?;
-                let mut db = Self::init(tmp.path())?;
-                self.scan(&mut db, t, all)?;
-                drop(db);
-                let (_lock, current) = storage::locked_vaults(&self.file)?;
-                if all != current {
+    pub(super) fn sync(
+        &self,
+        t: Target,
+        all: &[Vault],
+        rebuild: bool,
+        requested: bool,
+    ) -> Result<()> {
+        let op = if rebuild {
+            Operation::Rebuild
+        } else {
+            Operation::Refresh
+        };
+        let since = (!requested).then(std::time::Instant::now);
+        self.events.send(Progress::Started(t, op));
+        let result = self.locked(t, || {
+            // A transition may have begun while waiting for the writer lock.
+            if storage::load(&self.file)? != all {
+                return Err(Error::Stale);
+            }
+            let path = self.path(t);
+            if rebuild
+                && all.iter().any(|v| {
+                    v.destination.is_some() && (t == Target::Isolated(v.id) || t == Target::Global)
+                })
+            {
+                return Err(Error::Suspended);
+            }
+            if !rebuild {
+                self.scan(&mut Self::init(&path)?, t, all)?;
+                if storage::load(&self.file)? != all {
                     return Err(Error::Stale);
                 }
-                tmp.persist(path).map_err(|e| e.error)?;
-                Ok(())
-            },
-        )
+                return Ok(());
+            }
+            fs::create_dir_all(path.parent().unwrap())?;
+            let tmp = tempfile::NamedTempFile::new_in(path.parent().unwrap())?;
+            let mut db = Self::init(tmp.path())?;
+            self.scan(&mut db, t, all)?;
+            drop(db);
+            let (_lock, current) = storage::locked_vaults(&self.file)?;
+            if all != current {
+                return Err(Error::Stale);
+            }
+            tmp.persist(path).map_err(|e| e.error)?;
+            Ok(())
+        });
+        self.events
+            .requests
+            .finish(&self.events, t, op, all, since, &result);
+        result
     }
     pub(super) fn refresh(&self, id: Uuid, rebuild: bool) -> Result<()> {
         let op = if rebuild {
@@ -299,7 +318,7 @@ impl Store {
             Operation::Refresh
         };
         let (all, t) = self.prepare(id, op)?;
-        self.sync(t, &all, rebuild)
+        self.sync(t, &all, rebuild, false)
     }
     fn prepare(&self, id: Uuid, op: Operation) -> Result<(Vec<Vault>, Target)> {
         let result = storage::load(&self.file)
@@ -343,7 +362,7 @@ impl Store {
                 }
                 let mut result = self.purge(None);
                 for t in targets {
-                    if let Err(e) = self.sync(t, &all, false) {
+                    if let Err(e) = self.sync(t, &all, false, false) {
                         result = Err(e)
                     }
                 }

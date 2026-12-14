@@ -89,6 +89,7 @@ pub struct Context {
     pub fragments: Vec<Evidence>,
     pub omitted: usize,
 }
+mod maintenance;
 mod status;
 use status::Events;
 pub use status::{
@@ -217,12 +218,6 @@ impl Engine {
             self.rules.fetch_add(1, Ordering::SeqCst);
         }
         self.run(move |s| s.change(event))
-    }
-    pub fn refresh(&self, id: Uuid) -> Job<()> {
-        self.run(move |s| s.refresh(id, false))
-    }
-    pub fn rebuild(&self, id: Uuid) -> Job<()> {
-        self.run(move |s| s.refresh(id, true))
     }
     pub fn exclude(&self, id: Uuid, path: PathBuf, exclude: bool) -> Exclusion {
         let rules = self.rules.clone();

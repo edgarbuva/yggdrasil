@@ -848,3 +848,55 @@ fn inspection_filters_names_and_distinguishes_corruption_from_suspension() -> Re
     assert_eq!(engine.inspect(&a)?.0.sources.len(), 1);
     Ok(())
 }
+
+#[test]
+fn concurrent_global_requests_join_and_scoped_retries_never_redirect() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let file = dir.path().join("vaults.json");
+    let a = vault(&file, dir.path().join("A"), Scope::Global);
+    let b = vault(&file, dir.path().join("B"), Scope::Global);
+    let c = vault(&file, dir.path().join("C"), Scope::Isolated);
+    let (engine, events) = Engine::start(file.clone())?;
+    engine.run(|_| Ok(())).wait()?;
+    events.try_iter().for_each(drop);
+    let scope = engine.inspect(&a)?.0;
+    let (tx, rx) = mpsc::channel();
+    let barrier = engine.run(move |_| {
+        rx.recv().unwrap();
+        Ok(())
+    });
+    let first = engine.maintain(scope.clone(), Operation::Refresh);
+    let second = engine.refresh(b.id);
+    let isolated = engine.refresh(c.id);
+    tx.send(()).unwrap();
+    barrier.wait()?;
+    first.wait()?;
+    second.wait()?;
+    isolated.wait()?;
+    let started = events
+        .try_iter()
+        .filter_map(|p| match p {
+            Progress::Started(t, Operation::Refresh) => Some(t),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(started, [Target::Global, Target::Isolated(c.id)]);
+    change_scope(&file, &a, Scope::Isolated)?;
+    assert!(matches!(
+        engine.maintain(scope, Operation::Rebuild).wait(),
+        Err(Error::Stale)
+    ));
+    let current = storage::load(&file)?
+        .into_iter()
+        .find(|v| v.id == a.id)
+        .unwrap();
+    let scope = engine.inspect(&current)?.0;
+    storage::begin_change(&file, &current, Scope::Global)?;
+    assert!(engine.maintain(scope, Operation::Refresh).wait().is_err());
+    assert!(
+        !events
+            .try_iter()
+            .any(|p| matches!(p, Progress::Started(..)))
+    );
+    Ok(())
+}
