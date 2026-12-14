@@ -651,7 +651,7 @@ impl Render for Workspace {
                     .flex_1()
                     .min_h_0()
                     .when(shown > 0., |d| d.child(sidebar))
-                    .child(self.layout(&self.panes.layout, true, true, cx)),
+                    .child(self.layout(&self.panes.layout, true, true, true, cx)),
             )
             .child(self.explorer_overlay(cx))
             .when_some(self.palette.as_ref(), |d, palette| {
@@ -667,6 +667,7 @@ impl Render for Workspace {
                 d.child(self.confirmation(&pending.0, cx))
             })
             .children(self.toast(cx))
+            .when(cfg!(windows), |d| d.child(ui::window_controls(window, t)))
     }
 }
 

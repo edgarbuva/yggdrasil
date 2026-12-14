@@ -605,7 +605,8 @@ impl Workspace {
         )
         .on_click(cx.listener(|v, _, w, cx| v.run(palette::Command::Sidebar, w, cx)));
         let picker = div()
-            .flex_1()
+            // En Windows deja libre el resto de la fila para arrastrar la ventana.
+            .when(!cfg!(windows), |d| d.flex_1())
             .min_w_0()
             .child(
                 div()
@@ -689,6 +690,9 @@ impl Workspace {
                         .px(px(8.))
                         .h(px(ui::BAR))
                         .child(picker)
+                        .when(cfg!(windows), |d| {
+                            d.child(ui::drag_region(div().flex_1().h_full()))
+                        })
                         .child(fold),
                 )
                 .child(search)

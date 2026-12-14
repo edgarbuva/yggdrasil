@@ -466,7 +466,7 @@ fn titlebar(
 }
 
 impl Render for Home {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = theme::of(cx);
         let frame = div()
             .size_full()
@@ -479,12 +479,13 @@ impl Render for Home {
         #[cfg(target_os = "linux")]
         let frame = frame.child(titlebar(
             false,
-            _window,
+            window,
             |_, window, _| window.remove_window(),
             t,
         ));
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", windows))]
         let frame = frame.child(ui::drag_region(div().flex_none().h(px(ui::BAR))));
+        let frame = frame.when(cfg!(windows), |d| d.child(ui::window_controls(window, t)));
         let content = match &self.name {
             Some(input) => motion::enter("form", self.form(input, cx)),
             None => motion::enter("vaults", self.vaults(cx)),
