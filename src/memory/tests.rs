@@ -505,3 +505,35 @@ fn excluded_or_changed_sources_cannot_survive_delivery_or_detail() -> Result<()>
     engine.run(|_| Ok(())).wait()?;
     Ok(())
 }
+
+#[test]
+fn global_handoff_rechecks_scope_after_safe_exit() -> Result<()> {
+    let (dir, a, engine, s) = setup();
+    let file = dir.path().join("vaults.json");
+    let b = vault(&file, dir.path().join("B"), Scope::Global);
+    let path = b.path.join("Plan.md");
+    fs::write(
+        &path,
+        "# Plan\r\n\r\n🍂 decisión\r\n\r\n# Plan\r\n\r\nsegundo pendiente",
+    )?;
+    engine.refresh(b.id).wait()?;
+    let r = hits(&s, "pendiente").remove(0).reference;
+    let (_, preview) = s.destination(r.clone())?.unwrap();
+    let arrived = s.preview_arrival(preview)?.unwrap();
+    assert!(s.resolve(arrived.evidence.reference).wait()?.is_none());
+    let (_, cancelled) = s.destination(r.clone())?.unwrap();
+    drop(cancelled);
+    assert!(s.locate(r.clone())?.is_some());
+    let (_, dest) = s.destination(r.clone())?.unwrap();
+    let next = engine.activate(b.id);
+    assert!(next.resolve(r).wait()?.is_none());
+    let l = next.arrive(dest)?.unwrap();
+    assert_eq!(&l.source[l.evidence.range], "segundo pendiente");
+    let s = engine.activate(a.id);
+    let (_, dest) = s
+        .destination(hits(&s, "pendiente").remove(0).reference)?
+        .unwrap();
+    change_scope(&file, &b, Scope::Isolated)?;
+    assert!(matches!(s.preview_arrival(dest), Err(Error::Denied)));
+    Ok(())
+}

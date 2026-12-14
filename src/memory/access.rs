@@ -31,7 +31,7 @@ impl Session {
         let mut valid = Vec::with_capacity(refs.len());
         for r in refs {
             let ok = r.engine == self.engine.id
-                && r.session == self.generation
+                && r.session == (self.generation, self.vault)
                 && r.owner_version == access.version
                 && access.name(r.vault).is_some()
                 && all

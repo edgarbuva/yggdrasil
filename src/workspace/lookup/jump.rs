@@ -3,15 +3,64 @@ use super::*;
 impl Workspace {
     pub(super) fn open_fragment(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let Some(l) = &self.lookup else { return };
-        let (Some(session), Some(d)) = (l.session.clone(), &l.search.detail) else {
+        let Some(d) = &l.search.detail else { return };
+        let r = d.reference.clone();
+        if r.vault == self.vault.id {
+            self.resolve_fragment(r, w, cx)
+        } else {
+            self.navigate(Navigation::Fragment(Box::new(r)), w, cx);
+        }
+    }
+
+    pub(in crate::workspace) fn restore_lookup_focus(
+        &self,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(l) = &self.lookup {
+            w.focus(&l.field.read(cx).focus_handle(cx), cx);
+        }
+    }
+
+    pub(in crate::workspace) fn resolve_fragment(
+        &mut self,
+        reference: Reference,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.restore_lookup_focus(w, cx);
+        let Some(l) = &self.lookup else { return };
+        let Some(session) = l.session.clone() else {
             return;
         };
-        let reference = d.reference.clone();
+        if l.search
+            .detail
+            .as_ref()
+            .is_none_or(|d| d.reference != reference)
+        {
+            return;
+        }
         let field = l.field.clone();
         let revision = l.search.revision;
-        let task = cx
-            .background_executor()
-            .spawn(async move { session.locate(reference) });
+        let local = reference.vault == self.vault.id;
+        enum Jump {
+            Here(memory::Location),
+            Away(memory::Location, Vec<Entry>),
+        }
+        let task = cx.background_executor().spawn(async move {
+            if local {
+                session.locate(reference).map(|l| l.map(Jump::Here))
+            } else {
+                let Some((vault, dest)) = session.destination(reference)? else {
+                    return Ok(None);
+                };
+                let entries = list(&vault.path)?;
+                Ok(session
+                    .preview_arrival(dest)?
+                    .filter(|l| l.vault == vault)
+                    .map(|l| Jump::Away(l, entries)))
+            }
+        });
         cx.spawn_in(w, async move |this, cx| {
             let result = task.await;
             this.update_in(cx, |v, w, cx| {
@@ -26,13 +75,17 @@ impl Workspace {
                     return;
                 };
                 match result {
-                    Ok(Some(location))
+                    Ok(Some(Jump::Here(location)))
                         if location.vault.id == v.vault.id
                             && location.vault.path == v.vault.path =>
                     {
                         v.reveal_location(location, w, cx)
                     }
-                    Ok(_) | Err(memory::Error::Denied | memory::Error::Stale) => {
+                    Ok(Some(Jump::Away(location, entries))) => {
+                        v.replace_session(location.vault.clone(), entries, w, cx);
+                        v.reveal_location(location, w, cx)
+                    }
+                    Ok(_) | Err(memory::Error::Denied | memory::Error::Pending | memory::Error::Stale) => {
                         if let Some(d) = &l.search.detail {
                             let stale = d.reference.clone();
                             l.search

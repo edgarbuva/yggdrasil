@@ -23,7 +23,7 @@ fn evidence(row: &Row<'_>, s: &Session, all: &[Vault]) -> rusqlite::Result<Evide
         fragment: row.get(2)?,
         revision: row.get(3)?,
         path: PathBuf::from(row.get::<_, String>(4)?),
-        session: s.generation,
+        session: (s.generation, s.vault),
         engine: s.engine.id,
     };
     Ok(Evidence {
@@ -184,7 +184,7 @@ impl Store {
             let mut fragments = vec![];
             for r in refs {
                 if r.engine != s.engine.id
-                    || r.session != s.generation
+                    || r.session != (s.generation, s.vault)
                     || target(check.all, r.vault).ok() != Some(check.t)
                 {
                     continue;

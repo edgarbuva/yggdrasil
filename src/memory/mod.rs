@@ -54,7 +54,7 @@ pub struct Reference {
     pub fragment: i64,
     pub revision: [u8; 32],
     pub path: PathBuf,
-    session: u64,
+    session: (u64, Uuid),
     scope_version: u64,
     owner_version: u64,
     engine: Uuid,
@@ -347,5 +347,69 @@ impl Session {
             source,
             evidence,
         }))
+    }
+}
+
+/// Opaque, single-use handoff. No Markdown or permission is transferred.
+pub struct Destination {
+    reference: Reference,
+    origin: Uuid,
+    range: std::ops::Range<usize>,
+}
+
+impl Session {
+    pub fn destination(&self, r: Reference) -> Result<Option<(Vault, Destination)>> {
+        if r.vault == self.vault {
+            return Err(Error::Denied);
+        }
+        let Some(location) = self.locate(r)? else {
+            return Ok(None);
+        };
+        Ok(Some((
+            location.vault,
+            Destination {
+                reference: location.evidence.reference,
+                origin: self.vault,
+                range: location.evidence.range,
+            },
+        )))
+    }
+
+    /// Stage a distinct destination session under the current cancellation epoch.
+    /// Only the UI commit (Opened) invalidates the original session.
+    pub fn preview_arrival(&self, destination: Destination) -> Result<Option<Location>> {
+        if destination.origin != self.vault
+            || destination.reference.session != (self.generation, self.vault)
+        {
+            return Err(Error::Stale);
+        }
+        let next = Self {
+            vault: destination.reference.vault,
+            ..self.clone()
+        };
+        next.arrive(destination)
+    }
+
+    fn arrive(&self, destination: Destination) -> Result<Option<Location>> {
+        let mut r = destination.reference;
+        let all = storage::load(&self.engine.file)?;
+        if r.engine != self.engine.id
+            || r.vault != self.vault
+            || target(&all, self.vault)? != Target::Global
+            || target(&all, destination.origin)? != Target::Global
+            || !all
+                .iter()
+                .any(|v| v.id == destination.origin && v.scope_version == r.owner_version)
+        {
+            return Err(Error::Denied);
+        }
+        // resolve reconstructs the reference from SQLite and compares every field.
+        r.session = (self.generation, self.vault);
+        r.owner_version = r.scope_version;
+        let location = self.locate(r)?;
+        if storage::load(&self.engine.file)? != all {
+            return Err(Error::Stale);
+        }
+        Ok(location.filter(|l| l.evidence.range == destination.range))
     }
 }

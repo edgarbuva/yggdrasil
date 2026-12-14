@@ -15,6 +15,7 @@ pub(super) enum Navigation {
     Close(usize, usize),
     Open(PathBuf),
     Exit,
+    Fragment(Box<yggdrasil::memory::Reference>),
     Switch(Box<Vault>, Vec<Entry>),
     Change(PathBuf, Option<PathBuf>),
 }
@@ -206,7 +207,7 @@ impl Workspace {
                         .any(|t| t.path() == Some(path) && t.dirty(cx)))
                 .then(|| path.clone());
             }
-            Navigation::Switch(..) | Navigation::Exit => {
+            Navigation::Fragment(_) | Navigation::Switch(..) | Navigation::Exit => {
                 return self
                     .panes
                     .tabs()
@@ -284,6 +285,7 @@ impl Workspace {
         match action {
             Navigation::Close(id, index) => self.panes.close(id, index),
             Navigation::Open(path) => self.select(path, window, cx),
+            Navigation::Fragment(r) => self.resolve_fragment(*r, window, cx),
             Navigation::Switch(root, entries) => self.replace_session(*root, entries, window, cx),
             Navigation::Change(path, new) => self.change_note(path, new, window, cx),
             Navigation::Exit => unreachable!(),
@@ -486,6 +488,11 @@ impl Workspace {
         .detach();
     }
 
+    fn cancel_exit(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.editing.pending = None;
+        self.restore_lookup_focus(w, cx);
+    }
+
     pub(super) fn edit_key(
         &mut self,
         key: &Keystroke,
@@ -494,7 +501,7 @@ impl Workspace {
     ) -> bool {
         if self.editing.pending.is_some() {
             if key.key == "escape" {
-                self.editing.pending = None;
+                self.cancel_exit(window, cx);
                 cx.notify();
                 return true;
             }
@@ -541,8 +548,8 @@ impl Workspace {
                     .child(div().flex_1())
                     .child(
                         ui::button("cancel", "Cancelar", ui::Kind::Plain, true, t).on_click(
-                            cx.listener(|v, _, _, cx| {
-                                v.editing.pending = None;
+                            cx.listener(|v, _, w, cx| {
+                                v.cancel_exit(w, cx);
                                 cx.notify();
                             }),
                         ),

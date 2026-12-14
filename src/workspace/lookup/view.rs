@@ -54,7 +54,7 @@ impl Workspace {
                         .gap_2()
                         .px_4()
                         .pb_2()
-                        .when(d.reference.vault == self.vault.id, |row| {
+                        .map(|row| {
                             row.child(
                                 ui::button("open-fragment", "Abrir nota", ui::Kind::Plain, true, t)
                                     .on_click(cx.listener(|v, _, w, cx| v.open_fragment(w, cx))),
@@ -208,7 +208,11 @@ impl Workspace {
             .border_1()
             .border_color(t.line)
             .text_sm()
-            .on_mouse_down_out(cx.listener(|v, _, w, cx| v.close_lookup(w, cx)))
+            .on_mouse_down_out(cx.listener(|v, _, w, cx| {
+                if !v.blocked() {
+                    v.close_lookup(w, cx)
+                }
+            }))
             .child(
                 div()
                     .flex_none()
@@ -232,7 +236,11 @@ impl Workspace {
                     )
                     .child(
                         ui::icon_button("dismiss-memory", "close", "Cerrar", Some("Esc".into()), t)
-                            .on_click(cx.listener(|v, _, w, cx| v.close_lookup(w, cx))),
+                            .on_click(cx.listener(|v, _, w, cx| {
+                                if !v.blocked() {
+                                    v.close_lookup(w, cx)
+                                }
+                            })),
                     ),
             )
             .child(

@@ -195,7 +195,8 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let key = &event.keystroke;
-        if self.lookup.is_some() {
+        if self.lookup.is_some() && self.editing.pending.is_none() && self.editing.leaving.is_none()
+        {
             if self.lookup_key(key, window, cx) {
                 cx.stop_propagation();
                 window.prevent_default();
