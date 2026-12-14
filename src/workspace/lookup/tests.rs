@@ -491,3 +491,100 @@ fn committed_rule_revokes_foreign_hits_selection_and_queued_copy() -> memory::Re
     assert!(session.context(vec![foreign]).wait()?.fragments.is_empty());
     purge.wait()
 }
+
+#[test]
+fn maintenance_matrix() -> memory::Result<()> {
+    let (dir, engine, v) = fixture()?;
+    let owner = v[0].id;
+    let a = v[0].path.join("Plan.md");
+    let b = v[1].path.join("Plan.md");
+    fs::write(&a, "# Decisión\n\nPostgreSQL aprobado\n\nRepetido")?;
+    fs::write(
+        &b,
+        "# Alternativa\n\nPostgreSQL descartado\n\nRepetido\n\n# Seguimiento\n\nPendiente validar respaldo",
+    )?;
+    fs::write(v[1].path.join("Privada.md"), "PostgreSQL confidencial")?;
+    engine.exclude(v[1].id, "Privada.md".into(), true).wait()?;
+    engine.refresh(owner).wait()?;
+    let mut text = fs::read_to_string(&a)?;
+    text.push_str(&"\n\nAnexo de pruebas sin coincidencias.".repeat(5000));
+    fs::write(&a, &text)?;
+    let start = std::time::Instant::now();
+    engine.refresh(owner).wait()?;
+    eprintln!(
+        "edición {} bytes, actualización {:?}",
+        text.len(),
+        start.elapsed()
+    );
+    let total = text.len() + fs::read(&b)?.len();
+    let session = engine.activate(owner);
+    let check = || -> memory::Result<String> {
+        let mut selection = super::Selection::default();
+        for (query, count) in [
+            ("PostgreSQL", 2),
+            ("pendiente validar", 1),
+            ("motor elegido", 0),
+            ("calendario lunar", 0),
+            ("confidencial", 0),
+            ("repetido", 2),
+        ] {
+            let results = session.search(query.into(), 10).wait()?;
+            assert_eq!(results.hits.len(), count, "{query}");
+            for hit in results.hits {
+                if query != "repetido" {
+                    selection.add(hit.reference);
+                }
+            }
+        }
+        let context = session.context(selection.refs).wait()?;
+        assert_eq!(context.omitted, 0);
+        let mut items = context.fragments;
+        items.sort_by_key(|e| e.section.clone());
+        assert_eq!(
+            items.iter().map(|e| e.section.as_str()).collect::<Vec<_>>(),
+            ["Alternativa", "Decisión", "Seguimiento"]
+        );
+        for e in &items {
+            let loc = if e.reference.vault == owner {
+                session.locate(e.reference.clone())?.unwrap()
+            } else {
+                let (_, dest) = session.destination(e.reference.clone())?.unwrap();
+                session.preview_arrival(dest)?.unwrap()
+            };
+            let range = super::jump::editor_range(&loc.source, &loc.source, e).unwrap();
+            assert_eq!(&loc.source[range], e.text);
+        }
+        let md = super::selection::citations(&session.access()?, &items)?;
+        eprintln!("3/3 aperturas, citas {} bytes de {total}", md.len());
+        assert!(md.len() < total);
+        Ok(md)
+    };
+    let before = check()?;
+    let bad = v[0].path.join("Error.md");
+    fs::write(&bad, [255])?;
+    assert!(engine.rebuild(owner).wait().is_err());
+    assert_eq!(check()?, before);
+    fs::remove_file(bad)?;
+    engine.rebuild(owner).wait()?;
+    assert_eq!(check()?, before);
+    let global = dir.path().join("memory/global.db");
+    let bytes = fs::read(&global)?;
+    for (vault, term) in [(&v[2], "privado"), (&v[3], "secreto")] {
+        let s = engine.activate(vault.id);
+        let path = dir.path().join(format!("memory/isolated/{}.db", vault.id));
+        fs::write(path, b"CORRUPTO")?;
+        assert!(s.search("PostgreSQL".into(), 10).wait().is_err());
+        engine.rebuild(vault.id).wait()?;
+        let result = s.search("PostgreSQL".into(), 10).wait()?;
+        assert_eq!(result.hits.len(), 1);
+        assert!(
+            s.resolve(result.hits[0].reference.clone())
+                .wait()?
+                .unwrap()
+                .text
+                .contains(term)
+        );
+        assert_eq!(fs::read(&global)?, bytes);
+    }
+    Ok(())
+}

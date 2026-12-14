@@ -362,11 +362,11 @@ impl Store {
                 return Err(Error::Suspended);
             }
             if !rebuild {
-                self.scan(&mut Self::init(&path)?, t, all)?;
+                let scan = self.scan(&mut Self::init(&path)?, t, all);
                 if storage::load(&self.file)? != all {
                     return Err(Error::Stale);
                 }
-                return Ok(());
+                return scan;
             }
             fs::create_dir_all(path.parent().unwrap())?;
             let tmp = tempfile::NamedTempFile::new_in(path.parent().unwrap())?;

@@ -205,7 +205,7 @@ pub struct IndexScope {
 }
 
 impl IndexScope {
-    pub(super) fn resolve(all: &[Vault], id: Uuid) -> Result<Self> {
+    pub fn resolve(all: &[Vault], id: Uuid) -> Result<Self> {
         let v = all.iter().find(|v| v.id == id).ok_or(Error::Denied)?;
         if v.destination.is_some() {
             return Err(Error::Suspended);

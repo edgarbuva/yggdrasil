@@ -1,13 +1,18 @@
 use super::*;
 use yggdrasil::memory::{self, Participation};
 
+enum Retry {
+    Cleanup,
+    Refresh(memory::IndexScope),
+}
+
 #[derive(Default)]
 pub(super) struct Privacy {
     pub dialog: Option<Dialog>,
     inspection: u64,
     inspected: Option<Participation>,
     saving: bool,
-    retry: Option<bool>,
+    retry: Option<Retry>,
     verified: Option<bool>,
     badges: Option<HashMap<PathBuf, Participation>>,
     revision: u64,
@@ -230,7 +235,7 @@ impl Workspace {
                     }
                 });
             }
-            let Ok(Some(job)) = this.update(cx, |v, cx| {
+            let Ok(Some((job,retry))) = this.update(cx, |v, cx| {
                 if v.vault.id != id {
                     return None;
                 }
@@ -240,7 +245,7 @@ impl Workspace {
                 }
                 cx.notify();
                 match result {
-                    Ok((_, job, state, _)) => {
+                    Ok((records, job, state, _)) => {
                         if !exclude && state != Participation::Enabled {
                             v.explorer.error =
                                 Some(format!("Regla retirada. {}", description(&state)));
@@ -254,7 +259,8 @@ impl Workspace {
                                 cx,
                             );
                         }
-                        Some(job)
+                        let retry=if exclude{ Some(Retry::Cleanup) }else{memory::IndexScope::resolve(&records,id).ok().map(Retry::Refresh)};
+                        Some((job,retry))
                     }
                     Err(e) => {
                         v.explorer.error = Some(format!("No se guardó la regla. {e}"));
@@ -272,7 +278,7 @@ impl Workspace {
             {
                 this.update(cx, |v, cx| {
                     if v.vault.id == id {
-                        v.explorer.privacy.retry = Some(exclude);
+                        v.explorer.privacy.retry = retry;
                         let notice = "Regla guardada. Actualización pendiente. Reintenta desde Exclusiones de memoria.";
                         v.explorer.error = Some(notice.into());
                         cx.notify();
@@ -387,8 +393,8 @@ impl Workspace {
         }
         privacy.saving = true;
         self.explorer.error = None;
-        let job = if privacy.retry == Some(false) {
-            engine.refresh(id)
+        let job = if let Some(Retry::Refresh(scope)) = &privacy.retry {
+            engine.maintain(scope.clone(), memory::Operation::Refresh)
         } else {
             engine.cleanup()
         };
@@ -403,6 +409,18 @@ impl Workspace {
                 if result.is_ok() {
                     v.explorer.privacy.retry = None;
                     v.announce("Memoria actualizada.", cx);
+                } else if matches!(
+                    result,
+                    Err(memory::Error::Stale
+                        | memory::Error::Denied
+                        | memory::Error::Suspended
+                        | memory::Error::Pending)
+                ) {
+                    v.explorer.privacy.retry = None;
+                    v.explorer.error = Some(
+                        "Cambió el contexto. Revisa Estado de memoria o administra las bóvedas."
+                            .into(),
+                    );
                 } else {
                     v.explorer.error =
                         Some("La actualización sigue pendiente. Vuelve a intentarlo.".into());

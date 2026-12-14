@@ -376,3 +376,84 @@ impl Workspace {
         ui::modal("memory-panel", title, card, t)
     }
 }
+
+#[cfg(all(test, any(target_os = "linux", target_os = "windows")))]
+mod tests {
+    #[test]
+    #[ignore = "requires a graphical desktop and a dedicated GPUI event loop"]
+    fn cancel_rebuild_in_workspace() {
+        use super::*;
+        use std::fs;
+        use yggdrasil::storage::{self, Scope};
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("vaults.json");
+        let vault = Vault::new(dir.path().join("A"), Scope::Global);
+        fs::create_dir(&vault.path).unwrap();
+        storage::register(&file, &vault).unwrap();
+        let (engine, _) = memory::Engine::start(file.clone()).unwrap();
+        engine.refresh(vault.id).wait().unwrap();
+        let db = dir.path().join("memory/global.db");
+        let data = fs::read(&db).unwrap();
+        let registry = fs::read(&file).unwrap();
+        let observer = engine.clone();
+        let (done, completed) = std::sync::mpsc::channel();
+        gpui_platform::application()
+            .with_assets(crate::assets::Assets)
+            .run(move |cx| {
+                theme::init(cx);
+                motion::sync(cx);
+                let opening = cx.open_window(
+                    WindowOptions {
+                        show: false,
+                        focus: false,
+                        ..Default::default()
+                    },
+                    move |_, cx| {
+                        cx.new(|cx| Workspace::new(vault, vec![], cx.focus_handle(), 264., false))
+                    },
+                );
+                cx.spawn(async move |cx| {
+                    let handle = opening.await.unwrap();
+                    handle
+                        .update(cx, |v, w, cx| {
+                            v.engine = Some(engine);
+                            v.open_maintenance(w, cx);
+                        })
+                        .unwrap();
+                    for _ in 0..200 {
+                        cx.background_executor()
+                            .timer(Duration::from_millis(25))
+                            .await;
+                        if handle
+                            .update(cx, |v, w, cx| {
+                                let panel = v.explorer.maintenance.as_ref().unwrap();
+                                let Some(Ok((scope, _))) = &panel.inspection else {
+                                    return false;
+                                };
+                                let scope = scope.clone();
+                                v.confirm_rebuild(Some(scope.clone()), cx);
+                                v.confirm_rebuild(None, cx);
+                                v.run_maintenance(scope, Operation::Rebuild, cx);
+                                assert!(!v.explorer.maintenance.as_ref().unwrap().pending);
+                                v.close_maintenance(w, cx);
+                                true
+                            })
+                            .unwrap()
+                        {
+                            done.send(()).unwrap();
+                            break;
+                        }
+                    }
+                    cx.update(|cx| cx.quit());
+                })
+                .detach();
+            });
+        completed.try_recv().unwrap();
+        assert_eq!(
+            observer.status(Target::Global).scan.unwrap().operation,
+            Operation::Refresh
+        );
+        assert_eq!(fs::read(db).unwrap(), data);
+        assert_eq!(fs::read(file).unwrap(), registry);
+    }
+}

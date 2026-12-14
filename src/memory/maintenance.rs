@@ -114,6 +114,11 @@ impl Requests {
             Ok(()) => Progress::Finished(t, op),
             Err(e) => Progress::Failed(t, op, e.to_string()),
         });
+        // A request submitted after a registry update may already describe
+        // the new scope. Let its queued task resolve that snapshot itself.
+        if matches!(outcome, Err(Error::Stale)) {
+            return;
+        }
         list.retain(|other| {
             if since.is_some_and(|start| other.submitted < start)
                 || other.op != op
@@ -124,7 +129,6 @@ impl Requests {
             events.clear_error(Some(other.id));
             let joined = match outcome {
                 Ok(()) => Ok(()),
-                Err(Error::Stale) => Err(Error::Stale),
                 Err(Error::Suspended) => Err(Error::Suspended),
                 Err(Error::Unavailable(_, message)) => Err(Error::Unavailable(t, message.clone())),
                 Err(e) => Err(Error::Unavailable(t, e.to_string())),

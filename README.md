@@ -32,6 +32,16 @@ Desde el detalle, pulsa **Abrir nota** para enfocar la pestaña y resaltar la ci
 
 Pulsa **Añadir** en la lista o el detalle para reunir citas entre búsquedas. En **Revisar** puedes quitar citas, vaciar la selección o usar **Copiar citas**. Si alguna fuente cambió, revisa las restantes y vuelve a pulsar **Copiar citas**. Cerrar la consulta o cambiar de bóveda descarta la selección.
 
+## Estado de memoria
+
+Abre **Estado de memoria** junto a **Memorias**. El panel muestra las bóvedas autorizadas, el último recorrido de esta sesión y los cambios guardados que no se pudieron indexar. Puedes cerrarlo y seguir editando mientras trabaja.
+
+Usa **Actualizar** después de mover o editar archivos Markdown con otra aplicación. Si la cobertura es incompleta, vuelve a conectar las fuentes y reintenta. Una nota guardada se conserva aunque falle la indexación.
+
+Usa **Reconstruir** si el índice está dañado. Revisa el destino antes de confirmar. La operación global abarca todas las bóvedas globales. La aislada solo afecta al UUID indicado. Si falla, comprueba los permisos y la disponibilidad de las notas y reintenta. Tras el reemplazo, repite la consulta para obtener citas vigentes. Si hay un cambio de contexto pendiente, complétalo desde el administrador de bóvedas.
+
+Consulta las [pruebas de mantenimiento en Linux y Windows](VALIDACION-MEMORIA.md).
+
 ## Exclusiones de memoria
 
 Haz clic derecho en una nota o carpeta para ver si participa en la memoria. **Excluir de memoria** retira la ruta y sus descendientes actuales y futuros. Puedes seguir editando los archivos y buscándolos por nombre. En una bóveda anidada se aplican sus propias reglas.

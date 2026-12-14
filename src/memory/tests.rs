@@ -1014,3 +1014,37 @@ fn replacement_rejects_reused_rows_and_preserves_failed_target() -> Result<()> {
     assert_eq!(fs::read(global)?, data);
     Ok(())
 }
+
+#[test]
+fn fresh_request_does_not_inherit_a_stale_startup_scan() -> Result<()> {
+    let (dir, a, engine, s) = setup();
+    engine.run(|_| Ok(())).wait()?;
+    fs::write(a.path.join("original.md"), "original")?;
+    let (send, recv) = mpsc::channel();
+    let (ready, started) = mpsc::channel();
+    engine
+        .run(move |_| {
+            index::BEFORE_PUBLISH.set(Some(Box::new(move || {
+                ready.send(()).unwrap();
+                recv.recv().unwrap();
+            })));
+            Ok(())
+        })
+        .wait()?;
+    let scan = engine.notify(Change::Registry);
+    started
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .unwrap();
+    let b = vault(
+        &dir.path().join("vaults.json"),
+        dir.path().join("B"),
+        Scope::Global,
+    );
+    fs::write(b.path.join("new.md"), "incorporada")?;
+    let fresh = engine.refresh(a.id);
+    send.send(()).unwrap();
+    assert!(matches!(scan.wait(), Err(Error::Stale)));
+    fresh.wait()?;
+    assert_eq!(hits(&s, "incorporada").len(), 1);
+    Ok(())
+}
