@@ -5,6 +5,7 @@ mod typing;
 pub mod visual;
 use crate::theme;
 pub use chrome::fold;
+
 pub use markdown::{GUTTER, local};
 use std::{ops::Range, time::Instant};
 
@@ -14,6 +15,13 @@ impl gpui::EventEmitter<Edited> for TextInput {}
 /// Se ha pedido una imagen: quien conoce la bóveda la elige y la copia.
 pub struct PickImage;
 impl gpui::EventEmitter<PickImage> for TextInput {}
+
+/// Un enlace a otra nota, tal como está escrito: hay que abrirla o, si no, solo crearla.
+pub struct NoteLink {
+    pub target: String,
+    pub open: bool,
+}
+impl gpui::EventEmitter<NoteLink> for TextInput {}
 
 use gpui::{
     App, Bounds, ClipboardItem, Context, CursorStyle, ElementId, ElementInputHandler, Entity,
@@ -355,12 +363,16 @@ impl TextInput {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.body.is_some()
-            && event.modifiers.secondary(cx)
-            && let Some(url) = self.link_at(self.index_for_mouse_position(event.position))
-        {
-            cx.open_url(&url);
-            return;
+        if self.body.is_some() && event.modifiers.secondary(cx) {
+            let at = self.index_for_mouse_position(event.position);
+            if let Some(target) = self.note_at(at) {
+                cx.emit(NoteLink { target, open: true });
+                return;
+            }
+            if let Some(url) = self.link_at(at) {
+                cx.open_url(&url);
+                return;
+            }
         }
         window.focus(&self.focus_handle, cx);
         window.request_virtual_keyboard();

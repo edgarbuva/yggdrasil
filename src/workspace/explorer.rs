@@ -5,7 +5,7 @@ pub(super) struct Explorer {
     pub privacy: privacy::Privacy,
     pub maintenance: Option<maintenance::Panel>,
     /// Confirmación breve que se retira sola.
-    notice: Option<(u64, &'static str)>,
+    notice: Option<(u64, SharedString)>,
     pub context: Option<NoteMenu>,
     pub(super) vaults: Option<Vec<Vault>>,
     manager: Option<WindowHandle<Home>>,
@@ -336,16 +336,17 @@ impl Workspace {
         self.act(Action::Tab, w, cx);
     }
 
-    pub(super) fn announce(&mut self, text: &'static str, cx: &mut Context<Self>) {
-        let id = self.explorer.notice.map_or(0, |(id, _)| id + 1);
-        self.explorer.notice = Some((id, text));
+    pub(super) fn announce(&mut self, text: impl Into<SharedString>, cx: &mut Context<Self>) {
+        let notice = self.explorer.notice.as_ref();
+        let id = notice.map_or(0, |(id, _)| id + 1);
+        self.explorer.notice = Some((id, text.into()));
         let timer = cx
             .background_executor()
             .timer(std::time::Duration::from_millis(2200));
         cx.spawn(async move |this, cx| {
             timer.await;
             this.update(cx, |v, cx| {
-                if v.explorer.notice.is_some_and(|(current, _)| current == id) {
+                if v.explorer.notice.as_ref().is_some_and(|n| n.0 == id) {
                     v.explorer.notice = None;
                     cx.notify();
                 }
@@ -410,26 +411,33 @@ impl Workspace {
             None
         };
         let registry = self.registry_file();
+        let relink = self.relink();
         let job = cx.background_executor().spawn(async move {
+            let mut relinked = None;
             let result = if let Some(dest) = &new {
                 registry().and_then(|file| {
-                    yggdrasil::memory::guarded_move(&file, &path, dest, consent, || {
-                        if moving {
-                            relocate_on_disk(&root, &path, dest, base.as_deref()).map(Some)
-                        } else {
-                            change_on_disk(&path, Some(dest), base.as_deref(), storage::recycle)
-                                .map(|_| None)
-                        }
-                    })
+                    let moved =
+                        yggdrasil::memory::guarded_move(&file, &path, dest, consent, || {
+                            if moving {
+                                relocate_on_disk(&root, &path, dest, base.as_deref()).map(Some)
+                            } else {
+                                change_on_disk(&path, Some(dest), base.as_deref(), storage::recycle)
+                                    .map(|_| None)
+                            }
+                        })?;
+                    if moved.is_some() {
+                        relinked = relink.run(Some(&file), &path, dest);
+                    }
+                    Ok(moved)
                 })
             } else {
                 let _mutation = yggdrasil::memory::note_mutation();
                 change_on_disk(&path, None, base.as_deref(), storage::recycle).map(|_| Some(None))
             };
-            (path, new, result)
+            (path, new, result, relinked)
         });
         cx.spawn_in(w, async move |this, cx| {
-            let (path, new, result) = job.await;
+            let (path, new, result, relinked) = job.await;
             this.update_in(cx, |v, w, cx| {
                 if let Some(handle) = focus
                     && v.focus.is_focused(w)
@@ -454,6 +462,11 @@ impl Workspace {
                             }
                         }
                         v.apply_change(&path, new.as_deref());
+                        if new.is_none() {
+                            v.forget(&path, cx);
+                        } else if let Some(done) = relinked {
+                            v.relinked(done, w, cx);
+                        }
                     }
                     Err(e) => {
                         v.explorer.error = Some(format!(
@@ -618,6 +631,7 @@ impl Workspace {
         self.branches.clear();
         self.editing = Default::default();
         self.menu = None;
+        self.reset_links(cx);
         w.focus(&self.focus, cx);
     }
 
@@ -878,7 +892,7 @@ impl Workspace {
                 ),
             )
         } else {
-            let (_, text) = self.explorer.notice?;
+            let (_, text) = self.explorer.notice.clone()?;
             card.child(ui::icon("check", 15., t.accent_text))
                 .child(text)
         };

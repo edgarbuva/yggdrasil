@@ -33,6 +33,7 @@ Una aplicación de escritorio para escribir por bloques, encontrar lo que guarda
 | :---: | --- |
 | ✍️ | **Escribir por bloques.** Títulos, listas, tareas, citas, código e imágenes con `+` o `/`, sin ver los símbolos de Markdown. Arrastra `⠿` para reordenar. |
 | 🗂️ | **Conservar tus archivos.** Una bóveda es una carpeta normal con archivos `.md`. Ábrela con cualquier otro programa cuando quieras. |
+| 🔗 | **Enlazar tus notas.** Escribe `[[` y elige una. Cada nota muestra cuáles la mencionan, y los enlaces se corrigen solos al renombrar. |
 | 🎨 | **Dar carácter a cada nota.** Un emoji y una cabecera de color, degradado o imagen. |
 | 🪟 | **Trabajar con varias notas.** Pestañas, paneles divididos y guardado automático. |
 | 🌳 | **Consultar tus memorias.** Busca en todas las bóvedas globales y copia citas que llevan a su nota original. Las bóvedas aisladas quedan aparte. |

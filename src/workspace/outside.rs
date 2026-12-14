@@ -235,6 +235,13 @@ impl Workspace {
     /// Mira la bóveda cada poco mientras la ventana exista. Preguntar, en lugar de esperar
     /// avisos del sistema, también sirve en unidades de red y carpetas de la nube.
     pub(super) fn follow(&self, window: &mut Window, cx: &mut Context<Self>) {
+        // Al volver de otro programa pudo cambiar cualquier nota, también las que no se ven.
+        cx.observe_window_activation(window, |view, window, cx| {
+            if window.is_window_active() {
+                view.survey_links(cx);
+            }
+        })
+        .detach();
         cx.spawn_in(window, async move |this, cx| {
             loop {
                 cx.background_executor().timer(EVERY).await;
@@ -302,11 +309,13 @@ impl Workspace {
                 Listing::Same => {}
                 Listing::Changed(new) => {
                     *entries = new;
+                    self.survey_links(cx);
                     cx.notify();
                 }
                 Listing::Gone if dir != self.vault.path => {
                     self.branches.remove(&dir);
                     self.motion.folds.remove(&dir);
+                    self.survey_links(cx);
                     cx.notify();
                 }
                 Listing::Gone => {}
@@ -380,6 +389,7 @@ impl Workspace {
         disk: SharedString,
         cx: &mut Context<Self>,
     ) -> bool {
+        self.learn(path, &disk, cx);
         let Some(editor) = self
             .panes
             .tabs()

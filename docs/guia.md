@@ -12,6 +12,25 @@ Cada bóveda tiene un contexto. Las **globales** comparten las búsquedas de [Me
 
 Escribe sin ver los símbolos de Markdown. Con `+` o `/` añades títulos, listas, tareas, citas, código, separadores e imágenes. Arrastra `⠿` para reordenar o púlsalo para convertir, duplicar o eliminar el bloque. Las tablas se muestran con formato y se editan como texto.
 
+## Enlaces entre notas
+
+Escribe `[[` y elige una nota, o crea la que falte sin salir de donde estás. En el archivo queda `[[Nota]]`, igual que en Obsidian. También puedes escribir estas formas:
+
+| En el archivo | Qué hace |
+| --- | --- |
+| `[[Nota]]` | Lleva a la nota |
+| `[[Nota\|otro texto]]` | Se lee «otro texto» |
+| `[[Nota#Título]]` | Va a ese título |
+| `[[carpeta/Nota]]` | Elige entre notas con el mismo nombre |
+
+Ábrelos con ⌘ + clic. Un enlace apagado lleva a una nota que aún no existe: al abrirlo, se crea junto a la nota en la que estás.
+
+Si varias notas se llaman igual, gana la de la misma carpeta y, si no hay, la menos profunda.
+
+Al final de cada nota aparece **Enlazada desde**, con las notas que la mencionan y la línea en que lo hacen. Incluye también las notas excluidas de Memorias.
+
+Cuando renombras o mueves una nota desde Yggdrasil, los enlaces que llevan a ella se corrigen solos. Si la renombra otro programa o un asistente de IA, sus enlaces quedan apagados.
+
 ## Icono y cabecera
 
 Cada nota puede llevar un emoji y un color, un degradado o una imagen. Se guardan en las propiedades `icon` y `cover` del archivo. Las imágenes se copian en la carpeta `adjuntos` de la bóveda.
@@ -46,4 +65,5 @@ En Linux y Windows usa Ctrl en lugar de ⌘.
 | Subir / bajar el bloque | ⌥⇧↑ / ⌥⇧↓ |
 | Deshacer / rehacer | ⌘Z / ⌘⇧Z |
 | Sangrar o reducir un elemento de lista | Tab / ⇧Tab |
+| Enlazar otra nota | `[[` |
 | Abrir un enlace | ⌘ + clic |

@@ -34,6 +34,7 @@ flowchart TB
 | `src/main.rs` | Arranque, portada y ventana de bóvedas |
 | `src/workspace/` | Ventana de una bóveda: paneles, pestañas, explorador, paleta y memorias |
 | `src/input/` | Editor. `visual.rs` y `typing.rs` son funciones puras sobre el texto |
+| `src/links.rs` | Enlaces entre notas: a cuál lleva cada `[[…]]`, quién enlaza con quién y cómo se reescriben |
 | `src/storage/` | Lectura y escritura de notas, registro de bóvedas y papelera |
 | `src/memory/` | Índice, consultas, mantenimiento, exclusiones y aislamiento |
 | `src/mcp/`, `src/access.rs`, `src/history.rs` | Conexión con IA, permisos y cambios reversibles |
@@ -44,3 +45,11 @@ flowchart TB
 | `packaging/` | Instaladores de cada sistema |
 
 `storage` y `memory` forman una biblioteca que compila sin la interfaz (`--no-default-features`).
+
+## Enlaces
+
+Al abrir una bóveda se lee en segundo plano y se guarda en memoria un grafo con el nombre, el icono y los enlaces de cada nota, nunca su texto. Las líneas que se ven en «Enlazada desde» se leen del disco al mostrarlas. Con 10 000 notas y 50 000 enlaces, el grafo ocupa unos 5 MB.
+
+El grafo se actualiza al guardar, crear, mover o borrar, y al volver a la ventana. Entonces solo se releen los archivos cuya fecha o tamaño cambió. No usa el índice de `memory`, que deja fuera las notas excluidas.
+
+Al mover una nota solo se reescriben los enlaces que llevarían a otro sitio. Los de notas cerradas pasan por el mismo guardado que reúne ediciones. Los de notas abiertas se cambian en su editor, para no perder lo que esté sin guardar.
