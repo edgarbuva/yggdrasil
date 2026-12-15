@@ -2,11 +2,14 @@ use super::*;
 
 struct DragNote {
     source: PathBuf,
+    /// Todas las notas que viajan: la elegida entre varias, o solo `source`.
+    all: Vec<PathBuf>,
     epoch: u64,
 }
 
 pub(super) struct Preview {
     source: PathBuf,
+    all: Vec<PathBuf>,
     icon: Option<SharedString>,
     target: Option<PathBuf>,
     root: PathBuf,
@@ -46,11 +49,13 @@ impl Render for Preview {
                             .items_center()
                             .gap_2()
                             .child(header::badge(self.icon.as_ref(), 16., t.muted))
-                            .child(
-                                div()
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .child(name(&self.source)),
-                            ),
+                            .child(div().font_weight(FontWeight::MEDIUM).child(
+                                if self.all.len() > 1 {
+                                    selection::count(self.all.len())
+                                } else {
+                                    name(&self.source)
+                                },
+                            )),
                     )
                     .when_some(self.target.as_ref(), |d, path| {
                         let title = if path == &self.root {
@@ -80,7 +85,7 @@ impl Workspace {
                 };
                 let inside = event.bounds.contains(&event.event.position);
                 let state = preview.read(cx);
-                if state.source.parent() == Some(&target)
+                if state.all.iter().all(|p| p.parent() == Some(&target))
                     || inside == (state.target.as_ref() == Some(&target))
                 {
                     return;
@@ -96,22 +101,25 @@ impl Workspace {
             v.explorer.drag = None;
             cx.notify();
             if drag.epoch != v.explorer.epoch
-                || drag.source.parent() == Some(&folder)
                 || !folder.starts_with(&v.vault.path)
                 || v.explorer.busy
             {
                 return;
             }
-            let Some(file) = drag.source.file_name() else {
+            // Las que ya están en esa carpeta se quedan; el resto va una detrás de otra.
+            let mut moves = drag
+                .all
+                .iter()
+                .filter(|p| p.parent() != Some(&folder))
+                .filter_map(|p| Some((p.clone(), folder.join(p.file_name()?))))
+                .collect::<Vec<_>>()
+                .into_iter();
+            let Some((first, dest)) = moves.next() else {
                 return;
             };
-            let dest = folder.join(file);
             v.explorer.error = None;
-            v.navigate(
-                Navigation::Change(drag.source.clone(), Some(dest), false),
-                w,
-                cx,
-            );
+            v.explorer.queue = moves.collect();
+            v.navigate(Navigation::Change(first, Some(dest), false), w, cx);
         }))
     }
 
@@ -126,7 +134,11 @@ impl Workspace {
         let Some(drag) = self.drag_preview(cx) else {
             return self.notes_bar(cx).unwrap_or_else(|| self.toolbar(cx));
         };
-        if drag.source.parent() == Some(self.vault.path.as_path()) {
+        if drag
+            .all
+            .iter()
+            .all(|p| p.parent() == Some(self.vault.path.as_path()))
+        {
             return self.toolbar(cx);
         }
         let t = theme::of(cx);
@@ -189,7 +201,7 @@ impl Workspace {
             let path = &entry.path;
             let branch = self.branches.get(path);
             let folder = entry.folder;
-            let source = drag.is_some_and(|d| &d.source == path);
+            let source = drag.is_some_and(|d| d.all.contains(path));
             let target = drag.is_some_and(|d| d.target.as_ref() == Some(path));
             let title = if folder { label(path) } else { name(path) };
             let open = matches!(branch, Some(Branch::Open(_))) && !self.closing(path);
@@ -282,6 +294,11 @@ impl Workspace {
                 let owner = cx.weak_entity();
                 let own = path.clone();
                 let icon = entry.icon.clone();
+                // Si la nota forma parte de una selección, el arrastre lleva toda la selección.
+                let all = match &self.explorer.selection.notes {
+                    many if many.len() > 1 && many.contains(path) => many.clone(),
+                    _ => vec![path.clone()],
+                };
                 row = row
                     .on_drop(cx.listener(move |v, drag: &DragNote, w, cx| {
                         let slip = v
@@ -299,12 +316,14 @@ impl Workspace {
                     .on_drag(
                         DragNote {
                             source: path.clone(),
+                            all: all.clone(),
                             epoch: self.explorer.epoch,
                         },
                         move |drag, offset, _, cx| {
                             let root = owner.upgrade().unwrap().read(cx).vault.path.clone();
                             let preview = cx.new(|_| Preview {
                                 source: drag.source.clone(),
+                                all: drag.all.clone(),
                                 icon: icon.clone(),
                                 target: None,
                                 root,
