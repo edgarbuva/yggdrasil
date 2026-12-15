@@ -13,6 +13,7 @@ Cada apartado encabeza la página de su versión en GitHub. El proyecto sigue el
 - Diagramas Mermaid de flujo, de secuencia y circulares, dibujados en la nota y al exportar.
 - Elegir varias notas en la barra lateral para moverlas, exportarlas o enviarlas a la papelera de una vez.
 - Mover notas a otra bóveda, que se puede crear o añadir en el mismo paso.
+- Al exportar, las imágenes que quedan fuera de la bóveda (rutas absolutas, `../` o enlaces que salen) ya no se incrustan.
 
 ## [0.1.0] - 2026-12-14
 

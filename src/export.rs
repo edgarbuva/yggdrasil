@@ -99,9 +99,16 @@ const MAX_PICTURE: u64 = 128 * 1024 * 1024;
 impl Place {
     /// Lee una imagen de la nota. Las de internet no se descargan.
     pub fn read(&self, src: &str) -> Option<Picture> {
-        let main = crate::input::local(&self.base, src)?;
+        let root = self.root.canonicalize().ok()?;
+        let main = crate::input::local(&self.base, src);
         let spare = crate::input::local(&self.root, src.trim_start_matches("../"));
-        let bytes = read_limited(&main).or_else(|| spare.as_deref().and_then(read_limited))?;
+        // Solo se lee lo que, ya resuelto, queda dentro de la bóveda.
+        let bytes = [main, spare]
+            .into_iter()
+            .flatten()
+            .filter_map(|path| path.canonicalize().ok())
+            .filter(|path| path.starts_with(&root))
+            .find_map(|path| read_limited(&path))?;
         let kind = Kind::sniff(&bytes)?;
         let size = match kind {
             Kind::Svg => svg_size(&bytes),
@@ -242,6 +249,63 @@ mod tests {
                 Err(e) if format == Format::Pdf && e.contains("fuente") => {}
                 Err(e) => panic!("{format:?}: {e}"),
             }
+        }
+    }
+
+    const PNG: &[u8] = &[
+        0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d, b'I', b'H', b'D', b'R', 0,
+        0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0, 0x1f, 0x15, 0xc4, 0x89, 0, 0, 0, 0x0a, b'I', b'D',
+        b'A', b'T', 0x78, 0x9c, 0x63, 0, 1, 0, 0, 5, 0, 1, 0x0d, 0x0a, 0x2d, 0xb4, 0, 0, 0, 0,
+        b'I', b'E', b'N', b'D', 0xae, 0x42, 0x60, 0x82,
+    ];
+
+    /// Una bóveda con `nota/` dentro y una carpeta `fuera/` con una imagen ajena.
+    fn vault() -> (tempfile::TempDir, Place) {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("boveda");
+        fs::create_dir_all(root.join("sub")).unwrap();
+        fs::create_dir_all(dir.path().join("fuera")).unwrap();
+        fs::write(root.join("dentro.png"), PNG).unwrap();
+        fs::write(root.join("sub/cerca.png"), PNG).unwrap();
+        fs::write(dir.path().join("fuera/secreto.png"), PNG).unwrap();
+        let place = Place {
+            base: root.join("sub"),
+            root,
+        };
+        (dir, place)
+    }
+
+    #[test]
+    fn pictures_inside_the_vault_are_read() {
+        let (_dir, place) = vault();
+        assert!(place.read("cerca.png").is_some());
+        // Nota en una subcarpeta que apunta a una imagen de la raíz.
+        assert!(place.read("../dentro.png").is_some());
+        assert!(place.read("dentro.png").is_some());
+    }
+
+    #[test]
+    fn pictures_outside_the_vault_are_refused() {
+        let (dir, place) = vault();
+        assert!(place.read("../../fuera/secreto.png").is_none());
+        assert!(place.read("../../../fuera/secreto.png").is_none());
+        assert!(place.read("../fuera/secreto.png").is_none());
+        let absolute = dir.path().join("fuera/secreto.png");
+        assert!(place.read(absolute.to_str().unwrap()).is_none());
+    }
+
+    #[test]
+    fn a_link_pointing_out_of_the_vault_is_refused() {
+        let (dir, place) = vault();
+        let link = place.root.join("enlace.png");
+        let target = dir.path().join("fuera/secreto.png");
+        #[cfg(unix)]
+        let made = std::os::unix::fs::symlink(&target, &link).is_ok();
+        #[cfg(windows)]
+        let made = std::os::windows::fs::symlink_file(&target, &link).is_ok();
+        // En Windows crear enlaces puede requerir permisos que el equipo no da.
+        if made {
+            assert!(place.read("../enlace.png").is_none());
         }
     }
 }
