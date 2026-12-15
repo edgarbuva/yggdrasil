@@ -331,6 +331,8 @@ pub enum Act {
     ToRight,
     DropColumn,
     Align(Align),
+    /// Pone, cambia o quita el gráfico de la tabla.
+    Chart(Option<crate::chart::Kind>),
 }
 
 impl Act {

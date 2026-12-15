@@ -191,6 +191,11 @@ pub fn of(cx: &App) -> &'static Theme {
     &RAMP[cx.global::<Current>().shade]
 }
 
+/// Si el tema que se ve es el oscuro.
+pub fn dark(cx: &App) -> bool {
+    cx.global::<Current>().dark
+}
+
 pub fn mode(cx: &App) -> Mode {
     cx.global::<Current>().mode
 }

@@ -25,6 +25,17 @@ Añade una con «Tabla» en el menú `/`. Cada celda se escribe como un párrafo
 
 La nota guarda una tabla Markdown normal, que cualquier otro editor puede leer.
 
+### Gráficos
+
+En el menú de la tabla, elige «Gráfico de barras», «de líneas», «de áreas» o «circular». El gráfico aparece encima de la tabla y cambia con ella. «Quitar el gráfico» lo borra; la tabla se queda.
+
+- La primera columna da las etiquetas y cada columna con números, una serie. Las columnas sin números no cuentan.
+- Entiende números como `1.234,56`, `1,234.56`, `12 %`, `45 €` o `USD 10`, y repite la unidad en el eje.
+- El circular usa la primera serie y solo los valores positivos.
+- Al pulsar el gráfico se ve la línea que lo pide, `<!-- gráfico: barras -->`, y se puede cambiar a mano. Otros editores no la muestran.
+
+Al exportar, el gráfico sale encima de su tabla en PDF, Word y HTML.
+
 ## Enlaces entre notas
 
 Escribe `[[` y elige una nota, o crea la que falte sin salir de donde estás. En el archivo queda `[[Nota]]`, igual que en Obsidian. También puedes escribir estas formas:

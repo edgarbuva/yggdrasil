@@ -6416,6 +6416,7 @@ dependencies = [
  "krilla",
  "objc2 0.6.5",
  "pulldown-cmark",
+ "resvg",
  "rusqlite",
  "rustix",
  "same-file",

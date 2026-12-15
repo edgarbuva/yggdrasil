@@ -9,7 +9,7 @@ publish = false
 
 [features]
 default = ["desktop"]
-desktop = ["dep:image", "dep:gpui", "dep:gpui_platform", "dep:unicode-segmentation", "dep:objc2", "dep:krilla", "dep:fontdb", "dep:ttf-parser", "dep:flate2"]
+desktop = ["dep:image", "dep:gpui", "dep:gpui_platform", "dep:unicode-segmentation", "dep:objc2", "dep:krilla", "dep:fontdb", "dep:ttf-parser", "dep:flate2", "dep:resvg"]
 
 [[bin]]
 name = "yggdrasil"
@@ -35,6 +35,8 @@ krilla = { version = "0.8", optional = true }
 fontdb = { version = "0.24", optional = true, default-features = false, features = ["std", "fs", "memmap", "fontconfig"] }
 ttf-parser = { version = "0.25", optional = true }
 flate2 = { version = "1", optional = true }
+# Pasa los gráficos a imagen para Word. Ya llega con GPUI.
+resvg = { version = "0.49", optional = true, default-features = false, features = ["text", "system-fonts", "memmap-fonts"] }
 thiserror = "2"
 
 # Pone el icono y los datos de versión en el ejecutable de Windows.

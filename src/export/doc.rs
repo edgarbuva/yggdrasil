@@ -14,8 +14,13 @@ pub enum Block {
     Paragraph(Inline),
     List(List),
     Quote(Vec<Block>),
-    Code { language: String, text: String },
+    Code {
+        language: String,
+        text: String,
+    },
     Table(Table),
+    /// Gráfico de la tabla que lo sigue.
+    Chart(crate::chart::Kind, crate::chart::Data),
     Image(Picture),
     Rule,
 }
@@ -144,7 +149,24 @@ fn blocks(events: &mut Events) -> Vec<Block> {
                     }
                 }
                 let text = text.trim_end().to_owned();
-                if !text.is_empty() {
+                let chart = crate::chart::kind(&text);
+                if let (Some(kind), Some(Event::Start(Tag::Table(_)))) = (chart, events.peek()) {
+                    let Some(Event::Start(Tag::Table(aligns))) = events.next() else {
+                        continue;
+                    };
+                    let table = table(events, aligns);
+                    let rows: Vec<Vec<String>> = table
+                        .rows
+                        .iter()
+                        .map(|row| row.iter().map(words).collect())
+                        .collect();
+                    out.push(Block::Chart(kind, crate::chart::data(&rows)));
+                    out.push(Block::Table(table));
+                    continue;
+                }
+                // Los comentarios no se ven en ningún visor de Markdown.
+                let comment = text.starts_with("<!--") && text.ends_with("-->");
+                if !text.is_empty() && !comment {
                     out.push(Block::Paragraph(vec![plain(text)]));
                 }
             }
@@ -432,6 +454,19 @@ mod tests {
         assert_eq!(doc.blocks[7], Block::Rule);
         assert_eq!(doc.blocks[8], Block::Paragraph(vec![text("<b>no</b>")]));
         assert_eq!(doc.blocks.len(), 9);
+    }
+
+    #[test]
+    fn a_chart_comment_brings_its_table_and_others_are_hidden() {
+        let note = "<!-- nota -->\n\n<!-- gráfico: líneas -->\n| Mes | A |\n|---|---|\n| Enero | **3** |\n";
+        let doc = parse("x", note);
+        assert_eq!(doc.blocks.len(), 2);
+        let Block::Chart(kind, data) = &doc.blocks[0] else {
+            panic!("gráfico")
+        };
+        assert_eq!(*kind, crate::chart::Kind::Lines);
+        assert_eq!(data.series[0].values, [Some(3.)]);
+        assert!(matches!(doc.blocks[1], Block::Table(_)));
     }
 
     #[test]

@@ -3,6 +3,8 @@
 mod access;
 mod assets;
 mod change_scope;
+mod chart;
+mod drawing;
 mod emoji;
 mod export;
 mod history;
@@ -13,6 +15,7 @@ mod merge;
 mod motion;
 mod picker;
 mod pictures;
+mod scene;
 mod scope;
 mod settings;
 mod theme;

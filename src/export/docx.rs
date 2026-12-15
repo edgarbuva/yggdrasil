@@ -23,6 +23,7 @@ pub fn write(doc: &Document, place: &Place) -> std::io::Result<Vec<u8>> {
         lists: Vec::new(),
         pictures: 0,
         kinds: Vec::new(),
+        fonts: None,
         zip: &mut zip,
         place,
     };
@@ -90,6 +91,8 @@ struct Writer<'a> {
     lists: Vec<(u32, u64)>,
     pictures: usize,
     kinds: Vec<Kind>,
+    /// Fuentes del equipo, para los textos de los gráficos. Se cargan con el primero.
+    fonts: Option<std::sync::Arc<fontdb::Database>>,
     zip: &'a mut Zip,
     place: &'a Place,
 }
@@ -125,6 +128,20 @@ impl Writer<'_> {
                     );
                 }
                 Block::Table(table) => self.table(table),
+                Block::Chart(kind, data) => {
+                    let scene = crate::chart::scene(*kind, data, 640., 280.);
+                    let label = format!("{} de la tabla", kind.word());
+                    match self.raster(&scene) {
+                        Some(found) => {
+                            let run = self.picture(found, &label)?;
+                            let _ = write!(self.body, "<w:p><w:pPr>{ind}</w:pPr>{run}</w:p>");
+                        }
+                        None => {
+                            let line = [plain(&format!("Gráfico de {label}"))];
+                            self.paragraph(normal, &ind, &line, &Style::default());
+                        }
+                    }
+                }
                 Block::Image(picture) => {
                     let found = self.place.read(&picture.src);
                     // Word no muestra WebP ni SVG sin una copia en otro formato.
@@ -301,6 +318,34 @@ impl Writer<'_> {
         );
         self.links.insert(url.to_owned(), id.clone());
         id
+    }
+
+    /// La escena como PNG al doble de resolución, para que se vea nítida al imprimir.
+    fn raster(&mut self, scene: &crate::scene::Scene) -> Option<super::Picture> {
+        use resvg::{tiny_skia, usvg};
+        let fonts = self.fonts.get_or_insert_with(|| {
+            let mut db = fontdb::Database::new();
+            db.load_system_fonts();
+            std::sync::Arc::new(db)
+        });
+        let options = usvg::Options {
+            fontdb: fonts.clone(),
+            ..Default::default()
+        };
+        let tree = usvg::Tree::from_str(&crate::scene::svg(scene), &options).ok()?;
+        let (w, h) = (scene.width as u32, scene.height as u32);
+        let mut pixmap = tiny_skia::Pixmap::new(w * 2, h * 2)?;
+        pixmap.fill(tiny_skia::Color::WHITE);
+        resvg::render(
+            &tree,
+            tiny_skia::Transform::from_scale(2., 2.),
+            &mut pixmap.as_mut(),
+        );
+        Some(super::Picture {
+            bytes: pixmap.encode_png().ok()?,
+            kind: Kind::Png,
+            size: (w, h),
+        })
     }
 
     /// Guarda la imagen en el ZIP en cuanto se lee, y devuelve el texto que la coloca.

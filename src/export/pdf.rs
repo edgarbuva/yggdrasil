@@ -75,6 +75,12 @@ enum Draw {
         h: f32,
         uri: String,
     },
+    /// Trazo abierto (`fill` vacío) o figura rellena.
+    Path {
+        points: Vec<(f32, f32)>,
+        fill: Option<(Color, f32)>,
+        stroke: Option<(Color, f32)>,
+    },
 }
 
 // --- Fuentes ---------------------------------------------------------------------------
@@ -424,6 +430,7 @@ impl Composer<'_> {
                     self.span(start, end_y, None, cx.x, 2.5, LINE);
                 }
                 Block::Code { text, .. } => self.code(text, cx),
+                Block::Chart(kind, data) => self.chart(*kind, data, cx),
                 Block::Table(table) => {
                     self.table(table, cx);
                     self.y += 10.;
@@ -1029,6 +1036,118 @@ impl Composer<'_> {
         self.y += row_height;
     }
 
+    /// El gráfico de una tabla, con las mismas piezas que en pantalla.
+    fn chart(&mut self, kind: crate::chart::Kind, data: &crate::chart::Data, cx: Context) {
+        use crate::scene::{Anchor, Shape, color};
+        let height = 230.;
+        let scene = crate::chart::scene(kind, data, cx.width, height);
+        self.need(height);
+        let (left, top) = (cx.x, self.y);
+        let paint = |p| color(p, false);
+        for shape in &scene.shapes {
+            let moved = |points: &[(f32, f32)]| {
+                points
+                    .iter()
+                    .map(|(x, y)| (left + x, top + y))
+                    .collect::<Vec<_>>()
+            };
+            match shape {
+                // Los puntos de las líneas, redondos.
+                Shape::Rect {
+                    x,
+                    y,
+                    w,
+                    h,
+                    radius,
+                    paint: p,
+                } if radius * 2. >= w.min(*h) - 0.01 => {
+                    let (cx, cy, r) = (left + x + w / 2., top + y + h / 2., w.min(*h) / 2.);
+                    let points = (0..16)
+                        .map(|k| {
+                            let a = k as f32 * std::f32::consts::TAU / 16.;
+                            (cx + r * a.cos(), cy + r * a.sin())
+                        })
+                        .collect();
+                    self.page().push(Draw::Path {
+                        points,
+                        fill: Some((paint(*p), 1.)),
+                        stroke: None,
+                    })
+                }
+                Shape::Rect {
+                    x,
+                    y,
+                    w,
+                    h,
+                    paint: p,
+                    ..
+                } => self.page().push(Draw::Rect {
+                    x: left + x,
+                    y: top + y,
+                    w: *w,
+                    h: *h,
+                    color: paint(*p),
+                }),
+                Shape::Line {
+                    points,
+                    width,
+                    paint: p,
+                } => self.page().push(Draw::Path {
+                    points: moved(points),
+                    fill: None,
+                    stroke: Some((paint(*p), *width * 0.75)),
+                }),
+                Shape::Polygon {
+                    points,
+                    paint: p,
+                    opacity,
+                } => self.page().push(Draw::Path {
+                    points: moved(points),
+                    fill: Some((paint(*p), *opacity)),
+                    stroke: None,
+                }),
+                Shape::Text {
+                    x,
+                    y,
+                    text,
+                    size,
+                    anchor,
+                    paint: p,
+                    bold,
+                } => {
+                    let style = Style {
+                        bold: *bold,
+                        ..Default::default()
+                    };
+                    let size = size * 0.8;
+                    let span = [Span {
+                        text: text.clone(),
+                        style: style.clone(),
+                    }];
+                    let lines = self.wrap(&span, size, f32::INFINITY, &style, false);
+                    let Some(line) = lines.first() else { continue };
+                    let x = left + x
+                        - match anchor {
+                            Anchor::Start => 0.,
+                            Anchor::Middle => line.width / 2.,
+                            Anchor::End => line.width,
+                        };
+                    self.emit(
+                        line,
+                        x,
+                        top + y,
+                        size,
+                        line.width,
+                        Align::Left,
+                        paint(*p),
+                        false,
+                    );
+                }
+            }
+        }
+        self.y += height + 10.;
+    }
+
     fn image(&mut self, src: &str, alt: &str, cx: Context) {
         // Solo se lee para saber su tamaño; al escribir el PDF se vuelve a leer y se suelta.
         let found = self
@@ -1249,6 +1368,39 @@ fn render(
                     surface.push_transform(&Transform::from_translate(*x, *y));
                     surface.draw_image(image, size);
                     surface.pop();
+                }
+                Draw::Path {
+                    points,
+                    fill: inside,
+                    stroke,
+                } => {
+                    let mut path = PathBuilder::new();
+                    for (n, (x, y)) in points.iter().enumerate() {
+                        if n == 0 {
+                            path.move_to(*x, *y);
+                        } else {
+                            path.line_to(*x, *y);
+                        }
+                    }
+                    if inside.is_some() {
+                        path.close();
+                    }
+                    let Some(path) = path.finish() else { continue };
+                    surface.set_fill(inside.map(|(c, opacity)| Fill {
+                        paint: color(c).into(),
+                        opacity:
+                            NormalizedF32::new(opacity.clamp(0., 1.)).unwrap_or(NormalizedF32::ONE),
+                        rule: Default::default(),
+                    }));
+                    surface.set_stroke(stroke.map(|(c, width)| Stroke {
+                        paint: color(c).into(),
+                        width,
+                        line_join: krilla::paint::LineJoin::Round,
+                        line_cap: krilla::paint::LineCap::Round,
+                        ..Default::default()
+                    }));
+                    surface.draw_path(&path);
+                    surface.set_stroke(None);
                 }
                 Draw::Link { x, y, w, h, uri } => {
                     if let Some(rect) = Rect::from_xywh(*x, *y, *w, *h) {

@@ -8,6 +8,7 @@ use super::{
     visual::{self, Edit, Kind, Mark},
 };
 use crate::{
+    chart::Kind as Chart,
     links, motion, theme,
     theme::Theme,
     ui::{self, keys},
@@ -128,6 +129,13 @@ const TABLE: &[&[(Act, &str, &str)]] = &[
             "align-right",
             "Alinear a la derecha",
         ),
+    ],
+    &[
+        (Act::Chart(Some(Chart::Bars)), "chart", "Gráfico de barras"),
+        (Act::Chart(Some(Chart::Lines)), "chart", "Gráfico de líneas"),
+        (Act::Chart(Some(Chart::Areas)), "chart", "Gráfico de áreas"),
+        (Act::Chart(Some(Chart::Pie)), "chart", "Gráfico circular"),
+        (Act::Chart(None), "close", "Quitar el gráfico"),
     ],
     &[
         (Act::DropRow, "trash", "Eliminar fila"),
@@ -673,6 +681,14 @@ impl TextInput {
             return;
         };
         window.focus(&self.focus_handle, cx);
+        if let Act::Chart(kind) = act {
+            // El gráfico es la línea de encima: la tabla solo se desplaza.
+            if let Some((text, shift)) = crate::chart::set(&self.content, block.range.start, kind) {
+                let caret = at.saturating_add_signed(shift);
+                self.commit(Edit::new(text, caret), window, cx);
+            }
+            return;
+        }
         if let Some(edit) = table::act(&self.content, block, at, act) {
             self.commit(edit, window, cx);
         }
@@ -714,6 +730,7 @@ impl TextInput {
             .get(place.1)
             .copied()
             .unwrap_or_default();
+        let chart = crate::chart::above(&self.content, block.range.start).map(|(_, kind)| kind);
         let mut menu = ui::menu(t)
             .id("table-menu")
             .role(Role::Menu)
@@ -728,6 +745,8 @@ impl TextInput {
             let shown: Vec<_> = group
                 .iter()
                 .filter(|(act, ..)| act.fits(place, size))
+                // «Quitar» solo si hay gráfico.
+                .filter(|(act, ..)| *act != Act::Chart(None) || chart.is_some())
                 .collect();
             if shown.is_empty() {
                 continue;
@@ -740,9 +759,10 @@ impl TextInput {
                 menu = menu.child(
                     ui::menu_item((label, n), icon, label, t)
                         .h(px(28.))
-                        .when(act == Act::Align(side), |d| {
-                            d.child(ui::icon("check", 14., t.accent_text))
-                        })
+                        .when(
+                            act == Act::Align(side) || chart.is_some() && act == Act::Chart(chart),
+                            |d| d.child(ui::icon("check", 14., t.accent_text)),
+                        )
                         .on_click(cx.listener(move |input, _, window, cx| {
                             input.body.as_mut().unwrap().menu = None;
                             let at = input.cursor_offset();

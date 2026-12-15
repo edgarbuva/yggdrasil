@@ -8,14 +8,14 @@ Documento temporal. Bórralo cuando estén terminadas las seis funciones.
 | --- | --- | --- |
 | `develop` | Marca, documentación y publicación de versiones (PR #5) | Fusionada |
 | `enlaces-entre-notas` | Función 1, terminada | Sin PR |
-| `tablas` | Lo anterior, más las funciones 2 y 3 y este documento | Sin PR |
+| `tablas` | Lo anterior, más las funciones 2, 3 y 4 y este documento | Sin PR |
 
 | # | Función | Estado |
 | --- | --- | --- |
 | 1 | Enlaces entre notas | Hecha |
 | 2 | Edición visual de tablas | Hecha |
 | 3 | Exportar a Word, HTML y PDF | Hecha |
-| 4 | Gráficos a partir de tablas | Por hacer |
+| 4 | Gráficos a partir de tablas | Hecha |
 | 5 | Diagramas Mermaid | Por hacer |
 | 6 | Mapa de nodos | Por hacer, la última |
 | 7 | Compilar, abrir y probar todo en la app | Por hacer |
@@ -69,12 +69,18 @@ Probado en Vista Previa, Pages y un navegador, y desde la app con la paleta y el
 
 ## Función 4: gráficos
 
-Rama `graficos`. El gráfico sale de una tabla y cambia con ella.
+Hecha en la rama `tablas`. El gráfico sale de una tabla y cambia con ella.
 
-1. Propuesta de formato: un comentario en la línea de encima, `<!-- gráfico: barras -->`. Otros editores no lo muestran y la tabla sigue siendo una tabla.
-2. Tipos: barras, líneas, áreas y circular. La primera columna son las etiquetas y las demás, las series. Entiende `1.234,56`, `1,234.56`, `%` y monedas.
-3. Crea una escena común de rectángulos, líneas, polígonos y textos, con dos salidas: GPUI en pantalla y SVG al exportar. Los diagramas y el mapa la reutilizan.
-4. Se crea y se cambia desde el menú de la tabla. Colores distinguibles en los dos temas.
+- **Formato:** un comentario en la línea justo encima de la tabla, `<!-- gráfico: barras -->` (también sin tilde o en mayúsculas). Tipos: barras, líneas, áreas y circular.
+- **Código:**
+  - `src/scene.rs`: la escena común (rectángulos, líneas, polígonos y textos con colores con significado) y su salida SVG. Las series usan tonos de Okabe e Ito, uno para cada tema.
+  - `src/drawing.rs`: la escena en GPUI, con los colores del tema.
+  - `src/chart.rs`: leer el comentario, los números y los datos de la tabla; componer la escena; poner, cambiar y quitar el comentario.
+  - En el editor, el bloque del comentario se pinta como el gráfico; al pulsarlo se ve el texto. El menú de la tabla tiene sus cinco acciones.
+  - Al exportar: SVG en el HTML, las mismas piezas dibujadas en el PDF y, en Word, un PNG hecho con `resvg`, que ya venía con GPUI.
+- **Probado:** pruebas de números, escala, formato y encaje de cada tipo; las tres exportaciones revisadas a ojo; en la app, los cuatro tipos en tema claro y oscuro, cambiar y quitar desde el menú y deshacer.
+- **Sin probar:** el Word con los gráficos en Word o LibreOffice (solo se revisaron las imágenes que lleva).
+- **Para los diagramas y el mapa:** reutilizar `scene::Scene`, `drawing::view` y `scene::svg`.
 
 ## Función 5: diagramas Mermaid
 

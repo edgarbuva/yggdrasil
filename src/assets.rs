@@ -8,6 +8,7 @@ pub struct Assets;
 const ICONS: &[(&str, &[u8])] = &[
     ("alert", include_bytes!("../assets/icons/alert.svg")),
     ("back", include_bytes!("../assets/icons/back.svg")),
+    ("chart", include_bytes!("../assets/icons/chart.svg")),
     ("check", include_bytes!("../assets/icons/check.svg")),
     (
         "chevron-down",

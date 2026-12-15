@@ -29,6 +29,8 @@ use std::{
 
 const LINE: f32 = 27.;
 const CODE: f32 = 21.;
+/// Alto de un gráfico.
+const CHART: f32 = 260.;
 /// Separación entre dos bloques.
 const GAP: f32 = 12.;
 /// Margen izquierdo, donde viven las asas.
@@ -429,6 +431,8 @@ pub(super) struct Block {
     pub item: Option<Item>,
     /// Destino y texto alternativo de una imagen que ocupa su propia línea.
     pub image: Option<(String, String)>,
+    /// Comentario que pide un gráfico de la tabla de debajo.
+    pub chart: Option<crate::chart::Kind>,
     pub rows: Vec<Vec<Range<usize>>>,
     pub literal: bool,
     /// Propiedades del principio: no se dibujan como texto.
@@ -876,6 +880,9 @@ pub(super) fn blocks(text: &str) -> Vec<Block> {
             block.literal = block.rows.is_empty();
         }
         let raw = &text[block.range.clone()];
+        if block.literal && !table {
+            block.chart = crate::chart::kind(raw);
+        }
         if block.heading > 0 && raw.trim().bytes().all(|b| b == b'#') && !raw.ends_with([' ', '\t'])
         {
             // «#» a secas todavía no es un título: falta el espacio.
@@ -1820,7 +1827,14 @@ impl TextInput {
                         .bg(if active { t.accent } else { t.line_strong }),
                 );
             }
-            if !source && table::is(block) {
+            // El comentario de un gráfico se ve como el gráfico de la tabla de debajo.
+            let chart = block.chart.filter(|_| !source).and_then(|kind| {
+                let next = parsed.get(index + 1).filter(|next| table::is(next))?;
+                Some((kind, next))
+            });
+            if let Some((kind, next)) = chart {
+                row = row.child(self.chart_view(kind, next, start, cx));
+            } else if !source && table::is(block) {
                 let grid = self.table_view(
                     index,
                     block,
@@ -2239,6 +2253,45 @@ impl TextInput {
         let fence = self.content[block.range.start..start].trim();
         let name = fence.trim_matches(['`', '~']).trim();
         (!name.is_empty() && name.len() < 24).then(|| name.to_owned())
+    }
+
+    /// Gráfico de una tabla. Al pulsarlo se edita su comentario.
+    fn chart_view(
+        &self,
+        kind: crate::chart::Kind,
+        table: &Block,
+        start: usize,
+        cx: &mut Context<Self>,
+    ) -> gpui::Stateful<gpui::Div> {
+        let rows: Vec<Vec<String>> = table
+            .rows
+            .iter()
+            .map(|row| {
+                row.iter()
+                    .map(|c| self.content[c.clone()].to_owned())
+                    .collect()
+            })
+            .collect();
+        let data = crate::chart::data(&rows);
+        div()
+            .id(("chart", start))
+            .w_full()
+            .py(px(8.))
+            .cursor_pointer()
+            .child(crate::drawing::view(
+                CHART,
+                move |w, h| crate::chart::scene(kind, &data, w, h),
+                cx,
+            ))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |input, _, window, cx| {
+                    cx.stop_propagation();
+                    input.close_menus(cx);
+                    window.focus(&input.focus_handle, cx);
+                    input.move_to(start, window, cx);
+                }),
+            )
     }
 
     #[allow(clippy::too_many_arguments)]
