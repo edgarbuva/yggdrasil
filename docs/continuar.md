@@ -7,8 +7,10 @@ Documento temporal. Bórralo cuando estén terminadas las seis funciones.
 | Rama | Qué tiene | Estado |
 | --- | --- | --- |
 | `develop` | Marca, documentación y publicación de versiones (PR #5) | Fusionada |
-| `enlaces-entre-notas` | Función 1, terminada | Sin PR |
-| `tablas` | Lo anterior, más las funciones 2 a 5 y este documento | Sin PR |
+| `enlaces-entre-notas` | Función 1, terminada | PR #6 hacia `develop`, abierta |
+| `tablas` | Lo anterior, más las funciones 2 a 5 y este documento | PR #7 hacia `enlaces-entre-notas`, abierta |
+
+Las funciones 2 a 5 van juntas en `tablas`, no en una rama cada una. La PR #7 va encima de la #6: al fusionar la #6 y borrar su rama, GitHub la cambia sola a `develop`; si la rama no se borra, cámbiala a mano.
 
 | # | Función | Estado |
 | --- | --- | --- |
@@ -31,7 +33,7 @@ cargo test --locked
 
 Para pedírselo a Claude Code, abre la carpeta y escribe:
 
-> Lee docs/continuar.md y sigue donde se quedó. Termina las tablas y continúa con las demás funciones en orden. Haz un commit por función y al final compila, abre la app y prueba todo.
+> Lee docs/continuar.md y sigue donde se quedó: la función 6, el mapa de nodos, y después el paso 7. Haz un commit por función y al final compila, abre la app y prueba todo.
 
 ## Reglas acordadas
 
@@ -98,7 +100,7 @@ Hecha en la rama `tablas`. Se dibujan los bloques ```` ```mermaid ````, sin nave
 
 ## Función 6: mapa de nodos
 
-Rama `mapa`, la última. Los datos ya existen en `links::Graph`.
+Rama `mapa`, que sale de `tablas`. Es la última. Los datos ya existen en `links::Graph`, y para dibujar sirven `scene::Scene` y `drawing::view`.
 
 1. Vista en su propia pestaña: notas como nodos y enlaces como líneas.
 2. Colocación por fuerzas en segundo plano, con rejilla para no comparar todos con todos. Se detiene al estabilizarse: sin movimiento, no debe gastar procesador.
@@ -114,15 +116,24 @@ cargo test --locked
 cargo build --locked --release
 ```
 
-Para no tocar tus notas, abre la app con otra carpeta de datos, en PowerShell:
+Para no tocar tus notas, abre la app con otra carpeta de datos. En macOS o Linux:
+
+```bash
+YGGDRASIL_DATA=/tmp/yggdrasil-prueba cargo run --locked --release
+```
+
+En PowerShell:
 
 ```powershell
 $env:YGGDRASIL_DATA = "$env:TEMP\yggdrasil-prueba"; cargo run --locked --release
 ```
 
+Sin `YGGDRASIL_DATA`, la app usa tus bóvedas de siempre.
+
 Prueba en los dos temas: escribir, deshacer, seleccionar, copiar y pegar, y que el `.md` guardado se lea bien en otro editor.
 
 ## Pendiente de ti
 
-- Abrir la PR de `enlaces-entre-notas` hacia `develop`.
+- Revisar y fusionar la PR #6 y después la #7.
+- Probar a mano lo que quedó sin probar: los `.docx` en Word o LibreOffice, Windows y Linux, y pegar desde una hoja de cálculo real.
 - Cuando esté todo, pasar `develop` a `main` y crear la etiqueta `v0.1.0` para [publicar](publicar.md).
