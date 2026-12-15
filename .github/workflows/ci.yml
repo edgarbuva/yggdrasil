@@ -1,4 +1,5 @@
-# Hacia develop solo se revisa en Linux. Hacia main, en los tres sistemas.
+# Hacia develop solo se revisa en Linux. Hacia main, en Linux y Windows: GitHub a menudo
+# no tiene runners de macOS libres y la PR se queda sin poder terminar.
 name: CI
 
 on:
@@ -29,7 +30,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(github.base_ref == 'develop' && '["ubuntu-24.04"]' || '["ubuntu-24.04", "windows-2025", "macos-15"]') }}
+        os: ${{ fromJSON(github.base_ref == 'develop' && '["ubuntu-24.04"]' || '["ubuntu-24.04", "windows-2025"]') }}
     steps:
       - uses: actions/checkout@v7
       - name: Instalar bibliotecas de escritorio
