@@ -12,6 +12,9 @@ pub enum Paint {
     Axis,
     /// El fondo: separa piezas que se tocan, como las porciones de un círculo.
     Surface,
+    /// Relleno y borde de las cajas de los diagramas.
+    Node,
+    Border,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -60,6 +63,68 @@ pub struct Scene {
     pub shapes: Vec<Shape>,
 }
 
+impl Scene {
+    /// La misma escena a otra escala: piezas, grosores y letra.
+    pub fn scaled(mut self, factor: f32) -> Scene {
+        let at = |(x, y): (f32, f32)| (x * factor, y * factor);
+        self.width *= factor;
+        self.height *= factor;
+        for shape in &mut self.shapes {
+            match shape {
+                Shape::Rect {
+                    x, y, w, h, radius, ..
+                } => {
+                    (*x, *y, *w, *h, *radius) = (
+                        *x * factor,
+                        *y * factor,
+                        *w * factor,
+                        *h * factor,
+                        *radius * factor,
+                    );
+                }
+                Shape::Line { points, width, .. } => {
+                    points.iter_mut().for_each(|p| *p = at(*p));
+                    *width = (*width * factor).max(0.75);
+                }
+                Shape::Polygon { points, .. } => points.iter_mut().for_each(|p| *p = at(*p)),
+                Shape::Text { x, y, size, .. } => {
+                    (*x, *y, *size) = (*x * factor, *y * factor, *size * factor);
+                }
+            }
+        }
+        self
+    }
+
+    /// Reduce la escena hasta `width` si es más ancha; nunca la agranda.
+    pub fn fit(self, width: f32) -> Scene {
+        if self.width > width && self.width > 0. {
+            let factor = width / self.width;
+            self.scaled(factor)
+        } else {
+            self
+        }
+    }
+
+    /// Desplaza todas las piezas.
+    pub fn shift(&mut self, dx: f32, dy: f32) {
+        let at = |(x, y): &mut (f32, f32)| {
+            *x += dx;
+            *y += dy;
+        };
+        for shape in &mut self.shapes {
+            match shape {
+                Shape::Rect { x, y, .. } | Shape::Text { x, y, .. } => {
+                    *x += dx;
+                    *y += dy;
+                }
+                Shape::Line { points, .. } | Shape::Polygon { points, .. } => {
+                    points.iter_mut().for_each(at)
+                }
+            }
+        }
+    }
+}
+
 pub type Rgb = (u8, u8, u8);
 
 /// Colores que se distinguen entre sí y con el fondo, también para quien confunde rojo y
@@ -100,6 +165,10 @@ pub fn color(paint: Paint, dark: bool) -> Rgb {
         (Paint::Axis, true) => (0x5a, 0x60, 0x68),
         (Paint::Surface, false) => (0xff, 0xff, 0xff),
         (Paint::Surface, true) => (0x1e, 0x1e, 0x1e),
+        (Paint::Node, false) => (0xf3, 0xf5, 0xf7),
+        (Paint::Node, true) => (0x26, 0x2a, 0x28),
+        (Paint::Border, false) => (0x9a, 0xa3, 0xad),
+        (Paint::Border, true) => (0x6b, 0x73, 0x6e),
     }
 }
 

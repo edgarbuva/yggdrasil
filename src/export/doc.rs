@@ -19,10 +19,38 @@ pub enum Block {
         text: String,
     },
     Table(Table),
-    /// Gráfico de la tabla que lo sigue.
-    Chart(crate::chart::Kind, crate::chart::Data),
+    /// Gráfico de la tabla que lo sigue, o diagrama Mermaid ya colocado.
+    Figure(Figure),
     Image(Picture),
     Rule,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Figure {
+    Chart(crate::chart::Kind, crate::chart::Data),
+    Diagram(crate::scene::Scene),
+}
+
+impl Figure {
+    /// La escena para un ancho dado. Los diagramas nunca crecen; solo se reducen.
+    pub fn scene(&self, width: f32) -> crate::scene::Scene {
+        match self {
+            Figure::Chart(kind, data) => crate::chart::scene(*kind, data, width, width * 0.44),
+            Figure::Diagram(scene) => scene.clone().fit(width),
+        }
+    }
+
+    /// Descripción para quien no ve la imagen.
+    pub fn label(&self) -> String {
+        match self {
+            Figure::Chart(kind, _) => format!("Gráfico de {} de la tabla", kind.word()),
+            Figure::Diagram(_) => "Diagrama".into(),
+        }
+    }
+
+    pub fn is_diagram(&self) -> bool {
+        matches!(self, Figure::Diagram(_))
+    }
 }
 
 pub type Inline = Vec<Span>;
@@ -135,7 +163,16 @@ fn blocks(events: &mut Events) -> Vec<Block> {
                     }
                 }
                 let text = text.strip_suffix('\n').unwrap_or(&text).to_owned();
-                out.push(Block::Code { language, text });
+                // Un diagrama Mermaid que se entiende sale dibujado; si no, como código.
+                if language == "mermaid"
+                    && let Ok(diagram) = crate::diagram::parse(&text)
+                {
+                    out.push(Block::Figure(Figure::Diagram(crate::diagram::scene(
+                        &diagram,
+                    ))));
+                } else {
+                    out.push(Block::Code { language, text });
+                }
             }
             Event::Start(Tag::Table(aligns)) => out.push(Block::Table(table(events, aligns))),
             Event::Start(Tag::HtmlBlock) => {
@@ -160,7 +197,10 @@ fn blocks(events: &mut Events) -> Vec<Block> {
                         .iter()
                         .map(|row| row.iter().map(words).collect())
                         .collect();
-                    out.push(Block::Chart(kind, crate::chart::data(&rows)));
+                    out.push(Block::Figure(Figure::Chart(
+                        kind,
+                        crate::chart::data(&rows),
+                    )));
                     out.push(Block::Table(table));
                     continue;
                 }
@@ -461,12 +501,20 @@ mod tests {
         let note = "<!-- nota -->\n\n<!-- gráfico: líneas -->\n| Mes | A |\n|---|---|\n| Enero | **3** |\n";
         let doc = parse("x", note);
         assert_eq!(doc.blocks.len(), 2);
-        let Block::Chart(kind, data) = &doc.blocks[0] else {
+        let Block::Figure(Figure::Chart(kind, data)) = &doc.blocks[0] else {
             panic!("gráfico")
         };
         assert_eq!(*kind, crate::chart::Kind::Lines);
         assert_eq!(data.series[0].values, [Some(3.)]);
         assert!(matches!(doc.blocks[1], Block::Table(_)));
+    }
+
+    #[test]
+    fn mermaid_blocks_are_drawn_unless_they_fail() {
+        let note = "```mermaid\ngraph TD\nA-->B\n```\n\n```mermaid\nclassDiagram\nA <|-- B\n```\n";
+        let doc = parse("x", note);
+        assert!(matches!(&doc.blocks[0], Block::Figure(f) if f.is_diagram()));
+        assert!(matches!(&doc.blocks[1], Block::Code { language, .. } if language == "mermaid"));
     }
 
     #[test]

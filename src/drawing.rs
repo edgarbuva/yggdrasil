@@ -33,6 +33,8 @@ fn color(paint: Paint, t: &Theme, dark: bool) -> Hsla {
         Paint::Grid => t.line,
         Paint::Axis => t.line_strong,
         Paint::Surface => t.canvas,
+        Paint::Node => t.raised,
+        Paint::Border => t.line_strong,
     }
 }
 

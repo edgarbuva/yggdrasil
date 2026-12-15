@@ -55,6 +55,16 @@ Al final de cada nota aparece **Enlazada desde**, con las notas que la mencionan
 
 Cuando renombras o mueves una nota desde Yggdrasil, los enlaces que llevan a ella se corrigen solos. Si la renombra otro programa o un asistente de IA, sus enlaces quedan apagados.
 
+## Diagramas
+
+Un bloque de código ```` ```mermaid ```` se ve dibujado. Al pulsarlo aparece su código para cambiarlo, y al salir se vuelve a dibujar.
+
+- **Diagramas de flujo** (`flowchart` o `graph`, en las cuatro direcciones): cajas, rombos, círculos y demás formas, flechas continuas, discontinuas o gruesas, con texto.
+- **Diagramas de secuencia** (`sequenceDiagram`): participantes, mensajes, notas, numeración y bloques como `loop`, `alt` u `opt`.
+- **Circulares** (`pie`), con título.
+
+Lo que no se entiende, o un diagrama de más de 150 nodos, se queda como código, con un aviso debajo que dice por qué. Al exportar, los diagramas salen dibujados en PDF, Word y HTML.
+
 ## Icono y cabecera
 
 Cada nota puede llevar un emoji y un color, un degradado o una imagen. Se guardan en las propiedades `icon` y `cover` del archivo. Las imágenes se copian en la carpeta `adjuntos` de la bóveda.

@@ -4,6 +4,7 @@ mod access;
 mod assets;
 mod change_scope;
 mod chart;
+mod diagram;
 mod drawing;
 mod emoji;
 mod export;

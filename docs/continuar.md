@@ -8,7 +8,7 @@ Documento temporal. Bórralo cuando estén terminadas las seis funciones.
 | --- | --- | --- |
 | `develop` | Marca, documentación y publicación de versiones (PR #5) | Fusionada |
 | `enlaces-entre-notas` | Función 1, terminada | Sin PR |
-| `tablas` | Lo anterior, más las funciones 2, 3 y 4 y este documento | Sin PR |
+| `tablas` | Lo anterior, más las funciones 2 a 5 y este documento | Sin PR |
 
 | # | Función | Estado |
 | --- | --- | --- |
@@ -16,7 +16,7 @@ Documento temporal. Bórralo cuando estén terminadas las seis funciones.
 | 2 | Edición visual de tablas | Hecha |
 | 3 | Exportar a Word, HTML y PDF | Hecha |
 | 4 | Gráficos a partir de tablas | Hecha |
-| 5 | Diagramas Mermaid | Por hacer |
+| 5 | Diagramas Mermaid | Hecha |
 | 6 | Mapa de nodos | Por hacer, la última |
 | 7 | Compilar, abrir y probar todo en la app | Por hacer |
 
@@ -84,12 +84,17 @@ Hecha en la rama `tablas`. El gráfico sale de una tabla y cambia con ella.
 
 ## Función 5: diagramas Mermaid
 
-Rama `diagramas`. Se dibujan los bloques ```` ```mermaid ````, sin navegador.
+Hecha en la rama `tablas`. Se dibujan los bloques ```` ```mermaid ````, sin navegador.
 
-1. Analizador propio para `flowchart`/`graph`, `sequenceDiagram` y `pie`. Lo que no se entienda se queda como código, con un aviso discreto.
-2. Diagramas de flujo por capas: asigna niveles, ordena para reducir cruces y coloca. Limita el número de nodos.
-3. Se ve el diagrama. Al pulsarlo, aparece el código para editarlo.
-4. Usa la escena común, así que también se exporta.
+- **Código:** `src/diagram.rs`.
+  - Analizador propio para `flowchart`/`graph`, `sequenceDiagram` y `pie`.
+  - Los de flujo se colocan por capas: rompe ciclos, asigna niveles, pone vértices de paso en las flechas largas, ordena por baricentros quedándose con el orden que menos cruza y acerca cada nodo a sus vecinos sin pisarse. Las flechas entre los mismos dos nodos van una al lado de otra.
+  - Límite de 150 nodos y 400 flechas. Con 150 nodos tarda unos 3 ms en `release`, y el resultado se guarda en una caché de 16 diagramas.
+- **Escena:** `Scene::scaled`, `fit` y `shift`, y dos colores nuevos para las cajas (`Node` y `Border`). La exportación trata gráficos y diagramas como un mismo `Figure`; en el PDF la escena se compone en píxeles y se pasa a puntos, y si no cabe en una página se reduce.
+- **Editor:** sin el cursor dentro, el bloque se ve dibujado; al pulsarlo se edita el código. Si no se entiende, se queda como código con «No se dibuja: …» debajo.
+- **Probado:** pruebas de lectura, errores, colocación sin solapes en las cuatro direcciones y escenas dentro de su tamaño; PDF, Word y HTML revisados a ojo; en la app, los cuatro tipos en los dos temas, el aviso y pulsar para editar.
+- **Sin probar:** los Word con diagramas en Word o LibreOffice.
+- **Falta, si se pide:** subgrafos dibujados (ahora sus nodos se colocan sin el recuadro), estilos `classDef` y otros tipos (`classDiagram`, `gantt`…).
 
 ## Función 6: mapa de nodos
 

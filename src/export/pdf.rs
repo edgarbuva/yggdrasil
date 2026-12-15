@@ -430,7 +430,7 @@ impl Composer<'_> {
                     self.span(start, end_y, None, cx.x, 2.5, LINE);
                 }
                 Block::Code { text, .. } => self.code(text, cx),
-                Block::Chart(kind, data) => self.chart(*kind, data, cx),
+                Block::Figure(figure) => self.figure(figure, cx),
                 Block::Table(table) => {
                     self.table(table, cx);
                     self.y += 10.;
@@ -1037,12 +1037,20 @@ impl Composer<'_> {
     }
 
     /// El gráfico de una tabla, con las mismas piezas que en pantalla.
-    fn chart(&mut self, kind: crate::chart::Kind, data: &crate::chart::Data, cx: Context) {
+    /// Un gráfico o diagrama, con las mismas piezas que en pantalla. La escena se compone
+    /// en píxeles y se pasa a puntos; si no cabe en una página, se reduce.
+    fn figure(&mut self, figure: &super::doc::Figure, cx: Context) {
         use crate::scene::{Anchor, Shape, color};
-        let height = 230.;
-        let scene = crate::chart::scene(kind, data, cx.width, height);
+        let mut scene = figure.scene(cx.width / 0.75).scaled(0.75);
+        if scene.height > BOTTOM - TOP {
+            let factor = (BOTTOM - TOP) / scene.height;
+            scene = scene.scaled(factor);
+        }
+        let height = scene.height;
         self.need(height);
-        let (left, top) = (cx.x, self.y);
+        // Los diagramas estrechos, centrados.
+        let left = cx.x + ((cx.width - scene.width) / 2.).max(0.);
+        let top = self.y;
         let paint = |p| color(p, false);
         for shape in &scene.shapes {
             let moved = |points: &[(f32, f32)]| {
@@ -1052,7 +1060,7 @@ impl Composer<'_> {
                     .collect::<Vec<_>>()
             };
             match shape {
-                // Los puntos de las líneas, redondos.
+                // Esquinas redondeadas: cada una, un cuarto de círculo en tramos.
                 Shape::Rect {
                     x,
                     y,
@@ -1060,12 +1068,22 @@ impl Composer<'_> {
                     h,
                     radius,
                     paint: p,
-                } if radius * 2. >= w.min(*h) - 0.01 => {
-                    let (cx, cy, r) = (left + x + w / 2., top + y + h / 2., w.min(*h) / 2.);
-                    let points = (0..16)
-                        .map(|k| {
-                            let a = k as f32 * std::f32::consts::TAU / 16.;
-                            (cx + r * a.cos(), cy + r * a.sin())
+                } if *radius > 0.5 => {
+                    let r = radius.min(w / 2.).min(h / 2.);
+                    let (x0, y0) = (left + x, top + y);
+                    let corners = [
+                        (x0 + w - r, y0 + r, -0.25f32),
+                        (x0 + w - r, y0 + h - r, 0.),
+                        (x0 + r, y0 + h - r, 0.25),
+                        (x0 + r, y0 + r, 0.5),
+                    ];
+                    let points = corners
+                        .iter()
+                        .flat_map(|&(cx, cy, start)| {
+                            (0..=6).map(move |k| {
+                                let a = (start + k as f32 / 24.) * std::f32::consts::TAU;
+                                (cx + r * a.cos(), cy + r * a.sin())
+                            })
                         })
                         .collect();
                     self.page().push(Draw::Path {
@@ -1095,7 +1113,7 @@ impl Composer<'_> {
                 } => self.page().push(Draw::Path {
                     points: moved(points),
                     fill: None,
-                    stroke: Some((paint(*p), *width * 0.75)),
+                    stroke: Some((paint(*p), *width)),
                 }),
                 Shape::Polygon {
                     points,
@@ -1119,7 +1137,7 @@ impl Composer<'_> {
                         bold: *bold,
                         ..Default::default()
                     };
-                    let size = size * 0.8;
+                    let size = *size;
                     let span = [Span {
                         text: text.clone(),
                         style: style.clone(),

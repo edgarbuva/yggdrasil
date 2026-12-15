@@ -128,16 +128,16 @@ impl Writer<'_> {
                     );
                 }
                 Block::Table(table) => self.table(table),
-                Block::Chart(kind, data) => {
-                    let scene = crate::chart::scene(*kind, data, 640., 280.);
-                    let label = format!("{} de la tabla", kind.word());
+                Block::Figure(figure) => {
+                    let scene = figure.scene(640.);
+                    let label = figure.label();
                     match self.raster(&scene) {
                         Some(found) => {
                             let run = self.picture(found, &label)?;
                             let _ = write!(self.body, "<w:p><w:pPr>{ind}</w:pPr>{run}</w:p>");
                         }
                         None => {
-                            let line = [plain(&format!("Gráfico de {label}"))];
+                            let line = [plain(&label)];
                             self.paragraph(normal, &ind, &line, &Style::default());
                         }
                     }

@@ -31,6 +31,8 @@ const LINE: f32 = 27.;
 const CODE: f32 = 21.;
 /// Alto de un gráfico.
 const CHART: f32 = 260.;
+/// Ancho del texto de una nota en la columna más ancha.
+const COLUMN: f32 = 760. - GUTTER - MARGIN;
 /// Separación entre dos bloques.
 const GAP: f32 = 12.;
 /// Margen izquierdo, donde viven las asas.
@@ -1790,7 +1792,20 @@ impl TextInput {
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_size(px(HEADINGS[block.heading - 1].0));
             }
-            if block.code {
+            // Un bloque ```mermaid se ve dibujado mientras no se edita.
+            let mermaid = block
+                .inside
+                .clone()
+                .filter(|_| block.code && self.language(block).as_deref() == Some("mermaid"))
+                .map(|inside| (inside.start, crate::diagram::cached(&self.content[inside])));
+            let drawn = mermaid
+                .as_ref()
+                .filter(|(_, made)| made.is_ok() && !active)
+                .map(|(at, made)| (*at, made.clone()));
+            let failed = mermaid
+                .as_ref()
+                .and_then(|(_, made)| made.as_ref().as_ref().err().cloned());
+            if block.code && drawn.is_none() {
                 row = row
                     .relative()
                     .bg(t.code)
@@ -1834,6 +1849,8 @@ impl TextInput {
             });
             if let Some((kind, next)) = chart {
                 row = row.child(self.chart_view(kind, next, start, cx));
+            } else if let Some((at, made)) = drawn {
+                row = row.child(self.diagram_view(made, at, cx));
             } else if !source && table::is(block) {
                 let grid = self.table_view(
                     index,
@@ -1911,6 +1928,17 @@ impl TextInput {
                     }
                     _ => row.child(piece),
                 };
+                // Si no se puede dibujar, se queda como código con un aviso discreto.
+                if let Some(why) = failed {
+                    row = row.child(
+                        div()
+                            .mt(px(6.))
+                            .text_xs()
+                            .line_height(px(16.))
+                            .text_color(t.faint)
+                            .child(format!("No se dibuja: {why}")),
+                    );
+                }
             }
             measured.push((!source && settled).then(|| (keys[index], block.image.is_some())));
             let group: SharedString = format!("block-{index}").into();
@@ -2253,6 +2281,47 @@ impl TextInput {
         let fence = self.content[block.range.start..start].trim();
         let name = fence.trim_matches(['`', '~']).trim();
         (!name.is_empty() && name.len() < 24).then(|| name.to_owned())
+    }
+
+    /// Diagrama Mermaid. Al pulsarlo se edita su código.
+    fn diagram_view(
+        &self,
+        made: std::rc::Rc<Result<crate::scene::Scene, String>>,
+        at: usize,
+        cx: &mut Context<Self>,
+    ) -> gpui::Stateful<gpui::Div> {
+        let Ok(natural) = made.as_ref() else {
+            return div().id(("diagram", at));
+        };
+        // Alto a la medida de la columna más ancha; en una más estrecha, se reduce.
+        let height = natural.height * (COLUMN / natural.width).min(1.);
+        div()
+            .id(("diagram", at))
+            .w_full()
+            .py(px(8.))
+            .cursor_pointer()
+            .child(crate::drawing::view(
+                height,
+                move |w, h| {
+                    let Ok(natural) = made.as_ref() else {
+                        return crate::scene::Scene::default();
+                    };
+                    let factor = (w / natural.width).min(h / natural.height).min(1.);
+                    let mut scene = natural.clone().scaled(factor);
+                    scene.shift((w - scene.width) / 2., 0.);
+                    scene
+                },
+                cx,
+            ))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |input, _, window, cx| {
+                    cx.stop_propagation();
+                    input.close_menus(cx);
+                    window.focus(&input.focus_handle, cx);
+                    input.move_to(at, window, cx);
+                }),
+            )
     }
 
     /// Gráfico de una tabla. Al pulsarlo se edita su comentario.

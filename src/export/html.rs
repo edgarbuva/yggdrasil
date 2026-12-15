@@ -18,7 +18,8 @@ li.task{list-style:none}li.task input{margin:0 .5em 0 -1.4em}\
 table{border-collapse:collapse;display:block;overflow:auto}th,td{border:1px solid var(--line);padding:.35em .7em}\
 th{background:var(--soft);text-align:left}hr{border:0;border-top:1px solid var(--line);margin:2em 0}\
 img{max-width:100%;height:auto}\
-.chart svg{display:block;width:100%;height:auto;background:#fff;border-radius:8px;box-sizing:border-box;padding:10px}.missing{color:var(--muted);font-style:italic}\
+.chart svg{display:block;width:100%;height:auto;background:#fff;border-radius:8px;box-sizing:border-box;padding:10px}\
+.diagram svg{width:auto;max-width:100%;margin:0 auto}.missing{color:var(--muted);font-style:italic}\
 @media print{main{padding:0}a{color:inherit}}";
 
 pub fn write(doc: &Document, place: &Place) -> String {
@@ -62,13 +63,14 @@ fn blocks(out: &mut String, list: &[Block], place: &Place) {
                 };
                 let _ = writeln!(out, "<pre><code{class}>{}</code></pre>", escape(text));
             }
-            Block::Chart(kind, data) => {
-                let scene = crate::chart::scene(*kind, data, 720., 300.);
-                let _ = writeln!(
-                    out,
-                    "<figure class=\"chart\">{}</figure>",
-                    crate::scene::svg(&scene)
-                );
+            Block::Figure(figure) => {
+                let class = if figure.is_diagram() {
+                    "chart diagram"
+                } else {
+                    "chart"
+                };
+                let svg = crate::scene::svg(&figure.scene(720.));
+                let _ = writeln!(out, "<figure class=\"{class}\">{svg}</figure>");
             }
             Block::Table(table) => {
                 out.push_str("<table>\n");
