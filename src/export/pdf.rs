@@ -1538,9 +1538,11 @@ mod tests {
             assert!(fonts.advance(font, c).is_some(), "{c}");
         }
         let emoji = fonts.pick(regular, '😀');
-        // En un equipo sin emojis se ve un recuadro, pero no falla.
-        if fonts.advance(emoji, '😀').is_some() {
-            assert!(fonts.loaded[emoji].2 || emoji != fonts.primary[&regular]);
+        // En un equipo sin emojis se ve un recuadro, pero no falla. Si la fuente principal ya
+        // trae el emoji (como en los equipos de CI), es la que corresponde usar: solo hace
+        // falta una de emojis cuando la principal no lo tiene.
+        if emoji != fonts.primary[&regular] {
+            assert!(fonts.advance(fonts.primary[&regular], '😀').is_none());
         }
         let pdf = write(
             &parse("Ñandú 😀", "Tildes: áéíóú ü ñ ¿? ¡! — 😀🌳\n"),

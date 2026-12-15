@@ -14,6 +14,8 @@ pub(super) struct Explorer {
     pub error: Option<String>,
     pub epoch: u64,
     pub drag: Option<WeakEntity<note_drag::Preview>>,
+    /// Movimientos que quedan de un arrastre de varias notas.
+    pub queue: std::collections::VecDeque<(PathBuf, PathBuf)>,
     pub branch_id: u64,
     pub seen: outside::Seen,
     pub selection: selection::Selection,
@@ -512,6 +514,7 @@ impl Workspace {
                     w.focus(&handle, cx);
                 }
                 v.explorer.busy = false;
+                let moved = matches!(result, Ok(Some(_)));
                 match result {
                     Ok(None) => {
                         if let Some(dest) = new {
@@ -548,6 +551,13 @@ impl Workspace {
                             label(&path)
                         ))
                     }
+                }
+                // Un arrastre de varias notas sigue con la siguiente; si una falla, se detiene.
+                match v.explorer.queue.pop_front() {
+                    Some((next, dest)) if moved => {
+                        v.navigate(Navigation::Change(next, Some(dest), false), w, cx)
+                    }
+                    _ => v.explorer.queue.clear(),
                 }
                 cx.notify();
             })
