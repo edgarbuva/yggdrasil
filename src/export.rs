@@ -168,6 +168,8 @@ pub fn write(
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
     let save = || -> io::Result<()> {
+        // El `mut` solo hace falta donde se fijan permisos.
+        #[cfg_attr(not(unix), allow(unused_mut))]
         let mut builder = tempfile::Builder::new();
         // Como cualquier archivo nuevo: el temporal nace solo para su dueño.
         #[cfg(unix)]
