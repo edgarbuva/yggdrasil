@@ -2,7 +2,7 @@
 
 Cada apartado encabeza la página de su versión en GitHub. El proyecto sigue el [versionado semántico](https://semver.org/lang/es/).
 
-## [Sin publicar]
+## [1.0.0] - 2026-12-15
 
 - Enlaces entre notas con `[[Nota]]`, compatibles con Obsidian, y un buscador al escribir `[[`.
 - Al final de cada nota, las que enlazan con ella.
