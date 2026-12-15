@@ -10,7 +10,20 @@ Cada bóveda tiene un contexto. Las **globales** comparten las búsquedas de [Me
 
 ## Edición por bloques
 
-Escribe sin ver los símbolos de Markdown. Con `+` o `/` añades títulos, listas, tareas, citas, código, separadores e imágenes. Arrastra `⠿` para reordenar o púlsalo para convertir, duplicar o eliminar el bloque. Las tablas se muestran con formato y se editan como texto.
+Escribe sin ver los símbolos de Markdown. Con `+` o `/` añades títulos, listas, tareas, citas, código, separadores e imágenes. Arrastra `⠿` para reordenar o púlsalo para convertir, duplicar o eliminar el bloque. Las tablas también se editan como se ven.
+
+## Tablas
+
+Añade una con «Tabla» en el menú `/`. Cada celda se escribe como un párrafo corto, con negritas y enlaces.
+
+- **Tab** pasa a la celda siguiente y, tras la última, añade una fila. **Mayús+Tab** vuelve atrás.
+- **Intro** baja por la columna. En la última fila añade otra; si esa fila queda vacía, sale de la tabla.
+- Las flechas **arriba** y **abajo** cambian de fila en la misma columna.
+- El botón de la celda activa, o el clic derecho, abre el menú: añadir, mover y eliminar filas y columnas, y alinear la columna.
+- Los «+» de los bordes derecho e inferior añaden una columna o una fila al final.
+- Lo copiado de una hoja de cálculo se pega celda a celda, y en una línea vacía crea una tabla. Lo copiado de una tabla se pega en la hoja igual.
+
+La nota guarda una tabla Markdown normal, que cualquier otro editor puede leer.
 
 ## Enlaces entre notas
 

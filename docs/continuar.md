@@ -8,12 +8,12 @@ Documento temporal. Bórralo cuando estén terminadas las seis funciones.
 | --- | --- | --- |
 | `develop` | Marca, documentación y publicación de versiones (PR #5) | Fusionada |
 | `enlaces-entre-notas` | Función 1, terminada | Sin PR |
-| `tablas` | Lo anterior, más la función 2 a medias y este documento | **Seguir aquí** |
+| `tablas` | Lo anterior, más la función 2 y este documento | Sin PR |
 
 | # | Función | Estado |
 | --- | --- | --- |
 | 1 | Enlaces entre notas | Hecha |
-| 2 | Edición visual de tablas | Empezada: falta conectarla al editor |
+| 2 | Edición visual de tablas | Hecha |
 | 3 | Exportar a Word, HTML y PDF | Por hacer |
 | 4 | Gráficos a partir de tablas | Por hacer |
 | 5 | Diagramas Mermaid | Por hacer |
@@ -47,44 +47,13 @@ Hecha en `src/links.rs` y `src/workspace/backlinks.rs`. Se usa como dice la [gu�
 
 Quedan dos cosas por probar a mano: arrastrar una nota enlazada a otra carpeta y pulsar una fila de «Enlazada desde». Fuera de esta versión: `![[…]]`, enlaces entre bóvedas y corregir enlaces cuando renombra la IA.
 
-## Función 2: tablas (a medias)
+## Función 2: tablas
 
-`src/input/table.rs` está escrito, pero **no se ha compilado ni probado nunca**. Falta `mod table;` en `src/input.rs`, así que hoy el proyecto compila sin él. Contiene:
+Hecha en `src/input/table.rs`, conectada al editor y probada a mano en la app (macOS, los dos temas). Se usa como dice la [guía](guia.md#tablas).
 
-- `rows`, `shown`, `place`, `open`: celdas, lo que se ve de cada una y dónde cae el cursor.
-- `insert`, `back`, `enter`, `tab`: qué hace cada tecla dentro de una celda.
-- `act` con `Act`: añadir, mover, borrar y alinear filas y columnas.
-- `sheet`, `fill`, `copy`: pegar desde una hoja de cálculo y copiar hacia ella.
-- `shares`: ancho de cada columna. Al final, las pruebas.
+Cómo encaja: `table::open()` convierte cada celda en un bloque de texto, así `typing.rs` y el formato la tratan como un párrafo. Una selección que entra o sale de una tabla vacía las celdas que cubre; solo si la cubre entera la borra.
 
-La idea: para el cursor, `open()` convierte cada celda en un bloque de texto. Así `typing.rs` la trata como un párrafo, con sus negritas y enlaces.
-
-**Pasos**
-
-1. `src/input.rs`: declara `mod table;`. `line_bounds` debe dar los límites de la celda.
-2. `src/input/markdown.rs`:
-   - Añade `Clone` a `Block`, `Item` y `Marker`, y el campo `cell: bool` a `Block`.
-   - En `blocks()`, rellena `block.rows` con `table::rows(...)`. Si sale vacío, marca el bloque como `literal`.
-3. `src/input/typing.rs`:
-   - `settle`, `step`, `edges` y `spans`: si el bloque es una tabla, usan la lista de `table::open`.
-   - `insert`: dentro de una tabla, `table::insert`. Si la selección entra o sale de ella, vacía las celdas cubiertas, y solo si la cubre entera la borra.
-   - `back` al principio de una celda, `table::back`. `forward` al final, nada. `enter`, `table::enter`.
-   - Añade `cell_spans(text, range)`, que `table::copy` ya usa, y haz visibles `visual::excerpt` y `visual::replace` si hace falta.
-4. `src/input/markdown.rs`, teclado y portapapeles:
-   - Tabulador: `table::tab`.
-   - Flechas arriba y abajo: cambian de fila en la misma columna.
-   - `selected_source`: `table::copy`. `paste_blocks`: `table::sheet` y `table::fill`, o una tabla nueva si la línea está vacía.
-   - `autoformat`: ni las vallas ni `[ ]` deben actuar dentro de una tabla.
-5. `src/input/markdown.rs`, dibujo:
-   - La tabla deja de verse como texto al editarla (`source` no la incluye).
-   - Cada celda se dibuja con `table::shown`, el ancho de `shares` y la alineación de `aligns`. Alinea con `justify_center` y `justify_end`, no con el texto: el cursor se mide sobre él.
-   - Guarda los límites de cada celda con `on_children_prepainted` y consúltalos en `Body::index`, para que pulsar en cualquier punto de la celda entre en ella.
-6. `src/input/chrome.rs`:
-   - «Tabla» en el menú `/`, con un icono nuevo en `assets/icons` y `src/assets.rs`.
-   - `Menu::Table` con las acciones de `Act`, desde un botón en la celda activa y con clic derecho.
-   - «+» en los bordes derecho e inferior al pasar el puntero.
-   - `parts()`, `has_mark`, `format` y `set_link` deben usar la lista de `table::open`, para dar formato dentro de las celdas.
-7. Amplía `any_combination_of_marks_has_valid_blocks` con las celdas. Actualiza `guia.md`, que aún dice que las tablas se editan como texto, y `CHANGELOG.md`.
+Queda por probar a mano: pegar desde una hoja de cálculo real (las pruebas automáticas sí lo cubren). Fuera de esta versión: celdas combinadas y ordenar por columna.
 
 ## Función 3: exportar
 

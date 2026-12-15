@@ -1,5 +1,6 @@
 use super::{
     chrome::{BlockDrag, Menu},
+    table::{self, Align},
     typing,
     visual::{self, Edit, Mark, Span},
     *,
@@ -77,7 +78,13 @@ pub(super) struct Body {
     pub(super) soft: Option<usize>,
     pub(super) link: Option<Entity<TextInput>>,
     pub(super) around: Around,
+    /// Dónde se dibujó cada celda de tabla en este cuadro y qué texto muestra: un clic
+    /// en cualquier punto de la celda entra en ella.
+    cells: Rc<RefCell<Vec<Drawn>>>,
 }
+
+/// Celda de tabla dibujada: su recuadro y el texto que muestra.
+type Drawn = (Bounds<Pixels>, Range<usize>);
 
 /// La bóveda vista desde la nota: a qué notas pueden llevar sus enlaces.
 #[derive(Default, Clone)]
@@ -164,7 +171,17 @@ impl Body {
     }
 
     pub(super) fn index(&self, pos: Point<Pixels>) -> usize {
-        let Some(piece) = self.pieces.iter().min_by_key(|piece| {
+        let cell = self
+            .cells
+            .borrow()
+            .iter()
+            .find(|(bounds, _)| bounds.contains(&pos))
+            .map(|(_, range)| range.clone());
+        let pieces = self
+            .pieces
+            .iter()
+            .filter(|piece| cell.as_ref().is_none_or(|range| piece.range == *range));
+        let Some(piece) = pieces.min_by_key(|piece| {
             let b = piece.layout.bounds();
             let dx = (b.left() - pos.x).max(pos.x - b.right()).max(px(0.));
             let dy = (b.top() - pos.y).max(pos.y - b.bottom()).max(px(0.));
@@ -382,6 +399,7 @@ fn inline(raw: &str, offset: usize, around: &Around, t: &Theme) -> Preview {
     out
 }
 
+#[derive(Clone)]
 pub(super) enum Marker {
     Bullet,
     Number(String),
@@ -389,13 +407,14 @@ pub(super) enum Marker {
     Task(bool, usize),
 }
 
+#[derive(Clone)]
 pub(super) struct Item {
     pub depth: usize,
     pub marker: Marker,
     pub content: usize,
 }
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub(super) struct Block {
     pub range: Range<usize>,
     pub heading: usize,
@@ -767,6 +786,7 @@ pub(super) fn blocks(text: &str) -> Vec<Block> {
             continue;
         }
         let mut block = Block::default();
+        let mut table = false;
         match event {
             Event::Rule => block.rule = true,
             Event::Start(Tag::List(first)) => {
@@ -792,16 +812,10 @@ pub(super) fn blocks(text: &str) -> Vec<Block> {
                 }
             }
             Event::Start(Tag::Table(_)) => {
-                for (event, cell) in parser.by_ref() {
-                    match event {
-                        Event::Start(Tag::TableHead | Tag::TableRow) => block.rows.push(vec![]),
-                        Event::Start(Tag::TableCell) => {
-                            if let Some(row) = block.rows.last_mut() {
-                                row.push(cell)
-                            }
-                        }
-                        Event::End(TagEnd::Table) => break,
-                        _ => {}
+                table = true;
+                for (event, _) in parser.by_ref() {
+                    if let Event::End(TagEnd::Table) = event {
+                        break;
                     }
                 }
             }
@@ -856,6 +870,11 @@ pub(super) fn blocks(text: &str) -> Vec<Block> {
         }
         let trimmed = span.start + text[span.clone()].trim_end_matches(['\r', '\n']).len();
         block.range = span.start..line_end(text, trimmed);
+        if table {
+            // Lo que no se entienda como tabla se edita como texto.
+            block.rows = super::table::rows(text, block.range.clone());
+            block.literal = block.rows.is_empty();
+        }
         let raw = &text[block.range.clone()];
         if block.heading > 0 && raw.trim().bytes().all(|b| b == b'#') && !raw.ends_with([' ', '\t'])
         {
@@ -1028,6 +1047,7 @@ impl TextInput {
             soft: None,
             link: None,
             around: Around::default(),
+            cells: Rc::default(),
         });
         input
     }
@@ -1248,7 +1268,10 @@ impl TextInput {
                     selected: 0,
                 });
             }
-            "`" if &self.content[start..at] == "```" && line_end(&self.content, at) == at => {
+            "`" if &self.content[start..at] == "```"
+                && line_end(&self.content, at) == at
+                && !table::is(block) =>
+            {
                 // Una valla sin cerrar se tragaría el resto de la nota.
                 let eol = visual::eol(&self.content);
                 let tail = format!("{eol}{eol}```");
@@ -1257,7 +1280,8 @@ impl TextInput {
                 self.selected_range = at..at;
             }
             " " if matches!(&self.content[start..at], "[] " | "[ ] " | "[x] ")
-                && block.range.start == start =>
+                && block.range.start == start
+                && !table::is(block) =>
             {
                 let done = if self.content[start..at].contains('x') {
                     "x"
@@ -1299,6 +1323,10 @@ impl TextInput {
         let list = self.list();
         let first = &list[typing::home(&list, range.start)];
         let last = &list[visual::block_at(&list, range.end)];
+        if table::is(first) && range.end <= first.range.end {
+            // Dentro de una tabla se copia como en una hoja de cálculo.
+            return table::copy(&self.content, first, &range);
+        }
         if range.end > first.range.end {
             let mut range = range;
             if range.start
@@ -1333,6 +1361,23 @@ impl TextInput {
             let before = self.content.clone();
             self.set_link(url, window, cx);
             if before != self.content {
+                return;
+            }
+        }
+        if let Some(grid) = table::sheet(&text) {
+            // Celdas de una hoja de cálculo: rellenan la tabla, o crean una en una línea vacía.
+            let at = self.selected_range.start;
+            if table::is(block) {
+                let edit = table::fill(&self.content, block, at, &grid);
+                self.commit(edit, window, cx);
+                return;
+            }
+            if block.blank && self.selected_range.is_empty() {
+                let raw = table::write(&grid, &[], eol);
+                let edit = typing::place(&self.content, &list, at, visual::Kind::Other, Some(&raw));
+                let made = blocks(&edit.text);
+                let end = typing::edges(&edit.text, &made, typing::home(&made, edit.caret)).end;
+                self.commit(Edit::new(edit.text, end), window, cx);
                 return;
             }
         }
@@ -1427,7 +1472,11 @@ impl TextInput {
         let at = self.cursor_offset();
         let list = self.list();
         let i = typing::home(&list, at);
-        if list[i].item.is_some() {
+        if table::is(&list[i]) {
+            if let Some(edit) = table::tab(&self.content, i, &list[i], at, !back) {
+                self.commit(edit, window, cx);
+            }
+        } else if list[i].item.is_some() {
             if let Some(edit) = visual::shift(&self.content, i, !back, at) {
                 self.commit(edit, window, cx);
             }
@@ -1435,6 +1484,52 @@ impl TextInput {
             || !back && list[i].inside.is_some()
         {
             self.replace_text_in_range(None, "  ", window, cx);
+        }
+    }
+
+    /// Flechas arriba y abajo en una tabla: la misma columna en la fila de al lado.
+    fn table_row(
+        &mut self,
+        list: &[Block],
+        i: usize,
+        up: bool,
+        shift: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let block = &list[i];
+        let (row, col) = table::place(&self.content, block, self.cursor_offset());
+        let target = if up {
+            row.checked_sub(1)
+        } else {
+            (row + 1 < block.rows.len()).then_some(row + 1)
+        };
+        let index = match target {
+            Some(row) => table::caret(&self.content, block, row, col),
+            None => {
+                let near = if up {
+                    typing::previous(list, i)
+                } else {
+                    typing::next(list, i)
+                };
+                match near {
+                    Some(j) => {
+                        let edges = typing::edges(&self.content, list, j);
+                        if up { edges.end } else { edges.start }
+                    }
+                    None if !up && !shift => {
+                        // Tras la última tabla de la nota se sigue escribiendo debajo.
+                        self.commit(typing::append(&self.content), window, cx);
+                        return;
+                    }
+                    None => self.cursor_offset(),
+                }
+            }
+        };
+        if shift {
+            self.select_to(index, window, cx)
+        } else {
+            self.move_to(index, window, cx)
         }
     }
 
@@ -1473,6 +1568,12 @@ impl TextInput {
                 };
                 let list = self.list();
                 let here = typing::home(&list, cursor);
+                if table::is(&list[here]) {
+                    self.table_row(&list, here, up, held.shift, window, cx);
+                    cx.stop_propagation();
+                    window.prevent_default();
+                    return;
+                }
                 let height = body.piece_at(cursor).map_or(px(LINE), |p| p.height);
                 // Los bloques llevan márgenes: avanza hasta dar con otra línea.
                 let mut index = [4., 14., 28.].into_iter().find_map(|step| {
@@ -1529,6 +1630,7 @@ impl TextInput {
             .text_size(px(16.));
         // Keep source offsets tied to the exact text used for this frame.
         let state = self.body.as_mut().unwrap();
+        state.cells.borrow_mut().clear();
         if !std::ptr::eq(state.theme, t) {
             state.theme = t;
             state.previews.clear();
@@ -1542,8 +1644,10 @@ impl TextInput {
             let mut retained = HashMap::new();
             for block in &parsed {
                 let shown = block.display_range(&self.content, false);
-                for range in std::iter::once(&shown).chain(block.rows.iter().flatten()) {
-                    if let Some(entry) = state.previews.remove_entry(&self.content[range.clone()]) {
+                let cells = block.rows.iter().flatten();
+                let cells = cells.map(|cell| table::shown(&self.content, cell, 0));
+                for range in std::iter::once(shown).chain(cells) {
+                    if let Some(entry) = state.previews.remove_entry(&self.content[range]) {
                         retained.insert(entry.0, entry.1);
                     }
                 }
@@ -1656,7 +1760,8 @@ impl TextInput {
                     && self.selected_range.end >= start
                     && self.selected_range.start <= block.range.end;
             // Tablas, HTML y demás se ven como Markdown solo mientras se editan.
-            let source = active && !block.visual() && !block.solid() && !block.blank;
+            let source =
+                active && !block.visual() && !block.solid() && !block.blank && !table::is(block);
             let head = visual::head_of(&parsed, index);
             let depth = block.item.as_ref().map_or(0, |item| item.depth);
             let height = if block.code {
@@ -1715,31 +1820,18 @@ impl TextInput {
                         .bg(if active { t.accent } else { t.line_strong }),
                 );
             }
-            if !source && !block.rows.is_empty() {
-                let mut table = div()
-                    .flex()
-                    .flex_col()
-                    .rounded_lg()
-                    .border_1()
-                    .border_color(t.line)
-                    .overflow_hidden()
-                    .text_size(px(14.5));
-                for (i, cells) in block.rows.iter().enumerate() {
-                    let mut line = div().flex().map(|d| {
-                        if i == 0 {
-                            d.bg(t.code).font_weight(FontWeight::SEMIBOLD)
-                        } else {
-                            d.border_t_1().border_color(t.line)
-                        }
-                    });
-                    for cell in cells {
-                        let piece = self.piece(cell.clone(), Look::Rich, height, t, &mut pieces);
-                        line = line
-                            .child(div().flex_1().min_w_0().px(px(12.)).py(px(5.)).child(piece));
-                    }
-                    table = table.child(line);
-                }
-                row = row.child(table);
+            if !source && table::is(block) {
+                let grid = self.table_view(
+                    index,
+                    block,
+                    cursor,
+                    focused,
+                    menu.as_ref(),
+                    t,
+                    cx,
+                    &mut pieces,
+                );
+                row = row.child(grid);
             } else {
                 let look = if block.solid() {
                     Look::Solid
@@ -1976,6 +2068,169 @@ impl TextInput {
             .absolute()
             .inset_0(),
         )
+    }
+
+    /// Una tabla con cada celda editable en su sitio, su menú y los «+» de los bordes.
+    #[allow(clippy::too_many_arguments)]
+    fn table_view(
+        &mut self,
+        i: usize,
+        block: &Block,
+        cursor: usize,
+        focused: bool,
+        menu: Option<&Menu>,
+        t: &'static Theme,
+        cx: &mut Context<Self>,
+        pieces: &mut Vec<Piece>,
+    ) -> gpui::Div {
+        let text = self.content.clone();
+        let shares = table::shares(&text, block);
+        let aligns = table::aligns(&text, block);
+        let inside = focused && block.range.start <= cursor && cursor <= block.range.end;
+        let here = inside.then(|| table::place(&text, block, cursor));
+        let group: SharedString = format!("table-{i}").into();
+        let bounds = self.body.as_ref().unwrap().cells.clone();
+        let mut grid = div()
+            .flex()
+            .flex_col()
+            .rounded_lg()
+            .border_1()
+            .border_color(t.line)
+            .text_size(px(14.5));
+        for (r, cells) in block.rows.iter().enumerate() {
+            let mut line = div().flex().w_full().map(|d| {
+                if r == 0 {
+                    d.bg(t.code)
+                        .rounded_t(px(7.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                } else {
+                    d.border_t_1().border_color(t.line)
+                }
+            });
+            let mut shown = Vec::with_capacity(shares.len());
+            for (c, share) in shares.iter().enumerate() {
+                let Some(cell) = cells.get(c) else {
+                    // Una fila corta deja su hueco para que las columnas sigan en su sitio.
+                    line = line.child(div().flex_none().w(relative(*share)));
+                    shown.push(None);
+                    continue;
+                };
+                let range = table::shown(&text, cell, cursor);
+                let piece = self.piece(range.clone(), Look::Rich, LINE, t, pieces);
+                shown.push(Some(range));
+                let current = here == Some((r, c));
+                let open = current && menu == Some(&Menu::Table(i));
+                let button = ui::icon_button(
+                    ("table-actions", i),
+                    "chevron-down",
+                    "Acciones de la tabla",
+                    None,
+                    t,
+                )
+                .size(px(20.))
+                .on_click(cx.listener(move |input, _, window, cx| {
+                    window.focus(&input.focus_handle, cx);
+                    input.body.as_mut().unwrap().menu = Some(Menu::Table(i));
+                    cx.notify();
+                }));
+                let side = aligns.get(c).copied().unwrap_or_default();
+                line = line.child(
+                    div()
+                        .id(("cell", r * 4096 + c))
+                        .relative()
+                        .flex()
+                        .flex_none()
+                        .w(relative(*share))
+                        .min_w_0()
+                        .px(px(12.))
+                        .py(px(5.))
+                        .when(c > 0, |d| d.border_l_1().border_color(t.line))
+                        .map(|d| match side {
+                            Align::Left => d,
+                            Align::Center => d.justify_center(),
+                            Align::Right => d.justify_end(),
+                        })
+                        .child(piece)
+                        .on_mouse_down(
+                            MouseButton::Right,
+                            cx.listener(move |input, event: &MouseDownEvent, window, cx| {
+                                window.focus(&input.focus_handle, cx);
+                                let at = input.index_for_mouse_position(event.position);
+                                input.move_to(input.settled(at), window, cx);
+                                input.body.as_mut().unwrap().menu = Some(Menu::Table(i));
+                                cx.stop_propagation();
+                                cx.notify();
+                            }),
+                        )
+                        .when(current, |d| {
+                            d.child(div().absolute().top(px(5.)).right(px(4.)).child(button))
+                        })
+                        .when(open, |d| {
+                            d.child(
+                                div()
+                                    .absolute()
+                                    .top(relative(1.))
+                                    .right_0()
+                                    .child(self.table_menu(i, block, t, cx)),
+                            )
+                        }),
+                );
+            }
+            let bounds = bounds.clone();
+            line = line.on_children_prepainted(move |children, _, _| {
+                let mut known = bounds.borrow_mut();
+                for (bounds, range) in children.iter().zip(&shown) {
+                    if let Some(range) = range {
+                        known.push((*bounds, range.clone()));
+                    }
+                }
+            });
+            grid = grid.child(line);
+        }
+        let edge = |id: &'static str, column: bool| {
+            div()
+                .id((id, i))
+                .absolute()
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_md()
+                .cursor_pointer()
+                .invisible()
+                .group_hover(group.clone(), |s| s.visible())
+                .hover(|s| s.bg(t.hover))
+                .child(ui::icon("plus", 12., t.muted))
+                .on_mouse_down(MouseButton::Left, |_, window, cx| {
+                    window.prevent_default();
+                    cx.stop_propagation();
+                })
+                .on_click(cx.listener(move |input, _, window, cx| {
+                    input.grow(i, column, window, cx);
+                }))
+        };
+        div()
+            .relative()
+            .w_full()
+            .pr(px(22.))
+            .pb(px(16.))
+            .group(group.clone())
+            .child(grid)
+            .child(
+                edge("add-column", true)
+                    .top_0()
+                    .bottom(px(16.))
+                    .right_0()
+                    .w(px(16.))
+                    .tooltip(ui::hint("Añadir columna", None)),
+            )
+            .child(
+                edge("add-row", false)
+                    .left_0()
+                    .right(px(22.))
+                    .bottom_0()
+                    .h(px(14.))
+                    .tooltip(ui::hint("Añadir fila", None)),
+            )
     }
 
     /// Lenguaje escrito en la valla de un bloque de código.
@@ -2274,7 +2529,7 @@ pub fn local(base: &Path, dest: &str) -> Option<PathBuf> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Marker, blocks, continuation};
+    use super::{super::table, Around, Marker, blocks, continuation, rich};
 
     fn inline(raw: &str, offset: usize) -> super::Preview {
         super::inline(raw, offset, &Default::default(), crate::theme::sample())
@@ -2380,6 +2635,18 @@ mod tests {
                     }
                     for cell in block.rows.iter().flatten() {
                         inline(&text[cell.clone()], 0);
+                        assert!(block.range.start <= cell.start && cell.end <= block.range.end);
+                        // Cada celda se edita como un párrafo, esté donde esté el cursor.
+                        for caret in [0, cell.start, cell.end, usize::MAX] {
+                            let shown = table::shown(text, cell, caret);
+                            assert!(cell.start <= shown.start && shown.start <= shown.end);
+                            assert!(shown.end <= cell.end);
+                            rich(&text[shown], &Around::default(), crate::theme::sample());
+                        }
+                    }
+                    if table::is(block) {
+                        assert_eq!(table::shares(text, block).len(), table::width(block));
+                        table::aligns(text, block);
                     }
                 }
                 assert!(text[end..].trim().is_empty());
@@ -2472,7 +2739,6 @@ mod tests {
 
     #[test]
     fn links_to_notes_show_only_what_is_read() {
-        use super::{Around, rich};
         let t = crate::theme::sample();
         let shown = |raw: &str| rich(raw, &Around::default(), t);
         assert_eq!(shown("ver [[Plan]] ya").text, "ver Plan ya");

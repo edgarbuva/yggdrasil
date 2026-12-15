@@ -14,7 +14,10 @@ pub fn rows(text: &str, range: Range<usize>) -> Vec<Vec<Range<usize>>> {
     for (i, line) in lines(text, range).into_iter().enumerate() {
         let cells = cells(text, line);
         if i == 1 {
-            if cells.iter().any(|cell| alignment(&text[cell.clone()]).is_none()) {
+            if cells
+                .iter()
+                .any(|cell| alignment(&text[cell.clone()]).is_none())
+            {
                 return Vec::new();
             }
             continue;
@@ -136,7 +139,6 @@ pub fn open(text: &str, list: &[Block], caret: usize) -> Vec<Block> {
         }
         out.extend(block.rows.iter().flatten().map(|cell| Block {
             range: shown(text, cell, caret),
-            cell: true,
             ..Default::default()
         }));
     }
@@ -161,10 +163,15 @@ pub fn place(text: &str, block: &Block, at: usize) -> (usize, usize) {
     last
 }
 
-/// Final del texto de una celda, donde sigue la escritura.
-fn caret(text: &str, block: &Block, row: usize, col: usize) -> usize {
+/// Final del texto de una celda, donde sigue la escritura. En una vacía, su principio.
+pub fn caret(text: &str, block: &Block, row: usize, col: usize) -> usize {
     let row = &block.rows[row.min(block.rows.len() - 1)];
-    shown(text, &row[col.min(row.len() - 1)], usize::MAX).end
+    end(text, &row[col.min(row.len() - 1)])
+}
+
+/// Final de lo escrito en una celda, sin contar los espacios de relleno.
+pub fn end(text: &str, cell: &Range<usize>) -> usize {
+    shown(text, cell, 0).end
 }
 
 pub fn width(block: &Block) -> usize {
@@ -172,7 +179,9 @@ pub fn width(block: &Block) -> usize {
 }
 
 fn blank(text: &str, cells: &[Range<usize>]) -> bool {
-    cells.iter().all(|cell| text[cell.clone()].trim().is_empty())
+    cells
+        .iter()
+        .all(|cell| text[cell.clone()].trim().is_empty())
 }
 
 /// Texto que cabe en una celda: en una sola línea y con las barras escapadas.
@@ -230,7 +239,13 @@ pub fn insert(text: &str, block: &Block, range: &Range<usize>, new: &str) -> Edi
 pub fn back(text: &str, i: usize, block: &Block, at: usize) -> Option<Edit> {
     let (row, col) = place(text, block, at);
     if block.rows.iter().all(|cells| blank(text, cells)) {
-        return Some(visual::remove(text, i));
+        // Como un párrafo vacío: el cursor vuelve al final del bloque de arriba.
+        let list = super::markdown::blocks(text);
+        let mut edit = visual::remove(text, i);
+        if let Some(p) = typing::previous(&list, i) {
+            edit.caret = typing::edges(text, &list, p).end;
+        }
+        return Some(edit);
     }
     if col == 0 && row > 0 && blank(text, &block.rows[row]) {
         return act(text, block, at, Act::DropRow);
@@ -286,8 +301,7 @@ pub fn tab(text: &str, i: usize, block: &Block, at: usize, forward: bool) -> Opt
 }
 
 fn line_of(text: &str, block: &Block, row: usize) -> Range<usize> {
-    lines(text, block.range.clone())
-        .swap_remove(if row == 0 { 0 } else { row + 1 })
+    lines(text, block.range.clone()).swap_remove(if row == 0 { 0 } else { row + 1 })
 }
 
 /// Añade una fila vacía tras `row`, sin tocar las demás. El cursor queda en ella.
@@ -384,7 +398,8 @@ pub fn act(text: &str, block: &Block, at: usize, act: Act) -> Option<Edit> {
             match act {
                 Act::ColumnLeft | Act::ColumnRight => {
                     to += usize::from(act == Act::ColumnRight);
-                    grid.iter_mut().for_each(|row| row.insert(to, String::new()));
+                    grid.iter_mut()
+                        .for_each(|row| row.insert(to, String::new()));
                     sides.insert(to, Align::Left);
                 }
                 Act::DropColumn => {
@@ -473,7 +488,8 @@ pub fn fill(text: &str, block: &Block, at: usize, grid: &[Vec<String>]) -> Edit 
         })
         .collect();
     all.resize(all.len().max(row + grid.len()), Vec::new());
-    all.iter_mut().for_each(|row| row.resize(wide, String::new()));
+    all.iter_mut()
+        .for_each(|row| row.resize(wide, String::new()));
     for (r, cells) in grid.iter().enumerate() {
         for (c, cell) in cells.iter().enumerate() {
             all[row + r][col + c].clone_from(cell);
@@ -486,12 +502,7 @@ pub fn fill(text: &str, block: &Block, at: usize, grid: &[Vec<String>]) -> Edit 
         rows: rows(&out, range.start..range.start + new.len()),
         ..Default::default()
     };
-    let at = caret(
-        &out,
-        &table,
-        row + grid.len() - 1,
-        col + grid[0].len() - 1,
-    );
+    let at = caret(&out, &table, row + grid.len() - 1, col + grid[0].len() - 1);
     Edit::new(out, at)
 }
 
@@ -501,7 +512,7 @@ pub fn copy(text: &str, block: &Block, range: &Range<usize>) -> String {
     for cells in &block.rows {
         let row: Vec<_> = cells
             .iter()
-            .map(|cell| shown(text, cell, usize::MAX))
+            .map(|cell| shown(text, cell, 0))
             .filter(|cell| cell.end >= range.start && cell.start <= range.end)
             .map(|cell| {
                 let part = cell.start.max(range.start)..cell.end.min(range.end);
@@ -564,10 +575,7 @@ mod tests {
             at = typing::step(TABLE, &list, at, true);
             seen.push(TABLE[at..].chars().next().unwrap());
         }
-        assert_eq!(
-            seen,
-            ['A', ' ', 'B', ' ', 'x', ' ', 'y', '\\', 'z', ' ']
-        );
+        assert_eq!(seen, ['A', ' ', 'B', ' ', 'x', ' ', 'y', '\\', 'z', ' ']);
         at = typing::step(TABLE, &list, at, true);
         assert!(TABLE[at..].starts_with("después"));
         at = typing::step(TABLE, &list, at, false);
@@ -596,24 +604,20 @@ mod tests {
         assert_eq!(write("|^|b|\n|---|---|\n", "\\"), "|\\^ |b|\n|---|---|\n");
         assert_eq!(
             write("|  ^  | b |\n|---|---|\n", "x"),
-            "| x^   | b |\n|---|---|\n".replace("x^   ", "x^  ")
+            "|  x^  | b |\n|---|---|\n"
         );
     }
 
     #[test]
     fn deleting_never_breaks_the_table() {
         let back = |source: &str| run(source, typing::back);
-        assert_eq!(
-            back("| ab^ | b |\n|---|---|\n"),
-            "| a^ | b |\n|---|---|\n"
-        );
-        assert_eq!(
-            back("| a | ^b |\n|---|---|\n"),
-            "| a^ | b |\n|---|---|\n"
-        );
+        assert_eq!(back("| ab^ | b |\n|---|---|\n"), "| a^ | b |\n|---|---|\n");
+        assert_eq!(back("| a | ^b |\n|---|---|\n"), "| a^ | b |\n|---|---|\n");
         assert_eq!(
             back("| a | b |\n|---|---|\n| ^ |  |\n"),
-            "| a | b^ |\n|---|---|\n".replace("b^", "b").replace("| a ", "| a^ ")
+            "| a | b^ |\n|---|---|\n"
+                .replace("b^", "b")
+                .replace("| a ", "| a^ ")
         );
         assert_eq!(back("uno\n\n| ^ |  |\n|---|---|\n\ndos"), "uno^\n\ndos");
         // De una celda a otra, se vacía lo seleccionado.
@@ -633,7 +637,7 @@ mod tests {
         let edit = typing::insert(TABLE, &blocks(TABLE), &(end..TABLE.len() - 3), "");
         assert_eq!(
             edit.text,
-            "antes\n\n| A | B |\n| --- | ---: |\n|  |  |\n\nués"
+            "antes\n\n| A | B |\n| --- | ---: |\n|  |  |\n\nés"
         );
         let edit = typing::insert(TABLE, &blocks(TABLE), &(0..TABLE.len()), "");
         assert_eq!(edit.text.trim(), "");
@@ -641,11 +645,8 @@ mod tests {
 
     #[test]
     fn enter_and_tab_move_and_grow() {
-        let enter = |source: &str| {
-            run(source, |text, list, at| {
-                Some(typing::enter(text, list, at))
-            })
-        };
+        let enter =
+            |source: &str| run(source, |text, list, at| Some(typing::enter(text, list, at)));
         assert_eq!(
             enter("| a | b^ |\n|---|---|\n| c | d |"),
             "| a | b |\n|---|---|\n| c | d^ |"
@@ -711,10 +712,7 @@ mod tests {
         let out = run("| a | b^ |\n|---|---|", |text, list, at| {
             Some(fill(text, &list[0], at, &grid))
         });
-        assert_eq!(
-            out,
-            "| a | 1 | 2 |\n| --- | --- | --- |\n|  | 3 | a\\|b^ |"
-        );
+        assert_eq!(out, "| a | 1 | 2 |\n| --- | --- | --- |\n|  | 3 | a\\|b^ |");
         let list = blocks(TABLE);
         let table = list.iter().find(|b| is(b)).unwrap();
         assert_eq!(copy(TABLE, table, &table.range), "A\tB\nx\ty|z");

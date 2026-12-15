@@ -3,6 +3,7 @@ use super::{
     AddLink, Duplicate, Edited, InlineCode, MoveDown, MoveUp, NoteLink, PickImage, Strike,
     TextInput,
     markdown::{Block, GUTTER, blocks},
+    table::{self, Act, Align},
     typing,
     visual::{self, Edit, Kind, Mark},
 };
@@ -28,6 +29,8 @@ pub enum Menu {
     Insert { start: usize, selected: usize },
     /// Enlazar una nota: lo mismo, con `[[` en `start`.
     Note { start: usize, selected: usize },
+    /// Filas y columnas de la tabla de este índice, alrededor del cursor.
+    Table(usize),
 }
 
 /// Lo que ofrece el buscador de notas.
@@ -40,6 +43,7 @@ pub(super) enum Pick {
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Insert {
     Block(Kind),
+    Table,
     Image,
 }
 
@@ -89,7 +93,46 @@ const CATALOG: &[(Insert, &str, &str, &str)] = &[
         "Separador",
         "linea raya division",
     ),
+    (
+        Insert::Table,
+        "table",
+        "Tabla",
+        "filas columnas cuadricula hoja",
+    ),
     (Insert::Image, "image", "Imagen", "foto picture"),
+];
+
+/// Acciones del menú de una tabla, en grupos separados por una raya.
+const TABLE: &[&[(Act, &str, &str)]] = &[
+    &[
+        (Act::RowAbove, "plus", "Fila encima"),
+        (Act::RowBelow, "plus", "Fila debajo"),
+        (Act::ColumnLeft, "plus", "Columna a la izquierda"),
+        (Act::ColumnRight, "plus", "Columna a la derecha"),
+    ],
+    &[
+        (Act::RowUp, "up", "Subir fila"),
+        (Act::RowDown, "down", "Bajar fila"),
+        (Act::ToLeft, "left", "Mover columna a la izquierda"),
+        (Act::ToRight, "right", "Mover columna a la derecha"),
+    ],
+    &[
+        (
+            Act::Align(Align::Left),
+            "align-left",
+            "Alinear a la izquierda",
+        ),
+        (Act::Align(Align::Center), "align-center", "Centrar"),
+        (
+            Act::Align(Align::Right),
+            "align-right",
+            "Alinear a la derecha",
+        ),
+    ],
+    &[
+        (Act::DropRow, "trash", "Eliminar fila"),
+        (Act::DropColumn, "trash", "Eliminar columna"),
+    ],
 ];
 
 /// Minúsculas y sin tildes, para buscar sin pensar en ellas.
@@ -265,9 +308,14 @@ impl TextInput {
 
     // ------------------------------------------------------------------ Formato
 
-    /// Trozos de la selección que admiten formato, uno por bloque.
+    /// Bloques tal como se les da formato: cada celda de una tabla es uno.
+    fn cells(&self) -> Vec<Block> {
+        table::open(&self.content, &self.list(), self.cursor_offset())
+    }
+
+    /// Trozos de la selección que admiten formato, uno por bloque o celda de `cells`.
     fn parts(&self) -> Vec<(usize, Range<usize>)> {
-        let list = self.list();
+        let list = self.cells();
         let range = &self.selected_range;
         list.iter()
             .enumerate()
@@ -281,7 +329,7 @@ impl TextInput {
     }
 
     fn has_mark(&self, mark: Mark) -> bool {
-        let list = self.list();
+        let list = self.cells();
         let parts = self.parts();
         !parts.is_empty()
             && parts.iter().all(|(i, part)| {
@@ -300,7 +348,7 @@ impl TextInput {
             return;
         }
         let on = !self.has_mark(mark);
-        let list = self.list();
+        let list = self.cells();
         let mut text = self.content.to_string();
         let (mut start, mut end) = (None, None);
         for (i, part) in self.parts().into_iter().rev() {
@@ -333,7 +381,7 @@ impl TextInput {
 
     /// Sin selección, el formato se aplica a lo siguiente que se escriba.
     fn format_next(&mut self, mark: Mark, window: &mut Window, cx: &mut Context<Self>) {
-        let list = self.list();
+        let list = self.cells();
         let at = self.cursor_offset();
         let spans = typing::spans(&self.content, &list[typing::home(&list, at)]);
         if let Some(span) = spans.iter().find(|s| s.mark == mark && s.inner.end == at) {
@@ -393,7 +441,7 @@ impl TextInput {
         let [(i, part)] = &self.parts()[..] else {
             return;
         };
-        let spans = typing::spans(&self.content, &self.list()[*i]);
+        let spans = typing::spans(&self.content, &self.cells()[*i]);
         let Some((text, range)) = visual::link(&self.content, &spans, part, url) else {
             return;
         };
@@ -452,10 +500,21 @@ impl TextInput {
             let edit = typing::insert(&text, &self.list(), &query, "");
             (text, at) = (edit.text, edit.caret);
         }
-        let Insert::Block(kind) = CATALOG[hit].0 else {
-            self.commit(Edit::new(text, at), window, cx);
-            cx.emit(PickImage);
-            return;
+        let kind = match CATALOG[hit].0 {
+            Insert::Block(kind) => kind,
+            Insert::Table => {
+                // Cabecera y dos filas de tres columnas: lo justo para empezar.
+                let grid = vec![vec![String::new(); 3]; 3];
+                let raw = table::write(&grid, &[], visual::eol(&text));
+                let edit = typing::place(&text, &blocks(&text), at, Kind::Other, Some(&raw));
+                self.commit(edit, window, cx);
+                return;
+            }
+            Insert::Image => {
+                self.commit(Edit::new(text, at), window, cx);
+                cx.emit(PickImage);
+                return;
+            }
         };
         let mut edit = typing::place(&text, &blocks(&text), at, kind, None);
         if kind == Kind::Other {
@@ -596,6 +655,104 @@ impl TextInput {
         let start = self.cursor_offset();
         self.body.as_mut().unwrap().menu = Some(Menu::Insert { start, selected: 0 });
         cx.notify();
+    }
+
+    // -------------------------------------------------------------------- Tablas
+
+    /// Cambia la forma de la tabla `i` alrededor de `at`.
+    pub(super) fn reshape(
+        &mut self,
+        i: usize,
+        at: usize,
+        act: Act,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let list = self.list();
+        let Some(block) = list.get(i).filter(|block| table::is(block)) else {
+            return;
+        };
+        window.focus(&self.focus_handle, cx);
+        if let Some(edit) = table::act(&self.content, block, at, act) {
+            self.commit(edit, window, cx);
+        }
+    }
+
+    /// «+» de los bordes: una columna al final o una fila al final.
+    pub(super) fn grow(
+        &mut self,
+        i: usize,
+        column: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let list = self.list();
+        let Some(block) = list.get(i).filter(|block| table::is(block)) else {
+            return;
+        };
+        let (cell, act) = if column {
+            (block.rows[0].last(), Act::ColumnRight)
+        } else {
+            (block.rows.last().and_then(|row| row.first()), Act::RowBelow)
+        };
+        let Some(cell) = cell else { return };
+        let at = table::end(&self.content, cell);
+        self.reshape(i, at, act, window, cx);
+    }
+
+    pub(super) fn table_menu(
+        &self,
+        i: usize,
+        block: &Block,
+        t: &'static Theme,
+        cx: &mut Context<Self>,
+    ) -> Deferred {
+        let at = self.cursor_offset();
+        let place = table::place(&self.content, block, at);
+        let size = (block.rows.len(), table::width(block));
+        let side = table::aligns(&self.content, block)
+            .get(place.1)
+            .copied()
+            .unwrap_or_default();
+        let mut menu = ui::menu(t)
+            .id("table-menu")
+            .role(Role::Menu)
+            .w(px(250.))
+            .on_mouse_down(MouseButton::Left, |_, window, cx| {
+                window.prevent_default();
+                cx.stop_propagation();
+            })
+            .on_mouse_down_out(cx.listener(|input, _, _, cx| input.close_menus(cx)));
+        let mut first = true;
+        for group in TABLE {
+            let shown: Vec<_> = group
+                .iter()
+                .filter(|(act, ..)| act.fits(place, size))
+                .collect();
+            if shown.is_empty() {
+                continue;
+            }
+            if !first {
+                menu = menu.child(ui::separator(t));
+            }
+            first = false;
+            for (n, &(act, icon, label)) in shown.into_iter().enumerate() {
+                menu = menu.child(
+                    ui::menu_item((label, n), icon, label, t)
+                        .h(px(28.))
+                        .when(act == Act::Align(side), |d| {
+                            d.child(ui::icon("check", 14., t.accent_text))
+                        })
+                        .on_click(cx.listener(move |input, _, window, cx| {
+                            input.body.as_mut().unwrap().menu = None;
+                            let at = input.cursor_offset();
+                            input.reshape(i, at, act, window, cx);
+                            cx.notify();
+                        })),
+                );
+            }
+        }
+        self.floating(motion::enter("table-menu-in", menu))
     }
 
     // ------------------------------------------------------------------ Arrastre
@@ -890,6 +1047,7 @@ impl TextInput {
                 Insert::Block(Kind::Quote) => ">".into(),
                 Insert::Block(Kind::Code) => "```".into(),
                 Insert::Block(Kind::Other) => "---".into(),
+                Insert::Table => "|".into(),
                 _ => String::new(),
             };
             menu = menu.child(

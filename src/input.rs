@@ -1,6 +1,7 @@
 // Adapted from GPUI 0.3.0 examples/input.rs (Zed Industries, Apache-2.0, see LICENSE-GPUI).
 mod chrome;
 mod markdown;
+mod table;
 mod typing;
 pub mod visual;
 use crate::theme;
@@ -165,8 +166,8 @@ impl TextInput {
     fn line_bounds(&self) -> Range<usize> {
         let at = self.cursor_offset();
         if self.body.is_some() {
-            let list = self.list();
-            let edges = typing::edges(&self.content, &list, typing::home(&list, at));
+            // En una tabla, la línea es la celda.
+            let edges = typing::bounds(&self.content, &self.list(), at);
             let start = markdown::line_start(&self.content, at).max(edges.start);
             let end = markdown::line_end(&self.content, at).min(edges.end);
             return self.settled(start.min(at))..self.settled(end.max(at));
