@@ -1,14 +1,16 @@
 //! Lo que rodea al texto: asa de cada bloque, menús, barra de formato y arrastre.
 use super::{
-    AddLink, Duplicate, Edited, InlineCode, MoveDown, MoveUp, PickImage, Strike, TextInput,
+    AddLink, Duplicate, Edited, InlineCode, MoveDown, MoveUp, NoteLink, PickImage, Strike,
+    TextInput,
     markdown::{Block, GUTTER, blocks},
     typing,
     visual::{self, Edit, Kind, Mark},
 };
 use crate::{
-    motion, theme,
+    links, motion, theme,
     theme::Theme,
     ui::{self, keys},
+    workspace::{controls::note_name, header},
 };
 use gpui::{prelude::*, *};
 use std::{
@@ -24,6 +26,15 @@ pub enum Menu {
     Block(usize),
     /// Insertar: el texto desde `start` hasta el cursor es la búsqueda.
     Insert { start: usize, selected: usize },
+    /// Enlazar una nota: lo mismo, con `[[` en `start`.
+    Note { start: usize, selected: usize },
+}
+
+/// Lo que ofrece el buscador de notas.
+#[derive(Clone, PartialEq, Debug)]
+pub(super) enum Pick {
+    Note(links::Id),
+    Create(String),
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -453,6 +464,91 @@ impl TextInput {
         self.commit(edit, window, cx);
     }
 
+    /// Notas que coinciden con lo escrito tras `[[`, o `None` si el buscador sobra.
+    pub(super) fn note_picks(&self) -> Option<Vec<Pick>> {
+        const SHOWN: usize = 8;
+        let body = self.body.as_ref()?;
+        let Menu::Note { start, .. } = body.menu.as_ref()? else {
+            return None;
+        };
+        let query = self.content.get(*start..self.cursor_offset())?;
+        let query = query.strip_prefix("[[")?;
+        if !self.selected_range.is_empty()
+            || query.contains(['\n', '[', ']', '|', '#'])
+            || query.len() > 120
+        {
+            return None;
+        }
+        let names = body.around.names.as_ref()?;
+        let mut picks: Vec<_> = names
+            .search(query, &body.around.from, SHOWN)
+            .into_iter()
+            .filter(|id| names.shortest(id, &body.around.from).is_some())
+            .map(Pick::Note)
+            .collect();
+        let new = query.trim();
+        if note_name(new).is_ok() && names.resolve(new, &body.around.from).is_none() {
+            picks.push(Pick::Create(new.to_owned()));
+        }
+        (!picks.is_empty()).then_some(picks)
+    }
+
+    pub(super) fn note_key(
+        &mut self,
+        key: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(picks) = self.note_picks() else {
+            return false;
+        };
+        let Some(Menu::Note { selected, .. }) = &mut self.body.as_mut().unwrap().menu else {
+            return false;
+        };
+        let at = (*selected).min(picks.len() - 1);
+        match key {
+            "up" => *selected = (at + picks.len() - 1) % picks.len(),
+            "down" => *selected = (at + 1) % picks.len(),
+            "enter" | "tab" => self.link_note(picks[at].clone(), window, cx),
+            _ => return false,
+        }
+        cx.notify();
+        true
+    }
+
+    /// Cambia lo escrito desde `[[` por el enlace y deja el cursor detrás.
+    fn link_note(&mut self, pick: Pick, window: &mut Window, cx: &mut Context<Self>) {
+        let body = self.body.as_mut().unwrap();
+        let Some(Menu::Note { start, .. }) = body.menu.take() else {
+            return;
+        };
+        let target = match &pick {
+            Pick::Note(id) => {
+                let names = body.around.names.as_ref();
+                match names.and_then(|names| names.shortest(id, &body.around.from)) {
+                    // La barra del principio es para la aplicación, no para quien lee.
+                    Some(target) if target.starts_with('/') => {
+                        format!("{target}|{}", links::name(id))
+                    }
+                    Some(target) => target,
+                    None => return,
+                }
+            }
+            Pick::Create(name) => name.trim_end_matches(".md").to_owned(),
+        };
+        window.focus(&self.focus_handle, cx);
+        let query = start..self.cursor_offset();
+        let link = format!("[[{target}]]");
+        let edit = typing::insert(&self.content, &self.list(), &query, &link);
+        self.commit(edit, window, cx);
+        if matches!(pick, Pick::Create(_)) {
+            cx.emit(NoteLink {
+                target,
+                open: false,
+            });
+        }
+    }
+
     /// Tras un separador o una imagen se sigue escribiendo debajo.
     fn below(&self, edit: Edit) -> Edit {
         let list = blocks(&edit.text);
@@ -807,6 +903,72 @@ impl TextInput {
             );
         }
         self.floating(motion::enter("insert-menu-in", menu))
+    }
+
+    pub(super) fn note_menu(
+        &self,
+        picks: &[Pick],
+        selected: usize,
+        t: &'static Theme,
+        cx: &mut Context<Self>,
+    ) -> Deferred {
+        let selected = selected.min(picks.len() - 1);
+        let names = self.body.as_ref().unwrap().around.names.as_ref();
+        let mut menu = ui::menu(t)
+            .id("note-menu")
+            .role(Role::Menu)
+            .w(px(320.))
+            .on_mouse_down(MouseButton::Left, |_, window, cx| {
+                window.prevent_default();
+                cx.stop_propagation();
+            })
+            .on_mouse_down_out(cx.listener(|input, _, _, cx| input.close_menus(cx)));
+        for (n, pick) in picks.iter().enumerate() {
+            let (icon, label, folder) = match pick {
+                Pick::Note(id) => (
+                    header::badge(names.and_then(|names| names.icon(id)), 16., t.muted),
+                    links::name(id).to_owned(),
+                    links::folder(id).replace('/', " / "),
+                ),
+                Pick::Create(name) => (
+                    ui::icon("note-plus", 16., t.muted).into_any_element(),
+                    format!("Crear «{name}»"),
+                    String::new(),
+                ),
+            };
+            let hover = t.hover;
+            let pick = pick.clone();
+            menu = menu.child(
+                div()
+                    .id(("note", n))
+                    .role(Role::MenuItem)
+                    .aria_label(label.clone())
+                    .flex()
+                    .items_center()
+                    .gap(px(9.))
+                    .h(px(30.))
+                    .px(px(9.))
+                    .rounded_md()
+                    .text_color(t.text)
+                    .cursor_pointer()
+                    .when(n == selected, |d| d.bg(t.active))
+                    .child(motion::hover(hover, 6.))
+                    .child(icon)
+                    .child(div().flex_1().min_w_0().truncate().child(label))
+                    .child(
+                        div()
+                            .max_w(px(130.))
+                            .truncate()
+                            .text_xs()
+                            .text_color(t.faint)
+                            .child(folder),
+                    )
+                    .on_click(cx.listener(move |input, _, window, cx| {
+                        input.link_note(pick.clone(), window, cx);
+                    })),
+            );
+        }
+        self.floating(motion::enter("note-menu-in", menu))
     }
 
     /// Barra de formato sobre la selección.

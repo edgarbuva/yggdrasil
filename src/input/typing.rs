@@ -601,6 +601,29 @@ pub fn place(text: &str, list: &[Block], at: usize, kind: Kind, raw: Option<&str
 mod tests {
     use super::{super::markdown::blocks, *};
 
+    #[test]
+    fn writing_after_a_link_to_a_note_stays_out_of_it() {
+        let text = "ve a [[Plan]] y [[a/Plan|otro]]";
+        let list = blocks(text);
+        let end = text.find("]]").unwrap();
+        assert_eq!(settle(text, &list, end), end + 2);
+        let edit = insert(text, &list, &(end + 2..end + 2), ".");
+        assert_eq!(edit.text, "ve a [[Plan]]. y [[a/Plan|otro]]");
+        // Con las flechas solo se recorre lo que se ve.
+        let mut at = text.find(" y").unwrap();
+        for seen in [" ", "y", " "] {
+            let next = step(text, &list, at, true);
+            assert_eq!(&text[at..next], seen);
+            at = next;
+        }
+        at = step(text, &list, at, true);
+        assert_eq!(&text[..at], "ve a [[Plan]] y [[a/Plan|o");
+        assert_eq!(
+            back(text, &list, text.len()).unwrap().text,
+            "ve a [[Plan]] y [[a/Plan|otr]]"
+        );
+    }
+
     /// `|` marca el cursor.
     fn run(source: &str, act: impl Fn(&str, &[Block], usize) -> Option<Edit>) -> String {
         let at = source.find('|').unwrap();

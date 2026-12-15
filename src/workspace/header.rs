@@ -56,7 +56,7 @@ pub(super) struct Dress {
 }
 
 /// Icono de una nota a partir de su texto.
-pub(super) fn icon_of(text: &str) -> Option<SharedString> {
+pub(crate) fn icon_of(text: &str) -> Option<SharedString> {
     property(text, "icon")
         .filter(|icon| emoji::valid(icon))
         .map(Into::into)
@@ -81,7 +81,7 @@ pub(crate) fn peek(path: &Path) -> Option<SharedString> {
 }
 
 /// Icono de una nota o, si no tiene, el de archivo.
-pub(super) fn badge(icon: Option<&SharedString>, side: f32, color: Hsla) -> AnyElement {
+pub(crate) fn badge(icon: Option<&SharedString>, side: f32, color: Hsla) -> AnyElement {
     match icon {
         Some(icon) => div()
             .flex_none()

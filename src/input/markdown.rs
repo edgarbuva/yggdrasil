@@ -5,13 +5,14 @@ use super::{
     *,
 };
 use crate::{
+    links::{self, Names},
     merge, motion,
     pictures::{Look as Seen, Pictures, Want},
     theme::Theme,
     ui,
 };
 use gpui::{
-    Corners, DragMoveEvent, FontStyle, FontWeight, HighlightStyle, ScrollHandle, StyledText,
+    Corners, DragMoveEvent, FontStyle, FontWeight, HighlightStyle, Hsla, ScrollHandle, StyledText,
     TextLayout, canvas,
 };
 use gpui::{StrikethroughStyle, transparent_black};
@@ -21,6 +22,7 @@ use std::{
     collections::HashMap,
     path::{Path, PathBuf},
     rc::Rc,
+    sync::Arc,
     time::{Duration, Instant},
 };
 
@@ -74,6 +76,35 @@ pub(super) struct Body {
     /// Salto de línea recién escrito dentro de un párrafo.
     pub(super) soft: Option<usize>,
     pub(super) link: Option<Entity<TextInput>>,
+    pub(super) around: Around,
+}
+
+/// La bóveda vista desde la nota: a qué notas pueden llevar sus enlaces.
+#[derive(Default, Clone)]
+pub(super) struct Around {
+    /// `None` hasta que se termina de leer la bóveda.
+    pub names: Option<Arc<Names>>,
+    pub from: Arc<str>,
+}
+
+impl Around {
+    /// Color de un enlace: los que llevan a una nota que no existe se ven apagados.
+    fn color(&self, raw: &str, t: &Theme) -> Hsla {
+        let lost = self.names.as_ref().is_some_and(|names| {
+            links::parts(raw)
+                .is_some_and(|(target, _)| names.resolve(&raw[target], &self.from).is_none())
+        });
+        if lost { t.muted } else { t.accent_text }
+    }
+}
+
+fn linked(style: &mut HighlightStyle, color: Hsla) {
+    style.color = Some(color);
+    style.underline = Some(UnderlineStyle {
+        thickness: px(1.),
+        color: Some(color.opacity(0.5)),
+        wavy: false,
+    });
 }
 
 /// Altos ya medidos. Los bloques lejos de la pantalla se sustituyen por un hueco igual.
@@ -246,7 +277,7 @@ fn layer(
 }
 
 /// Texto tal como se edita: todo el contenido menos los símbolos de Markdown.
-fn rich(raw: &str, t: &Theme) -> Preview {
+fn rich(raw: &str, around: &Around, t: &Theme) -> Preview {
     let spans = visual::spans(raw, 0..raw.len());
     let mut out = Preview::default();
     let mut source = Vec::with_capacity(raw.len());
@@ -262,7 +293,7 @@ fn rich(raw: &str, t: &Theme) -> Preview {
     let shown = |range: &Range<usize>| {
         source.partition_point(|i| *i < range.start)..source.partition_point(|i| *i < range.end)
     };
-    for Span { inner, mark, .. } in &spans {
+    for Span { outer, inner, mark } in &spans {
         let range = shown(inner);
         let mut style = HighlightStyle::default();
         match mark {
@@ -279,14 +310,7 @@ fn rich(raw: &str, t: &Theme) -> Preview {
                 style.background_color = Some(t.active);
                 out.mono.push(range.clone());
             }
-            Mark::Link => {
-                style.color = Some(t.accent_text);
-                style.underline = Some(UnderlineStyle {
-                    thickness: px(1.),
-                    color: Some(t.accent_text.opacity(0.5)),
-                    wavy: false,
-                });
-            }
+            Mark::Link => linked(&mut style, around.color(&raw[outer.clone()], t)),
         }
         layer(&mut out.styles, range, style);
     }
@@ -294,11 +318,11 @@ fn rich(raw: &str, t: &Theme) -> Preview {
     out
 }
 
-fn inline(raw: &str, offset: usize, t: &Theme) -> Preview {
+fn inline(raw: &str, offset: usize, around: &Around, t: &Theme) -> Preview {
     let mut out = Preview::default();
     let mut style = HighlightStyle::default();
     let mut stack = Vec::new();
-    for (event, span) in Parser::new_ext(raw, Options::ENABLE_STRIKETHROUGH).into_offset_iter() {
+    for (event, span) in Parser::new_ext(raw, visual::INLINE).into_offset_iter() {
         let start = offset + span.start;
         match event {
             Event::Start(tag) => {
@@ -314,12 +338,7 @@ fn inline(raw: &str, offset: usize, t: &Theme) -> Preview {
                         style.color = Some(t.muted);
                     }
                     Tag::Link { link_type, .. } if link_type != LinkType::Email => {
-                        style.color = Some(t.accent_text);
-                        style.underline = Some(UnderlineStyle {
-                            thickness: px(1.),
-                            color: Some(t.accent_text.opacity(0.5)),
-                            wavy: false,
-                        });
+                        linked(&mut style, around.color(&raw[span.clone()], t));
                     }
                     Tag::Item => {
                         out.break_line(start, style);
@@ -1008,6 +1027,7 @@ impl TextInput {
             carry: None,
             soft: None,
             link: None,
+            around: Around::default(),
         });
         input
     }
@@ -1069,6 +1089,55 @@ impl TextInput {
             (body.soft, body.carry) = (None, None);
             body.pending.clear();
         }
+    }
+
+    /// Notas a las que puede enlazar esta, que es `from`.
+    pub fn relate(&mut self, names: &Arc<Names>, from: &links::Id, cx: &mut Context<Self>) {
+        let Some(body) = &mut self.body else { return };
+        let same = body
+            .around
+            .names
+            .as_ref()
+            .is_some_and(|known| Arc::ptr_eq(known, names));
+        if same && body.around.from == *from {
+            return;
+        }
+        body.around = Around {
+            names: Some(names.clone()),
+            from: from.clone(),
+        };
+        body.previews.clear();
+        cx.notify();
+    }
+
+    /// Lleva al encabezado que se llama así.
+    pub fn go_to_heading(&mut self, title: &str, window: &Window, cx: &mut Context<Self>) {
+        let wanted = fold(title.trim());
+        let range = self.list().iter().find_map(|block| {
+            let range = block.content(&self.content);
+            let shown = fold(
+                &rich(
+                    &self.content[range.clone()],
+                    &Around::default(),
+                    theme::of(cx),
+                )
+                .text,
+            );
+            (block.heading > 0 && shown.trim() == wanted).then_some(range)
+        });
+        if let Some(range) = range {
+            self.highlight_fragment(range, window, cx);
+        }
+    }
+
+    /// Nota que nombra el enlace que hay en `offset`.
+    pub(super) fn note_at(&self, offset: usize) -> Option<String> {
+        links::find(&self.content)
+            .into_iter()
+            .find(|link| {
+                link.outer.contains(&offset) && self.content[link.outer.clone()].starts_with('[')
+            })
+            .map(|link| self.content[link.target].to_owned())
     }
 
     /// Destino del enlace que hay en `offset`, si es una dirección que se pueda abrir.
@@ -1166,6 +1235,18 @@ impl TextInput {
                         selected: 0,
                     });
                 }
+            }
+            "[" if self.content[..at].ends_with("[[")
+                && !block.code
+                && block.inside.is_none()
+                && !typing::spans(&self.content, block)
+                    .iter()
+                    .any(|span| span.mark == Mark::Code && span.outer.contains(&(at - 1))) =>
+            {
+                self.body.as_mut().unwrap().menu = Some(Menu::Note {
+                    start: at - 2,
+                    selected: 0,
+                });
             }
             "`" if &self.content[start..at] == "```" && line_end(&self.content, at) == at => {
                 // Una valla sin cerrar se tragaría el resto de la nota.
@@ -1368,7 +1449,7 @@ impl TextInput {
         if held.platform || held.control || held.alt {
             return;
         }
-        if self.insert_key(&key.key, window, cx) {
+        if self.insert_key(&key.key, window, cx) || self.note_key(&key.key, window, cx) {
             cx.stop_propagation();
             window.prevent_default();
             return;
@@ -1500,8 +1581,11 @@ impl TextInput {
             .position(self.selected_range.start)
             .map(|pos| pos - state.origin.get());
         let hits = self.insert_hits();
+        let picks = self.note_picks();
         let state = self.body.as_mut().unwrap();
-        if matches!(state.menu, Some(Menu::Insert { .. })) && hits.is_none() {
+        if matches!(state.menu, Some(Menu::Insert { .. })) && hits.is_none()
+            || matches!(state.menu, Some(Menu::Note { .. })) && picks.is_none()
+        {
             state.menu = None;
         }
         let menu = state.menu.clone();
@@ -1740,6 +1824,10 @@ impl TextInput {
                 && let (Some(hits), Some(Menu::Insert { selected, .. })) = (&hits, &menu)
             {
                 Some(self.insert_menu(hits, *selected, t, cx))
+            } else if index == home
+                && let (Some(picks), Some(Menu::Note { selected, .. })) = (&picks, &menu)
+            {
+                Some(self.note_menu(picks, *selected, t, cx))
             } else {
                 None
             };
@@ -2059,14 +2147,15 @@ impl TextInput {
             Look::Raw => plain(raw),
             Look::Rich | Look::Loose => {
                 // Relative offsets stay valid when typing above an unchanged paragraph.
-                let cache = &mut self.body.as_mut().unwrap().previews;
+                let body = self.body.as_mut().unwrap();
+                let (cache, around) = (&mut body.previews, &body.around);
                 if let Some(preview) = cache.get(raw) {
                     preview.clone()
                 } else {
                     let mut preview = if look == Look::Rich {
-                        rich(raw, t)
+                        rich(raw, around, t)
                     } else {
-                        inline(raw, 0, t)
+                        inline(raw, 0, around, t)
                     };
                     if preview.text.is_empty() {
                         preview = plain(raw);
@@ -2188,7 +2277,7 @@ mod tests {
     use super::{Marker, blocks, continuation};
 
     fn inline(raw: &str, offset: usize) -> super::Preview {
-        super::inline(raw, offset, crate::theme::sample())
+        super::inline(raw, offset, &Default::default(), crate::theme::sample())
     }
 
     #[cfg(windows)]
@@ -2379,6 +2468,32 @@ mod tests {
         for plain in ["", "texto", "-sin espacio", "2024 fue", "---"] {
             assert!(continuation(plain).is_none(), "{plain}");
         }
+    }
+
+    #[test]
+    fn links_to_notes_show_only_what_is_read() {
+        use super::{Around, rich};
+        let t = crate::theme::sample();
+        let shown = |raw: &str| rich(raw, &Around::default(), t);
+        assert_eq!(shown("ver [[Plan]] ya").text, "ver Plan ya");
+        assert_eq!(shown("ver [[a/Plan|el *plan*]] ya").text, "ver el plan ya");
+        assert_eq!(shown("**[[Plan#Hoy]]**").text, "Plan#Hoy");
+        // Lo que no enlaza con nada se ve tal cual.
+        for raw in ["[[]]", "[[Plan|]]", "`[[Plan]]`", "[[Plan", "![[foto.png]]"] {
+            assert_eq!(shown(raw).text, raw.trim_matches('`'), "{raw}");
+        }
+        assert_eq!(inline("[[Plan\\|ver]]", 0).text, "ver");
+
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("Plan.md"), "").unwrap();
+        let around = Around {
+            names: Some(crate::links::Graph::scan(dir.path(), None).names),
+            from: "Y".into(),
+        };
+        let color = |raw| rich(raw, &around, t).styles[0].1.color;
+        assert_eq!(color("[[plan]]"), Some(t.accent_text));
+        assert_eq!(color("[[Nada]]"), Some(t.muted));
+        assert_eq!(color("[x](y)"), Some(t.accent_text));
     }
 
     #[test]

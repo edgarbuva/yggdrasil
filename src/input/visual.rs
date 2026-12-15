@@ -1,6 +1,7 @@
 //! Edición por bloques. Cada gesto es una edición del Markdown: no hay otro formato.
 //! Todo lo de aquí son funciones puras sobre el texto.
 use super::markdown::{Block, Marker, blocks, line_end, line_start};
+use crate::links;
 use pulldown_cmark::{Event, LinkType, Options, Parser, Tag};
 use std::ops::Range;
 
@@ -125,6 +126,9 @@ pub struct Span {
     pub mark: Mark,
 }
 
+/// Lo que se reconoce dentro de una línea.
+pub(super) const INLINE: Options = Options::ENABLE_STRIKETHROUGH.union(Options::ENABLE_WIKILINKS);
+
 /// Tramos de `text[range]`, de fuera hacia dentro.
 pub(super) fn spans(text: &str, range: Range<usize>) -> Vec<Span> {
     let raw = &text[range.clone()];
@@ -140,7 +144,7 @@ pub(super) fn spans(text: &str, range: Range<usize>) -> Vec<Span> {
             });
         }
     };
-    for (event, span) in Parser::new_ext(raw, Options::ENABLE_STRIKETHROUGH).into_offset_iter() {
+    for (event, span) in Parser::new_ext(raw, INLINE).into_offset_iter() {
         if !matches!(event, Event::End(_)) {
             let end = match event {
                 Event::Start(Tag::Link { .. }) => span.start,
@@ -160,6 +164,20 @@ pub(super) fn spans(text: &str, range: Range<usize>) -> Vec<Span> {
                     Tag::Strikethrough => {
                         let width = raw[span.clone()].bytes().take_while(|b| *b == b'~').count();
                         push(&mut out, span, width, Mark::Strike);
+                    }
+                    Tag::Link {
+                        link_type: LinkType::WikiLink { .. },
+                        ..
+                    } => {
+                        // `[[a|]]` no tiene nada que leer: se deja como está.
+                        if let Some((_, label)) = links::parts(&raw[span.clone()]) {
+                            let start = range.start + span.start;
+                            out.push(Span {
+                                outer: start..range.start + span.end,
+                                inner: start + label.start..start + label.end,
+                                mark: Mark::Link,
+                            });
+                        }
                     }
                     Tag::Link { link_type, .. }
                         if !matches!(link_type, LinkType::Autolink | LinkType::Email) =>
@@ -491,7 +509,7 @@ pub(super) fn toggle(
     }
     changes.sort_by_key(|(range, _)| (range.start, range.end));
     let shown = |text: &str, range: Range<usize>| -> String {
-        Parser::new_ext(&text[range], Options::ENABLE_STRIKETHROUGH)
+        Parser::new_ext(&text[range], INLINE)
             .filter_map(|event| match event {
                 Event::Text(text) | Event::Code(text) => Some(text.to_string()),
                 Event::SoftBreak | Event::HardBreak => Some("\n".into()),

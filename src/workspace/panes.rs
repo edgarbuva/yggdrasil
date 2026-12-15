@@ -20,6 +20,7 @@ pub(super) struct Tab {
     pub opened: usize,
     pub error: Option<String>,
     pub scroll: ScrollHandle,
+    pub backlinks: backlinks::Backlinks,
 }
 
 impl Tab {

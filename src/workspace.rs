@@ -1,3 +1,4 @@
+mod backlinks;
 pub(crate) mod controls;
 mod editing;
 pub(crate) mod explorer;
@@ -219,7 +220,10 @@ impl Home {
                                 let view = cx.new(|_| {
                                     Workspace::new(vault, entries, focus, width, collapsed)
                                 });
-                                view.update(cx, |view, cx| view.follow(window, cx));
+                                view.update(cx, |view, cx| {
+                                    view.follow(window, cx);
+                                    view.reset_links(cx);
+                                });
                                 let weak = view.downgrade();
                                 window.on_window_should_close(cx, move |window, cx| {
                                     weak.update(cx, |view, cx| view.allow_exit(window, cx))
@@ -348,6 +352,7 @@ pub(super) struct Workspace {
     dress: Option<header::Dress>,
     covers: Pictures,
     editing: editing::Editing,
+    links: backlinks::Links,
     lookup: Option<lookup::Lookup>,
     palette: Option<palette::Palette>,
     sidebar: f32,
@@ -379,6 +384,7 @@ impl Workspace {
             menu: None,
             draft: None,
             palette: None,
+            links: Default::default(),
             lookup: None,
             sidebar: width.clamp(*SIDEBAR.start(), *SIDEBAR.end()),
             resizing: false,
@@ -565,6 +571,7 @@ impl Workspace {
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.load_badges(cx);
+        self.load_backlinks(cx);
         if self.motion.tick(cx.reduce_motion()) {
             window.request_animation_frame();
         }

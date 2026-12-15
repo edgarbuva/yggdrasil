@@ -6,6 +6,7 @@ mod change_scope;
 mod emoji;
 mod history;
 mod input;
+mod links;
 mod mcp;
 mod merge;
 mod motion;

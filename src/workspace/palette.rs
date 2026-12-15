@@ -95,7 +95,7 @@ pub(crate) fn fold(c: char) -> char {
 }
 
 /// Puntúa una subsecuencia. Premia letras seguidas y comienzos de palabra.
-fn score(query: &[char], target: &[char]) -> Option<i32> {
+pub(crate) fn score(query: &[char], target: &[char]) -> Option<i32> {
     let mut total = 0;
     let mut at = 0;
     let mut last = None;
