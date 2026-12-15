@@ -80,7 +80,11 @@ jobs:
 
   publicar:
     name: Publicar
-    if: github.event_name == 'push' && github.ref_type == 'tag'
+    # Sale aunque falle macOS (GitHub a veces no tiene runners de macOS libres),
+    # pero no sin los paquetes de Windows y Linux: eso lo comprueba el primer paso.
+    if: >-
+      !cancelled() && github.event_name == 'push' && github.ref_type == 'tag'
+      && needs.version.result == 'success'
     needs: [version, paquetes]
     runs-on: ubuntu-24.04
     permissions:
@@ -94,6 +98,17 @@ jobs:
         with:
           path: dist
           merge-multiple: true
+      - name: Comprobar los paquetes
+        run: |
+          for patron in '*.zip' '*.deb' '*.tar.gz'; do
+            if ! compgen -G "dist/$patron" > /dev/null; then
+              echo "::error::Falta el paquete $patron: no se publica la versión."
+              exit 1
+            fi
+          done
+          if ! compgen -G 'dist/*.dmg' > /dev/null; then
+            echo "::warning::No hay paquete de macOS. Se publica sin él; se puede añadir después con gh release upload."
+          fi
       - name: Crear la versión en GitHub
         run: |
           bash packaging/notes.sh "$VERSION" > notes.md
