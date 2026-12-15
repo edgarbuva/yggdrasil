@@ -22,6 +22,7 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       version: ${{ steps.leer.outputs.version }}
+      matriz: ${{ steps.matriz.outputs.matriz }}
     steps:
       - uses: actions/checkout@v7
       - id: leer
@@ -35,6 +36,21 @@ jobs:
           fi
           bash packaging/notes.sh "$version"
           echo "version=$version" >> "$GITHUB_OUTPUT"
+      # En una pull request no se empaqueta para macOS: GitHub a menudo no tiene
+      # runners de macOS libres y la PR se queda sin poder terminar. Al publicar sí se hace.
+      - id: matriz
+        env:
+          SIN_MACOS: ${{ github.event_name == 'pull_request' && '1' || '' }}
+        run: |
+          matriz='[
+            {"nombre": "Windows", "os": "windows-2025", "comando": "./packaging/windows/package.ps1"},
+            {"nombre": "Linux", "os": "ubuntu-24.04", "comando": "bash packaging/linux/package.sh"},
+            {"nombre": "macOS", "os": "macos-15", "comando": "bash packaging/macos/package.sh"}
+          ]'
+          if [[ -n "$SIN_MACOS" ]]; then
+            matriz=$(jq -c 'map(select(.nombre != "macOS"))' <<< "$matriz")
+          fi
+          echo "matriz=$(jq -c '{include: .}' <<< "$matriz")" >> "$GITHUB_OUTPUT"
 
   paquetes:
     name: ${{ matrix.nombre }}
@@ -43,15 +59,9 @@ jobs:
     timeout-minutes: 60
     env:
       VERSION: ${{ needs.version.outputs.version }}
-      # En una pull request, macOS compila solo una arquitectura; el .dmg universal se hace al publicar.
-      SOLO_NATIVO: ${{ github.event_name == 'pull_request' && '1' || '' }}
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - { nombre: Windows, os: windows-2025, comando: ./packaging/windows/package.ps1 }
-          - { nombre: Linux, os: ubuntu-24.04, comando: bash packaging/linux/package.sh }
-          - { nombre: macOS, os: macos-15, comando: bash packaging/macos/package.sh }
+      matrix: ${{ fromJSON(needs.version.outputs.matriz) }}
     steps:
       - uses: actions/checkout@v7
       - name: Instalar bibliotecas de escritorio
