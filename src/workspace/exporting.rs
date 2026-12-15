@@ -74,6 +74,92 @@ impl Workspace {
         .detach();
     }
 
+    /// Varias notas, cada una en su archivo, en una carpeta que se elige.
+    pub(super) fn export_many(
+        &mut self,
+        paths: Vec<PathBuf>,
+        format: Format,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let jobs: Vec<_> = paths
+            .into_iter()
+            .map(|path| {
+                let open = self.shown_text(&path, cx);
+                let place = Place {
+                    base: path.parent().map(Path::to_path_buf).unwrap_or_default(),
+                    root: self.vault.path.clone(),
+                };
+                (note_drag::name(&path), path, open, place)
+            })
+            .collect();
+        let dialog = crate::picker::choose(cx);
+        cx.spawn_in(w, async move |this, cx| {
+            let folder = match dialog.await {
+                Ok(Some(folder)) => folder,
+                Ok(None) => return,
+                Err(e) => {
+                    let error = format!("No se pudo abrir el selector de carpetas. {e}");
+                    this.update(cx, |v, cx| v.export_failed(error, cx)).ok();
+                    return;
+                }
+            };
+            let job = cx.background_executor().spawn(async move {
+                let (mut done, mut failed) = (0, Vec::new());
+                for (title, path, open, place) in jobs {
+                    let dest = selection::free_name(&folder, &title, format.extension());
+                    let text = match open {
+                        Some(text) => Ok(text),
+                        None => read(&path),
+                    };
+                    match text.and_then(|text| export::write(format, &title, &text, &place, &dest))
+                    {
+                        Ok(()) => done += 1,
+                        Err(e) => failed.push(format!("«{title}»: {e}")),
+                    }
+                }
+                (folder, done, failed)
+            });
+            let (folder, done, failed) = job.await;
+            this.update(cx, |v, cx| {
+                if !failed.is_empty() {
+                    let error = format!(
+                        "No se pudo exportar a {} {}. {}",
+                        format.name(),
+                        selection::count(failed.len()),
+                        failed.join(" · ")
+                    );
+                    v.export_failed(error, cx);
+                } else if done > 0 {
+                    v.announce(
+                        format!(
+                            "{} exportadas a {} en «{}»",
+                            selection::count(done),
+                            format.name(),
+                            label(&folder)
+                        ),
+                        cx,
+                    );
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Lo que se ve de una nota abierta, aunque aún no se haya guardado.
+    fn shown_text(&self, path: &Path, cx: &App) -> Option<String> {
+        self.panes
+            .items
+            .values()
+            .flat_map(|pane| &pane.tabs)
+            .find_map(|tab| {
+                let editor = tab.editor.as_ref().filter(|_| tab.path() == Some(path))?;
+                Some(editor.read(cx).content.to_string())
+            })
+    }
+
     fn export_failed(&mut self, error: String, cx: &mut Context<Self>) {
         self.explorer.error = Some(error);
         cx.notify();

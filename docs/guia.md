@@ -8,6 +8,25 @@ Crea una nueva o abre una carpeta que ya tengas. Son carpetas normales con archi
 
 Cada bóveda tiene un contexto. Las **globales** comparten las búsquedas de [Memorias](memoria.md). Las **aisladas** solo se consultan a sí mismas.
 
+### Varias notas a la vez
+
+En la barra lateral, **⌘-clic** (Ctrl-clic en Windows y Linux) añade o quita una nota de la selección y **Mayús-clic** elige todas las que hay entre la última y la pulsada. Arriba aparece una barra con lo que se puede hacer con ellas; el clic derecho sobre una nota elegida muestra lo mismo:
+
+- **Mover a otra bóveda.**
+- **Exportar** a PDF, Word o HTML: eliges una carpeta y cada nota se guarda en su archivo, sin pisar ninguno que ya exista.
+- **Enviar a la papelera**, tras confirmarlo.
+
+**Esc** o la ✕ de la barra quitan la selección.
+
+### Mover notas a otra bóveda
+
+Con una nota o con varias, «Mover a otra bóveda…» lista las demás bóvedas. Las notas van a la raíz de la que elijas. Si aún no existe, **Nueva bóveda…** la crea y la registra sin interrumpir el traslado; si es una carpeta que ya tienes pero no está entre tus bóvedas, **Elegir carpeta…** la añade.
+
+- Si hay una nota con el mismo nombre en el destino, esa no se mueve y se avisa.
+- Entre discos distintos, la nota se copia y el original va a la papelera.
+- Si las notas están excluidas de la memoria en esta bóveda, se pide permiso antes, porque la otra bóveda sí podría consultarlas.
+- Los enlaces que apuntaban a ellas desde esta bóveda dejan de funcionar, y las imágenes que usan no se mueven con ellas.
+
 ## Edición por bloques
 
 Escribe sin ver los símbolos de Markdown. Con `+` o `/` añades títulos, listas, tareas, citas, código, separadores e imágenes. Arrastra `⠿` para reordenar o púlsalo para convertir, duplicar o eliminar el bloque. Las tablas también se editan como se ven.

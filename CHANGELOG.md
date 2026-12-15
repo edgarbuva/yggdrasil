@@ -11,6 +11,8 @@ Cada apartado encabeza la página de su versión en GitHub. El proyecto sigue el
 - Exportar una nota a PDF, Word o HTML desde la paleta o el menú de la nota.
 - Gráficos de barras, líneas, áreas o circulares a partir de una tabla, también al exportar.
 - Diagramas Mermaid de flujo, de secuencia y circulares, dibujados en la nota y al exportar.
+- Elegir varias notas en la barra lateral para moverlas, exportarlas o enviarlas a la papelera de una vez.
+- Mover notas a otra bóveda, que se puede crear o añadir en el mismo paso.
 
 ## [0.1.0] - 2026-12-14
 

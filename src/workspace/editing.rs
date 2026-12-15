@@ -18,6 +18,8 @@ pub(super) enum Navigation {
     Fragment(Box<yggdrasil::memory::Reference>),
     Switch(Box<Vault>, Vec<Entry>),
     Change(PathBuf, Option<PathBuf>, bool),
+    /// Varias notas a la papelera o a otra bóveda.
+    Batch(super::selection::Batch),
 }
 
 pub(super) struct Title {
@@ -227,7 +229,9 @@ impl Workspace {
         if !matches!(action, Navigation::Change(_, Some(_), _)) {
             window.focus(&self.focus, cx);
         }
-        if self.editing.errors.contains_key(&path) && matches!(action, Navigation::Change(..)) {
+        if self.editing.errors.contains_key(&path)
+            && matches!(action, Navigation::Change(..) | Navigation::Batch(..))
+        {
             self.explorer.error = self.editing.errors.get(&path).cloned();
             cx.notify();
             return;
@@ -250,6 +254,19 @@ impl Workspace {
                         .tabs()
                         .any(|t| t.path() == Some(path) && t.dirty(cx)))
                 .then(|| path.clone());
+            }
+            Navigation::Batch(batch) => {
+                return batch
+                    .paths
+                    .iter()
+                    .find(|path| {
+                        self.editing.saving.contains(*path)
+                            || self
+                                .panes
+                                .tabs()
+                                .any(|t| t.path() == Some(path) && t.dirty(cx))
+                    })
+                    .cloned();
             }
             Navigation::Fragment(_) | Navigation::Switch(..) | Navigation::Exit => {
                 return self
@@ -334,6 +351,7 @@ impl Workspace {
             Navigation::Change(path, new, consent) => {
                 self.change_note(path, new, consent, window, cx)
             }
+            Navigation::Batch(batch) => self.run_batch(batch, window, cx),
             Navigation::Exit => unreachable!(),
         }
         cx.notify();

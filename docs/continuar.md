@@ -98,6 +98,14 @@ Hecha en la rama `tablas`. Se dibujan los bloques ```` ```mermaid ````, sin nave
 - **Sin probar:** los Word con diagramas en Word o LibreOffice.
 - **Falta, si se pide:** subgrafos dibujados (ahora sus nodos se colocan sin el recuadro), estilos `classDef` y otros tipos (`classDiagram`, `gantt`…).
 
+## Extra: selección múltiple y mover entre bóvedas
+
+Pedido aparte, en la rama `tablas`. Código en `src/workspace/selection.rs`, conectado al árbol (`note_drag.rs`), al menú de la nota (`explorer.rs`), a `Navigation::Batch` (`editing.rs`, que guarda antes lo pendiente) y a `export_many` (`exporting.rs`). Se usa como dice la [guía](guia.md#varias-notas-a-la-vez).
+
+- El traslado pasa por `memory::guarded_move`, así que respeta las exclusiones de memoria y pide permiso si hace falta. Entre discos, copia y manda el original a la papelera.
+- **Probado** en la app (macOS): selección con ⌘ y Mayús, menú y barra, crear una bóveda y mover 3 notas a ella, mover una nota a una carpeta sin registrar (queda registrada con el contexto pendiente) y exportar 2 notas a HTML.
+- **Sin probar a mano:** la papelera en lote, porque la app de prueba no tiene permiso de macOS para pedírselo al Finder (sí mostró el error bien y dejó las notas). Tampoco el traslado entre discos distintos (lo cubre una prueba) ni el aviso de notas excluidas.
+
 ## Función 6: mapa de nodos
 
 Rama `mapa`, que sale de `tablas`. Es la última. Los datos ya existen en `links::Graph`, y para dibujar sirven `scene::Scene` y `drawing::view`.

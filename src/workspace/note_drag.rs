@@ -124,7 +124,7 @@ impl Workspace {
 
     pub(super) fn tree_header(&self, cx: &Context<Self>) -> Div {
         let Some(drag) = self.drag_preview(cx) else {
-            return self.toolbar(cx);
+            return self.notes_bar(cx).unwrap_or_else(|| self.toolbar(cx));
         };
         if drag.source.parent() == Some(self.vault.path.as_path()) {
             return self.toolbar(cx);
@@ -198,7 +198,13 @@ impl Workspace {
             } else {
                 0.
             };
-            let chosen = drag.is_none() && selected == Some(path);
+            let many = &self.explorer.selection.notes;
+            let chosen = drag.is_none()
+                && if many.is_empty() {
+                    selected == Some(path)
+                } else {
+                    many.contains(path)
+                };
             let mut row = div()
                 .id(("entry", i))
                 .role(Role::Button)
@@ -321,10 +327,11 @@ impl Workspace {
                 .id(("branch", i))
                 .rounded_md()
                 .when(target, |d| d.bg(t.accent_soft))
-                .child(row.on_click(cx.listener(move |v, _, w, cx| {
+                .child(row.on_click(cx.listener(move |v, e: &ClickEvent, w, cx| {
                     if folder {
                         v.toggle(path.clone(), cx)
-                    } else {
+                    } else if !v.pick_note(&path, e.modifiers(), cx) {
+                        v.clear_selection(cx);
                         v.navigate(Navigation::Open(path.clone()), w, cx)
                     }
                 })));

@@ -13,6 +13,7 @@ pub(crate) mod outside;
 pub(crate) mod palette;
 mod panes;
 mod privacy;
+mod selection;
 use super::*;
 use crate::pictures::{Look, Pictures, Want};
 use editing::Navigation;
