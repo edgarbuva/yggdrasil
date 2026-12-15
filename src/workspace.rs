@@ -2,6 +2,7 @@ mod backlinks;
 pub(crate) mod controls;
 mod editing;
 pub(crate) mod explorer;
+mod exporting;
 pub(crate) mod header;
 use yggdrasil::memory::{Change, confirmed};
 mod lookup;

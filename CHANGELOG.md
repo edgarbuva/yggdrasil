@@ -8,6 +8,7 @@ Cada apartado encabeza la página de su versión en GitHub. El proyecto sigue el
 - Al final de cada nota, las que enlazan con ella.
 - Renombrar o mover una nota corrige los enlaces que llevan a ella.
 - Tablas que se editan como se ven: celdas con formato, filas y columnas desde un menú, y copiar y pegar con hojas de cálculo.
+- Exportar una nota a PDF, Word o HTML desde la paleta o el menú de la nota.
 
 ## [0.1.0] - 2026-12-14
 

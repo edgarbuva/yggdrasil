@@ -52,6 +52,16 @@ Cada nota puede llevar un emoji y un color, un degradado o una imagen. Se guarda
 
 Con ⌘K, la paleta busca por nombre o contenido, ejecuta órdenes y crea notas.
 
+## Exportar
+
+Desde la paleta («Exportar la nota a…») o con clic derecho sobre la nota, elige PDF, Word o HTML y dónde guardarla. Se exporta lo que ves, aunque aún no se haya guardado.
+
+- **PDF**: tamaño A4, con las fuentes del equipo incluidas, así que se ve igual en cualquier sitio. Los enlaces a webs se pueden pulsar.
+- **Word**: un `.docx` con títulos, listas, tablas e imágenes como los de Word, que también abren Pages y LibreOffice.
+- **HTML**: un solo archivo con los estilos y las imágenes dentro. No carga nada de internet al abrirlo.
+
+Los enlaces a otras notas quedan como texto. Las imágenes de internet no se descargan: en su lugar aparece su descripción.
+
 ## Cambios de otros programas
 
 Las notas y carpetas que cambian fuera de Yggdrasil se actualizan solas. Si editas una nota a la vez que otro programa, se reúnen los dos textos. Si ambos tocaron el mismo párrafo, o párrafos pegados, la otra versión queda al lado como `Nota (otra versión).md`. Si la nota está excluida de la memoria o no se puede comprobar su participación, la copia termina en `.md.bak` para que el índice no la incorpore.

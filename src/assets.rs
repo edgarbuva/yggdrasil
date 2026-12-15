@@ -22,6 +22,7 @@ const ICONS: &[(&str, &[u8])] = &[
     ("collapse", include_bytes!("../assets/icons/collapse.svg")),
     ("copy", include_bytes!("../assets/icons/copy.svg")),
     ("enter", include_bytes!("../assets/icons/enter.svg")),
+    ("export", include_bytes!("../assets/icons/export.svg")),
     ("folder", include_bytes!("../assets/icons/folder.svg")),
     (
         "folder-open",

@@ -8,13 +8,13 @@ Documento temporal. Bórralo cuando estén terminadas las seis funciones.
 | --- | --- | --- |
 | `develop` | Marca, documentación y publicación de versiones (PR #5) | Fusionada |
 | `enlaces-entre-notas` | Función 1, terminada | Sin PR |
-| `tablas` | Lo anterior, más la función 2 y este documento | Sin PR |
+| `tablas` | Lo anterior, más las funciones 2 y 3 y este documento | Sin PR |
 
 | # | Función | Estado |
 | --- | --- | --- |
 | 1 | Enlaces entre notas | Hecha |
 | 2 | Edición visual de tablas | Hecha |
-| 3 | Exportar a Word, HTML y PDF | Por hacer |
+| 3 | Exportar a Word, HTML y PDF | Hecha |
 | 4 | Gráficos a partir de tablas | Por hacer |
 | 5 | Diagramas Mermaid | Por hacer |
 | 6 | Mapa de nodos | Por hacer, la última |
@@ -57,15 +57,15 @@ Queda por probar a mano: pegar desde una hoja de cálculo real (las pruebas auto
 
 ## Función 3: exportar
 
-Rama `exportar`. Orden en la paleta y en el menú de la nota, con un diálogo para elegir dónde guardar.
+Hecha en `src/export/` y en `src/workspace/exporting.rs`. Se usa como dice la [guía](guia.md#exportar).
 
-1. Recorre la nota una vez con `pulldown-cmark` hacia una estructura común: párrafos, listas, tablas, código e imágenes.
-2. **HTML**: un solo archivo, con los estilos y las imágenes dentro. Escapa el HTML de la nota y no cargues nada de internet.
-3. **Word**: un `.docx` es un ZIP con XML. Estilos de título reales, listas, tablas e imágenes.
-4. **PDF**: es lo más difícil. `resvg`, `usvg`, `fontdb` y `ttf-parser` ya están en `Cargo.lock` a través de GPUI. Antes de elegir, compara `krilla` con escribirlo sobre `pdf-writer`, midiendo cuánto crece el ejecutable. Incrusta las fuentes y comprueba tildes, emojis y saltos de página.
-5. Todo en segundo plano. Las imágenes se leen de una en una.
+Cómo encaja: `doc.rs` lee la nota una vez con `pulldown-cmark` y `html.rs`, `docx.rs` y `pdf.rs` escriben esa misma estructura. Todo corre en segundo plano y el archivo aparece entero o no aparece. Las imágenes se leen de una en una.
 
-Abre los tres archivos en programas reales antes de darla por hecha.
+- **Word**: el ZIP se escribe a mano con `flate2`, sin otra dependencia.
+- **PDF**: con `krilla`. Comparado con escribirlo sobre `pdf-writer`, un programa mínimo crecía 3,6 MB con `krilla` y 0,2 MB con `pdf-writer`, pero este último obliga a hacer a mano el recorte de fuentes, la composición de letras y los emojis en color. En la app, el ejecutable de macOS pasa de 22,5 MB a 26,7 MB (+4,3 MB). Primero se componen las páginas como una lista de dibujos (con pruebas) y luego `krilla` los escribe.
+- Las fuentes se buscan en el equipo con `fontdb` y se abren proyectadas en memoria, sin copiarlas. Si una letra falta, se busca en las demás fuentes, primero en las de emojis.
+
+Probado en Vista Previa, Pages y un navegador, y desde la app con la paleta y el diálogo de guardar. Queda por probar a mano: Microsoft Word y LibreOffice, que no están en este equipo, y Windows y Linux. En macOS, Pages avisa de que faltan Calibri y Consolas, las fuentes del documento de Word, y las sustituye.
 
 ## Función 4: gráficos
 

@@ -45,6 +45,7 @@ enum Action {
     Reveal,
     Rename,
     Delete,
+    Export(crate::export::Format),
 }
 
 fn regular(path: &Path) -> io::Result<()> {
@@ -244,6 +245,10 @@ impl Workspace {
         };
         cx.notify();
         let (path, folder) = (m.path, m.folder);
+        if let Action::Export(format) = action {
+            self.export(path, format, cx);
+            return;
+        }
         if matches!(action, Action::Tab) {
             self.panes.add(self.panes.active);
             self.select(path, w, cx);
@@ -981,6 +986,15 @@ impl Workspace {
                         .child(option("copy", "Copiar ruta relativa", Action::Relative))
                         .child(option("copy", "Copiar ruta completa", Action::Absolute))
                         .child(option("reveal", "Mostrar en la carpeta", Action::Reveal))
+                        .child(ui::separator(t))
+                        .children(crate::export::Format::ALL.map(|format| {
+                            let label = match format {
+                                crate::export::Format::Pdf => "Exportar a PDF…",
+                                crate::export::Format::Word => "Exportar a Word…",
+                                crate::export::Format::Html => "Exportar a HTML…",
+                            };
+                            option("export", label, Action::Export(format))
+                        }))
                         .child(ui::separator(t))
                         .child(
                             option("trash", "Enviar a la papelera", Action::Delete)

@@ -4,6 +4,7 @@ mod access;
 mod assets;
 mod change_scope;
 mod emoji;
+mod export;
 mod history;
 mod input;
 mod links;

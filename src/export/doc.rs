@@ -1,0 +1,454 @@
+//! La nota leída una sola vez: párrafos, listas, tablas, código e imágenes. Cada formato de
+//! salida escribe esta misma estructura.
+use pulldown_cmark::{Alignment, CodeBlockKind, Event, LinkType, Options, Parser, Tag, TagEnd};
+use std::iter::Peekable;
+
+pub struct Document {
+    pub title: String,
+    pub blocks: Vec<Block>,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Block {
+    Heading(u8, Inline),
+    Paragraph(Inline),
+    List(List),
+    Quote(Vec<Block>),
+    Code { language: String, text: String },
+    Table(Table),
+    Image(Picture),
+    Rule,
+}
+
+pub type Inline = Vec<Span>;
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Style {
+    pub bold: bool,
+    pub italic: bool,
+    pub strike: bool,
+    pub code: bool,
+    /// Solo direcciones que se pueden abrir fuera de la nota.
+    pub link: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Span {
+    pub text: String,
+    pub style: Style,
+}
+
+#[derive(Debug, PartialEq)]
+pub struct List {
+    /// Número del primer elemento, o `None` si son viñetas.
+    pub start: Option<u64>,
+    pub items: Vec<Item>,
+}
+
+#[derive(Debug, PartialEq)]
+pub struct Item {
+    /// Casilla de una tarea: `Some(true)` si está hecha.
+    pub task: Option<bool>,
+    pub blocks: Vec<Block>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Align {
+    #[default]
+    Left,
+    Center,
+    Right,
+}
+
+#[derive(Debug, PartialEq)]
+pub struct Table {
+    pub aligns: Vec<Align>,
+    /// La primera fila es la cabecera.
+    pub rows: Vec<Vec<Inline>>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Picture {
+    /// Tal como está escrita en la nota.
+    pub src: String,
+    pub alt: String,
+}
+
+/// Lee `text`, sin sus propiedades del principio.
+pub fn parse(title: &str, text: &str) -> Document {
+    let options = Options::ENABLE_TABLES
+        | Options::ENABLE_TASKLISTS
+        | Options::ENABLE_STRIKETHROUGH
+        | Options::ENABLE_WIKILINKS;
+    let body = &text[crate::input::visual::front(text)..];
+    let mut events = Parser::new_ext(body, options).peekable();
+    Document {
+        title: title.to_owned(),
+        blocks: blocks(&mut events),
+    }
+}
+
+type Events<'a> = Peekable<Parser<'a>>;
+
+/// Bloques hasta el final del que los contiene.
+fn blocks(events: &mut Events) -> Vec<Block> {
+    let mut out = Vec::new();
+    while let Some(event) = events.peek() {
+        if inline_event(event) {
+            // En una lista compacta, el texto del elemento llega sin párrafo.
+            let pieces = inline(events, None);
+            out.extend(paragraph(pieces));
+            continue;
+        }
+        let Some(event) = events.next() else { break };
+        match event {
+            Event::End(_) => break,
+            Event::Rule => out.push(Block::Rule),
+            Event::Start(Tag::Paragraph) => {
+                let pieces = inline(events, Some(TagEnd::Paragraph));
+                out.extend(paragraph(pieces));
+            }
+            Event::Start(Tag::Heading { level, .. }) => {
+                let pieces = inline(events, Some(TagEnd::Heading(level)));
+                out.push(Block::Heading(level as u8, flatten(pieces)));
+            }
+            Event::Start(Tag::BlockQuote(_)) => out.push(Block::Quote(blocks(events))),
+            Event::Start(Tag::List(start)) => out.push(Block::List(list(events, start))),
+            Event::Start(Tag::CodeBlock(kind)) => {
+                let language = match kind {
+                    CodeBlockKind::Fenced(info) => {
+                        info.split_whitespace().next().unwrap_or("").to_owned()
+                    }
+                    CodeBlockKind::Indented => String::new(),
+                };
+                let mut text = String::new();
+                for event in events.by_ref() {
+                    match event {
+                        Event::Text(part) => text.push_str(&part),
+                        Event::End(_) => break,
+                        _ => {}
+                    }
+                }
+                let text = text.strip_suffix('\n').unwrap_or(&text).to_owned();
+                out.push(Block::Code { language, text });
+            }
+            Event::Start(Tag::Table(aligns)) => out.push(Block::Table(table(events, aligns))),
+            Event::Start(Tag::HtmlBlock) => {
+                // El HTML de la nota se ve como texto: nunca se interpreta.
+                let mut text = String::new();
+                for event in events.by_ref() {
+                    match event {
+                        Event::Html(part) | Event::Text(part) => text.push_str(&part),
+                        Event::End(_) => break,
+                        _ => {}
+                    }
+                }
+                let text = text.trim_end().to_owned();
+                if !text.is_empty() {
+                    out.push(Block::Paragraph(vec![plain(text)]));
+                }
+            }
+            // Notas al pie y demás: su contenido, sin más.
+            Event::Start(_) => out.extend(blocks(events)),
+            _ => {}
+        }
+    }
+    out
+}
+
+fn list(events: &mut Events, start: Option<u64>) -> List {
+    let mut items = Vec::new();
+    while let Some(event) = events.next() {
+        match event {
+            Event::Start(Tag::Item) => {
+                let task = match events.peek() {
+                    Some(Event::TaskListMarker(done)) => {
+                        let done = *done;
+                        events.next();
+                        Some(done)
+                    }
+                    _ => None,
+                };
+                items.push(Item {
+                    task,
+                    blocks: blocks(events),
+                });
+            }
+            Event::End(TagEnd::List(_)) => break,
+            _ => {}
+        }
+    }
+    List { start, items }
+}
+
+fn table(events: &mut Events, aligns: Vec<Alignment>) -> Table {
+    let aligns = aligns
+        .into_iter()
+        .map(|align| match align {
+            Alignment::Center => Align::Center,
+            Alignment::Right => Align::Right,
+            _ => Align::Left,
+        })
+        .collect();
+    let mut rows: Vec<Vec<Inline>> = Vec::new();
+    while let Some(event) = events.next() {
+        match event {
+            Event::Start(Tag::TableHead | Tag::TableRow) => rows.push(Vec::new()),
+            Event::Start(Tag::TableCell) => {
+                let cell = flatten(inline(events, Some(TagEnd::TableCell)));
+                if let Some(row) = rows.last_mut() {
+                    row.push(cell);
+                }
+            }
+            Event::End(TagEnd::Table) => break,
+            _ => {}
+        }
+    }
+    Table { aligns, rows }
+}
+
+fn inline_event(event: &Event) -> bool {
+    match event {
+        Event::Text(_)
+        | Event::Code(_)
+        | Event::InlineHtml(_)
+        | Event::SoftBreak
+        | Event::HardBreak
+        | Event::InlineMath(_)
+        | Event::FootnoteReference(_) => true,
+        Event::Start(tag) => matches!(
+            tag,
+            Tag::Emphasis
+                | Tag::Strong
+                | Tag::Strikethrough
+                | Tag::Link { .. }
+                | Tag::Image { .. }
+                | Tag::Superscript
+                | Tag::Subscript
+        ),
+        _ => false,
+    }
+}
+
+/// Lo que cabe en una línea: texto con formato o una imagen.
+enum Piece {
+    Text(Span),
+    Image(Picture),
+}
+
+/// Texto con formato hasta `end`, o hasta lo primero que no sea de línea si no lo hay.
+fn inline(events: &mut Events, end: Option<TagEnd>) -> Vec<Piece> {
+    let mut out = Vec::new();
+    let mut styles = vec![Style::default()];
+    loop {
+        if end.is_none() && !events.peek().is_some_and(inline_event) {
+            break;
+        }
+        let Some(event) = events.next() else { break };
+        let style = styles.last().cloned().unwrap_or_default();
+        let mut text = |text: String, style: Style| out.push(Piece::Text(Span { text, style }));
+        match event {
+            Event::End(tag) if Some(tag) == end => break,
+            Event::Start(Tag::Image { dest_url, .. }) => {
+                let mut alt = String::new();
+                for event in events.by_ref() {
+                    match event {
+                        Event::Text(part) | Event::Code(part) => alt.push_str(&part),
+                        Event::End(TagEnd::Image) => break,
+                        _ => {}
+                    }
+                }
+                out.push(Piece::Image(Picture {
+                    src: dest_url.into_string(),
+                    alt,
+                }));
+            }
+            Event::Start(tag) => {
+                let mut next = style;
+                match tag {
+                    Tag::Strong => next.bold = true,
+                    Tag::Emphasis => next.italic = true,
+                    Tag::Strikethrough => next.strike = true,
+                    Tag::Link {
+                        link_type,
+                        dest_url,
+                        ..
+                    } if !matches!(link_type, LinkType::WikiLink { .. }) => {
+                        let web = ["https://", "http://", "mailto:"]
+                            .iter()
+                            .any(|scheme| dest_url.starts_with(scheme));
+                        if web {
+                            next.link = Some(dest_url.into_string());
+                        }
+                    }
+                    _ => {}
+                }
+                styles.push(next);
+            }
+            Event::End(_) => {
+                if styles.len() > 1 {
+                    styles.pop();
+                }
+            }
+            Event::Text(part) | Event::InlineHtml(part) | Event::InlineMath(part) => {
+                text(part.into_string(), style)
+            }
+            Event::Code(part) => text(
+                part.into_string(),
+                Style {
+                    code: true,
+                    ..style
+                },
+            ),
+            Event::SoftBreak => text(" ".into(), style),
+            Event::HardBreak => text("\n".into(), style),
+            Event::FootnoteReference(name) => text(format!("[{name}]"), style),
+            _ => {}
+        }
+    }
+    out
+}
+
+/// Un párrafo con solo imágenes se convierte en ellas; en medio del texto, en su descripción.
+fn paragraph(pieces: Vec<Piece>) -> Vec<Block> {
+    let pictures = pieces.iter().any(|p| matches!(p, Piece::Image(_)));
+    let alone = pieces.iter().all(|piece| match piece {
+        Piece::Image(_) => true,
+        Piece::Text(span) => span.text.trim().is_empty(),
+    });
+    if pictures && alone {
+        return pieces
+            .into_iter()
+            .filter_map(|piece| match piece {
+                Piece::Image(picture) => Some(Block::Image(picture)),
+                Piece::Text(_) => None,
+            })
+            .collect();
+    }
+    let line = flatten(pieces);
+    if line.iter().all(|span| span.text.trim().is_empty()) {
+        return Vec::new();
+    }
+    vec![Block::Paragraph(line)]
+}
+
+/// Texto seguido, con los tramos del mismo formato juntos.
+fn flatten(pieces: Vec<Piece>) -> Inline {
+    let mut out: Inline = Vec::new();
+    for piece in pieces {
+        let span = match piece {
+            Piece::Text(span) => span,
+            Piece::Image(picture) => plain(picture.alt),
+        };
+        if span.text.is_empty() {
+            continue;
+        }
+        match out.last_mut() {
+            Some(last) if last.style == span.style => last.text.push_str(&span.text),
+            _ => out.push(span),
+        }
+    }
+    out
+}
+
+fn plain(text: String) -> Span {
+    Span {
+        text,
+        style: Style::default(),
+    }
+}
+
+/// Texto sin formato de una línea, para descripciones y títulos.
+pub fn words(line: &Inline) -> String {
+    line.iter().map(|span| span.text.as_str()).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn text(text: &str) -> Span {
+        plain(text.into())
+    }
+
+    #[test]
+    fn the_note_becomes_blocks() {
+        let note = "---\nicon: x\n---\n# Título\n\nUno **dos** [web](https://a.b) y [[Plan|plan]].\n\n\
+- a\n- [x] hecha\n  1. sub\n\n> cita\n\n```rs\nlet x;\n```\n\n| A | B |\n|:-:|--:|\n| *c* | d |\n\n\
+![foto](img/a.png)\n\n---\n\n<b>no</b>\n";
+        let doc = parse("Nota", note);
+        let bold = Style {
+            bold: true,
+            ..Default::default()
+        };
+        let link = Style {
+            link: Some("https://a.b".into()),
+            ..Default::default()
+        };
+        assert_eq!(doc.blocks[0], Block::Heading(1, vec![text("Título")]));
+        assert_eq!(
+            doc.blocks[1],
+            Block::Paragraph(vec![
+                text("Uno "),
+                Span {
+                    text: "dos".into(),
+                    style: bold
+                },
+                text(" "),
+                Span {
+                    text: "web".into(),
+                    style: link
+                },
+                text(" y plan."),
+            ])
+        );
+        let Block::List(list) = &doc.blocks[2] else {
+            panic!("lista")
+        };
+        assert_eq!(list.start, None);
+        assert_eq!(list.items[1].task, Some(true));
+        assert!(matches!(&list.items[1].blocks[1], Block::List(sub) if sub.start == Some(1)));
+        assert!(matches!(&doc.blocks[3], Block::Quote(inner) if inner.len() == 1));
+        assert_eq!(
+            doc.blocks[4],
+            Block::Code {
+                language: "rs".into(),
+                text: "let x;".into()
+            }
+        );
+        let Block::Table(table) = &doc.blocks[5] else {
+            panic!("tabla")
+        };
+        assert_eq!(table.aligns, [Align::Center, Align::Right]);
+        assert_eq!(table.rows.len(), 2);
+        assert!(table.rows[1][0][0].style.italic);
+        assert_eq!(
+            doc.blocks[6],
+            Block::Image(Picture {
+                src: "img/a.png".into(),
+                alt: "foto".into()
+            })
+        );
+        assert_eq!(doc.blocks[7], Block::Rule);
+        assert_eq!(doc.blocks[8], Block::Paragraph(vec![text("<b>no</b>")]));
+        assert_eq!(doc.blocks.len(), 9);
+    }
+
+    #[test]
+    fn half_written_notes_never_fail() {
+        for note in [
+            "",
+            "**",
+            "- ",
+            "| a |\n|",
+            "```",
+            "> - [ ] ",
+            "![](",
+            "[[",
+            "a  \nb",
+            "1. a\n\n   b\n2. c",
+        ] {
+            parse("x", note);
+        }
+    }
+}
