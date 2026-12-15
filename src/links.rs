@@ -1,0 +1,629 @@
+//! Enlaces entre notas. `[[Nota]]` nombra una nota de la misma bóveda; aquí se decide cuál, quién
+//! enlaza con quién y cómo se reescribe un enlace cuando su nota cambia de sitio. En memoria solo
+//! quedan nombres, iconos y destinos: nunca el texto.
+use crate::workspace::{
+    header,
+    palette::{self, fold},
+};
+use gpui::SharedString;
+use pulldown_cmark::{Event, LinkType, Options, Parser, Tag};
+use std::{
+    collections::HashMap,
+    fs,
+    ops::Range,
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::SystemTime,
+};
+use yggdrasil::storage;
+
+/// Límites de la lectura: una bóveda enorme no debe bloquear ni llenar la memoria.
+const MAX_NOTES: usize = 50_000;
+const MAX_NOTE_BYTES: u64 = 4 * 1024 * 1024;
+
+/// Ruta de una nota desde la bóveda, con «/» y sin la extensión.
+pub type Id = Arc<str>;
+
+pub fn id(root: &Path, path: &Path) -> Option<Id> {
+    let local = path.strip_prefix(root).ok()?;
+    let parts: Option<Vec<_>> = local.iter().map(|part| part.to_str()).collect();
+    Some(parts?.join("/").strip_suffix(".md")?.into())
+}
+
+pub fn path(root: &Path, id: &str) -> PathBuf {
+    let mut path = root.to_owned();
+    path.extend(format!("{id}.md").split('/'));
+    path
+}
+
+pub fn name(id: &str) -> &str {
+    id.rsplit('/').next().unwrap_or(id)
+}
+
+pub fn folder(id: &str) -> &str {
+    id.rsplit_once('/').map_or("", |(folder, _)| folder)
+}
+
+// ------------------------------------------------------------------ Enlaces de un texto
+
+/// Un enlace: entero, lo que nombra (con su título) y lo que se lee.
+#[derive(Debug, PartialEq)]
+pub struct Found {
+    pub outer: Range<usize>,
+    pub target: Range<usize>,
+    pub label: Range<usize>,
+}
+
+/// Partes de un `[[…]]` completo, o `None` si no lo es.
+pub fn parts(raw: &str) -> Option<(Range<usize>, Range<usize>)> {
+    let start = if raw.starts_with("![[") { 3 } else { 2 };
+    raw.strip_prefix('!').unwrap_or(raw).strip_prefix("[[")?;
+    let end = raw.strip_suffix("]]")?.len();
+    let inside = raw.get(start..end)?;
+    let (target, label) = match inside.split_once('|') {
+        Some((target, _)) => (target, start + target.len() + 1),
+        None => (inside, start),
+    };
+    // En una tabla la barra se escribe «\|».
+    let target = target.strip_suffix('\\').unwrap_or(target);
+    (!target.trim().is_empty() && !inside.contains('\n') && label < end)
+        .then(|| (start..start + target.len(), label..end))
+}
+
+pub fn find(text: &str) -> Vec<Found> {
+    if !text.contains("[[") {
+        return Vec::new();
+    }
+    let options = Options::ENABLE_WIKILINKS | Options::ENABLE_TABLES;
+    Parser::new_ext(text, options)
+        .into_offset_iter()
+        .filter_map(|(event, span)| {
+            let Event::Start(
+                Tag::Link {
+                    link_type: LinkType::WikiLink { .. },
+                    ..
+                }
+                | Tag::Image {
+                    link_type: LinkType::WikiLink { .. },
+                    ..
+                },
+            ) = event
+            else {
+                return None;
+            };
+            let at = |range: Range<usize>| span.start + range.start..span.start + range.end;
+            let (target, label) = parts(&text[span.clone()])?;
+            Some(Found {
+                target: at(target),
+                label: at(label),
+                outer: span,
+            })
+        })
+        .collect()
+}
+
+/// Línea en la que está un enlace, sin los símbolos de Markdown.
+pub fn excerpt(text: &str, link: &Found) -> String {
+    const AROUND: usize = 90;
+    let start = text[..link.outer.start].rfind('\n').map_or(0, |i| i + 1);
+    let end = text[link.outer.end..]
+        .find('\n')
+        .map_or(text.len(), |i| link.outer.end + i);
+    let options =
+        Options::ENABLE_WIKILINKS | Options::ENABLE_TASKLISTS | Options::ENABLE_STRIKETHROUGH;
+    let plain: String = Parser::new_ext(text[start..end].trim(), options)
+        .filter_map(|event| match event {
+            Event::Text(text) | Event::Code(text) => Some(text.to_string()),
+            _ => None,
+        })
+        .collect();
+    let plain = plain.trim();
+    let at = plain
+        .find(&text[link.label.clone()])
+        .map_or(0, |i| plain[..i].chars().count());
+    let total = plain.chars().count();
+    let from = if total > AROUND * 2 {
+        at.saturating_sub(AROUND)
+    } else {
+        0
+    };
+    let cut: String = plain.chars().skip(from).take(AROUND * 2).collect();
+    let (head, tail) = (from > 0, from + AROUND * 2 < total);
+    format!(
+        "{}{}{}",
+        if head { "…" } else { "" },
+        cut.trim(),
+        if tail { "…" } else { "" }
+    )
+}
+
+// ------------------------------------------------------------------ Nombres
+
+/// Las notas de una bóveda, por su nombre en minúsculas.
+#[derive(Default, Clone, PartialEq)]
+pub struct Names {
+    all: HashMap<Box<str>, Vec<Id>>,
+    icons: HashMap<Id, SharedString>,
+}
+
+impl Names {
+    fn insert(&mut self, id: &Id, icon: Option<SharedString>) {
+        let same = self.all.entry(name(id).to_lowercase().into()).or_default();
+        if let Err(at) = same.binary_search(id) {
+            same.insert(at, id.clone());
+        }
+        match icon {
+            Some(icon) => self.icons.insert(id.clone(), icon),
+            None => self.icons.remove(id),
+        };
+    }
+
+    fn remove(&mut self, id: &str) {
+        let key = name(id).to_lowercase();
+        if let Some(same) = self.all.get_mut(key.as_str()) {
+            same.retain(|other| &**other != id);
+            if same.is_empty() {
+                self.all.remove(key.as_str());
+            }
+        }
+        self.icons.remove(id);
+    }
+
+    pub fn icon(&self, id: &str) -> Option<&SharedString> {
+        self.icons.get(id)
+    }
+
+    /// Nota con ese nombre o esa ruta. Entre varias gana la de la misma carpeta y, si no hay,
+    /// la menos profunda.
+    fn lookup(&self, wanted: &str, from: &str) -> Option<Id> {
+        let wanted = wanted.trim().replace('\\', "/");
+        // «/Nota» parte de la raíz de la bóveda.
+        let whole = wanted.starts_with('/');
+        let wanted = wanted.trim_start_matches('/');
+        let wanted = wanted.strip_suffix(".md").unwrap_or(wanted);
+        let low = wanted.to_lowercase();
+        let long = whole || low.contains('/');
+        let ends = |id: &str, wanted: &str| {
+            id.strip_suffix(wanted)
+                .is_some_and(|rest| rest.is_empty() || rest.ends_with('/'))
+        };
+        self.all
+            .get(name(&low))?
+            .iter()
+            .filter(|id| match whole {
+                true => id.to_lowercase() == low,
+                false => !long || ends(&id.to_lowercase(), &low),
+            })
+            .min_by_key(|id| {
+                (
+                    if long {
+                        id.to_lowercase() != low
+                    } else {
+                        folder(id) != folder(from)
+                    },
+                    id.matches('/').count(),
+                    !ends(id, wanted),
+                    (*id).clone(),
+                )
+            })
+            .cloned()
+    }
+
+    /// Separa la nota del título al que apunta: `Nota#Título`.
+    pub fn split<'a>(&self, target: &'a str, from: &str) -> (&'a str, Option<&'a str>) {
+        match target.split_once('#') {
+            // Una nota puede llamarse «C#».
+            Some((name, title)) if self.lookup(target, from).is_none() => {
+                (name, Some(title.trim()))
+            }
+            _ => (target, None),
+        }
+    }
+
+    pub fn resolve(&self, target: &str, from: &str) -> Option<Id> {
+        match self.split(target, from) {
+            ("", Some(_)) => Some(from.into()),
+            (name, _) => self.lookup(name, from),
+        }
+    }
+
+    /// El texto más corto que, escrito en `from`, lleva a `id`.
+    pub fn shortest(&self, id: &str, from: &str) -> Option<String> {
+        if id.contains(['[', ']', '|', '\n']) {
+            return None;
+        }
+        let mut starts: Vec<_> = id.match_indices('/').map(|(i, _)| i + 1).collect();
+        starts.insert(0, 0);
+        starts
+            .iter()
+            .rev()
+            .map(|start| id[*start..].to_owned())
+            .chain([format!("/{id}")])
+            .find(|text| self.resolve(text, from).as_deref() == Some(id))
+    }
+
+    /// Notas que se parecen a lo escrito, las mejores primero.
+    pub fn search(&self, query: &str, from: &str, limit: usize) -> Vec<Id> {
+        let folded = |text: &str| text.chars().map(fold).collect::<Vec<_>>();
+        let query = folded(query.trim());
+        let long = query.contains(&'/');
+        let mut hits: Vec<_> = self
+            .all
+            .values()
+            .flatten()
+            .filter(|id| &***id != from)
+            .filter_map(|id| {
+                let text = folded(if long { id } else { name(id) });
+                let points = palette::score(&query, &text)?;
+                let far = folder(id) != folder(from);
+                let points = if query.is_empty() { 0 } else { points };
+                Some(((std::cmp::Reverse(points), far, text), id))
+            })
+            .collect();
+        hits.sort();
+        hits.into_iter()
+            .take(limit)
+            .map(|(_, id)| id.clone())
+            .collect()
+    }
+}
+
+// ------------------------------------------------------------------ Grafo
+
+type Stamp = (SystemTime, u64);
+
+#[derive(Clone, PartialEq)]
+struct Note {
+    /// Cómo estaba el archivo al leerlo. Sin ella se vuelve a leer en la próxima vuelta.
+    stamp: Option<Stamp>,
+    links: Arc<[Box<str>]>,
+}
+
+/// Qué nota enlaza con cuál. Los destinos se guardan tal como se escribieron: crear, borrar o
+/// mover una nota puede cambiar a dónde llevan.
+#[derive(Default, Clone, PartialEq)]
+pub struct Graph {
+    pub names: Arc<Names>,
+    notes: HashMap<Id, Note>,
+}
+
+fn targets(text: &str) -> Arc<[Box<str>]> {
+    let mut all: Vec<Box<str>> = find(text)
+        .into_iter()
+        .map(|link| text[link.target].into())
+        .collect();
+    all.sort_unstable();
+    all.dedup();
+    all.into()
+}
+
+impl Graph {
+    /// Lee la bóveda. De `old` aprovecha las notas que no han cambiado.
+    pub fn scan(root: &Path, old: Option<&Self>) -> Self {
+        let (mut names, mut notes) = (Names::default(), HashMap::new());
+        let mut pending = vec![root.to_owned()];
+        while let Some(dir) = pending.pop() {
+            // Una carpeta ilegible no impide leer las demás.
+            for item in fs::read_dir(&dir).into_iter().flatten().flatten() {
+                if item.file_name().as_encoded_bytes().starts_with(b".") {
+                    continue;
+                }
+                let Ok(kind) = item.file_type() else { continue };
+                let path = item.path();
+                if kind.is_dir() {
+                    pending.push(path);
+                    continue;
+                }
+                let Some(id) = id(root, &path).filter(|_| kind.is_file()) else {
+                    continue;
+                };
+                if notes.len() == MAX_NOTES {
+                    break;
+                }
+                let meta = item.metadata().ok();
+                // Las que solo están en la nube no se descargan por mirarlas.
+                let near = meta
+                    .as_ref()
+                    .is_some_and(|meta| !storage::remote(meta) && meta.len() <= MAX_NOTE_BYTES);
+                let stamp = meta
+                    .filter(|_| near)
+                    .and_then(|meta| Some((meta.modified().ok()?, meta.len())));
+                let known = old
+                    .and_then(|old| Some((old, old.notes.get(&id)?)))
+                    .filter(|(_, note)| stamp.is_some() && note.stamp == stamp);
+                if let Some((old, note)) = known {
+                    names.insert(&id, old.names.icon(&id).cloned());
+                    notes.insert(id, note.clone());
+                    continue;
+                }
+                let text = if near {
+                    fs::read_to_string(&path).unwrap_or_default()
+                } else {
+                    String::new()
+                };
+                names.insert(&id, header::icon_of(&text));
+                let links = targets(&text);
+                notes.insert(id, Note { stamp, links });
+            }
+        }
+        let names = match old {
+            Some(old) if *old.names == names => old.names.clone(),
+            _ => Arc::new(names),
+        };
+        Self { names, notes }
+    }
+
+    /// Apunta lo que dice ahora una nota. Devuelve si pudo cambiar algo que se vea.
+    pub fn learn(&mut self, id: &Id, text: &str) -> bool {
+        let (icon, links) = (header::icon_of(text), targets(text));
+        let known = self.notes.get(id);
+        let renamed = known.is_none() || self.names.icon(id) != icon.as_ref();
+        if renamed {
+            Arc::make_mut(&mut self.names).insert(id, icon);
+        }
+        // Con enlaces puede haber cambiado la línea que se enseña en otra nota.
+        let linked = !links.is_empty();
+        let changed = known.is_none_or(|note| note.links != links);
+        if changed {
+            self.notes.insert(id.clone(), Note { stamp: None, links });
+        }
+        renamed || changed || linked
+    }
+
+    pub fn forget(&mut self, id: &str) {
+        if self.notes.remove(id).is_some() {
+            Arc::make_mut(&mut self.names).remove(id);
+        }
+    }
+
+    /// Notas que enlazan con `id`, sin contar la propia.
+    pub fn sources(&self, id: &str) -> Vec<Id> {
+        let mut all: Vec<_> = self
+            .notes
+            .iter()
+            .filter(|(from, _)| &***from != id)
+            .filter(|(from, note)| {
+                note.links
+                    .iter()
+                    .any(|target| self.names.resolve(target, from).as_deref() == Some(id))
+            })
+            .map(|(from, _)| from.clone())
+            .collect();
+        all.sort_by_cached_key(|id| (name(id).to_lowercase(), id.clone()));
+        all
+    }
+}
+
+// ------------------------------------------------------------------ Cambios de nombre
+
+/// Una nota que acaba de cambiar de nombre o de carpeta, y los nombres antes y después.
+pub struct Move {
+    pub old: Id,
+    pub new: Id,
+    pub before: Names,
+    pub after: Arc<Names>,
+}
+
+impl Move {
+    /// `after` ya contiene el nombre nuevo.
+    pub fn new(old: Id, new: Id, after: Arc<Names>) -> Self {
+        let mut before = (*after).clone();
+        let icon = before.icon(&new).cloned();
+        before.remove(&new);
+        before.insert(&old, icon);
+        Self {
+            old,
+            new,
+            before,
+            after,
+        }
+    }
+
+    /// Nombre nuevo para un enlace de la nota `at` que de otro modo llevaría a otro sitio.
+    fn renamed<'a>(&self, target: &'a str, at: &str) -> Option<(&'a str, String)> {
+        let from = if *at == *self.new { &self.old } else { at };
+        let goal = self.before.resolve(target, from)?;
+        let goal = if goal == self.old { &self.new } else { &goal };
+        if self.after.resolve(target, at).as_ref() == Some(goal) {
+            return None;
+        }
+        let (name, _) = self.before.split(target, from);
+        Some((name, self.after.shortest(goal, at)?))
+    }
+
+    /// Notas cerradas o abiertas en las que hay algo que cambiar.
+    pub fn affected(&self, graph: &Graph) -> Vec<Id> {
+        graph
+            .notes
+            .iter()
+            .filter(|(at, note)| note.links.iter().any(|t| self.renamed(t, at).is_some()))
+            .map(|(at, _)| at.clone())
+            .collect()
+    }
+
+    /// Texto de la nota `at` con sus enlaces al día, y cuántos cambiaron.
+    pub fn rewrite(&self, text: &str, at: &str) -> Option<(String, usize)> {
+        let (mut out, mut last, mut count) = (String::new(), 0, 0);
+        for link in find(text) {
+            let start = link.target.start;
+            if start < last {
+                continue;
+            }
+            if let Some((old, new)) = self.renamed(&text[link.target], at) {
+                out.push_str(&text[last..start]);
+                out.push_str(&new);
+                last = start + old.len();
+                count += 1;
+            }
+        }
+        out.push_str(&text[last..]);
+        (count > 0).then_some((out, count))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn names(ids: &[&str]) -> Names {
+        let mut names = Names::default();
+        for id in ids {
+            names.insert(&Id::from(*id), None);
+        }
+        names
+    }
+
+    fn found(text: &str) -> Vec<(&str, &str)> {
+        find(text)
+            .into_iter()
+            .map(|link| (&text[link.target], &text[link.label]))
+            .collect()
+    }
+
+    #[test]
+    fn links_are_read_from_the_text_but_not_from_code() {
+        assert_eq!(
+            found("ve a [[Plan]], [[Plan|el plan]] y [[a/Plan#Hoy]] ![[Foto]]"),
+            [
+                ("Plan", "Plan"),
+                ("Plan", "el plan"),
+                ("a/Plan#Hoy", "a/Plan#Hoy"),
+                ("Foto", "Foto")
+            ]
+        );
+        assert!(found("`[[a]]`\n\n```\n[[b]]\n```\n\n[[]] [[ ]] [[c|]] [x](y) \\[[d]]").is_empty());
+        assert_eq!(
+            found("| a | b |\n|--|--|\n| [[Plan\\|ver]] | x |"),
+            [("Plan", "ver")]
+        );
+    }
+
+    #[test]
+    fn the_same_folder_wins_and_then_the_shortest_path() {
+        let names = names(&["Plan", "a/Plan", "a/b/Plan", "a/b/Otra", "c/Otra", "C#"]);
+        let to = |target, from| names.resolve(target, from).map(|id| id.to_string());
+        assert_eq!(to("Plan", "x/Y").unwrap(), "Plan");
+        assert_eq!(to("plan", "a/Y").unwrap(), "a/Plan");
+        assert_eq!(to("Otra", "Y").unwrap(), "c/Otra");
+        assert_eq!(to("b/Otra", "Y").unwrap(), "a/b/Otra");
+        assert_eq!(to("a/Plan.md", "a/b/Y").unwrap(), "a/Plan");
+        assert_eq!(to("Plan#Hoy", "Y").unwrap(), "Plan");
+        assert_eq!(to("#Hoy", "a/Plan").unwrap(), "a/Plan");
+        assert_eq!(to("C#", "Y").unwrap(), "C#");
+        assert_eq!(to("lan", "Y"), None);
+        assert_eq!(to("x/Plan", "Y"), None);
+    }
+
+    #[test]
+    fn the_picker_adds_the_folder_only_when_needed() {
+        let names = names(&["Plan", "a/Plan", "a/Solo", "mal]"]);
+        assert_eq!(names.shortest("a/Solo", "Y").unwrap(), "Solo");
+        assert_eq!(names.shortest("a/Plan", "Y").unwrap(), "a/Plan");
+        assert_eq!(names.shortest("a/Plan", "a/Y").unwrap(), "Plan");
+        assert_eq!(names.shortest("Plan", "Y").unwrap(), "Plan");
+        // Desde `a`, «Plan» es la de al lado: la de la raíz se nombra desde arriba.
+        assert_eq!(names.shortest("Plan", "a/Y").unwrap(), "/Plan");
+        assert_eq!(names.shortest("mal]", "Y"), None);
+    }
+
+    #[test]
+    fn search_ignores_accents_and_prefers_the_start() {
+        let names = names(&["Índice", "a/Cocina india", "Viaje", "Yo"]);
+        let hits = names.search("ind", "Yo", 8);
+        assert_eq!(&*hits[0], "Índice");
+        assert_eq!(hits.len(), 2);
+        assert_eq!(names.search("", "Yo", 8).len(), 3);
+        assert_eq!(&*names.search("a/coc", "Yo", 8)[0], "a/Cocina india");
+    }
+
+    #[test]
+    fn excerpts_read_like_text() {
+        let text = "# Uno\n- [ ] llamar a **Ana** por [[Plan|el plan]]\notra";
+        assert_eq!(excerpt(text, &find(text)[0]), "llamar a Ana por el plan");
+        let long = format!("{} [[Plan]] {}", "á ".repeat(200), "b ".repeat(200));
+        let cut = excerpt(&long, &find(&long)[0]);
+        assert!(cut.starts_with('…') && cut.ends_with('…') && cut.contains("Plan"));
+    }
+
+    fn vault(notes: &[(&str, &str)]) -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        for (id, text) in notes {
+            let path = path(dir.path(), id);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
+        }
+        dir
+    }
+
+    #[test]
+    fn the_graph_follows_the_vault() {
+        let dir = vault(&[
+            ("Plan", "---\nicon: 🌱\n---\n[[Plan]]"),
+            ("a/Uno", "[[plan]] y [[Nada]]"),
+            (".oculta/Dos", "[[Plan]]"),
+        ]);
+        let mut graph = Graph::scan(dir.path(), None);
+        assert_eq!(graph.sources("Plan"), ["a/Uno".into()]);
+        assert_eq!(graph.names.icon("Plan").unwrap().as_ref(), "🌱");
+        assert!(graph.names.resolve("Dos", "Plan").is_none());
+
+        // Sin cambios en el disco todo se aprovecha, también los nombres.
+        let again = Graph::scan(dir.path(), Some(&graph));
+        assert!(again == graph && Arc::ptr_eq(&again.names, &graph.names));
+
+        assert!(graph.learn(&"Nada".into(), ""));
+        assert_eq!(graph.sources("Nada"), ["a/Uno".into()]);
+        assert!(!graph.learn(&"Nada".into(), "otro texto"));
+        graph.forget("a/Uno");
+        assert!(graph.sources("Plan").is_empty());
+
+        fs::write(dir.path().join("Tres.md"), "[[Plan#Hoy|x]]").unwrap();
+        let fresh = Graph::scan(dir.path(), Some(&graph));
+        assert_eq!(fresh.sources("Plan"), ["Tres".into(), "a/Uno".into()]);
+    }
+
+    fn moved(ids: &[&str], old: &str, new: &str) -> Move {
+        Move::new(old.into(), new.into(), Arc::new(names(ids)))
+    }
+
+    #[test]
+    fn renaming_keeps_titles_and_aliases() {
+        let change = moved(&["Meta", "Y"], "Plan", "Meta");
+        assert_eq!(
+            change.rewrite("[[Plan]] [[plan#Hoy|el plan]] [[Otra]] `[[Plan]]`", "Y"),
+            Some((
+                "[[Meta]] [[Meta#Hoy|el plan]] [[Otra]] `[[Plan]]`".into(),
+                2
+            ))
+        );
+        assert_eq!(change.rewrite("nada", "Y"), None);
+    }
+
+    #[test]
+    fn moving_only_touches_links_that_would_break() {
+        // «Plan» sigue llevando a la misma nota desde fuera.
+        let change = moved(&["a/Plan", "Y"], "Plan", "a/Plan");
+        assert_eq!(change.rewrite("[[Plan]]", "Y"), None);
+        // Con otra «Plan» en la raíz hay que decir la carpeta.
+        let change = moved(&["Plan", "b/Plan", "a/Y"], "a/Plan", "b/Plan");
+        assert_eq!(
+            change.rewrite("[[Plan]]", "a/Y"),
+            Some(("[[b/Plan]]".into(), 1))
+        );
+        // La propia nota pierde a su vecina y la nombra con su carpeta.
+        let change = moved(&["b/Nota", "a/Plan", "Plan"], "a/Nota", "b/Nota");
+        assert_eq!(
+            change.rewrite("[[Plan]]", "b/Nota"),
+            Some(("[[a/Plan]]".into(), 1))
+        );
+    }
+
+    #[test]
+    fn a_rename_that_takes_a_name_does_not_steal_its_links() {
+        let change = moved(&["Plan", "a/Plan", "Y"], "Viejo", "Plan");
+        assert_eq!(
+            change.rewrite("[[Plan]] [[Viejo]]", "Y"),
+            Some(("[[a/Plan]] [[Plan]]".into(), 2))
+        );
+    }
+}

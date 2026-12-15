@@ -1,0 +1,147 @@
+# Continuar el trabajo
+
+Documento temporal. Bórralo cuando estén terminadas las seis funciones.
+
+## Dónde está todo
+
+| Rama | Qué tiene | Estado |
+| --- | --- | --- |
+| `develop` | Marca, documentación y publicación de versiones (PR #5) | Fusionada |
+| `enlaces-entre-notas` | Función 1, terminada | PR #6 hacia `develop`, abierta |
+| `tablas` | Lo anterior, más las funciones 2 a 5 y este documento | PR #7 hacia `enlaces-entre-notas`, abierta |
+
+Las funciones 2 a 5 van juntas en `tablas`, no en una rama cada una. La PR #7 va encima de la #6: al fusionar la #6 y borrar su rama, GitHub la cambia sola a `develop`; si la rama no se borra, cámbiala a mano.
+
+| # | Función | Estado |
+| --- | --- | --- |
+| 1 | Enlaces entre notas | Hecha |
+| 2 | Edición visual de tablas | Hecha |
+| 3 | Exportar a Word, HTML y PDF | Hecha |
+| 4 | Gráficos a partir de tablas | Hecha |
+| 5 | Diagramas Mermaid | Hecha |
+| 6 | Mapa de nodos | Por hacer, la última |
+| 7 | Compilar, abrir y probar todo en la app | Por hacer |
+
+## Empezar en otro equipo
+
+```bash
+git clone https://github.com/edgarbuva/yggdrasil.git   # o «git fetch» si ya lo tienes
+cd yggdrasil
+git switch tablas
+cargo test --locked
+```
+
+Para pedírselo a Claude Code, abre la carpeta y escribe:
+
+> Lee docs/continuar.md y sigue donde se quedó: la función 6, el mapa de nodos, y después el paso 7. Haz un commit por función y al final compila, abre la app y prueba todo.
+
+## Reglas acordadas
+
+- Cada función va en su rama, sale de la anterior y tiene su propia PR hacia `develop`. Las pruebas completas solo se ejecutan al pasar `develop` a `main`.
+- El archivo `.md` es la verdad. Cada gesto es una edición del Markdown y otro editor debe poder leerlo.
+- Poca memoria: nada de navegador integrado, y las dependencias nuevas, solo si hacen falta.
+- La lógica va en funciones puras con pruebas. Comentarios y textos de la app, en español.
+- No entran plugins, colaboración en tiempo real, sincronización propia ni bases de datos como las de Notion.
+
+## Función 1: enlaces entre notas
+
+Hecha en `src/links.rs` y `src/workspace/backlinks.rs`. Se usa como dice la [guía](guia.md#enlaces-entre-notas).
+
+Quedan dos cosas por probar a mano: arrastrar una nota enlazada a otra carpeta y pulsar una fila de «Enlazada desde». Fuera de esta versión: `![[…]]`, enlaces entre bóvedas y corregir enlaces cuando renombra la IA.
+
+## Función 2: tablas
+
+Hecha en `src/input/table.rs`, conectada al editor y probada a mano en la app (macOS, los dos temas). Se usa como dice la [guía](guia.md#tablas).
+
+Cómo encaja: `table::open()` convierte cada celda en un bloque de texto, así `typing.rs` y el formato la tratan como un párrafo. Una selección que entra o sale de una tabla vacía las celdas que cubre; solo si la cubre entera la borra.
+
+Queda por probar a mano: pegar desde una hoja de cálculo real (las pruebas automáticas sí lo cubren). Fuera de esta versión: celdas combinadas y ordenar por columna.
+
+## Función 3: exportar
+
+Hecha en `src/export/` y en `src/workspace/exporting.rs`. Se usa como dice la [guía](guia.md#exportar).
+
+Cómo encaja: `doc.rs` lee la nota una vez con `pulldown-cmark` y `html.rs`, `docx.rs` y `pdf.rs` escriben esa misma estructura. Todo corre en segundo plano y el archivo aparece entero o no aparece. Las imágenes se leen de una en una.
+
+- **Word**: el ZIP se escribe a mano con `flate2`, sin otra dependencia.
+- **PDF**: con `krilla`. Comparado con escribirlo sobre `pdf-writer`, un programa mínimo crecía 3,6 MB con `krilla` y 0,2 MB con `pdf-writer`, pero este último obliga a hacer a mano el recorte de fuentes, la composición de letras y los emojis en color. En la app, el ejecutable de macOS pasa de 22,5 MB a 26,7 MB (+4,3 MB). Primero se componen las páginas como una lista de dibujos (con pruebas) y luego `krilla` los escribe.
+- Las fuentes se buscan en el equipo con `fontdb` y se abren proyectadas en memoria, sin copiarlas. Si una letra falta, se busca en las demás fuentes, primero en las de emojis.
+
+Probado en Vista Previa, Pages y un navegador, y desde la app con la paleta y el diálogo de guardar. Queda por probar a mano: Microsoft Word y LibreOffice, que no están en este equipo, y Windows y Linux. En macOS, Pages avisa de que faltan Calibri y Consolas, las fuentes del documento de Word, y las sustituye.
+
+## Función 4: gráficos
+
+Hecha en la rama `tablas`. El gráfico sale de una tabla y cambia con ella.
+
+- **Formato:** un comentario en la línea justo encima de la tabla, `<!-- gráfico: barras -->` (también sin tilde o en mayúsculas). Tipos: barras, líneas, áreas y circular.
+- **Código:**
+  - `src/scene.rs`: la escena común (rectángulos, líneas, polígonos y textos con colores con significado) y su salida SVG. Las series usan tonos de Okabe e Ito, uno para cada tema.
+  - `src/drawing.rs`: la escena en GPUI, con los colores del tema.
+  - `src/chart.rs`: leer el comentario, los números y los datos de la tabla; componer la escena; poner, cambiar y quitar el comentario.
+  - En el editor, el bloque del comentario se pinta como el gráfico; al pulsarlo se ve el texto. El menú de la tabla tiene sus cinco acciones.
+  - Al exportar: SVG en el HTML, las mismas piezas dibujadas en el PDF y, en Word, un PNG hecho con `resvg`, que ya venía con GPUI.
+- **Probado:** pruebas de números, escala, formato y encaje de cada tipo; las tres exportaciones revisadas a ojo; en la app, los cuatro tipos en tema claro y oscuro, cambiar y quitar desde el menú y deshacer.
+- **Sin probar:** el Word con los gráficos en Word o LibreOffice (solo se revisaron las imágenes que lleva).
+- **Para los diagramas y el mapa:** reutilizar `scene::Scene`, `drawing::view` y `scene::svg`.
+
+## Función 5: diagramas Mermaid
+
+Hecha en la rama `tablas`. Se dibujan los bloques ```` ```mermaid ````, sin navegador.
+
+- **Código:** `src/diagram.rs`.
+  - Analizador propio para `flowchart`/`graph`, `sequenceDiagram` y `pie`.
+  - Los de flujo se colocan por capas: rompe ciclos, asigna niveles, pone vértices de paso en las flechas largas, ordena por baricentros quedándose con el orden que menos cruza y acerca cada nodo a sus vecinos sin pisarse. Las flechas entre los mismos dos nodos van una al lado de otra.
+  - Límite de 150 nodos y 400 flechas. Con 150 nodos tarda unos 3 ms en `release`, y el resultado se guarda en una caché de 16 diagramas.
+- **Escena:** `Scene::scaled`, `fit` y `shift`, y dos colores nuevos para las cajas (`Node` y `Border`). La exportación trata gráficos y diagramas como un mismo `Figure`; en el PDF la escena se compone en píxeles y se pasa a puntos, y si no cabe en una página se reduce.
+- **Editor:** sin el cursor dentro, el bloque se ve dibujado; al pulsarlo se edita el código. Si no se entiende, se queda como código con «No se dibuja: …» debajo.
+- **Probado:** pruebas de lectura, errores, colocación sin solapes en las cuatro direcciones y escenas dentro de su tamaño; PDF, Word y HTML revisados a ojo; en la app, los cuatro tipos en los dos temas, el aviso y pulsar para editar.
+- **Sin probar:** los Word con diagramas en Word o LibreOffice.
+- **Falta, si se pide:** subgrafos dibujados (ahora sus nodos se colocan sin el recuadro), estilos `classDef` y otros tipos (`classDiagram`, `gantt`…).
+
+## Extra: selección múltiple y mover entre bóvedas
+
+Pedido aparte, en la rama `tablas`. Código en `src/workspace/selection.rs`, conectado al árbol (`note_drag.rs`), al menú de la nota (`explorer.rs`), a `Navigation::Batch` (`editing.rs`, que guarda antes lo pendiente) y a `export_many` (`exporting.rs`). Se usa como dice la [guía](guia.md#varias-notas-a-la-vez).
+
+- El traslado pasa por `memory::guarded_move`, así que respeta las exclusiones de memoria y pide permiso si hace falta. Entre discos, copia y manda el original a la papelera.
+- **Probado** en la app (macOS): selección con ⌘ y Mayús, menú y barra, crear una bóveda y mover 3 notas a ella, mover una nota a una carpeta sin registrar (queda registrada con el contexto pendiente) y exportar 2 notas a HTML.
+- **Sin probar a mano:** la papelera en lote, porque la app de prueba no tiene permiso de macOS para pedírselo al Finder (sí mostró el error bien y dejó las notas). Tampoco el traslado entre discos distintos (lo cubre una prueba) ni el aviso de notas excluidas.
+
+## Función 6: mapa de nodos
+
+Rama `mapa`, que sale de `tablas`. Es la última. Los datos ya existen en `links::Graph`, y para dibujar sirven `scene::Scene` y `drawing::view`.
+
+1. Vista en su propia pestaña: notas como nodos y enlaces como líneas.
+2. Colocación por fuerzas en segundo plano, con rejilla para no comparar todos con todos. Se detiene al estabilizarse: sin movimiento, no debe gastar procesador.
+3. Arrastrar, acercar, buscar, filtrar por carpeta y abrir con un clic. Modo local, con los vecinos de la nota abierta.
+4. Mide con 10 000 notas y 50 000 enlaces. Con enlaces, la app ocupaba 39 MB.
+
+## Probar en la app
+
+```bash
+cargo fmt --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+cargo build --locked --release
+```
+
+Para no tocar tus notas, abre la app con otra carpeta de datos. En macOS o Linux:
+
+```bash
+YGGDRASIL_DATA=/tmp/yggdrasil-prueba cargo run --locked --release
+```
+
+En PowerShell:
+
+```powershell
+$env:YGGDRASIL_DATA = "$env:TEMP\yggdrasil-prueba"; cargo run --locked --release
+```
+
+Sin `YGGDRASIL_DATA`, la app usa tus bóvedas de siempre.
+
+Prueba en los dos temas: escribir, deshacer, seleccionar, copiar y pegar, y que el `.md` guardado se lea bien en otro editor.
+
+## Pendiente de ti
+
+- Revisar y fusionar la PR #6 y después la #7.
+- Probar a mano lo que quedó sin probar: los `.docx` en Word o LibreOffice, Windows y Linux, y pegar desde una hoja de cálculo real.
+- Cuando esté todo, pasar `develop` a `main` y crear la etiqueta `v0.1.0` para [publicar](publicar.md).

@@ -2,6 +2,7 @@
 //! cursor es siempre un byte del texto, en la posición que seguiría el formato visible.
 use super::{
     markdown::{Block, line_end, line_start},
+    table,
     visual::{self, Edit, Kind, Mark, Span},
 };
 use std::ops::Range;
@@ -80,6 +81,24 @@ pub fn home(list: &[Block], at: usize) -> usize {
     next(list, i).or_else(|| previous(list, i)).unwrap_or(i)
 }
 
+/// Formato de una celda de tabla.
+pub fn cell_spans(text: &str, range: &Range<usize>) -> Vec<Span> {
+    visual::spans(text, range.clone())
+}
+
+/// Si `at` cae en una tabla, la lista con sus celdas abiertas como bloques de texto.
+fn opened(text: &str, list: &[Block], at: usize) -> Option<Vec<Block>> {
+    table::is(&list[home(list, at)]).then(|| table::open(text, list, at))
+}
+
+/// Principio y final de lo que se edita en `at`: el bloque o la celda.
+pub fn bounds(text: &str, list: &[Block], at: usize) -> Range<usize> {
+    match opened(text, list, at) {
+        Some(open) => edges(text, &open, home(&open, at)),
+        None => edges(text, list, home(list, at)),
+    }
+}
+
 pub fn spans(text: &str, block: &Block) -> Vec<Span> {
     if block.visual() && block.inside.is_none() {
         visual::spans(text, block.content(text))
@@ -109,6 +128,9 @@ fn veiled(text: &str, block: &Block) -> Vec<Range<usize>> {
 
 /// Lleva `at` a la posición canónica: lo que se escriba continúa el carácter de la izquierda.
 pub fn settle(text: &str, list: &[Block], at: usize) -> usize {
+    if let Some(open) = opened(text, list, at) {
+        return settle(text, &open, at);
+    }
     let block = &list[home(list, at)];
     if block.solid() {
         return block.range.start;
@@ -196,6 +218,15 @@ fn visible_before(text: &str, block: &Block, at: usize) -> Option<Range<usize>> 
 
 /// Principio y final de un bloque para el cursor.
 pub fn edges(text: &str, list: &[Block], i: usize) -> Range<usize> {
+    if table::is(&list[i]) {
+        let mut cells = list[i].rows.iter().flatten();
+        let first = cells
+            .next()
+            .map_or(0, |cell| table::shown(text, cell, 0).start);
+        let last = list[i].rows.iter().flatten().last();
+        let end = last.map_or(first, |cell| table::end(text, cell));
+        return first..end.max(first);
+    }
     let content = if list[i].visual() {
         list[i].content(text)
     } else {
@@ -205,6 +236,9 @@ pub fn edges(text: &str, list: &[Block], i: usize) -> Range<usize> {
 }
 
 pub fn step(text: &str, list: &[Block], at: usize, forward: bool) -> usize {
+    if let Some(open) = opened(text, list, at) {
+        return step(text, &open, at, forward);
+    }
     let i = home(list, at);
     if forward {
         if let Some(range) = visible_after(text, &list[i], at) {
@@ -248,8 +282,96 @@ fn fill(text: &str, list: &[Block], i: usize, new: &str) -> (String, usize) {
     (out, at)
 }
 
+/// La selección abarca todas las celdas de la tabla.
+fn covers(text: &str, block: &Block, range: &Range<usize>) -> bool {
+    let edges = {
+        let mut cells = block.rows.iter().flatten();
+        let first = cells
+            .next()
+            .map(|cell| table::shown(text, cell, range.start).start);
+        let last = block.rows.iter().flatten().last();
+        first.zip(last.map(|cell| table::end(text, cell)))
+    };
+    edges.is_some_and(|(first, last)| range.start <= first && range.end >= last)
+}
+
 /// Sustituye `range` por `new` conservando el formato y la estructura de alrededor.
+/// En una tabla solo cambian las celdas: la tabla desaparece si se elige entera.
 pub fn insert(text: &str, list: &[Block], range: &Range<usize>, new: &str) -> Edit {
+    let mut range = range.clone();
+    let mut partial = [None, None];
+    for (side, at) in [range.start, range.end].into_iter().enumerate() {
+        let k = visual::block_at(list, at);
+        let block = &list[k];
+        if !table::is(block) {
+            continue;
+        }
+        if covers(text, block, &range) {
+            range.start = range.start.min(block.range.start);
+            range.end = range.end.max(block.range.end);
+        } else {
+            partial[side] = Some(k);
+        }
+    }
+    match partial {
+        [None, None] => {
+            let i = home(list, range.start);
+            let whole = table::is(&list[i]) && range == list[i].range;
+            if whole && new.is_empty() {
+                return visual::remove(text, i);
+            }
+            flow(text, list, &range, new)
+        }
+        [Some(a), Some(b)] if a == b => table::insert(text, &list[a], &range, new),
+        [a, b] => across(text, list, &range, new, a, b),
+    }
+}
+
+/// Una selección que entra o sale de una tabla: se vacían sus celdas y lo de fuera se
+/// borra como siempre. Se edita de atrás hacia delante para no mover lo que falta.
+fn across(
+    text: &str,
+    list: &[Block],
+    range: &Range<usize>,
+    new: &str,
+    a: Option<usize>,
+    b: Option<usize>,
+) -> Edit {
+    let full = |j: &usize| !list[*j].blank && !list[*j].gap && !list[*j].meta;
+    let mut out = text.to_owned();
+    let mut end = range.end;
+    if let Some(b) = b {
+        let table = &list[b];
+        out = table::insert(&out, table, &(table.range.start..range.end), "").text;
+        end = (0..b)
+            .rev()
+            .find(full)
+            .map_or(range.start, |p| list[p].range.end);
+    }
+    let mut start = range.start;
+    if let Some(a) = a {
+        start = (a + 1..list.len())
+            .find(full)
+            .map_or(range.end, |n| list[n].range.start);
+    }
+    // Entre las dos tablas solo quedan bloques enteros: se borran como siempre.
+    let middle = if a.is_some() { "" } else { new };
+    let mut caret = range.start;
+    if start < end || !middle.is_empty() {
+        let cut = start..end.max(start);
+        let edit = flow(&out, &super::markdown::blocks(&out), &cut, middle);
+        (out, caret) = (edit.text, edit.caret);
+    }
+    if let Some(a) = a {
+        let table = &list[a];
+        let edit = table::insert(&out, table, &(range.start..table.range.end), new);
+        (out, caret) = (edit.text, edit.caret);
+    }
+    Edit::new(out, caret)
+}
+
+/// Sustituye `range` cuando no corta ninguna tabla.
+fn flow(text: &str, list: &[Block], range: &Range<usize>, new: &str) -> Edit {
     let i = home(list, range.start);
     let mut j = visual::block_at(list, range.end);
     if !stop(&list[j]) || j < i {
@@ -366,13 +488,21 @@ fn drop_blank(text: &str, list: &[Block], i: usize) -> Option<(String, usize)> {
 pub fn back(text: &str, list: &[Block], at: usize) -> Option<Edit> {
     let i = home(list, at);
     let block = &list[i];
+    let prev = previous(list, i);
+    if let Some(open) = opened(text, list, at) {
+        let cell = &open[home(&open, at)];
+        if let Some(range) = visible_before(text, cell, at) {
+            return Some(erase(text, list, cell, range));
+        }
+        let leave = || prev.map(|p| Edit::new(text.to_owned(), edges(text, list, p).end));
+        return table::back(text, i, block, at).or_else(leave);
+    }
     if block.solid() {
         return Some(visual::remove(text, i));
     }
     if let Some(range) = visible_before(text, block, at) {
-        return Some(erase(text, list, i, range));
+        return Some(erase(text, list, block, range));
     }
-    let prev = previous(list, i);
     if block.blank {
         let end = prev.map(|p| edges(text, list, p).end);
         let (out, start) = drop_blank(text, list, i)?;
@@ -404,11 +534,16 @@ pub fn back(text: &str, list: &[Block], at: usize) -> Option<Edit> {
 pub fn forward(text: &str, list: &[Block], at: usize) -> Option<Edit> {
     let i = home(list, at);
     let block = &list[i];
+    if let Some(open) = opened(text, list, at) {
+        // Al final de una celda no hay nada que traer de la siguiente.
+        let cell = &open[home(&open, at)];
+        return visible_after(text, cell, at).map(|range| erase(text, list, cell, range));
+    }
     if block.solid() {
         return Some(visual::remove(text, i));
     }
     if let Some(range) = visible_after(text, block, at) {
-        return Some(erase(text, list, i, range));
+        return Some(erase(text, list, block, range));
     }
     let n = next(list, i)?;
     if block.blank {
@@ -427,8 +562,8 @@ pub fn forward(text: &str, list: &[Block], at: usize) -> Option<Edit> {
     Some(join(text, list, i, n))
 }
 
-fn erase(text: &str, list: &[Block], i: usize, mut range: Range<usize>) -> Edit {
-    let block = &list[i];
+/// Borra un carácter visible de `block`, que puede ser una celda de `list`.
+fn erase(text: &str, list: &[Block], block: &Block, mut range: Range<usize>) -> Edit {
     if block.visual() && block.inside.is_none() {
         // El escape y la sangría se van con el carácter al que acompañan.
         for veil in veiled(text, block) {
@@ -472,6 +607,9 @@ pub fn enter(text: &str, list: &[Block], at: usize) -> Edit {
     let eol = visual::eol(text);
     let i = home(list, at);
     let block = &list[i];
+    if table::is(block) {
+        return table::enter(text, i, block, at);
+    }
     let splice = |at: usize, new: &str| {
         Edit::new(
             format!("{}{new}{}", &text[..at], &text[at..]),
@@ -600,6 +738,29 @@ pub fn place(text: &str, list: &[Block], at: usize, kind: Kind, raw: Option<&str
 #[cfg(test)]
 mod tests {
     use super::{super::markdown::blocks, *};
+
+    #[test]
+    fn writing_after_a_link_to_a_note_stays_out_of_it() {
+        let text = "ve a [[Plan]] y [[a/Plan|otro]]";
+        let list = blocks(text);
+        let end = text.find("]]").unwrap();
+        assert_eq!(settle(text, &list, end), end + 2);
+        let edit = insert(text, &list, &(end + 2..end + 2), ".");
+        assert_eq!(edit.text, "ve a [[Plan]]. y [[a/Plan|otro]]");
+        // Con las flechas solo se recorre lo que se ve.
+        let mut at = text.find(" y").unwrap();
+        for seen in [" ", "y", " "] {
+            let next = step(text, &list, at, true);
+            assert_eq!(&text[at..next], seen);
+            at = next;
+        }
+        at = step(text, &list, at, true);
+        assert_eq!(&text[..at], "ve a [[Plan]] y [[a/Plan|o");
+        assert_eq!(
+            back(text, &list, text.len()).unwrap().text,
+            "ve a [[Plan]] y [[a/Plan|otr]]"
+        );
+    }
 
     /// `|` marca el cursor.
     fn run(source: &str, act: impl Fn(&str, &[Block], usize) -> Option<Edit>) -> String {

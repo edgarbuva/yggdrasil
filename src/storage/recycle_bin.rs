@@ -127,12 +127,26 @@ impl IFileOperationProgressSink_Impl for RecycleOnly_Impl {
     }
 }
 
+// El Shell no entiende el prefijo `\\?\` de las rutas canónicas ni las barras `/`.
+fn shell_path(path: &Path) -> std::path::PathBuf {
+    let text = path.to_string_lossy().replace('/', "\\");
+    let plain = if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
+        format!(r"\\{rest}")
+    } else {
+        match text.strip_prefix(r"\\?\") {
+            Some(rest) if rest.as_bytes().get(1) == Some(&b':') => rest.to_owned(),
+            _ => text,
+        }
+    };
+    plain.into()
+}
+
 pub fn recycle(path: &Path) -> io::Result<()> {
     use windows::{
         Win32::{System::Com::*, UI::Shell::*},
         core::HSTRING,
     };
-    let path = HSTRING::from(path.as_os_str());
+    let path = HSTRING::from(shell_path(path).as_os_str());
     // Run the Shell operation on its own STA, independent of the GPUI worker pool.
     std::thread::spawn(move || unsafe {
         CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
@@ -161,4 +175,23 @@ pub fn recycle(path: &Path) -> io::Result<()> {
         Ok(false) => Err(io::Error::other("Operación cancelada.")),
         Err(e) => Err(io::Error::other(e.to_string())),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // La ruta canónica de Windows lleva el prefijo `\\?\`, que el Shell rechaza
+    // con E_INVALIDARG («El parámetro no es correcto»).
+    #[test]
+    fn recycles_verbatim_paths() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let file = dir.path().join("01-inventario.md");
+        std::fs::write(&file, "x")?;
+        let verbatim = file.canonicalize()?;
+        assert!(verbatim.to_string_lossy().starts_with(r"\\?\"));
+        recycle(&verbatim)?;
+        assert!(!file.exists());
+        Ok(())
+    }
 }

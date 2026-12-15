@@ -41,7 +41,7 @@ pub(crate) fn note_name(name: &str) -> io::Result<String> {
     }
     Ok(file)
 }
-fn create_note(root: &Path, name: &str) -> io::Result<PathBuf> {
+pub(super) fn create_note(root: &Path, name: &str) -> io::Result<PathBuf> {
     let path = root.join(note_name(name)?);
     let _mutation = yggdrasil::memory::note_mutation();
     fs::File::create_new(&path)?;
@@ -160,6 +160,7 @@ impl Workspace {
                             cx.notify();
                             return;
                         }
+                        view.learn(&path, "", cx);
                         view.panes.active = pane;
                         if view.panes.current().note.is_some() {
                             view.panes.add(pane);

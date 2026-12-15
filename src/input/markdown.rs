@@ -1,17 +1,19 @@
 use super::{
     chrome::{BlockDrag, Menu},
+    table::{self, Align},
     typing,
     visual::{self, Edit, Mark, Span},
     *,
 };
 use crate::{
+    links::{self, Names},
     merge, motion,
     pictures::{Look as Seen, Pictures, Want},
     theme::Theme,
     ui,
 };
 use gpui::{
-    Corners, DragMoveEvent, FontStyle, FontWeight, HighlightStyle, ScrollHandle, StyledText,
+    Corners, DragMoveEvent, FontStyle, FontWeight, HighlightStyle, Hsla, ScrollHandle, StyledText,
     TextLayout, canvas,
 };
 use gpui::{StrikethroughStyle, transparent_black};
@@ -21,11 +23,16 @@ use std::{
     collections::HashMap,
     path::{Path, PathBuf},
     rc::Rc,
+    sync::Arc,
     time::{Duration, Instant},
 };
 
 const LINE: f32 = 27.;
 const CODE: f32 = 21.;
+/// Alto de un gráfico.
+const CHART: f32 = 260.;
+/// Ancho del texto de una nota en la columna más ancha.
+const COLUMN: f32 = 760. - GUTTER - MARGIN;
 /// Separación entre dos bloques.
 const GAP: f32 = 12.;
 /// Margen izquierdo, donde viven las asas.
@@ -74,6 +81,41 @@ pub(super) struct Body {
     /// Salto de línea recién escrito dentro de un párrafo.
     pub(super) soft: Option<usize>,
     pub(super) link: Option<Entity<TextInput>>,
+    pub(super) around: Around,
+    /// Dónde se dibujó cada celda de tabla en este cuadro y qué texto muestra: un clic
+    /// en cualquier punto de la celda entra en ella.
+    cells: Rc<RefCell<Vec<Drawn>>>,
+}
+
+/// Celda de tabla dibujada: su recuadro y el texto que muestra.
+type Drawn = (Bounds<Pixels>, Range<usize>);
+
+/// La bóveda vista desde la nota: a qué notas pueden llevar sus enlaces.
+#[derive(Default, Clone)]
+pub(super) struct Around {
+    /// `None` hasta que se termina de leer la bóveda.
+    pub names: Option<Arc<Names>>,
+    pub from: Arc<str>,
+}
+
+impl Around {
+    /// Color de un enlace: los que llevan a una nota que no existe se ven apagados.
+    fn color(&self, raw: &str, t: &Theme) -> Hsla {
+        let lost = self.names.as_ref().is_some_and(|names| {
+            links::parts(raw)
+                .is_some_and(|(target, _)| names.resolve(&raw[target], &self.from).is_none())
+        });
+        if lost { t.muted } else { t.accent_text }
+    }
+}
+
+fn linked(style: &mut HighlightStyle, color: Hsla) {
+    style.color = Some(color);
+    style.underline = Some(UnderlineStyle {
+        thickness: px(1.),
+        color: Some(color.opacity(0.5)),
+        wavy: false,
+    });
 }
 
 /// Altos ya medidos. Los bloques lejos de la pantalla se sustituyen por un hueco igual.
@@ -133,7 +175,17 @@ impl Body {
     }
 
     pub(super) fn index(&self, pos: Point<Pixels>) -> usize {
-        let Some(piece) = self.pieces.iter().min_by_key(|piece| {
+        let cell = self
+            .cells
+            .borrow()
+            .iter()
+            .find(|(bounds, _)| bounds.contains(&pos))
+            .map(|(_, range)| range.clone());
+        let pieces = self
+            .pieces
+            .iter()
+            .filter(|piece| cell.as_ref().is_none_or(|range| piece.range == *range));
+        let Some(piece) = pieces.min_by_key(|piece| {
             let b = piece.layout.bounds();
             let dx = (b.left() - pos.x).max(pos.x - b.right()).max(px(0.));
             let dy = (b.top() - pos.y).max(pos.y - b.bottom()).max(px(0.));
@@ -246,7 +298,7 @@ fn layer(
 }
 
 /// Texto tal como se edita: todo el contenido menos los símbolos de Markdown.
-fn rich(raw: &str, t: &Theme) -> Preview {
+fn rich(raw: &str, around: &Around, t: &Theme) -> Preview {
     let spans = visual::spans(raw, 0..raw.len());
     let mut out = Preview::default();
     let mut source = Vec::with_capacity(raw.len());
@@ -262,7 +314,7 @@ fn rich(raw: &str, t: &Theme) -> Preview {
     let shown = |range: &Range<usize>| {
         source.partition_point(|i| *i < range.start)..source.partition_point(|i| *i < range.end)
     };
-    for Span { inner, mark, .. } in &spans {
+    for Span { outer, inner, mark } in &spans {
         let range = shown(inner);
         let mut style = HighlightStyle::default();
         match mark {
@@ -279,14 +331,7 @@ fn rich(raw: &str, t: &Theme) -> Preview {
                 style.background_color = Some(t.active);
                 out.mono.push(range.clone());
             }
-            Mark::Link => {
-                style.color = Some(t.accent_text);
-                style.underline = Some(UnderlineStyle {
-                    thickness: px(1.),
-                    color: Some(t.accent_text.opacity(0.5)),
-                    wavy: false,
-                });
-            }
+            Mark::Link => linked(&mut style, around.color(&raw[outer.clone()], t)),
         }
         layer(&mut out.styles, range, style);
     }
@@ -294,11 +339,11 @@ fn rich(raw: &str, t: &Theme) -> Preview {
     out
 }
 
-fn inline(raw: &str, offset: usize, t: &Theme) -> Preview {
+fn inline(raw: &str, offset: usize, around: &Around, t: &Theme) -> Preview {
     let mut out = Preview::default();
     let mut style = HighlightStyle::default();
     let mut stack = Vec::new();
-    for (event, span) in Parser::new_ext(raw, Options::ENABLE_STRIKETHROUGH).into_offset_iter() {
+    for (event, span) in Parser::new_ext(raw, visual::INLINE).into_offset_iter() {
         let start = offset + span.start;
         match event {
             Event::Start(tag) => {
@@ -314,12 +359,7 @@ fn inline(raw: &str, offset: usize, t: &Theme) -> Preview {
                         style.color = Some(t.muted);
                     }
                     Tag::Link { link_type, .. } if link_type != LinkType::Email => {
-                        style.color = Some(t.accent_text);
-                        style.underline = Some(UnderlineStyle {
-                            thickness: px(1.),
-                            color: Some(t.accent_text.opacity(0.5)),
-                            wavy: false,
-                        });
+                        linked(&mut style, around.color(&raw[span.clone()], t));
                     }
                     Tag::Item => {
                         out.break_line(start, style);
@@ -363,6 +403,7 @@ fn inline(raw: &str, offset: usize, t: &Theme) -> Preview {
     out
 }
 
+#[derive(Clone)]
 pub(super) enum Marker {
     Bullet,
     Number(String),
@@ -370,13 +411,14 @@ pub(super) enum Marker {
     Task(bool, usize),
 }
 
+#[derive(Clone)]
 pub(super) struct Item {
     pub depth: usize,
     pub marker: Marker,
     pub content: usize,
 }
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub(super) struct Block {
     pub range: Range<usize>,
     pub heading: usize,
@@ -391,6 +433,8 @@ pub(super) struct Block {
     pub item: Option<Item>,
     /// Destino y texto alternativo de una imagen que ocupa su propia línea.
     pub image: Option<(String, String)>,
+    /// Comentario que pide un gráfico de la tabla de debajo.
+    pub chart: Option<crate::chart::Kind>,
     pub rows: Vec<Vec<Range<usize>>>,
     pub literal: bool,
     /// Propiedades del principio: no se dibujan como texto.
@@ -748,6 +792,7 @@ pub(super) fn blocks(text: &str) -> Vec<Block> {
             continue;
         }
         let mut block = Block::default();
+        let mut table = false;
         match event {
             Event::Rule => block.rule = true,
             Event::Start(Tag::List(first)) => {
@@ -773,16 +818,10 @@ pub(super) fn blocks(text: &str) -> Vec<Block> {
                 }
             }
             Event::Start(Tag::Table(_)) => {
-                for (event, cell) in parser.by_ref() {
-                    match event {
-                        Event::Start(Tag::TableHead | Tag::TableRow) => block.rows.push(vec![]),
-                        Event::Start(Tag::TableCell) => {
-                            if let Some(row) = block.rows.last_mut() {
-                                row.push(cell)
-                            }
-                        }
-                        Event::End(TagEnd::Table) => break,
-                        _ => {}
+                table = true;
+                for (event, _) in parser.by_ref() {
+                    if let Event::End(TagEnd::Table) = event {
+                        break;
                     }
                 }
             }
@@ -837,7 +876,15 @@ pub(super) fn blocks(text: &str) -> Vec<Block> {
         }
         let trimmed = span.start + text[span.clone()].trim_end_matches(['\r', '\n']).len();
         block.range = span.start..line_end(text, trimmed);
+        if table {
+            // Lo que no se entienda como tabla se edita como texto.
+            block.rows = super::table::rows(text, block.range.clone());
+            block.literal = block.rows.is_empty();
+        }
         let raw = &text[block.range.clone()];
+        if block.literal && !table {
+            block.chart = crate::chart::kind(raw);
+        }
         if block.heading > 0 && raw.trim().bytes().all(|b| b == b'#') && !raw.ends_with([' ', '\t'])
         {
             // «#» a secas todavía no es un título: falta el espacio.
@@ -1008,6 +1055,8 @@ impl TextInput {
             carry: None,
             soft: None,
             link: None,
+            around: Around::default(),
+            cells: Rc::default(),
         });
         input
     }
@@ -1069,6 +1118,55 @@ impl TextInput {
             (body.soft, body.carry) = (None, None);
             body.pending.clear();
         }
+    }
+
+    /// Notas a las que puede enlazar esta, que es `from`.
+    pub fn relate(&mut self, names: &Arc<Names>, from: &links::Id, cx: &mut Context<Self>) {
+        let Some(body) = &mut self.body else { return };
+        let same = body
+            .around
+            .names
+            .as_ref()
+            .is_some_and(|known| Arc::ptr_eq(known, names));
+        if same && body.around.from == *from {
+            return;
+        }
+        body.around = Around {
+            names: Some(names.clone()),
+            from: from.clone(),
+        };
+        body.previews.clear();
+        cx.notify();
+    }
+
+    /// Lleva al encabezado que se llama así.
+    pub fn go_to_heading(&mut self, title: &str, window: &Window, cx: &mut Context<Self>) {
+        let wanted = fold(title.trim());
+        let range = self.list().iter().find_map(|block| {
+            let range = block.content(&self.content);
+            let shown = fold(
+                &rich(
+                    &self.content[range.clone()],
+                    &Around::default(),
+                    theme::of(cx),
+                )
+                .text,
+            );
+            (block.heading > 0 && shown.trim() == wanted).then_some(range)
+        });
+        if let Some(range) = range {
+            self.highlight_fragment(range, window, cx);
+        }
+    }
+
+    /// Nota que nombra el enlace que hay en `offset`.
+    pub(super) fn note_at(&self, offset: usize) -> Option<String> {
+        links::find(&self.content)
+            .into_iter()
+            .find(|link| {
+                link.outer.contains(&offset) && self.content[link.outer.clone()].starts_with('[')
+            })
+            .map(|link| self.content[link.target].to_owned())
     }
 
     /// Destino del enlace que hay en `offset`, si es una dirección que se pueda abrir.
@@ -1167,7 +1265,22 @@ impl TextInput {
                     });
                 }
             }
-            "`" if &self.content[start..at] == "```" && line_end(&self.content, at) == at => {
+            "[" if self.content[..at].ends_with("[[")
+                && !block.code
+                && block.inside.is_none()
+                && !typing::spans(&self.content, block)
+                    .iter()
+                    .any(|span| span.mark == Mark::Code && span.outer.contains(&(at - 1))) =>
+            {
+                self.body.as_mut().unwrap().menu = Some(Menu::Note {
+                    start: at - 2,
+                    selected: 0,
+                });
+            }
+            "`" if &self.content[start..at] == "```"
+                && line_end(&self.content, at) == at
+                && !table::is(block) =>
+            {
                 // Una valla sin cerrar se tragaría el resto de la nota.
                 let eol = visual::eol(&self.content);
                 let tail = format!("{eol}{eol}```");
@@ -1176,7 +1289,8 @@ impl TextInput {
                 self.selected_range = at..at;
             }
             " " if matches!(&self.content[start..at], "[] " | "[ ] " | "[x] ")
-                && block.range.start == start =>
+                && block.range.start == start
+                && !table::is(block) =>
             {
                 let done = if self.content[start..at].contains('x') {
                     "x"
@@ -1218,6 +1332,10 @@ impl TextInput {
         let list = self.list();
         let first = &list[typing::home(&list, range.start)];
         let last = &list[visual::block_at(&list, range.end)];
+        if table::is(first) && range.end <= first.range.end {
+            // Dentro de una tabla se copia como en una hoja de cálculo.
+            return table::copy(&self.content, first, &range);
+        }
         if range.end > first.range.end {
             let mut range = range;
             if range.start
@@ -1252,6 +1370,23 @@ impl TextInput {
             let before = self.content.clone();
             self.set_link(url, window, cx);
             if before != self.content {
+                return;
+            }
+        }
+        if let Some(grid) = table::sheet(&text) {
+            // Celdas de una hoja de cálculo: rellenan la tabla, o crean una en una línea vacía.
+            let at = self.selected_range.start;
+            if table::is(block) {
+                let edit = table::fill(&self.content, block, at, &grid);
+                self.commit(edit, window, cx);
+                return;
+            }
+            if block.blank && self.selected_range.is_empty() {
+                let raw = table::write(&grid, &[], eol);
+                let edit = typing::place(&self.content, &list, at, visual::Kind::Other, Some(&raw));
+                let made = blocks(&edit.text);
+                let end = typing::edges(&edit.text, &made, typing::home(&made, edit.caret)).end;
+                self.commit(Edit::new(edit.text, end), window, cx);
                 return;
             }
         }
@@ -1346,7 +1481,11 @@ impl TextInput {
         let at = self.cursor_offset();
         let list = self.list();
         let i = typing::home(&list, at);
-        if list[i].item.is_some() {
+        if table::is(&list[i]) {
+            if let Some(edit) = table::tab(&self.content, i, &list[i], at, !back) {
+                self.commit(edit, window, cx);
+            }
+        } else if list[i].item.is_some() {
             if let Some(edit) = visual::shift(&self.content, i, !back, at) {
                 self.commit(edit, window, cx);
             }
@@ -1354,6 +1493,52 @@ impl TextInput {
             || !back && list[i].inside.is_some()
         {
             self.replace_text_in_range(None, "  ", window, cx);
+        }
+    }
+
+    /// Flechas arriba y abajo en una tabla: la misma columna en la fila de al lado.
+    fn table_row(
+        &mut self,
+        list: &[Block],
+        i: usize,
+        up: bool,
+        shift: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let block = &list[i];
+        let (row, col) = table::place(&self.content, block, self.cursor_offset());
+        let target = if up {
+            row.checked_sub(1)
+        } else {
+            (row + 1 < block.rows.len()).then_some(row + 1)
+        };
+        let index = match target {
+            Some(row) => table::caret(&self.content, block, row, col),
+            None => {
+                let near = if up {
+                    typing::previous(list, i)
+                } else {
+                    typing::next(list, i)
+                };
+                match near {
+                    Some(j) => {
+                        let edges = typing::edges(&self.content, list, j);
+                        if up { edges.end } else { edges.start }
+                    }
+                    None if !up && !shift => {
+                        // Tras la última tabla de la nota se sigue escribiendo debajo.
+                        self.commit(typing::append(&self.content), window, cx);
+                        return;
+                    }
+                    None => self.cursor_offset(),
+                }
+            }
+        };
+        if shift {
+            self.select_to(index, window, cx)
+        } else {
+            self.move_to(index, window, cx)
         }
     }
 
@@ -1368,7 +1553,7 @@ impl TextInput {
         if held.platform || held.control || held.alt {
             return;
         }
-        if self.insert_key(&key.key, window, cx) {
+        if self.insert_key(&key.key, window, cx) || self.note_key(&key.key, window, cx) {
             cx.stop_propagation();
             window.prevent_default();
             return;
@@ -1392,6 +1577,12 @@ impl TextInput {
                 };
                 let list = self.list();
                 let here = typing::home(&list, cursor);
+                if table::is(&list[here]) {
+                    self.table_row(&list, here, up, held.shift, window, cx);
+                    cx.stop_propagation();
+                    window.prevent_default();
+                    return;
+                }
                 let height = body.piece_at(cursor).map_or(px(LINE), |p| p.height);
                 // Los bloques llevan márgenes: avanza hasta dar con otra línea.
                 let mut index = [4., 14., 28.].into_iter().find_map(|step| {
@@ -1448,6 +1639,7 @@ impl TextInput {
             .text_size(px(16.));
         // Keep source offsets tied to the exact text used for this frame.
         let state = self.body.as_mut().unwrap();
+        state.cells.borrow_mut().clear();
         if !std::ptr::eq(state.theme, t) {
             state.theme = t;
             state.previews.clear();
@@ -1461,8 +1653,10 @@ impl TextInput {
             let mut retained = HashMap::new();
             for block in &parsed {
                 let shown = block.display_range(&self.content, false);
-                for range in std::iter::once(&shown).chain(block.rows.iter().flatten()) {
-                    if let Some(entry) = state.previews.remove_entry(&self.content[range.clone()]) {
+                let cells = block.rows.iter().flatten();
+                let cells = cells.map(|cell| table::shown(&self.content, cell, 0));
+                for range in std::iter::once(shown).chain(cells) {
+                    if let Some(entry) = state.previews.remove_entry(&self.content[range]) {
                         retained.insert(entry.0, entry.1);
                     }
                 }
@@ -1500,8 +1694,11 @@ impl TextInput {
             .position(self.selected_range.start)
             .map(|pos| pos - state.origin.get());
         let hits = self.insert_hits();
+        let picks = self.note_picks();
         let state = self.body.as_mut().unwrap();
-        if matches!(state.menu, Some(Menu::Insert { .. })) && hits.is_none() {
+        if matches!(state.menu, Some(Menu::Insert { .. })) && hits.is_none()
+            || matches!(state.menu, Some(Menu::Note { .. })) && picks.is_none()
+        {
             state.menu = None;
         }
         let menu = state.menu.clone();
@@ -1572,7 +1769,8 @@ impl TextInput {
                     && self.selected_range.end >= start
                     && self.selected_range.start <= block.range.end;
             // Tablas, HTML y demás se ven como Markdown solo mientras se editan.
-            let source = active && !block.visual() && !block.solid() && !block.blank;
+            let source =
+                active && !block.visual() && !block.solid() && !block.blank && !table::is(block);
             let head = visual::head_of(&parsed, index);
             let depth = block.item.as_ref().map_or(0, |item| item.depth);
             let height = if block.code {
@@ -1594,7 +1792,20 @@ impl TextInput {
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_size(px(HEADINGS[block.heading - 1].0));
             }
-            if block.code {
+            // Un bloque ```mermaid se ve dibujado mientras no se edita.
+            let mermaid = block
+                .inside
+                .clone()
+                .filter(|_| block.code && self.language(block).as_deref() == Some("mermaid"))
+                .map(|inside| (inside.start, crate::diagram::cached(&self.content[inside])));
+            let drawn = mermaid
+                .as_ref()
+                .filter(|(_, made)| made.is_ok() && !active)
+                .map(|(at, made)| (*at, made.clone()));
+            let failed = mermaid
+                .as_ref()
+                .and_then(|(_, made)| made.as_ref().as_ref().err().cloned());
+            if block.code && drawn.is_none() {
                 row = row
                     .relative()
                     .bg(t.code)
@@ -1631,31 +1842,27 @@ impl TextInput {
                         .bg(if active { t.accent } else { t.line_strong }),
                 );
             }
-            if !source && !block.rows.is_empty() {
-                let mut table = div()
-                    .flex()
-                    .flex_col()
-                    .rounded_lg()
-                    .border_1()
-                    .border_color(t.line)
-                    .overflow_hidden()
-                    .text_size(px(14.5));
-                for (i, cells) in block.rows.iter().enumerate() {
-                    let mut line = div().flex().map(|d| {
-                        if i == 0 {
-                            d.bg(t.code).font_weight(FontWeight::SEMIBOLD)
-                        } else {
-                            d.border_t_1().border_color(t.line)
-                        }
-                    });
-                    for cell in cells {
-                        let piece = self.piece(cell.clone(), Look::Rich, height, t, &mut pieces);
-                        line = line
-                            .child(div().flex_1().min_w_0().px(px(12.)).py(px(5.)).child(piece));
-                    }
-                    table = table.child(line);
-                }
-                row = row.child(table);
+            // El comentario de un gráfico se ve como el gráfico de la tabla de debajo.
+            let chart = block.chart.filter(|_| !source).and_then(|kind| {
+                let next = parsed.get(index + 1).filter(|next| table::is(next))?;
+                Some((kind, next))
+            });
+            if let Some((kind, next)) = chart {
+                row = row.child(self.chart_view(kind, next, start, cx));
+            } else if let Some((at, made)) = drawn {
+                row = row.child(self.diagram_view(made, at, cx));
+            } else if !source && table::is(block) {
+                let grid = self.table_view(
+                    index,
+                    block,
+                    cursor,
+                    focused,
+                    menu.as_ref(),
+                    t,
+                    cx,
+                    &mut pieces,
+                );
+                row = row.child(grid);
             } else {
                 let look = if block.solid() {
                     Look::Solid
@@ -1721,6 +1928,17 @@ impl TextInput {
                     }
                     _ => row.child(piece),
                 };
+                // Si no se puede dibujar, se queda como código con un aviso discreto.
+                if let Some(why) = failed {
+                    row = row.child(
+                        div()
+                            .mt(px(6.))
+                            .text_xs()
+                            .line_height(px(16.))
+                            .text_color(t.faint)
+                            .child(format!("No se dibuja: {why}")),
+                    );
+                }
             }
             measured.push((!source && settled).then(|| (keys[index], block.image.is_some())));
             let group: SharedString = format!("block-{index}").into();
@@ -1740,6 +1958,10 @@ impl TextInput {
                 && let (Some(hits), Some(Menu::Insert { selected, .. })) = (&hits, &menu)
             {
                 Some(self.insert_menu(hits, *selected, t, cx))
+            } else if index == home
+                && let (Some(picks), Some(Menu::Note { selected, .. })) = (&picks, &menu)
+            {
+                Some(self.note_menu(picks, *selected, t, cx))
             } else {
                 None
             };
@@ -1890,12 +2112,255 @@ impl TextInput {
         )
     }
 
+    /// Una tabla con cada celda editable en su sitio, su menú y los «+» de los bordes.
+    #[allow(clippy::too_many_arguments)]
+    fn table_view(
+        &mut self,
+        i: usize,
+        block: &Block,
+        cursor: usize,
+        focused: bool,
+        menu: Option<&Menu>,
+        t: &'static Theme,
+        cx: &mut Context<Self>,
+        pieces: &mut Vec<Piece>,
+    ) -> gpui::Div {
+        let text = self.content.clone();
+        let shares = table::shares(&text, block);
+        let aligns = table::aligns(&text, block);
+        let inside = focused && block.range.start <= cursor && cursor <= block.range.end;
+        let here = inside.then(|| table::place(&text, block, cursor));
+        let group: SharedString = format!("table-{i}").into();
+        let bounds = self.body.as_ref().unwrap().cells.clone();
+        let mut grid = div()
+            .flex()
+            .flex_col()
+            .rounded_lg()
+            .border_1()
+            .border_color(t.line)
+            .text_size(px(14.5));
+        for (r, cells) in block.rows.iter().enumerate() {
+            let mut line = div().flex().w_full().map(|d| {
+                if r == 0 {
+                    d.bg(t.code)
+                        .rounded_t(px(7.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                } else {
+                    d.border_t_1().border_color(t.line)
+                }
+            });
+            let mut shown = Vec::with_capacity(shares.len());
+            for (c, share) in shares.iter().enumerate() {
+                let Some(cell) = cells.get(c) else {
+                    // Una fila corta deja su hueco para que las columnas sigan en su sitio.
+                    line = line.child(div().flex_none().w(relative(*share)));
+                    shown.push(None);
+                    continue;
+                };
+                let range = table::shown(&text, cell, cursor);
+                let piece = self.piece(range.clone(), Look::Rich, LINE, t, pieces);
+                shown.push(Some(range));
+                let current = here == Some((r, c));
+                let open = current && menu == Some(&Menu::Table(i));
+                let button = ui::icon_button(
+                    ("table-actions", i),
+                    "chevron-down",
+                    "Acciones de la tabla",
+                    None,
+                    t,
+                )
+                .size(px(20.))
+                .on_click(cx.listener(move |input, _, window, cx| {
+                    window.focus(&input.focus_handle, cx);
+                    input.body.as_mut().unwrap().menu = Some(Menu::Table(i));
+                    cx.notify();
+                }));
+                let side = aligns.get(c).copied().unwrap_or_default();
+                line = line.child(
+                    div()
+                        .id(("cell", r * 4096 + c))
+                        .relative()
+                        .flex()
+                        .flex_none()
+                        .w(relative(*share))
+                        .min_w_0()
+                        .px(px(12.))
+                        .py(px(5.))
+                        .when(c > 0, |d| d.border_l_1().border_color(t.line))
+                        .map(|d| match side {
+                            Align::Left => d,
+                            Align::Center => d.justify_center(),
+                            Align::Right => d.justify_end(),
+                        })
+                        .child(piece)
+                        .on_mouse_down(
+                            MouseButton::Right,
+                            cx.listener(move |input, event: &MouseDownEvent, window, cx| {
+                                window.focus(&input.focus_handle, cx);
+                                let at = input.index_for_mouse_position(event.position);
+                                input.move_to(input.settled(at), window, cx);
+                                input.body.as_mut().unwrap().menu = Some(Menu::Table(i));
+                                cx.stop_propagation();
+                                cx.notify();
+                            }),
+                        )
+                        .when(current, |d| {
+                            d.child(div().absolute().top(px(5.)).right(px(4.)).child(button))
+                        })
+                        .when(open, |d| {
+                            d.child(
+                                div()
+                                    .absolute()
+                                    .top(relative(1.))
+                                    .right_0()
+                                    .child(self.table_menu(i, block, t, cx)),
+                            )
+                        }),
+                );
+            }
+            let bounds = bounds.clone();
+            line = line.on_children_prepainted(move |children, _, _| {
+                let mut known = bounds.borrow_mut();
+                for (bounds, range) in children.iter().zip(&shown) {
+                    if let Some(range) = range {
+                        known.push((*bounds, range.clone()));
+                    }
+                }
+            });
+            grid = grid.child(line);
+        }
+        let edge = |id: &'static str, column: bool| {
+            div()
+                .id((id, i))
+                .absolute()
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_md()
+                .cursor_pointer()
+                .invisible()
+                .group_hover(group.clone(), |s| s.visible())
+                .hover(|s| s.bg(t.hover))
+                .child(ui::icon("plus", 12., t.muted))
+                .on_mouse_down(MouseButton::Left, |_, window, cx| {
+                    window.prevent_default();
+                    cx.stop_propagation();
+                })
+                .on_click(cx.listener(move |input, _, window, cx| {
+                    input.grow(i, column, window, cx);
+                }))
+        };
+        div()
+            .relative()
+            .w_full()
+            .pr(px(22.))
+            .pb(px(16.))
+            .group(group.clone())
+            .child(grid)
+            .child(
+                edge("add-column", true)
+                    .top_0()
+                    .bottom(px(16.))
+                    .right_0()
+                    .w(px(16.))
+                    .tooltip(ui::hint("Añadir columna", None)),
+            )
+            .child(
+                edge("add-row", false)
+                    .left_0()
+                    .right(px(22.))
+                    .bottom_0()
+                    .h(px(14.))
+                    .tooltip(ui::hint("Añadir fila", None)),
+            )
+    }
+
     /// Lenguaje escrito en la valla de un bloque de código.
     fn language(&self, block: &Block) -> Option<String> {
         let start = block.inside.as_ref()?.start;
         let fence = self.content[block.range.start..start].trim();
         let name = fence.trim_matches(['`', '~']).trim();
         (!name.is_empty() && name.len() < 24).then(|| name.to_owned())
+    }
+
+    /// Diagrama Mermaid. Al pulsarlo se edita su código.
+    fn diagram_view(
+        &self,
+        made: std::rc::Rc<Result<crate::scene::Scene, String>>,
+        at: usize,
+        cx: &mut Context<Self>,
+    ) -> gpui::Stateful<gpui::Div> {
+        let Ok(natural) = made.as_ref() else {
+            return div().id(("diagram", at));
+        };
+        // Alto a la medida de la columna más ancha; en una más estrecha, se reduce.
+        let height = natural.height * (COLUMN / natural.width).min(1.);
+        div()
+            .id(("diagram", at))
+            .w_full()
+            .py(px(8.))
+            .cursor_pointer()
+            .child(crate::drawing::view(
+                height,
+                move |w, h| {
+                    let Ok(natural) = made.as_ref() else {
+                        return crate::scene::Scene::default();
+                    };
+                    let factor = (w / natural.width).min(h / natural.height).min(1.);
+                    let mut scene = natural.clone().scaled(factor);
+                    scene.shift((w - scene.width) / 2., 0.);
+                    scene
+                },
+                cx,
+            ))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |input, _, window, cx| {
+                    cx.stop_propagation();
+                    input.close_menus(cx);
+                    window.focus(&input.focus_handle, cx);
+                    input.move_to(at, window, cx);
+                }),
+            )
+    }
+
+    /// Gráfico de una tabla. Al pulsarlo se edita su comentario.
+    fn chart_view(
+        &self,
+        kind: crate::chart::Kind,
+        table: &Block,
+        start: usize,
+        cx: &mut Context<Self>,
+    ) -> gpui::Stateful<gpui::Div> {
+        let rows: Vec<Vec<String>> = table
+            .rows
+            .iter()
+            .map(|row| {
+                row.iter()
+                    .map(|c| self.content[c.clone()].to_owned())
+                    .collect()
+            })
+            .collect();
+        let data = crate::chart::data(&rows);
+        div()
+            .id(("chart", start))
+            .w_full()
+            .py(px(8.))
+            .cursor_pointer()
+            .child(crate::drawing::view(
+                CHART,
+                move |w, h| crate::chart::scene(kind, &data, w, h),
+                cx,
+            ))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |input, _, window, cx| {
+                    cx.stop_propagation();
+                    input.close_menus(cx);
+                    window.focus(&input.focus_handle, cx);
+                    input.move_to(start, window, cx);
+                }),
+            )
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -2059,14 +2524,15 @@ impl TextInput {
             Look::Raw => plain(raw),
             Look::Rich | Look::Loose => {
                 // Relative offsets stay valid when typing above an unchanged paragraph.
-                let cache = &mut self.body.as_mut().unwrap().previews;
+                let body = self.body.as_mut().unwrap();
+                let (cache, around) = (&mut body.previews, &body.around);
                 if let Some(preview) = cache.get(raw) {
                     preview.clone()
                 } else {
                     let mut preview = if look == Look::Rich {
-                        rich(raw, t)
+                        rich(raw, around, t)
                     } else {
-                        inline(raw, 0, t)
+                        inline(raw, 0, around, t)
                     };
                     if preview.text.is_empty() {
                         preview = plain(raw);
@@ -2185,10 +2651,10 @@ pub fn local(base: &Path, dest: &str) -> Option<PathBuf> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Marker, blocks, continuation};
+    use super::{super::table, Around, Marker, blocks, continuation, rich};
 
     fn inline(raw: &str, offset: usize) -> super::Preview {
-        super::inline(raw, offset, crate::theme::sample())
+        super::inline(raw, offset, &Default::default(), crate::theme::sample())
     }
 
     #[cfg(windows)]
@@ -2291,6 +2757,18 @@ mod tests {
                     }
                     for cell in block.rows.iter().flatten() {
                         inline(&text[cell.clone()], 0);
+                        assert!(block.range.start <= cell.start && cell.end <= block.range.end);
+                        // Cada celda se edita como un párrafo, esté donde esté el cursor.
+                        for caret in [0, cell.start, cell.end, usize::MAX] {
+                            let shown = table::shown(text, cell, caret);
+                            assert!(cell.start <= shown.start && shown.start <= shown.end);
+                            assert!(shown.end <= cell.end);
+                            rich(&text[shown], &Around::default(), crate::theme::sample());
+                        }
+                    }
+                    if table::is(block) {
+                        assert_eq!(table::shares(text, block).len(), table::width(block));
+                        table::aligns(text, block);
                     }
                 }
                 assert!(text[end..].trim().is_empty());
@@ -2379,6 +2857,31 @@ mod tests {
         for plain in ["", "texto", "-sin espacio", "2024 fue", "---"] {
             assert!(continuation(plain).is_none(), "{plain}");
         }
+    }
+
+    #[test]
+    fn links_to_notes_show_only_what_is_read() {
+        let t = crate::theme::sample();
+        let shown = |raw: &str| rich(raw, &Around::default(), t);
+        assert_eq!(shown("ver [[Plan]] ya").text, "ver Plan ya");
+        assert_eq!(shown("ver [[a/Plan|el *plan*]] ya").text, "ver el plan ya");
+        assert_eq!(shown("**[[Plan#Hoy]]**").text, "Plan#Hoy");
+        // Lo que no enlaza con nada se ve tal cual.
+        for raw in ["[[]]", "[[Plan|]]", "`[[Plan]]`", "[[Plan", "![[foto.png]]"] {
+            assert_eq!(shown(raw).text, raw.trim_matches('`'), "{raw}");
+        }
+        assert_eq!(inline("[[Plan\\|ver]]", 0).text, "ver");
+
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("Plan.md"), "").unwrap();
+        let around = Around {
+            names: Some(crate::links::Graph::scan(dir.path(), None).names),
+            from: "Y".into(),
+        };
+        let color = |raw| rich(raw, &around, t).styles[0].1.color;
+        assert_eq!(color("[[plan]]"), Some(t.accent_text));
+        assert_eq!(color("[[Nada]]"), Some(t.muted));
+        assert_eq!(color("[x](y)"), Some(t.accent_text));
     }
 
     #[test]

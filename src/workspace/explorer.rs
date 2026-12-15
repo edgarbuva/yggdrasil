@@ -5,7 +5,7 @@ pub(super) struct Explorer {
     pub privacy: privacy::Privacy,
     pub maintenance: Option<maintenance::Panel>,
     /// Confirmación breve que se retira sola.
-    notice: Option<(u64, &'static str)>,
+    notice: Option<(u64, SharedString)>,
     pub context: Option<NoteMenu>,
     pub(super) vaults: Option<Vec<Vault>>,
     manager: Option<WindowHandle<Home>>,
@@ -14,8 +14,12 @@ pub(super) struct Explorer {
     pub error: Option<String>,
     pub epoch: u64,
     pub drag: Option<WeakEntity<note_drag::Preview>>,
+    /// Movimientos que quedan de un arrastre de varias notas.
+    pub queue: std::collections::VecDeque<(PathBuf, PathBuf)>,
     pub branch_id: u64,
     pub seen: outside::Seen,
+    pub selection: selection::Selection,
+    pub batch: Option<selection::Dialog>,
 }
 
 impl Explorer {
@@ -29,6 +33,8 @@ pub(super) struct NoteMenu {
     pub path: PathBuf,
     pos: Point<Pixels>,
     folder: bool,
+    /// Las notas elegidas, si el menú es para varias.
+    many: Vec<PathBuf>,
 }
 pub(super) struct Form {
     path: PathBuf,
@@ -45,9 +51,11 @@ enum Action {
     Reveal,
     Rename,
     Delete,
+    MoveVault,
+    Export(crate::export::Format),
 }
 
-fn regular(path: &Path) -> io::Result<()> {
+pub(super) fn regular(path: &Path) -> io::Result<()> {
     if !fs::symlink_metadata(path)?.is_file() {
         return Err(io::Error::other("La nota ya no está disponible."));
     }
@@ -138,7 +146,7 @@ fn insert_note(entries: &mut Vec<Entry>, path: &Path) {
 }
 
 // Recheck the file after the final save, before mutating a possibly stale tree entry.
-fn change_on_disk(
+pub(super) fn change_on_disk(
     path: &Path,
     new: Option<&Path>,
     base: Option<&str>,
@@ -182,8 +190,41 @@ impl Workspace {
         self.menu = None;
         self.explorer.vaults = None;
         self.explorer.error = None;
+        let selection = &self.explorer.selection.notes;
+        if !folder && selection.len() > 1 && selection.contains(&path) {
+            let many = selection.clone();
+            self.show_many(path, many, pos, w, cx);
+            return;
+        }
+        self.clear_selection(cx);
         self.inspect_source(path.clone(), cx);
-        self.explorer.context = Some(NoteMenu { path, pos, folder });
+        self.explorer.context = Some(NoteMenu {
+            path,
+            pos,
+            folder,
+            many: vec![],
+        });
+        w.focus(&self.focus, cx);
+        cx.notify();
+    }
+
+    pub(super) fn show_many(
+        &mut self,
+        path: PathBuf,
+        many: Vec<PathBuf>,
+        pos: Point<Pixels>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.menu = None;
+        self.explorer.vaults = None;
+        self.explorer.error = None;
+        self.explorer.context = Some(NoteMenu {
+            path,
+            pos,
+            folder: false,
+            many,
+        });
         w.focus(&self.focus, cx);
         cx.notify();
     }
@@ -207,6 +248,12 @@ impl Workspace {
             }
             return !matches!(key.key.as_str(), "tab" | "enter" | "space");
         }
+        if self.batch_key(key, w, cx) {
+            return true;
+        }
+        if self.explorer.batch.is_some() {
+            return false;
+        }
         if self.explorer.busy {
             return true;
         }
@@ -220,6 +267,10 @@ impl Workspace {
             self.explorer.form = None;
             w.focus(&self.focus, cx);
             cx.notify();
+            return true;
+        }
+        if key.key == "escape" && !self.explorer.selection.notes.is_empty() {
+            self.clear_selection(cx);
             return true;
         }
         if key.key == "enter"
@@ -243,7 +294,24 @@ impl Workspace {
             return;
         };
         cx.notify();
+        if !m.many.is_empty() {
+            match action {
+                Action::Export(format) => self.export_many(m.many, format, w, cx),
+                Action::Delete => self.ask_trash(m.many, w, cx),
+                Action::MoveVault => self.ask_move(m.many, w, cx),
+                _ => {}
+            }
+            return;
+        }
         let (path, folder) = (m.path, m.folder);
+        if matches!(action, Action::MoveVault) {
+            self.ask_move(vec![path], w, cx);
+            return;
+        }
+        if let Action::Export(format) = action {
+            self.export(path, format, cx);
+            return;
+        }
         if matches!(action, Action::Tab) {
             self.panes.add(self.panes.active);
             self.select(path, w, cx);
@@ -332,20 +400,22 @@ impl Workspace {
             path,
             folder: false,
             pos: Default::default(),
+            many: vec![],
         });
         self.act(Action::Tab, w, cx);
     }
 
-    pub(super) fn announce(&mut self, text: &'static str, cx: &mut Context<Self>) {
-        let id = self.explorer.notice.map_or(0, |(id, _)| id + 1);
-        self.explorer.notice = Some((id, text));
+    pub(super) fn announce(&mut self, text: impl Into<SharedString>, cx: &mut Context<Self>) {
+        let notice = self.explorer.notice.as_ref();
+        let id = notice.map_or(0, |(id, _)| id + 1);
+        self.explorer.notice = Some((id, text.into()));
         let timer = cx
             .background_executor()
             .timer(std::time::Duration::from_millis(2200));
         cx.spawn(async move |this, cx| {
             timer.await;
             this.update(cx, |v, cx| {
-                if v.explorer.notice.is_some_and(|(current, _)| current == id) {
+                if v.explorer.notice.as_ref().is_some_and(|n| n.0 == id) {
                     v.explorer.notice = None;
                     cx.notify();
                 }
@@ -410,26 +480,33 @@ impl Workspace {
             None
         };
         let registry = self.registry_file();
+        let relink = self.relink();
         let job = cx.background_executor().spawn(async move {
+            let mut relinked = None;
             let result = if let Some(dest) = &new {
                 registry().and_then(|file| {
-                    yggdrasil::memory::guarded_move(&file, &path, dest, consent, || {
-                        if moving {
-                            relocate_on_disk(&root, &path, dest, base.as_deref()).map(Some)
-                        } else {
-                            change_on_disk(&path, Some(dest), base.as_deref(), storage::recycle)
-                                .map(|_| None)
-                        }
-                    })
+                    let moved =
+                        yggdrasil::memory::guarded_move(&file, &path, dest, consent, || {
+                            if moving {
+                                relocate_on_disk(&root, &path, dest, base.as_deref()).map(Some)
+                            } else {
+                                change_on_disk(&path, Some(dest), base.as_deref(), storage::recycle)
+                                    .map(|_| None)
+                            }
+                        })?;
+                    if moved.is_some() {
+                        relinked = relink.run(Some(&file), &path, dest);
+                    }
+                    Ok(moved)
                 })
             } else {
                 let _mutation = yggdrasil::memory::note_mutation();
                 change_on_disk(&path, None, base.as_deref(), storage::recycle).map(|_| Some(None))
             };
-            (path, new, result)
+            (path, new, result, relinked)
         });
         cx.spawn_in(w, async move |this, cx| {
-            let (path, new, result) = job.await;
+            let (path, new, result, relinked) = job.await;
             this.update_in(cx, |v, w, cx| {
                 if let Some(handle) = focus
                     && v.focus.is_focused(w)
@@ -437,6 +514,7 @@ impl Workspace {
                     w.focus(&handle, cx);
                 }
                 v.explorer.busy = false;
+                let moved = matches!(result, Ok(Some(_)));
                 match result {
                     Ok(None) => {
                         if let Some(dest) = new {
@@ -454,6 +532,11 @@ impl Workspace {
                             }
                         }
                         v.apply_change(&path, new.as_deref());
+                        if new.is_none() {
+                            v.forget(&path, cx);
+                        } else if let Some(done) = relinked {
+                            v.relinked(done, w, cx);
+                        }
                     }
                     Err(e) => {
                         v.explorer.error = Some(format!(
@@ -469,6 +552,13 @@ impl Workspace {
                         ))
                     }
                 }
+                // Un arrastre de varias notas sigue con la siguiente; si una falla, se detiene.
+                match v.explorer.queue.pop_front() {
+                    Some((next, dest)) if moved => {
+                        v.navigate(Navigation::Change(next, Some(dest), false), w, cx)
+                    }
+                    _ => v.explorer.queue.clear(),
+                }
                 cx.notify();
             })
             .ok();
@@ -478,6 +568,14 @@ impl Workspace {
 
     pub(super) fn apply_change(&mut self, old: &Path, new: Option<&Path>) {
         self.explorer.epoch += 1;
+        let selection = &mut self.explorer.selection.notes;
+        match new {
+            Some(new) => selection
+                .iter_mut()
+                .filter(|p| p.as_path() == old)
+                .for_each(|p| *p = new.to_owned()),
+            None => selection.retain(|p| p != old),
+        }
         if let Some(new) = new {
             for tab in self.panes.tabs_mut() {
                 if let Some((path, _)) = &mut tab.note
@@ -618,6 +716,7 @@ impl Workspace {
         self.branches.clear();
         self.editing = Default::default();
         self.menu = None;
+        self.reset_links(cx);
         w.focus(&self.focus, cx);
     }
 
@@ -878,7 +977,7 @@ impl Workspace {
                 ),
             )
         } else {
-            let (_, text) = self.explorer.notice?;
+            let (_, text) = self.explorer.notice.clone()?;
             card.child(ui::icon("check", 15., t.accent_text))
                 .child(text)
         };
@@ -938,6 +1037,9 @@ impl Workspace {
             ui::menu_item(name, icon, name, t)
                 .on_click(cx.listener(move |v, _, w, cx| v.act(action, w, cx)))
         };
+        if !m.many.is_empty() {
+            return self.many_menu(m, cx).into_any_element();
+        }
         let menu = ui::menu(t)
             .w(px(262.))
             .child(self.source_actions(&m.path, cx))
@@ -968,12 +1070,81 @@ impl Workspace {
                         .child(option("copy", "Copiar ruta completa", Action::Absolute))
                         .child(option("reveal", "Mostrar en la carpeta", Action::Reveal))
                         .child(ui::separator(t))
+                        .child(option("vault", "Mover a otra bóveda…", Action::MoveVault))
+                        .children(crate::export::Format::ALL.map(|format| {
+                            let label = match format {
+                                crate::export::Format::Pdf => "Exportar a PDF…",
+                                crate::export::Format::Word => "Exportar a Word…",
+                                crate::export::Format::Html => "Exportar a HTML…",
+                            };
+                            option("export", label, Action::Export(format))
+                        }))
+                        .child(ui::separator(t))
                         .child(
                             option("trash", "Enviar a la papelera", Action::Delete)
                                 .text_color(t.danger),
                         )
                 },
             ))
+            .into_any_element()
+    }
+
+    /// El menú para varias notas a la vez.
+    fn many_menu(&self, m: &NoteMenu, cx: &Context<Self>) -> impl IntoElement {
+        let t = theme::of(cx);
+        let n = selection::count(m.many.len());
+        let option = |id: &'static str, icon, text: String, action| {
+            ui::menu_item(id, icon, text, t)
+                .on_click(cx.listener(move |v, _, w, cx| v.act(action, w, cx)))
+        };
+        let menu = ui::menu(t)
+            .w(px(262.))
+            .on_mouse_down_out(cx.listener(|v, _, _, cx| {
+                v.explorer.context = None;
+                cx.notify();
+            }))
+            .child(
+                div()
+                    .px(px(9.))
+                    .py(px(5.))
+                    .text_size(px(12.5))
+                    .text_color(t.muted)
+                    .child(format!("{n} elegidas")),
+            )
+            .child(option(
+                "many-move",
+                "vault",
+                "Mover a otra bóveda…".into(),
+                Action::MoveVault,
+            ))
+            .child(ui::separator(t))
+            .children(crate::export::Format::ALL.map(|format| {
+                let (id, name) = match format {
+                    crate::export::Format::Pdf => ("many-pdf", "PDF"),
+                    crate::export::Format::Word => ("many-word", "Word"),
+                    crate::export::Format::Html => ("many-html", "HTML"),
+                };
+                option(
+                    id,
+                    "export",
+                    format!("Exportar a {name}…"),
+                    Action::Export(format),
+                )
+            }))
+            .child(ui::separator(t))
+            .child(
+                option(
+                    "many-trash",
+                    "trash",
+                    "Enviar a la papelera".into(),
+                    Action::Delete,
+                )
+                .text_color(t.danger),
+            );
+        anchored()
+            .position(m.pos)
+            .snap_to_window_with_margin(px(6.))
+            .child(motion::enter("context", menu))
     }
 
     fn change_dialog(&self, f: &Form, cx: &Context<Self>) -> Div {
@@ -1031,10 +1202,14 @@ impl Workspace {
             .absolute()
             .inset_0()
             .when_some(self.explorer.context.as_ref(), |d, m| {
-                d.child(self.context_menu(m, cx))
+                // Diferido, como el asa de la barra lateral: si no, el asa queda encima.
+                d.child(deferred(self.context_menu(m, cx)))
             })
             .when_some(self.explorer.form.as_ref(), |d, f| {
                 d.child(self.change_dialog(f, cx))
+            })
+            .when_some(self.explorer.batch.as_ref(), |d, dialog| {
+                d.child(self.batch_dialog(dialog, cx))
             })
             .when_some(self.explorer.privacy.dialog.as_ref(), |d, dialog| {
                 d.child(self.privacy_dialog(dialog, cx))

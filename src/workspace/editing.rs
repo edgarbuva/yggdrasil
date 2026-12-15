@@ -18,6 +18,8 @@ pub(super) enum Navigation {
     Fragment(Box<yggdrasil::memory::Reference>),
     Switch(Box<Vault>, Vec<Entry>),
     Change(PathBuf, Option<PathBuf>, bool),
+    /// Varias notas a la papelera o a otra bóveda.
+    Batch(super::selection::Batch),
 }
 
 pub(super) struct Title {
@@ -159,9 +161,28 @@ impl Workspace {
             },
         )
         .detach();
+        cx.subscribe_in(
+            &editor,
+            window,
+            |view, source, link: &input::NoteLink, window, cx| {
+                let tab = view
+                    .panes
+                    .tabs()
+                    .find(|tab| tab.editor.as_ref() == Some(source));
+                if let Some(path) = tab.and_then(Tab::path).map(Path::to_owned) {
+                    view.follow_link(path, link, window, cx);
+                }
+            },
+        )
+        .detach();
         tab.editor = Some(editor);
+        let path = tab.path().unwrap().to_owned();
         if created {
             window.focus(&focus, cx);
+        }
+        self.relate(cx);
+        if self.panes.current().id == target {
+            self.jump(&path, window, cx);
         }
         cx.notify();
     }
@@ -208,7 +229,9 @@ impl Workspace {
         if !matches!(action, Navigation::Change(_, Some(_), _)) {
             window.focus(&self.focus, cx);
         }
-        if self.editing.errors.contains_key(&path) && matches!(action, Navigation::Change(..)) {
+        if self.editing.errors.contains_key(&path)
+            && matches!(action, Navigation::Change(..) | Navigation::Batch(..))
+        {
             self.explorer.error = self.editing.errors.get(&path).cloned();
             cx.notify();
             return;
@@ -231,6 +254,19 @@ impl Workspace {
                         .tabs()
                         .any(|t| t.path() == Some(path) && t.dirty(cx)))
                 .then(|| path.clone());
+            }
+            Navigation::Batch(batch) => {
+                return batch
+                    .paths
+                    .iter()
+                    .find(|path| {
+                        self.editing.saving.contains(*path)
+                            || self
+                                .panes
+                                .tabs()
+                                .any(|t| t.path() == Some(path) && t.dirty(cx))
+                    })
+                    .cloned();
             }
             Navigation::Fragment(_) | Navigation::Switch(..) | Navigation::Exit => {
                 return self
@@ -315,6 +351,7 @@ impl Workspace {
             Navigation::Change(path, new, consent) => {
                 self.change_note(path, new, consent, window, cx)
             }
+            Navigation::Batch(batch) => self.run_batch(batch, window, cx),
             Navigation::Exit => unreachable!(),
         }
         cx.notify();
@@ -527,20 +564,27 @@ impl Workspace {
         self.editing.renaming = true;
         window.focus(&self.focus, cx);
         let registry = self.registry_file();
+        let relink = self.relink();
         let job = cx.background_executor().spawn(async move {
+            let mut relinked = None;
             let result = fs::symlink_metadata(&old).and_then(|meta| {
                 if !meta.is_file() {
                     return Err(io::Error::other("Nota no disponible."));
                 }
-                yggdrasil::memory::guarded_move(&registry()?, &old, &new, false, || {
+                let file = registry()?;
+                let moved = yggdrasil::memory::guarded_move(&file, &old, &new, false, || {
                     storage::move_exclusive(&old, &new)
                         .inspect(|_| confirmed(Change::Moved(old.clone(), new.clone())))
-                })
+                })?;
+                if moved.is_some() {
+                    relinked = relink.run(Some(&file), &old, &new);
+                }
+                Ok(moved)
             });
-            (old, new, result)
+            (old, new, result, relinked)
         });
         cx.spawn_in(window, async move |this, cx| {
-            let (old, new, result) = job.await;
+            let (old, new, result, relinked) = job.await;
             this.update_in(cx, |view, window, cx| {
                 view.editing.renaming = false;
                 let target = if matches!(result, Ok(Some(()))) {
@@ -560,6 +604,9 @@ impl Workspace {
                     Ok(Some(())) => {
                         view.editing.title = None;
                         view.apply_change(&old, Some(&new));
+                        if let Some(done) = relinked {
+                            view.relinked(done, window, cx);
+                        }
                     }
                     Err(e) => {
                         if let Some(title) = &mut view.editing.title {
@@ -813,7 +860,8 @@ impl Workspace {
                             .items_center()
                             .pb(px(120.))
                             .child(self.header(tab, path, cx))
-                            .child(div().w_full().max_w(px(760.)).children(tab.editor.clone())),
+                            .child(div().w_full().max_w(px(760.)).children(tab.editor.clone()))
+                            .children(self.backlinks(tab, path, cx)),
                     )),
             )
     }

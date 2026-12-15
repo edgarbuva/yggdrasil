@@ -1,0 +1,28 @@
+# Cambios
+
+Cada apartado encabeza la página de su versión en GitHub. El proyecto sigue el [versionado semántico](https://semver.org/lang/es/).
+
+## [Sin publicar]
+
+- Enlaces entre notas con `[[Nota]]`, compatibles con Obsidian, y un buscador al escribir `[[`.
+- Al final de cada nota, las que enlazan con ella.
+- Renombrar o mover una nota corrige los enlaces que llevan a ella.
+- Tablas que se editan como se ven: celdas con formato, filas y columnas desde un menú, y copiar y pegar con hojas de cálculo.
+- Exportar una nota a PDF, Word o HTML desde la paleta o el menú de la nota.
+- Gráficos de barras, líneas, áreas o circulares a partir de una tabla, también al exportar.
+- Diagramas Mermaid de flujo, de secuencia y circulares, dibujados en la nota y al exportar.
+- Elegir varias notas en la barra lateral para moverlas, exportarlas o enviarlas a la papelera de una vez.
+- Mover notas a otra bóveda, que se puede crear o añadir en el mismo paso.
+- Al exportar, las imágenes que quedan fuera de la bóveda (rutas absolutas, `../` o enlaces que salen) ya no se incrustan.
+
+## [0.1.0] - 2026-12-14
+
+Primera versión publicada.
+
+- Edición de notas Markdown por bloques, con icono y cabecera.
+- Bóvedas en carpetas normales, con pestañas, paneles divididos y paleta de órdenes.
+- Memoria local con búsqueda, citas verificables, contextos aislados y exclusiones.
+- Conexión opcional con asistentes de IA por MCP, con permisos por bóveda e historial reversible.
+- Convivencia con los cambios que otros programas hacen en las notas.
+- Temas claro y oscuro.
+- Paquetes para Windows, macOS y Linux.

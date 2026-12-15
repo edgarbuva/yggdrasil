@@ -20,9 +20,10 @@ pub(super) enum Command {
     Vaults,
     Settings,
     Memory,
+    Export(crate::export::Format),
 }
 
-const COMMANDS: [(Command, &str, &str, &str); 10] = [
+const COMMANDS: [(Command, &str, &str, &str); 13] = [
     (Command::NewNote, "note-plus", "Nueva nota", "N"),
     (
         Command::NewFolder,
@@ -51,6 +52,24 @@ const COMMANDS: [(Command, &str, &str, &str); 10] = [
         "",
     ),
     (Command::Memory, "tree", "Consultar memorias", "Mayús+F"),
+    (
+        Command::Export(crate::export::Format::Pdf),
+        "export",
+        "Exportar la nota a PDF",
+        "",
+    ),
+    (
+        Command::Export(crate::export::Format::Word),
+        "export",
+        "Exportar la nota a Word",
+        "",
+    ),
+    (
+        Command::Export(crate::export::Format::Html),
+        "export",
+        "Exportar la nota a HTML",
+        "",
+    ),
     (Command::Vaults, "vault", "Administrar bóvedas", ""),
     (Command::Settings, "settings", "Configuración", ","),
 ];
@@ -95,7 +114,7 @@ pub(crate) fn fold(c: char) -> char {
 }
 
 /// Puntúa una subsecuencia. Premia letras seguidas y comienzos de palabra.
-fn score(query: &[char], target: &[char]) -> Option<i32> {
+pub(crate) fn score(query: &[char], target: &[char]) -> Option<i32> {
     let mut total = 0;
     let mut at = 0;
     let mut last = None;
@@ -390,6 +409,7 @@ impl Workspace {
             Command::Memory => self.open_lookup(window, cx),
             Command::Vaults => self.manage(window, cx),
             Command::Settings => crate::settings::open(cx),
+            Command::Export(format) => self.export_current(format, cx),
         }
         cx.notify();
     }

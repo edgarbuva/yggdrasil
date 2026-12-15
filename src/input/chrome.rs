@@ -1,14 +1,18 @@
 //! Lo que rodea al texto: asa de cada bloque, menús, barra de formato y arrastre.
 use super::{
-    AddLink, Duplicate, Edited, InlineCode, MoveDown, MoveUp, PickImage, Strike, TextInput,
+    AddLink, Duplicate, Edited, InlineCode, MoveDown, MoveUp, NoteLink, PickImage, Strike,
+    TextInput,
     markdown::{Block, GUTTER, blocks},
+    table::{self, Act, Align},
     typing,
     visual::{self, Edit, Kind, Mark},
 };
 use crate::{
-    motion, theme,
+    chart::Kind as Chart,
+    links, motion, theme,
     theme::Theme,
     ui::{self, keys},
+    workspace::{controls::note_name, header},
 };
 use gpui::{prelude::*, *};
 use std::{
@@ -24,11 +28,23 @@ pub enum Menu {
     Block(usize),
     /// Insertar: el texto desde `start` hasta el cursor es la búsqueda.
     Insert { start: usize, selected: usize },
+    /// Enlazar una nota: lo mismo, con `[[` en `start`.
+    Note { start: usize, selected: usize },
+    /// Filas y columnas de la tabla de este índice, alrededor del cursor.
+    Table(usize),
+}
+
+/// Lo que ofrece el buscador de notas.
+#[derive(Clone, PartialEq, Debug)]
+pub(super) enum Pick {
+    Note(links::Id),
+    Create(String),
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Insert {
     Block(Kind),
+    Table,
     Image,
 }
 
@@ -78,7 +94,53 @@ const CATALOG: &[(Insert, &str, &str, &str)] = &[
         "Separador",
         "linea raya division",
     ),
+    (
+        Insert::Table,
+        "table",
+        "Tabla",
+        "filas columnas cuadricula hoja",
+    ),
     (Insert::Image, "image", "Imagen", "foto picture"),
+];
+
+/// Acciones del menú de una tabla, en grupos separados por una raya.
+const TABLE: &[&[(Act, &str, &str)]] = &[
+    &[
+        (Act::RowAbove, "plus", "Fila encima"),
+        (Act::RowBelow, "plus", "Fila debajo"),
+        (Act::ColumnLeft, "plus", "Columna a la izquierda"),
+        (Act::ColumnRight, "plus", "Columna a la derecha"),
+    ],
+    &[
+        (Act::RowUp, "up", "Subir fila"),
+        (Act::RowDown, "down", "Bajar fila"),
+        (Act::ToLeft, "left", "Mover columna a la izquierda"),
+        (Act::ToRight, "right", "Mover columna a la derecha"),
+    ],
+    &[
+        (
+            Act::Align(Align::Left),
+            "align-left",
+            "Alinear a la izquierda",
+        ),
+        (Act::Align(Align::Center), "align-center", "Centrar"),
+        (
+            Act::Align(Align::Right),
+            "align-right",
+            "Alinear a la derecha",
+        ),
+    ],
+    &[
+        (Act::Chart(Some(Chart::Bars)), "chart", "Gráfico de barras"),
+        (Act::Chart(Some(Chart::Lines)), "chart", "Gráfico de líneas"),
+        (Act::Chart(Some(Chart::Areas)), "chart", "Gráfico de áreas"),
+        (Act::Chart(Some(Chart::Pie)), "chart", "Gráfico circular"),
+        (Act::Chart(None), "close", "Quitar el gráfico"),
+    ],
+    &[
+        (Act::DropRow, "trash", "Eliminar fila"),
+        (Act::DropColumn, "trash", "Eliminar columna"),
+    ],
 ];
 
 /// Minúsculas y sin tildes, para buscar sin pensar en ellas.
@@ -254,9 +316,14 @@ impl TextInput {
 
     // ------------------------------------------------------------------ Formato
 
-    /// Trozos de la selección que admiten formato, uno por bloque.
+    /// Bloques tal como se les da formato: cada celda de una tabla es uno.
+    fn cells(&self) -> Vec<Block> {
+        table::open(&self.content, &self.list(), self.cursor_offset())
+    }
+
+    /// Trozos de la selección que admiten formato, uno por bloque o celda de `cells`.
     fn parts(&self) -> Vec<(usize, Range<usize>)> {
-        let list = self.list();
+        let list = self.cells();
         let range = &self.selected_range;
         list.iter()
             .enumerate()
@@ -270,7 +337,7 @@ impl TextInput {
     }
 
     fn has_mark(&self, mark: Mark) -> bool {
-        let list = self.list();
+        let list = self.cells();
         let parts = self.parts();
         !parts.is_empty()
             && parts.iter().all(|(i, part)| {
@@ -289,7 +356,7 @@ impl TextInput {
             return;
         }
         let on = !self.has_mark(mark);
-        let list = self.list();
+        let list = self.cells();
         let mut text = self.content.to_string();
         let (mut start, mut end) = (None, None);
         for (i, part) in self.parts().into_iter().rev() {
@@ -322,7 +389,7 @@ impl TextInput {
 
     /// Sin selección, el formato se aplica a lo siguiente que se escriba.
     fn format_next(&mut self, mark: Mark, window: &mut Window, cx: &mut Context<Self>) {
-        let list = self.list();
+        let list = self.cells();
         let at = self.cursor_offset();
         let spans = typing::spans(&self.content, &list[typing::home(&list, at)]);
         if let Some(span) = spans.iter().find(|s| s.mark == mark && s.inner.end == at) {
@@ -382,7 +449,7 @@ impl TextInput {
         let [(i, part)] = &self.parts()[..] else {
             return;
         };
-        let spans = typing::spans(&self.content, &self.list()[*i]);
+        let spans = typing::spans(&self.content, &self.cells()[*i]);
         let Some((text, range)) = visual::link(&self.content, &spans, part, url) else {
             return;
         };
@@ -441,16 +508,112 @@ impl TextInput {
             let edit = typing::insert(&text, &self.list(), &query, "");
             (text, at) = (edit.text, edit.caret);
         }
-        let Insert::Block(kind) = CATALOG[hit].0 else {
-            self.commit(Edit::new(text, at), window, cx);
-            cx.emit(PickImage);
-            return;
+        let kind = match CATALOG[hit].0 {
+            Insert::Block(kind) => kind,
+            Insert::Table => {
+                // Cabecera y dos filas de tres columnas: lo justo para empezar.
+                let grid = vec![vec![String::new(); 3]; 3];
+                let raw = table::write(&grid, &[], visual::eol(&text));
+                let edit = typing::place(&text, &blocks(&text), at, Kind::Other, Some(&raw));
+                self.commit(edit, window, cx);
+                return;
+            }
+            Insert::Image => {
+                self.commit(Edit::new(text, at), window, cx);
+                cx.emit(PickImage);
+                return;
+            }
         };
         let mut edit = typing::place(&text, &blocks(&text), at, kind, None);
         if kind == Kind::Other {
             edit = self.below(edit);
         }
         self.commit(edit, window, cx);
+    }
+
+    /// Notas que coinciden con lo escrito tras `[[`, o `None` si el buscador sobra.
+    pub(super) fn note_picks(&self) -> Option<Vec<Pick>> {
+        const SHOWN: usize = 8;
+        let body = self.body.as_ref()?;
+        let Menu::Note { start, .. } = body.menu.as_ref()? else {
+            return None;
+        };
+        let query = self.content.get(*start..self.cursor_offset())?;
+        let query = query.strip_prefix("[[")?;
+        if !self.selected_range.is_empty()
+            || query.contains(['\n', '[', ']', '|', '#'])
+            || query.len() > 120
+        {
+            return None;
+        }
+        let names = body.around.names.as_ref()?;
+        let mut picks: Vec<_> = names
+            .search(query, &body.around.from, SHOWN)
+            .into_iter()
+            .filter(|id| names.shortest(id, &body.around.from).is_some())
+            .map(Pick::Note)
+            .collect();
+        let new = query.trim();
+        if note_name(new).is_ok() && names.resolve(new, &body.around.from).is_none() {
+            picks.push(Pick::Create(new.to_owned()));
+        }
+        (!picks.is_empty()).then_some(picks)
+    }
+
+    pub(super) fn note_key(
+        &mut self,
+        key: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(picks) = self.note_picks() else {
+            return false;
+        };
+        let Some(Menu::Note { selected, .. }) = &mut self.body.as_mut().unwrap().menu else {
+            return false;
+        };
+        let at = (*selected).min(picks.len() - 1);
+        match key {
+            "up" => *selected = (at + picks.len() - 1) % picks.len(),
+            "down" => *selected = (at + 1) % picks.len(),
+            "enter" | "tab" => self.link_note(picks[at].clone(), window, cx),
+            _ => return false,
+        }
+        cx.notify();
+        true
+    }
+
+    /// Cambia lo escrito desde `[[` por el enlace y deja el cursor detrás.
+    fn link_note(&mut self, pick: Pick, window: &mut Window, cx: &mut Context<Self>) {
+        let body = self.body.as_mut().unwrap();
+        let Some(Menu::Note { start, .. }) = body.menu.take() else {
+            return;
+        };
+        let target = match &pick {
+            Pick::Note(id) => {
+                let names = body.around.names.as_ref();
+                match names.and_then(|names| names.shortest(id, &body.around.from)) {
+                    // La barra del principio es para la aplicación, no para quien lee.
+                    Some(target) if target.starts_with('/') => {
+                        format!("{target}|{}", links::name(id))
+                    }
+                    Some(target) => target,
+                    None => return,
+                }
+            }
+            Pick::Create(name) => name.trim_end_matches(".md").to_owned(),
+        };
+        window.focus(&self.focus_handle, cx);
+        let query = start..self.cursor_offset();
+        let link = format!("[[{target}]]");
+        let edit = typing::insert(&self.content, &self.list(), &query, &link);
+        self.commit(edit, window, cx);
+        if matches!(pick, Pick::Create(_)) {
+            cx.emit(NoteLink {
+                target,
+                open: false,
+            });
+        }
     }
 
     /// Tras un separador o una imagen se sigue escribiendo debajo.
@@ -500,6 +663,116 @@ impl TextInput {
         let start = self.cursor_offset();
         self.body.as_mut().unwrap().menu = Some(Menu::Insert { start, selected: 0 });
         cx.notify();
+    }
+
+    // -------------------------------------------------------------------- Tablas
+
+    /// Cambia la forma de la tabla `i` alrededor de `at`.
+    pub(super) fn reshape(
+        &mut self,
+        i: usize,
+        at: usize,
+        act: Act,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let list = self.list();
+        let Some(block) = list.get(i).filter(|block| table::is(block)) else {
+            return;
+        };
+        window.focus(&self.focus_handle, cx);
+        if let Act::Chart(kind) = act {
+            // El gráfico es la línea de encima: la tabla solo se desplaza.
+            if let Some((text, shift)) = crate::chart::set(&self.content, block.range.start, kind) {
+                let caret = at.saturating_add_signed(shift);
+                self.commit(Edit::new(text, caret), window, cx);
+            }
+            return;
+        }
+        if let Some(edit) = table::act(&self.content, block, at, act) {
+            self.commit(edit, window, cx);
+        }
+    }
+
+    /// «+» de los bordes: una columna al final o una fila al final.
+    pub(super) fn grow(
+        &mut self,
+        i: usize,
+        column: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let list = self.list();
+        let Some(block) = list.get(i).filter(|block| table::is(block)) else {
+            return;
+        };
+        let (cell, act) = if column {
+            (block.rows[0].last(), Act::ColumnRight)
+        } else {
+            (block.rows.last().and_then(|row| row.first()), Act::RowBelow)
+        };
+        let Some(cell) = cell else { return };
+        let at = table::end(&self.content, cell);
+        self.reshape(i, at, act, window, cx);
+    }
+
+    pub(super) fn table_menu(
+        &self,
+        i: usize,
+        block: &Block,
+        t: &'static Theme,
+        cx: &mut Context<Self>,
+    ) -> Deferred {
+        let at = self.cursor_offset();
+        let place = table::place(&self.content, block, at);
+        let size = (block.rows.len(), table::width(block));
+        let side = table::aligns(&self.content, block)
+            .get(place.1)
+            .copied()
+            .unwrap_or_default();
+        let chart = crate::chart::above(&self.content, block.range.start).map(|(_, kind)| kind);
+        let mut menu = ui::menu(t)
+            .id("table-menu")
+            .role(Role::Menu)
+            .w(px(250.))
+            .on_mouse_down(MouseButton::Left, |_, window, cx| {
+                window.prevent_default();
+                cx.stop_propagation();
+            })
+            .on_mouse_down_out(cx.listener(|input, _, _, cx| input.close_menus(cx)));
+        let mut first = true;
+        for group in TABLE {
+            let shown: Vec<_> = group
+                .iter()
+                .filter(|(act, ..)| act.fits(place, size))
+                // «Quitar» solo si hay gráfico.
+                .filter(|(act, ..)| *act != Act::Chart(None) || chart.is_some())
+                .collect();
+            if shown.is_empty() {
+                continue;
+            }
+            if !first {
+                menu = menu.child(ui::separator(t));
+            }
+            first = false;
+            for (n, &(act, icon, label)) in shown.into_iter().enumerate() {
+                menu = menu.child(
+                    ui::menu_item((label, n), icon, label, t)
+                        .h(px(28.))
+                        .when(
+                            act == Act::Align(side) || chart.is_some() && act == Act::Chart(chart),
+                            |d| d.child(ui::icon("check", 14., t.accent_text)),
+                        )
+                        .on_click(cx.listener(move |input, _, window, cx| {
+                            input.body.as_mut().unwrap().menu = None;
+                            let at = input.cursor_offset();
+                            input.reshape(i, at, act, window, cx);
+                            cx.notify();
+                        })),
+                );
+            }
+        }
+        self.floating(motion::enter("table-menu-in", menu))
     }
 
     // ------------------------------------------------------------------ Arrastre
@@ -794,6 +1067,7 @@ impl TextInput {
                 Insert::Block(Kind::Quote) => ">".into(),
                 Insert::Block(Kind::Code) => "```".into(),
                 Insert::Block(Kind::Other) => "---".into(),
+                Insert::Table => "|".into(),
                 _ => String::new(),
             };
             menu = menu.child(
@@ -807,6 +1081,72 @@ impl TextInput {
             );
         }
         self.floating(motion::enter("insert-menu-in", menu))
+    }
+
+    pub(super) fn note_menu(
+        &self,
+        picks: &[Pick],
+        selected: usize,
+        t: &'static Theme,
+        cx: &mut Context<Self>,
+    ) -> Deferred {
+        let selected = selected.min(picks.len() - 1);
+        let names = self.body.as_ref().unwrap().around.names.as_ref();
+        let mut menu = ui::menu(t)
+            .id("note-menu")
+            .role(Role::Menu)
+            .w(px(320.))
+            .on_mouse_down(MouseButton::Left, |_, window, cx| {
+                window.prevent_default();
+                cx.stop_propagation();
+            })
+            .on_mouse_down_out(cx.listener(|input, _, _, cx| input.close_menus(cx)));
+        for (n, pick) in picks.iter().enumerate() {
+            let (icon, label, folder) = match pick {
+                Pick::Note(id) => (
+                    header::badge(names.and_then(|names| names.icon(id)), 16., t.muted),
+                    links::name(id).to_owned(),
+                    links::folder(id).replace('/', " / "),
+                ),
+                Pick::Create(name) => (
+                    ui::icon("note-plus", 16., t.muted).into_any_element(),
+                    format!("Crear «{name}»"),
+                    String::new(),
+                ),
+            };
+            let hover = t.hover;
+            let pick = pick.clone();
+            menu = menu.child(
+                div()
+                    .id(("note", n))
+                    .role(Role::MenuItem)
+                    .aria_label(label.clone())
+                    .flex()
+                    .items_center()
+                    .gap(px(9.))
+                    .h(px(30.))
+                    .px(px(9.))
+                    .rounded_md()
+                    .text_color(t.text)
+                    .cursor_pointer()
+                    .when(n == selected, |d| d.bg(t.active))
+                    .child(motion::hover(hover, 6.))
+                    .child(icon)
+                    .child(div().flex_1().min_w_0().truncate().child(label))
+                    .child(
+                        div()
+                            .max_w(px(130.))
+                            .truncate()
+                            .text_xs()
+                            .text_color(t.faint)
+                            .child(folder),
+                    )
+                    .on_click(cx.listener(move |input, _, window, cx| {
+                        input.link_note(pick.clone(), window, cx);
+                    })),
+            );
+        }
+        self.floating(motion::enter("note-menu-in", menu))
     }
 
     /// Barra de formato sobre la selección.

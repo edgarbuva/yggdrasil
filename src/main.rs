@@ -3,14 +3,20 @@
 mod access;
 mod assets;
 mod change_scope;
+mod chart;
+mod diagram;
+mod drawing;
 mod emoji;
+mod export;
 mod history;
 mod input;
+mod links;
 mod mcp;
 mod merge;
 mod motion;
 mod picker;
 mod pictures;
+mod scene;
 mod scope;
 mod settings;
 mod theme;
@@ -22,6 +28,12 @@ mod workspace;
 
 use gpui::{App, prelude::*, *};
 use std::path::PathBuf;
+
+/// En Linux relaciona las ventanas con `yggdrasil.desktop`, de donde sale su icono.
+pub const APP_ID: &str = "yggdrasil";
+
+/// Lado del logo en la portada.
+const LOGO: f32 = 56.;
 
 #[derive(Default)]
 struct Home {
@@ -526,6 +538,20 @@ fn titlebar(
         .child(button("close", "close", "Cerrar", t.danger_fill).on_click(close))
 }
 
+/// Crece desde el suelo, como un árbol.
+fn logo() -> Div {
+    let grow = Animation::new(std::time::Duration::from_millis(520)).with_easing(motion::ease);
+    div()
+        .flex()
+        .flex_none()
+        .items_end()
+        .justify_center()
+        .size(px(LOGO))
+        .child(img("logo").with_animation("grow", grow, |logo, p| {
+            logo.size(px(LOGO * (0.5 + 0.5 * p))).opacity(p)
+        }))
+}
+
 impl Render for Home {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = theme::of(cx);
@@ -579,30 +605,7 @@ impl Render for Home {
                                             .items_center()
                                             .gap(px(12.))
                                             .mb(px(44.))
-                                            .child(
-                                                ui::icon("tree", 38., t.accent_text)
-                                                    .with_animation(
-                                                        "grow",
-                                                        Animation::new(
-                                                            std::time::Duration::from_millis(520),
-                                                        )
-                                                        .with_easing(motion::ease),
-                                                        |icon, p| {
-                                                            // Crece desde el suelo, como un árbol.
-                                                            let side = 0.5 + 0.5 * p;
-                                                            icon.with_transformation(
-                                                                Transformation::scale(size(
-                                                                    side, side,
-                                                                ))
-                                                                .with_translation(point(
-                                                                    px(0.),
-                                                                    px(19. * (1. - side)),
-                                                                ))
-                                                                .with_alpha(p),
-                                                            )
-                                                        },
-                                                    ),
-                                            )
+                                            .child(logo())
                                             .child(
                                                 div()
                                                     .text_size(px(27.))
@@ -640,6 +643,7 @@ fn home_options(cx: &App) -> WindowOptions {
         window_decorations: Some(WindowDecorations::Client),
         titlebar: Some(ui::titlebar("Yggdrasil".into())),
         app_owns_titlebar_drag: cfg!(target_os = "macos"),
+        app_id: Some(APP_ID.into()),
         window_min_size: Some(size(px(520.), px(440.))),
         window_bounds: Some(WindowBounds::Windowed(bounds)),
         ..Default::default()
