@@ -4,6 +4,10 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 version=${VERSION:-$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)}
 targets=(aarch64-apple-darwin x86_64-apple-darwin)
+# En una pull request basta una arquitectura (la del equipo): compila la mitad de rápido.
+if [[ -n "${SOLO_NATIVO:-}" ]]; then
+    if [[ "$(uname -m)" == arm64 ]]; then targets=(aarch64-apple-darwin); else targets=(x86_64-apple-darwin); fi
+fi
 rustup target add "${targets[@]}"
 for target in "${targets[@]}"; do
     cargo build --locked --release --target "$target"
@@ -13,8 +17,9 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 app="$work/dmg/Yggdrasil.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" dist
-lipo -create -output "$app/Contents/MacOS/yggdrasil" \
-    "target/${targets[0]}/release/yggdrasil" "target/${targets[1]}/release/yggdrasil"
+bins=()
+for target in "${targets[@]}"; do bins+=("target/$target/release/yggdrasil"); done
+lipo -create -output "$app/Contents/MacOS/yggdrasil" "${bins[@]}"
 cp LICENSE-GPUI "$app/Contents/Resources/"
 # macOS solo admite números en la versión del paquete.
 sed "s/@VERSION@/${version%%-*}/" packaging/macos/Info.plist > "$app/Contents/Info.plist"
