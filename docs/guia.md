@@ -8,9 +8,52 @@ Crea una nueva o abre una carpeta que ya tengas. Son carpetas normales con archi
 
 Cada bóveda tiene un contexto. Las **globales** comparten las búsquedas de [Memorias](memoria.md). Las **aisladas** solo se consultan a sí mismas.
 
+### Varias notas a la vez
+
+En la barra lateral, **⌘-clic** (Ctrl-clic en Windows y Linux) añade o quita una nota de la selección y **Mayús-clic** elige todas las que hay entre la última y la pulsada. Arriba aparece una barra con lo que se puede hacer con ellas; el clic derecho sobre una nota elegida muestra lo mismo:
+
+- **Mover a otra bóveda.**
+- **Exportar** a PDF, Word o HTML: eliges una carpeta y cada nota se guarda en su archivo, sin pisar ninguno que ya exista.
+- **Enviar a la papelera**, tras confirmarlo.
+
+**Esc** o la ✕ de la barra quitan la selección.
+
+### Mover notas a otra bóveda
+
+Con una nota o con varias, «Mover a otra bóveda…» lista las demás bóvedas. Las notas van a la raíz de la que elijas. Si aún no existe, **Nueva bóveda…** la crea y la registra sin interrumpir el traslado; si es una carpeta que ya tienes pero no está entre tus bóvedas, **Elegir carpeta…** la añade.
+
+- Si hay una nota con el mismo nombre en el destino, esa no se mueve y se avisa.
+- Entre discos distintos, la nota se copia y el original va a la papelera.
+- Si las notas están excluidas de la memoria en esta bóveda, se pide permiso antes, porque la otra bóveda sí podría consultarlas.
+- Los enlaces que apuntaban a ellas desde esta bóveda dejan de funcionar, y las imágenes que usan no se mueven con ellas.
+
 ## Edición por bloques
 
-Escribe sin ver los símbolos de Markdown. Con `+` o `/` añades títulos, listas, tareas, citas, código, separadores e imágenes. Arrastra `⠿` para reordenar o púlsalo para convertir, duplicar o eliminar el bloque. Las tablas se muestran con formato y se editan como texto.
+Escribe sin ver los símbolos de Markdown. Con `+` o `/` añades títulos, listas, tareas, citas, código, separadores e imágenes. Arrastra `⠿` para reordenar o púlsalo para convertir, duplicar o eliminar el bloque. Las tablas también se editan como se ven.
+
+## Tablas
+
+Añade una con «Tabla» en el menú `/`. Cada celda se escribe como un párrafo corto, con negritas y enlaces.
+
+- **Tab** pasa a la celda siguiente y, tras la última, añade una fila. **Mayús+Tab** vuelve atrás.
+- **Intro** baja por la columna. En la última fila añade otra; si esa fila queda vacía, sale de la tabla.
+- Las flechas **arriba** y **abajo** cambian de fila en la misma columna.
+- El botón de la celda activa, o el clic derecho, abre el menú: añadir, mover y eliminar filas y columnas, y alinear la columna.
+- Los «+» de los bordes derecho e inferior añaden una columna o una fila al final.
+- Lo copiado de una hoja de cálculo se pega celda a celda, y en una línea vacía crea una tabla. Lo copiado de una tabla se pega en la hoja igual.
+
+La nota guarda una tabla Markdown normal, que cualquier otro editor puede leer.
+
+### Gráficos
+
+En el menú de la tabla, elige «Gráfico de barras», «de líneas», «de áreas» o «circular». El gráfico aparece encima de la tabla y cambia con ella. «Quitar el gráfico» lo borra; la tabla se queda.
+
+- La primera columna da las etiquetas y cada columna con números, una serie. Las columnas sin números no cuentan.
+- Entiende números como `1.234,56`, `1,234.56`, `12 %`, `45 €` o `USD 10`, y repite la unidad en el eje.
+- El circular usa la primera serie y solo los valores positivos.
+- Al pulsar el gráfico se ve la línea que lo pide, `<!-- gráfico: barras -->`, y se puede cambiar a mano. Otros editores no la muestran.
+
+Al exportar, el gráfico sale encima de su tabla en PDF, Word y HTML.
 
 ## Enlaces entre notas
 
@@ -31,6 +74,16 @@ Al final de cada nota aparece **Enlazada desde**, con las notas que la mencionan
 
 Cuando renombras o mueves una nota desde Yggdrasil, los enlaces que llevan a ella se corrigen solos. Si la renombra otro programa o un asistente de IA, sus enlaces quedan apagados.
 
+## Diagramas
+
+Un bloque de código ```` ```mermaid ```` se ve dibujado. Al pulsarlo aparece su código para cambiarlo, y al salir se vuelve a dibujar.
+
+- **Diagramas de flujo** (`flowchart` o `graph`, en las cuatro direcciones): cajas, rombos, círculos y demás formas, flechas continuas, discontinuas o gruesas, con texto.
+- **Diagramas de secuencia** (`sequenceDiagram`): participantes, mensajes, notas, numeración y bloques como `loop`, `alt` u `opt`.
+- **Circulares** (`pie`), con título.
+
+Lo que no se entiende, o un diagrama de más de 150 nodos, se queda como código, con un aviso debajo que dice por qué. Al exportar, los diagramas salen dibujados en PDF, Word y HTML.
+
 ## Icono y cabecera
 
 Cada nota puede llevar un emoji y un color, un degradado o una imagen. Se guardan en las propiedades `icon` y `cover` del archivo. Las imágenes se copian en la carpeta `adjuntos` de la bóveda.
@@ -38,6 +91,16 @@ Cada nota puede llevar un emoji y un color, un degradado o una imagen. Se guarda
 ## Paleta
 
 Con ⌘K, la paleta busca por nombre o contenido, ejecuta órdenes y crea notas.
+
+## Exportar
+
+Desde la paleta («Exportar la nota a…») o con clic derecho sobre la nota, elige PDF, Word o HTML y dónde guardarla. Se exporta lo que ves, aunque aún no se haya guardado.
+
+- **PDF**: tamaño A4, con las fuentes del equipo incluidas, así que se ve igual en cualquier sitio. Los enlaces a webs se pueden pulsar.
+- **Word**: un `.docx` con títulos, listas, tablas e imágenes como los de Word, que también abren Pages y LibreOffice.
+- **HTML**: un solo archivo con los estilos y las imágenes dentro. No carga nada de internet al abrirlo.
+
+Los enlaces a otras notas quedan como texto. Las imágenes de internet no se descargan: en su lugar aparece su descripción.
 
 ## Cambios de otros programas
 

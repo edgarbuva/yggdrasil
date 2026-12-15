@@ -8,6 +8,7 @@ pub struct Assets;
 const ICONS: &[(&str, &[u8])] = &[
     ("alert", include_bytes!("../assets/icons/alert.svg")),
     ("back", include_bytes!("../assets/icons/back.svg")),
+    ("chart", include_bytes!("../assets/icons/chart.svg")),
     ("check", include_bytes!("../assets/icons/check.svg")),
     (
         "chevron-down",
@@ -22,6 +23,7 @@ const ICONS: &[(&str, &[u8])] = &[
     ("collapse", include_bytes!("../assets/icons/collapse.svg")),
     ("copy", include_bytes!("../assets/icons/copy.svg")),
     ("enter", include_bytes!("../assets/icons/enter.svg")),
+    ("export", include_bytes!("../assets/icons/export.svg")),
     ("folder", include_bytes!("../assets/icons/folder.svg")),
     (
         "folder-open",
@@ -81,6 +83,21 @@ const ICONS: &[(&str, &[u8])] = &[
     ("cover", include_bytes!("../assets/icons/cover.svg")),
     ("up", include_bytes!("../assets/icons/up.svg")),
     ("down", include_bytes!("../assets/icons/down.svg")),
+    ("left", include_bytes!("../assets/icons/left.svg")),
+    ("right", include_bytes!("../assets/icons/right.svg")),
+    ("table", include_bytes!("../assets/icons/table.svg")),
+    (
+        "align-left",
+        include_bytes!("../assets/icons/align-left.svg"),
+    ),
+    (
+        "align-center",
+        include_bytes!("../assets/icons/align-center.svg"),
+    ),
+    (
+        "align-right",
+        include_bytes!("../assets/icons/align-right.svg"),
+    ),
     ("logo", include_bytes!("../assets/brand/logo-home.png")),
 ];
 
