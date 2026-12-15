@@ -22,7 +22,7 @@ El trabajo se integra en `develop` y las versiones salen de `main`.
 | Pull request | Qué se comprueba |
 | --- | --- |
 | Hacia `develop` | Formato, clippy y pruebas en Linux |
-| De `develop` a `main` | Clippy y pruebas en los tres sistemas, formato y todos los paquetes |
+| De `develop` a `main` | Clippy, pruebas y paquetes en Linux y Windows, y formato. macOS se compila solo al publicar, porque GitHub a menudo no tiene runners de macOS libres |
 
 1. En una rama creada desde `develop`, cambia `version` en `Cargo.toml` y ejecuta `cargo check` para que `Cargo.lock` la recoja.
 2. En [`CHANGELOG.md`](../CHANGELOG.md), añade un apartado `## [0.2.0] - AAAA-MM-DD` con los cambios. Ese texto encabeza la página de la versión.
