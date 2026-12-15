@@ -1202,7 +1202,8 @@ impl Workspace {
             .absolute()
             .inset_0()
             .when_some(self.explorer.context.as_ref(), |d, m| {
-                d.child(self.context_menu(m, cx))
+                // Diferido, como el asa de la barra lateral: si no, el asa queda encima.
+                d.child(deferred(self.context_menu(m, cx)))
             })
             .when_some(self.explorer.form.as_ref(), |d, f| {
                 d.child(self.change_dialog(f, cx))
