@@ -9,13 +9,15 @@ Pedido original:
 3. Dibujar a mano alzada en las notas.
 4. Comentarios.
 
+La versión de la rama ya es 1.2.0 y el CHANGELOG tiene `## [1.2.0] - sin publicar`: al publicar, cambia «sin publicar» por la fecha.
+
 Recordatorio del proyecto: cada función que el usuario vea entra en `src/features.rs` (`since: "1.2.0"`) y en `CHANGELOG.md`. Ver [`CLAUDE.md`](../CLAUDE.md).
 
 ## Estado
 
 | Parte | Estado |
 | --- | --- |
-| 1. MCP para memoria con enlaces | En curso |
+| 1. MCP para memoria con enlaces | Hecho: `note_links`, `related_notes`, `read_notes`, `link_notes` e instrucciones nuevas, con pruebas en `src/mcp/tests.rs`. Falta probarlo con Claude de verdad |
 | 2. Actualizador | Pendiente |
 | 3. Comentarios | Pendiente |
 | 4. Dibujo a mano alzada | Pendiente |

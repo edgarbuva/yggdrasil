@@ -98,6 +98,19 @@ pub const ALL: &[Feature] = &[
         since: "0.1.0",
         control: Control::Ai,
     },
+    Feature {
+        icon: "link",
+        title: "Memoria enlazada para la IA",
+        about: "La IA sigue los enlaces [[…]] entre tus notas para recordar con menos lecturas, \
+                y enlaza ella misma lo que aprende.",
+        since: "1.2.0",
+        control: Control::Tour(&[
+            "Activa la IA y elige una bóveda de memoria en Configuración.",
+            "Pídele que recuerde algo: guarda notas breves con un «resumen:» y las enlaza en su \
+             apartado «Relacionado».",
+            "Mira esas conexiones en el mapa de notas ({G}).",
+        ]),
+    },
 ];
 
 /// Qué enseñar al abrir la app.

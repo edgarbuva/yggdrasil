@@ -2,6 +2,10 @@
 
 Cada apartado encabeza la página de su versión en GitHub. El proyecto sigue el [versionado semántico](https://semver.org/lang/es/).
 
+## [1.2.0] - sin publicar
+
+- La IA usa tus notas como memoria enlazada: sigue los enlaces [[…]] de una nota y quién la enlaza (`note_links`), reúne las notas relacionadas a uno o dos pasos con una línea de cada una (`related_notes`), lee varias notas de una vez (`read_notes`) y enlaza ella misma lo que aprende (`link_notes`).
+
 ## [1.1.1] - 2026-12-16
 
 - Un tramo de texto lleva un solo efecto: elegir otro reemplaza al que tenía en vez de sumarse.
