@@ -13,6 +13,14 @@ La versión de la rama ya es 1.2.0 y el CHANGELOG tiene `## [1.2.0] - sin public
 
 Recordatorio del proyecto: cada función que el usuario vea entra en `src/features.rs` (`since: "1.2.0"`) y en `CHANGELOG.md`. Ver [`CLAUDE.md`](../CLAUDE.md).
 
+## Para retomar
+
+1. Abrir la rama `version-1.2.0`, comprobar que todo pasa (comandos al final) y leer la tabla de estado.
+2. Terminar los comentarios en la app (apartado 3, «Lo que falta»).
+3. Dibujo a mano alzada (apartado 4). Al terminar, registrarlo en `src/features.rs` y en el CHANGELOG.
+4. Probar el MCP con Claude de verdad sobre una bóveda de memoria: pedirle que recuerde cosas y comprobar que usa `related_notes` y `link_notes`.
+5. Publicar: poner la fecha en `## [1.2.0]` del CHANGELOG, PR a `develop` y luego a `main`, y crear la etiqueta `v1.2.0`. Con la 1.2.0 publicada, instalar desde una 1.2.0 local la siguiente versión para probar de verdad el paso de instalar del actualizador.
+
 ## Estado
 
 | Parte | Estado |
