@@ -100,6 +100,10 @@ pub(super) struct Body {
     /// Dónde se dibujó cada celda de tabla en este cuadro y qué texto muestra: un clic
     /// en cualquier punto de la celda entra en ella.
     cells: Rc<RefCell<Vec<Drawn>>>,
+    /// Desplazamiento a lo ancho de cada tabla, por su número de bloque.
+    table_scrolls: RefCell<HashMap<usize, ScrollHandle>>,
+    /// Barra de una tabla que se arrastra: tabla, x del ratón y desplazamiento al empezar.
+    table_drag: Rc<Cell<Option<(usize, Pixels, Pixels)>>>,
 }
 
 /// Celda de tabla dibujada: su recuadro y el texto que muestra.
@@ -1274,6 +1278,8 @@ impl TextInput {
             sketch: None,
             around: Around::default(),
             cells: Rc::default(),
+            table_scrolls: RefCell::default(),
+            table_drag: Rc::default(),
         });
         input
     }
@@ -2401,10 +2407,10 @@ impl TextInput {
         )
     }
 
-    /// Una tabla con cada celda editable en su sitio, su menú y los «+» de los bordes.
     /// Ancho mínimo de la columna más estrecha de una tabla: por debajo, se desplaza a lo ancho.
     const MIN_COLUMN: f32 = 110.;
 
+    /// Una tabla con cada celda editable en su sitio, su menú y los «+» de los bordes.
     #[allow(clippy::too_many_arguments)]
     fn table_view(
         &mut self,
@@ -2424,6 +2430,15 @@ impl TextInput {
         let here = inside.then(|| table::place(&text, block, cursor));
         let group: SharedString = format!("table-{i}").into();
         let bounds = self.body.as_ref().unwrap().cells.clone();
+        let scroll = self
+            .body
+            .as_ref()
+            .unwrap()
+            .table_scrolls
+            .borrow_mut()
+            .entry(i)
+            .or_default()
+            .clone();
         let mut grid = div()
             .flex()
             .flex_col()
@@ -2522,6 +2537,7 @@ impl TextInput {
             });
             grid = grid.child(line);
         }
+        let bar = self.table_bar(i, &scroll, t, cx);
         let edge = |id: &'static str, column: bool| {
             div()
                 .id((id, i))
@@ -2551,14 +2567,18 @@ impl TextInput {
             .group(group.clone())
             .child(
                 // En una columna estrecha la tabla no aplasta sus palabras: se desplaza.
+                // La rueda sigue bajando por la nota; a lo ancho, Mayús + rueda o la barra.
                 div()
                     .id(("table-scroll", i))
                     .w_full()
                     .overflow_x_scroll()
+                    .restrict_scroll_to_axis()
+                    .track_scroll(&scroll)
                     .child(grid.min_w(px(
                         Self::MIN_COLUMN / shares.iter().copied().fold(1., f32::min).max(0.05)
                     ))),
             )
+            .children(bar)
             .child(
                 edge("add-column", true)
                     .top_0()
@@ -2575,6 +2595,69 @@ impl TextInput {
                     .h(px(14.))
                     .tooltip(ui::hint("Añadir fila", None)),
             )
+    }
+
+    /// Barra fina bajo una tabla más ancha que su sitio: dice que hay más a la derecha y se
+    /// arrastra para verlo.
+    fn table_bar(
+        &self,
+        i: usize,
+        scroll: &ScrollHandle,
+        t: &'static Theme,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::Div> {
+        let view = scroll.bounds().size.width;
+        let max = scroll.max_offset().x;
+        if max < px(1.) || view <= px(0.) {
+            return None;
+        }
+        let thumb = (view * (view / (view + max))).max(px(32.)).min(view);
+        let room = (view - thumb).max(px(1.));
+        let left = room * ((-scroll.offset().x) / max).clamp(0., 1.);
+        let drag = self.body.as_ref()?.table_drag.clone();
+        let (start, moving, done, out) = (drag.clone(), drag.clone(), drag.clone(), drag);
+        let (handle, follow) = (scroll.clone(), scroll.clone());
+        Some(
+            div()
+                .relative()
+                .mt(px(4.))
+                .h(px(6.))
+                .w_full()
+                .rounded_full()
+                .bg(t.line.opacity(0.5))
+                .child(
+                    div()
+                        .id(("table-thumb", i))
+                        .absolute()
+                        .top_0()
+                        .left(left)
+                        .w(thumb)
+                        .h_full()
+                        .rounded_full()
+                        .bg(t.faint)
+                        .hover(|s| s.bg(t.muted))
+                        .cursor(CursorStyle::PointingHand)
+                        .on_mouse_down(MouseButton::Left, move |event, window, cx| {
+                            window.prevent_default();
+                            cx.stop_propagation();
+                            start.set(Some((i, event.position.x, handle.offset().x)));
+                        }),
+                )
+                .on_mouse_move(cx.listener(move |_, event: &MouseMoveEvent, _, cx| {
+                    let Some((table, x, from)) = moving.get() else {
+                        return;
+                    };
+                    if table != i || event.pressed_button != Some(MouseButton::Left) {
+                        return;
+                    }
+                    let moved = (event.position.x - x) * (max / room);
+                    let to = (from - moved).max(-max).min(px(0.));
+                    follow.set_offset(point(to, follow.offset().y));
+                    cx.notify();
+                }))
+                .on_mouse_up(MouseButton::Left, move |_, _, _| done.set(None))
+                .on_mouse_up_out(MouseButton::Left, move |_, _, _| out.set(None)),
+        )
     }
 
     /// Lenguaje escrito en la valla de un bloque de código.
