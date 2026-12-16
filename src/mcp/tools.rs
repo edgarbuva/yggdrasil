@@ -108,16 +108,18 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
     (
         "add_comment",
         Add,
-        "Comenta un trozo de una nota sin cambiar su texto. La persona lo ve resaltado.",
+        "Comenta un trozo de una nota sin cambiar su texto. La persona lo ve resaltado. \
+         Con reply_to responde a un comentario en vez de marcar texto.",
         &[
             VAULT,
             PATH,
             (
                 "quote",
-                "Texto exacto comentado, de una línea, que aparece una sola vez",
-                true,
+                "Texto exacto comentado, de una línea, que aparece una sola vez. Sobra con reply_to",
+                false,
             ),
             ("text", "El comentario", true),
+            ("reply_to", "Número del comentario al que respondes", false),
         ],
     ),
     (

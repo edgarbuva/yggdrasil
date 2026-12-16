@@ -22,7 +22,7 @@ pub fn view(
     .h(px(height))
 }
 
-fn color(paint: Paint, t: &Theme, dark: bool) -> Hsla {
+pub fn color(paint: Paint, t: &Theme, dark: bool) -> Hsla {
     match paint {
         Paint::Series(_) => {
             let (r, g, b) = scene::color(paint, dark);

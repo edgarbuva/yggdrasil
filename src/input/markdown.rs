@@ -1,5 +1,5 @@
 use super::{
-    chrome::{BlockDrag, Menu},
+    chrome::{BlockDrag, Find, Menu},
     effects,
     table::{self, Align},
     typing,
@@ -33,7 +33,7 @@ const CODE: f32 = 21.;
 /// Alto de un gráfico.
 const CHART: f32 = 260.;
 /// Ancho del texto de una nota en la columna más ancha.
-const COLUMN: f32 = 760. - GUTTER - MARGIN;
+pub(super) const COLUMN: f32 = 760. - GUTTER - MARGIN;
 /// Separación entre dos bloques.
 const GAP: f32 = 12.;
 /// Margen izquierdo, donde viven las asas.
@@ -86,6 +86,16 @@ pub(super) struct Body {
     /// Salto de línea recién escrito dentro de un párrafo.
     pub(super) soft: Option<usize>,
     pub(super) link: Option<Entity<TextInput>>,
+    /// Buscador para enlazar la selección a una nota.
+    pub(super) find: Option<Find>,
+    /// Campo para comentar la selección.
+    pub(super) comment: Option<Entity<TextInput>>,
+    /// Respuesta que se está escribiendo, y a qué comentario.
+    pub(super) reply: Option<(String, Entity<TextInput>)>,
+    /// Markdown puro: el archivo tal cual, como un solo texto, con colores de sintaxis.
+    pub(super) raw: bool,
+    /// Dibujo a mano alzada que se está editando.
+    pub(super) sketch: Option<super::sketching::Sketching>,
     pub(super) around: Around,
     /// Dónde se dibujó cada celda de tabla en este cuadro y qué texto muestra: un clic
     /// en cualquier punto de la celda entra en ella.
@@ -456,59 +466,8 @@ fn rich(raw: &str, around: &Around, t: &Theme) -> Preview {
     out
 }
 
-/// Lista de los comentarios de la nota, en lugar del bloque con sus datos.
-fn comments_view(block: &str, t: &Theme) -> gpui::Div {
-    let all = crate::comments::read(block);
-    let open: Vec<_> = all.iter().filter(|c| !c.resolved).collect();
-    let solved = all.len() - open.len();
-    let mut list = div()
-        .flex()
-        .flex_col()
-        .gap(px(6.))
-        .p(px(12.))
-        .rounded_lg()
-        .border_1()
-        .border_color(t.line)
-        .text_size(px(13.))
-        .child(
-            div()
-                .text_color(t.muted)
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(format!("Comentarios · {}", open.len())),
-        );
-    for comment in open {
-        list = list.child(
-            div()
-                .flex()
-                .gap(px(8.))
-                .child(div().flex_none().w(px(3.)).rounded_full().bg(commented(t)))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .child(
-                            div()
-                                .text_color(t.faint)
-                                .text_size(px(11.5))
-                                .child(format!("{} · {}", comment.author, comment.date)),
-                        )
-                        .child(comment.text.clone()),
-                ),
-        );
-    }
-    if solved > 0 {
-        list = list.child(
-            div()
-                .text_color(t.faint)
-                .text_size(px(11.5))
-                .child(format!("{solved} resuelto(s)")),
-        );
-    }
-    list
-}
-
 /// Fondo de un trozo comentado.
-fn commented(t: &Theme) -> Hsla {
+pub(super) fn commented(t: &Theme) -> Hsla {
     t.accent.opacity(0.28)
 }
 
@@ -1003,6 +962,19 @@ impl Blocks<'_> {
     }
 }
 
+/// Bloques del editor. En Markdown puro todo el archivo es un solo bloque que se escribe
+/// tal cual, sin listas ni formatos que se completen solos.
+pub(super) fn parse(text: &str, raw: bool) -> Vec<Block> {
+    if raw {
+        return vec![Block {
+            range: 0..text.len(),
+            literal: true,
+            ..Default::default()
+        }];
+    }
+    blocks(text)
+}
+
 pub(super) fn blocks(text: &str) -> Vec<Block> {
     let front = visual::front(text);
     let mut out = Blocks {
@@ -1295,6 +1267,11 @@ impl TextInput {
             carry: None,
             soft: None,
             link: None,
+            find: None,
+            comment: None,
+            reply: None,
+            raw: false,
+            sketch: None,
             around: Around::default(),
             cells: Rc::default(),
         });
@@ -1317,6 +1294,32 @@ impl TextInput {
         }
         self.content = content;
         self.marked_range = None;
+        self.close_menus(cx);
+        cx.notify();
+    }
+
+    /// Si se ve el Markdown puro en vez del editor por bloques.
+    pub fn raw(&self) -> bool {
+        self.body.as_ref().is_some_and(|body| body.raw)
+    }
+
+    /// Cambia entre el editor por bloques y el Markdown puro. El texto no cambia y el
+    /// cursor se queda donde estaba.
+    pub fn set_raw(&mut self, on: bool, cx: &mut Context<Self>) {
+        let Some(body) = self.body.as_mut() else {
+            return;
+        };
+        if body.raw == on {
+            return;
+        }
+        body.raw = on;
+        body.sketch = None;
+        body.parsed = None;
+        body.previews.clear();
+        body.heights.borrow_mut().known.clear();
+        body.pending.clear();
+        body.carry = None;
+        body.soft = None;
         self.close_menus(cx);
         cx.notify();
     }
@@ -1889,7 +1892,7 @@ impl TextInput {
             .as_ref()
             .is_none_or(|(text, _)| text != &self.content)
         {
-            let parsed = blocks(&self.content);
+            let parsed = parse(&self.content, state.raw);
             let mut retained = HashMap::new();
             for block in &parsed {
                 let shown = block.display_range(&self.content, false);
@@ -2045,7 +2048,22 @@ impl TextInput {
             let failed = mermaid
                 .as_ref()
                 .and_then(|(_, made)| made.as_ref().as_ref().err().cloned());
-            if block.code && drawn.is_none() {
+            // Un bloque ```sketch se ve pintado; al pulsarlo se abre su lienzo.
+            let sketching = self
+                .body
+                .as_ref()
+                .unwrap()
+                .sketch
+                .as_ref()
+                .is_some_and(|s| s.at == block.range.start)
+                && self.is_sketch(block);
+            let sketched = block
+                .inside
+                .clone()
+                .filter(|_| !sketching && !active && self.is_sketch(block))
+                .map(|inside| crate::sketch::cached(&self.content[inside]))
+                .filter(|made| made.is_ok());
+            if block.code && drawn.is_none() && sketched.is_none() && !sketching {
                 row = row
                     .relative()
                     .bg(t.code)
@@ -2087,7 +2105,11 @@ impl TextInput {
                 let next = parsed.get(index + 1).filter(|next| table::is(next))?;
                 Some((kind, next))
             });
-            if let Some((kind, next)) = chart {
+            if sketching {
+                row = row.child(self.sketch_editor(t, cx));
+            } else if let Some(made) = sketched {
+                row = row.child(self.sketch_view(start, made, t, cx));
+            } else if let Some((kind, next)) = chart {
                 row = row.child(self.chart_view(kind, next, start, cx));
             } else if let Some((at, made)) = drawn {
                 row = row.child(self.diagram_view(made, at, cx));
@@ -2095,11 +2117,11 @@ impl TextInput {
                 && !active
                 && self.content[block.range.clone()]
                     .trim_start()
-                    .starts_with("<!-- yggdrasil:comentarios")
+                    .starts_with("<!-- yggdrasil:comment")
             {
                 // Los datos de los comentarios se leen como una lista; al entrar se editan.
-                let text = &self.content[block.range.clone()];
-                row = row.child(comments_view(text, t));
+                let text = self.content[block.range.clone()].to_owned();
+                row = row.child(self.comments_view(&text, t, cx));
             } else if !source && table::is(block) {
                 let grid = self.table_view(
                     index,
@@ -2288,7 +2310,10 @@ impl TextInput {
             }
         });
         self.body.as_mut().unwrap().pieces = pieces;
-        let linking = self.body.as_ref().unwrap().link.is_some();
+        let linking = {
+            let body = self.body.as_ref().unwrap();
+            body.link.is_some() || body.find.is_some() || body.comment.is_some()
+        };
         let bar = if (focused || linking) && !self.is_selecting && !self.selected_range.is_empty() {
             anchor.zip(self.format_bar(t, cx)).map(|(at, bar)| {
                 div()
@@ -2296,6 +2321,19 @@ impl TextInput {
                     .left(at.x - px(8.))
                     .top(at.y - px(46.))
                     .child(bar)
+            })
+        } else if focused && !self.is_selecting {
+            // Con el cursor en un trozo comentado se ve su comentario debajo.
+            let here = self.comment_here();
+            anchor.zip(here).map(|(at, here)| {
+                div()
+                    .absolute()
+                    .left(at.x - px(8.))
+                    .top(at.y + px(LINE + 4.))
+                    .child(self.floating(motion::enter(
+                        "comment-here-in",
+                        self.comment_card(here, t, cx),
+                    )))
             })
         } else {
             None
@@ -2527,7 +2565,7 @@ impl TextInput {
     }
 
     /// Lenguaje escrito en la valla de un bloque de código.
-    fn language(&self, block: &Block) -> Option<String> {
+    pub(super) fn language(&self, block: &Block) -> Option<String> {
         let start = block.inside.as_ref()?.start;
         let fence = self.content[block.range.start..start].trim();
         let name = fence.trim_matches(['`', '~']).trim();
@@ -2772,6 +2810,17 @@ impl TextInput {
         let raw = &self.content[range.clone()];
         let mut preview = match look {
             Look::Solid => Preview::default(),
+            Look::Raw if self.body.as_ref().is_some_and(|b| b.raw) => {
+                let body = self.body.as_mut().unwrap();
+                let (cache, around) = (&mut body.previews, &body.around);
+                if let Some(preview) = cache.get(raw) {
+                    preview.clone()
+                } else {
+                    let preview = syntax(raw, around, t);
+                    cache.insert(raw.to_owned(), preview.clone());
+                    preview
+                }
+            }
             Look::Raw => plain(raw),
             Look::Rich | Look::Loose => {
                 // Relative offsets stay valid when typing above an unchanged paragraph.
@@ -2864,6 +2913,168 @@ enum Look {
     Loose,
     Raw,
     Solid,
+}
+
+/// Markdown puro con colores: los símbolos se apagan y cada formato se ve con su estilo,
+/// para que el código no se lea plano. Los enlaces llevan el color del editor por bloques.
+fn syntax(raw: &str, around: &Around, t: &Theme) -> Preview {
+    let mut out = plain(raw);
+    let text = out.text.clone();
+    let mut styles = Vec::new();
+    let mut mono = Vec::new();
+    let color = |c: Hsla| HighlightStyle {
+        color: Some(c),
+        ..Default::default()
+    };
+    let mut at = 0;
+    let mut front = text.starts_with("---\n") || text == "---";
+    let mut fence: Option<&str> = None;
+    for (n, full) in text.split_inclusive('\n').enumerate() {
+        let line = full.trim_end_matches('\n');
+        let range = at..at + line.len();
+        at += full.len();
+        let trimmed = line.trim_start();
+        let indent = line.len() - trimmed.len();
+        if front {
+            if n > 0 && line.trim_end() == "---" {
+                front = false;
+            }
+            if line.trim_end() == "---" {
+                layer(&mut styles, range, color(t.faint));
+            } else if let Some(colon) = line.find(':') {
+                layer(
+                    &mut styles,
+                    range.start..range.start + colon,
+                    color(t.accent_text),
+                );
+                layer(&mut styles, range.start + colon..range.end, color(t.muted));
+            } else {
+                layer(&mut styles, range, color(t.muted));
+            }
+            continue;
+        }
+        if let Some(open) = fence {
+            mono.push(range.clone());
+            if trimmed.starts_with(open) && trimmed.trim_end().trim_start_matches(open).is_empty() {
+                fence = None;
+                layer(&mut styles, range, color(t.faint));
+            } else {
+                layer(&mut styles, range, color(t.muted));
+            }
+            continue;
+        }
+        if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
+            fence = Some(&trimmed[..3]);
+            mono.push(range.clone());
+            layer(&mut styles, range, color(t.faint));
+            continue;
+        }
+        let compact = line.replace([' ', '\t'], "");
+        if compact.len() >= 3
+            && (compact.chars().all(|c| c == '-')
+                || compact.chars().all(|c| c == '*')
+                || compact.chars().all(|c| c == '_'))
+        {
+            layer(&mut styles, range, color(t.faint));
+            continue;
+        }
+        let mut body = range.start + indent;
+        let hashes = trimmed.bytes().take_while(|b| *b == b'#').count();
+        if (1..=6).contains(&hashes) && trimmed[hashes..].starts_with([' ', '\t']) {
+            layer(&mut styles, body..body + hashes, color(t.faint));
+            layer(
+                &mut styles,
+                body + hashes..range.end,
+                HighlightStyle {
+                    color: Some(t.text),
+                    font_weight: Some(FontWeight::BOLD),
+                    ..Default::default()
+                },
+            );
+            body += hashes;
+        } else if let Some(rest) = trimmed.strip_prefix('>') {
+            let marks = 1 + rest.len() - rest.trim_start_matches(['>', ' ']).len();
+            layer(&mut styles, body..body + marks, color(t.faint));
+            layer(&mut styles, body + marks..range.end, color(t.muted));
+            body += marks;
+        } else if let Some(marker) = list_marker(trimmed) {
+            layer(&mut styles, body..body + marker, color(t.accent_text));
+            body += marker;
+        } else if trimmed.starts_with('|') {
+            for (i, _) in line.match_indices('|') {
+                layer(
+                    &mut styles,
+                    range.start + i..range.start + i + 1,
+                    color(t.faint),
+                );
+            }
+        }
+        for span in visual::spans(&text, body..range.end) {
+            let inner = span.inner.clone();
+            let style = match span.mark {
+                Mark::Bold => HighlightStyle {
+                    font_weight: Some(FontWeight::BOLD),
+                    ..Default::default()
+                },
+                Mark::Italic => HighlightStyle {
+                    font_style: Some(FontStyle::Italic),
+                    ..Default::default()
+                },
+                Mark::Strike => HighlightStyle {
+                    strikethrough: Some(StrikethroughStyle {
+                        thickness: px(1.),
+                        color: None,
+                    }),
+                    ..Default::default()
+                },
+                Mark::Code => {
+                    mono.push(span.outer.clone());
+                    HighlightStyle {
+                        background_color: Some(t.active),
+                        ..Default::default()
+                    }
+                }
+                Mark::Link => {
+                    let mut style = HighlightStyle::default();
+                    linked(&mut style, around.color(&text[span.outer.clone()], t));
+                    style
+                }
+                Mark::Effect(_) => color(t.accent_text),
+                Mark::Comment => HighlightStyle {
+                    background_color: Some(commented(t)),
+                    ..Default::default()
+                },
+            };
+            layer(&mut styles, inner.clone(), style);
+            layer(&mut styles, span.outer.start..inner.start, color(t.faint));
+            layer(&mut styles, inner.end..span.outer.end, color(t.faint));
+        }
+    }
+    out.styles = styles;
+    out.mono = mono;
+    out
+}
+
+/// Largo del marcador de lista al principio de `line` («- », «1. », «- [ ] »…), si lo hay.
+fn list_marker(line: &str) -> Option<usize> {
+    let digits = line.bytes().take_while(u8::is_ascii_digit).count();
+    let bullet = if line.starts_with(['-', '*', '+']) {
+        1
+    } else if (1..=9).contains(&digits) && line[digits..].starts_with(['.', ')']) {
+        digits + 1
+    } else {
+        return None;
+    };
+    if !line[bullet..].starts_with(' ') {
+        return None;
+    }
+    let mut end = bullet + 1;
+    for task in ["[ ] ", "[x] ", "[X] "] {
+        if line[end..].starts_with(task) {
+            end += task.len();
+        }
+    }
+    Some(end)
 }
 
 fn plain(raw: &str) -> Preview {

@@ -8,10 +8,16 @@ Pedido original:
 2. Sistema de actualización: detectar versiones nuevas y actualizar desde la app.
 3. Dibujar a mano alzada en las notas.
 4. Comentarios.
+5. Enlazar una nota desde la barra de formato: seleccionar un texto, pulsar un botón y elegir la nota. Hoy el enlace a una nota solo se crea escribiendo `[[`; la barra solo ofrece enlaces web.
+6. Editar el Markdown puro para quien escribe `.md` a mano: un modo con el código fuente a la izquierda y el renderizado al lado, y colores de sintaxis para que el código no se vea plano.
 
 La versión de la rama ya es 1.2.0 y el CHANGELOG tiene `## [1.2.0] - sin publicar`: al publicar, cambia «sin publicar» por la fecha.
 
 Recordatorio del proyecto: cada función que el usuario vea entra en `src/features.rs` (`since: "1.2.0"`) y en `CHANGELOG.md`. Ver [`CLAUDE.md`](../CLAUDE.md).
+
+## La 1.3.0
+
+Rama `version-1.3.0`. Hechas las partes 3 (comentarios en la app), 4 (dibujo), 5 (enlazar nota desde la barra) y 6 (Markdown puro con vista a un lado), cada una probada en la app con datos aislados (`YGGDRASIL_DATA`). Queda probar el actualizador desde una 1.2.0 instalada.
 
 ## La 1.2.0 ya salió
 
@@ -36,8 +42,10 @@ Se publicó con el MCP para memoria, el actualizador y los comentarios que hace 
 | --- | --- |
 | 1. MCP para memoria con enlaces | Hecho: `note_links`, `related_notes`, `read_notes`, `link_notes` e instrucciones nuevas, con pruebas en `src/mcp/tests.rs`. Falta probarlo con Claude de verdad |
 | 2. Actualizador | Hecho en `src/update.rs`: busca al abrir (una vez al día, se puede apagar) y desde Configuración › General; punto de aviso en el botón de Configuración; baja el paquete con `curl`, comprueba su SHA-256 e instala. Probado: consulta real a GitHub, y descarga y suma del `.dmg` de la 1.1.1 (`cargo test -- --ignored downloads_and_verifies`). **Sin probar: el paso de instalar** (script de macOS, Inno Setup en Windows, reemplazo en Linux); se prueba de verdad al publicar la 1.2.0 desde una 1.2.0 instalada con una versión inventada más alta, o con la 1.2.1 |
-| 3. Comentarios | Hecho en parte. **Hecho:** formato y lógica (`src/comments.rs`), herramientas MCP `add_comment`, `list_comments` y `resolve_comment`, resaltado del trozo en el editor (etiquetas ocultas, como los efectos), tarjeta «Comentarios» en lugar del bloque de datos (se ve en crudo al entrar en él), y fuera del contador de palabras y de lo exportado. **Falta:** crear, responder y resolver comentarios desde la app (ver abajo) |
-| 4. Dibujo a mano alzada | Pendiente: no dio tiempo. El diseño está abajo |
+| 3. Comentarios | Hecho. En la 1.3.0, desde la app: botón «Comentar» en la barra (`src/input/comment.rs`, marca por posición con `comments::add_at`), tarjeta bajo el cursor en un trozo comentado con «Resolver», y en la lista del final «Responder» y «Resolver» (respuestas con `respuesta_a`). Firma con «Tu nombre» (Configuración › General) o el usuario del sistema. La IA responde con `add_comment` y `reply_to`. Falta: tooltip al pasar el puntero (hoy se ve al poner el cursor) |
+| 4. Dibujo a mano alzada | Hecho en la 1.3.0: bloque ` ```sketch ` con JSON compacto (`src/sketch.rs`: formato, suavizado Catmull-Rom, escena). Lienzo en `src/input/sketching.rs` con lápiz, goma, 6 colores, 3 grosores y «Deshacer trazo»; cada trazo se guarda al soltar, con deshacer. Se inserta desde el menú + («Dibujo») o la paleta («Insertar dibujo»). Al exportar sale como figura. Falta: cambiar el tamaño del lienzo |
+| 5. Enlazar nota desde la barra | Hecho en la 1.3.0: botón «Enlazar nota» en la barra de formato (`open_find` en `src/input/chrome.rs`). Abre un buscador en la propia barra, con la selección como búsqueda; ↑↓ y ↩ eligen, Esc cierra sin tocar el texto. Escribe `[[Nota\|texto]]`, o `[[Nota]]` si el texto ya es el nombre |
+| 6. Markdown puro con vista lateral | Hecho en la 1.3.0: botón </> en la barra de la nota (`toggle_raw` en `src/workspace/editing.rs`). El editor trata todo el archivo como un solo bloque literal (`parse` en `src/input/markdown.rs`), así que se escribe tal cual, y `syntax` colorea títulos, formatos, enlaces, código, listas, citas y propiedades. «Vista a un lado» divide el panel y abre la misma nota con formato; las dos se sincronizan como cualquier nota abierta dos veces. Ajuste global en Configuración › General; el modo de cada pestaña se cambia con el botón. Sin atajo de teclado |
 
 ## 1. MCP como banco de memoria
 
@@ -95,10 +103,28 @@ Comentarios sobre un trozo de texto, sin estropear el Markdown en otras apps.
 
 ## 4. Dibujo a mano alzada
 
-- **Formato propuesto:** un bloque de código ` ```dibujo ` con los trazos en JSON compacto (puntos en coordenadas relativas, color y grosor). Otras apps muestran un bloque de código; Yggdrasil lo pinta. Al exportar a HTML o PDF se convierte en SVG.
+- **Formato propuesto:** un bloque de código ` ```sketch ` con los trazos en JSON compacto (puntos en coordenadas relativas, color y grosor). Otras apps muestran un bloque de código; Yggdrasil lo pinta. Al exportar a HTML o PDF se convierte en SVG.
 - **Base existente:** `src/scene.rs` y `src/drawing.rs` ya pintan escenas (gráficas y diagramas) con GPUI. Habría que añadir trazos libres (`PathBuilder`) a `Shape`.
 - **Edición:** al pulsar el bloque se abre el lienzo con lápiz, goma, color y grosor. Captura con `on_mouse_down`, `on_mouse_move` y `on_mouse_up`, y suavizado de trazos (Catmull-Rom o media móvil).
 - **Comando:** «Insertar dibujo» en la paleta y en el menú de bloque.
+
+## 5. Enlazar una nota desde la barra de formato
+
+- **Qué ve el usuario:** al seleccionar texto aparece la barra flotante; junto al botón de enlace web (icono de cadena, ⌘⇧K) va un botón «Enlazar nota». Al pulsarlo se abre el mismo buscador que `[[`, y el texto seleccionado queda como texto del enlace: `[[Nota|menciona]]`.
+- **Dónde:** la barra está en `src/input/chrome.rs` (hacia la línea 1192, con el botón de enlace en ~1228 y ~1275). El buscador de notas es `Menu::Note` y `link_note` (~627); hay que hacer que, con selección, en vez de reemplazar lo escrito tras `[[` envuelva la selección.
+- **Sin selección:** el botón no aparece en la barra, porque la barra solo sale con texto seleccionado; `[[` sigue funcionando como hasta ahora.
+- **Pendiente de confirmar:** que el buscador respete la selección al cerrarlo con Esc (debe dejar el texto como estaba).
+- **Funcionalidad nueva:** entra en `src/features.rs` (`since: "1.3.0"`) con su línea en el CHANGELOG, y en la bienvenida como «Tour» con los pasos.
+
+## 6. Markdown puro con vista lateral
+
+Para quien prefiere escribir el `.md` al natural, sin el editor por bloques.
+
+- **Qué hace:** un modo (en Configuración, y un interruptor en la cabecera de la nota) que muestra el archivo tal cual, como texto plano editable. Con la opción «Vista a un lado», el renderizado aparece en la mitad derecha y se actualiza al escribir.
+- **Colores de sintaxis:** títulos, negritas, cursivas, enlaces `[[…]]`, código, listas, citas y propiedades del frontmatter, cada uno con un color del tema (`src/theme.rs`), para que el código no se vea plano. Los colores de `[[…]]` deben coincidir con los del editor por bloques.
+- **Dónde:** el editor por bloques está en `src/input/markdown.rs` y `src/input.rs`; el modo de texto plano necesita un camino aparte que guarde el texto tal cual sin reconvertirlo a bloques. El lector de marcas de `src/input/visual.rs` no se usa aquí.
+- **Preguntas abiertas:** si el modo se recuerda por nota o es global; si la vista lateral se puede ocultar con un atajo; si el cambio de modo puede perder el cursor.
+- **Funcionalidad nueva:** igual que el 5: `src/features.rs` con `since: "1.3.0"`, CHANGELOG y, si tiene ajuste, en Configuración.
 
 ## Comprobar antes de entregar
 

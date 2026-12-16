@@ -21,10 +21,11 @@ pub(super) enum Command {
     Vaults,
     Settings,
     Memory,
+    Sketch,
     Export(crate::export::Format),
 }
 
-const COMMANDS: [(Command, &str, &str, &str); 14] = [
+const COMMANDS: [(Command, &str, &str, &str); 15] = [
     (Command::NewNote, "note-plus", "Nueva nota", "N"),
     (
         Command::NewFolder,
@@ -54,6 +55,7 @@ const COMMANDS: [(Command, &str, &str, &str); 14] = [
         "",
     ),
     (Command::Memory, "tree", "Consultar memorias", "Mayús+F"),
+    (Command::Sketch, "pencil", "Insertar dibujo", ""),
     (
         Command::Export(crate::export::Format::Pdf),
         "export",
@@ -410,6 +412,11 @@ impl Workspace {
             }
             Command::Theme => theme::toggle(cx),
             Command::Memory => self.open_lookup(window, cx),
+            Command::Sketch => {
+                if let Some(editor) = self.panes.current().editor.clone() {
+                    editor.update(cx, |editor, cx| editor.add_sketch(window, cx));
+                }
+            }
             Command::Vaults => self.manage(window, cx),
             Command::Settings => crate::settings::open(cx),
             Command::Export(format) => self.export_current(format, cx),

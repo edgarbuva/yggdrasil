@@ -132,6 +132,53 @@ pub const ALL: &[Feature] = &[
             "Mira esas conexiones en el mapa de notas ({G}).",
         ]),
     },
+    Feature {
+        icon: "note",
+        title: "Enlazar una nota desde la barra",
+        about: "Convierte el texto seleccionado en un enlace a otra nota sin escribir [[.",
+        since: "1.3.0",
+        control: Control::Tour(&[
+            "Selecciona el texto que quieras enlazar: aparece la barra de formato.",
+            "Pulsa «Enlazar nota», junto al enlace web, y busca la nota.",
+            "Elige una o crea otra: el texto seleccionado queda como texto del enlace.",
+        ]),
+    },
+    Feature {
+        icon: "comment",
+        title: "Comentar desde la app",
+        about: "Comenta un trozo de texto, responde y resuelve comentarios sin salir de la nota.",
+        since: "1.3.0",
+        control: Control::Tour(&[
+            "Selecciona un trozo y pulsa «Comentar» en la barra de formato.",
+            "Pon el cursor en un trozo resaltado para leer su comentario y resolverlo.",
+            "En la lista del final de la nota, responde o resuelve cada comentario.",
+            "Firma con tu nombre: cámbialo en Configuración › General.",
+        ]),
+    },
+    Feature {
+        icon: "code",
+        title: "Markdown puro con vista a un lado",
+        about: "Escribe el .md tal cual, con colores de sintaxis, y mira el resultado al lado \
+                mientras escribes.",
+        since: "1.3.0",
+        control: Control::Tour(&[
+            "Pulsa «Markdown puro» (</>) arriba a la derecha de la nota.",
+            "Con «Vista a un lado» la nota con formato se abre a la derecha y cambia al escribir.",
+            "Para abrir siempre así, actívalo en Configuración › General.",
+        ]),
+    },
+    Feature {
+        icon: "pencil",
+        title: "Dibujo a mano alzada",
+        about: "Dibuja con el ratón o el lápiz dentro de la nota. Otras apps ven el dibujo como \
+                un bloque de código; al exportar sale como imagen.",
+        since: "1.3.0",
+        control: Control::Tour(&[
+            "Pulsa + junto a un bloque y elige «Dibujo», o «Insertar dibujo» en la paleta.",
+            "Dibuja con el lápiz; elige color y grosor, o borra trazos con la goma.",
+            "Pulsa «Listo» o Esc. Para seguir dibujando, pulsa el dibujo.",
+        ]),
+    },
 ];
 
 /// Qué enseñar al abrir la app.

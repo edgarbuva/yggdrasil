@@ -2,6 +2,14 @@
 
 Cada apartado encabeza la página de su versión en GitHub. El proyecto sigue el [versionado semántico](https://semver.org/lang/es/).
 
+## [1.3.0] - 2026-12-16
+
+- Enlazar una nota desde la barra de formato: selecciona un texto, pulsa «Enlazar nota» y elige la nota (o créala). El texto seleccionado queda como texto del enlace, `[[Nota|texto]]`.
+- Comentarios desde la app: selecciona un trozo y pulsa «Comentar» en la barra de formato. Con el cursor en un trozo resaltado se ve su comentario, y en la lista del final de la nota se responde y se resuelve cada uno. Se firman con «Tu nombre», en Configuración › General, o con el usuario del sistema. La IA también responde a un comentario (`add_comment` con `reply_to`).
+- Markdown puro: el botón </> de la barra de la nota muestra el archivo tal cual, editable como texto, con colores para títulos, negritas, cursivas, enlaces [[…]], código, listas, citas y propiedades. «Vista a un lado» abre la nota con formato a la derecha y se actualiza al escribir. Se puede abrir siempre así desde Configuración › General.
+- Dibujo a mano alzada: «Dibujo» en el menú + o «Insertar dibujo» en la paleta abre un lienzo con lápiz, goma, seis colores y tres grosores. Los trazos se suavizan y se guardan en un bloque ` ```sketch ` que otras apps muestran como código. Al exportar a HTML, PDF o Word sale como imagen.
+- Los datos que se guardan dentro de las notas usan nombres en inglés: el bloque de comentarios es `<!-- yggdrasil:comments` con `author`, `date`, `text`, `resolved` y `reply_to`. Las notas de la 1.2.0 se siguen leyendo y pasan al formato nuevo la próxima vez que se comenta en ellas.
+
 ## [1.2.0] - 2026-12-16
 
 - Comentarios: la IA puede comentar un trozo de texto sin cambiarlo. Se resalta en la nota y los comentarios se leen al final. Crearlos desde la app llega en la 1.3.0. Se guardan como `<mark data-comment>` y un comentario HTML, que otras apps no muestran, y no salen al exportar. La IA los deja, los lista y los resuelve (`add_comment`, `list_comments`, `resolve_comment`).
