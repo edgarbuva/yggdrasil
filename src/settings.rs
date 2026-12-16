@@ -310,6 +310,18 @@ impl Settings {
             t,
             [
                 row("Tema", "Claro, oscuro o el del sistema.", t).child(ui::theme_switch(cx)),
+                {
+                    let on = theme::wide(cx);
+                    row(
+                        "Contenido a todo el ancho",
+                        "La nota ocupa toda la ventana en vez de una columna de lectura.",
+                        t,
+                    )
+                    .child(
+                        switch("wide", "Contenido a todo el ancho", on, t)
+                            .on_click(move |_, _, cx| theme::set_wide(!on, cx)),
+                    )
+                },
                 row("Carpeta para bóvedas nuevas", folder, t).child(
                     ui::button("pick-folder", "Elegir…", ui::Kind::Plain, true, t).on_click(
                         cx.listener(|view, _, _, cx| {

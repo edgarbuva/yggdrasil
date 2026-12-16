@@ -1,6 +1,6 @@
 //! Fresno y savia: neutros de corteza y un único acento ámbar.
 use crate::storage;
-use gpui::{App, Global, Hsla, Rgba, Task, WindowAppearance, rgb, rgba};
+use gpui::{App, Global, Hsla, Length, Rgba, Task, WindowAppearance, px, relative, rgb, rgba};
 use std::{
     sync::LazyLock,
     time::{Duration, Instant},
@@ -214,6 +214,36 @@ pub fn init(cx: &mut App) {
     let current = cx.global_mut::<Current>();
     current.fade = None;
     current.shade = if current.dark { SHADES } else { 0 };
+    let wide = storage::setting(WIDE).and_then(|v| v.as_bool()).unwrap_or(false);
+    cx.set_global(Wide(wide));
+}
+
+/// Si la nota ocupa todo el ancho de la ventana en vez de una columna de lectura.
+struct Wide(bool);
+impl Global for Wide {}
+
+const WIDE: &str = "wide";
+/// Ancho de la columna de lectura cuando el contenido no ocupa toda la ventana.
+const COLUMN: f32 = 760.;
+
+pub fn wide(cx: &App) -> bool {
+    cx.global::<Wide>().0
+}
+
+/// Cambia el ancho del contenido y lo recuerda para la próxima sesión.
+pub fn set_wide(on: bool, cx: &mut App) {
+    cx.set_global(Wide(on));
+    storage::remember(cx, WIDE, on.into());
+    cx.refresh_windows();
+}
+
+/// Ancho máximo de la nota, su cabecera y lo que va debajo.
+pub fn column(cx: &App) -> Length {
+    if wide(cx) {
+        Length::Definite(relative(1.))
+    } else {
+        Length::Definite(px(COLUMN).into())
+    }
 }
 
 /// Cambia el tema y lo recuerda para la próxima sesión.

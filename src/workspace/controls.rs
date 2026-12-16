@@ -534,7 +534,7 @@ impl Workspace {
         };
         let body = div()
             .w_full()
-            .max_w(px(760.))
+            .max_w(theme::column(cx))
             .px(px(40.))
             .pt(px(72.))
             .flex()

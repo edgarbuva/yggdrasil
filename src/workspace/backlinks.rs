@@ -464,7 +464,7 @@ impl Workspace {
         };
         let mut section = div()
             .w_full()
-            .max_w(px(760.))
+            .max_w(theme::column(cx))
             .pl(px(input::GUTTER - 10.))
             .pr(px(30.))
             .flex()
