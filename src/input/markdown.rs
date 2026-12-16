@@ -104,6 +104,57 @@ pub(super) struct Body {
     table_scrolls: RefCell<HashMap<usize, ScrollHandle>>,
     /// Barra de una tabla que se arrastra: tabla, x del ratón y desplazamiento al empezar.
     table_drag: Rc<Cell<Option<(usize, Pixels, Pixels)>>>,
+    /// Bloque de código recién copiado, por dónde empieza: su botón muestra una marca.
+    pub(super) copied: Option<usize>,
+    /// Alto de la cabecera de cada tabla en el último cuadro, por su número de bloque.
+    table_heads: Rc<RefCell<HashMap<usize, Pixels>>>,
+}
+
+/// Dónde cae una tabla respecto a la parte visible de la nota, para que su cabecera y su
+/// barra a lo ancho se queden a la vista mientras se recorre una tabla larga.
+#[derive(Clone, Copy)]
+pub(super) struct Spot {
+    /// Borde de arriba del bloque, en la ventana.
+    pub top: Pixels,
+    /// Alto medido del bloque; `None` si aún no se midió.
+    pub height: Option<Pixels>,
+    /// La parte visible de la nota.
+    pub view: Bounds<Pixels>,
+}
+
+/// Lo que hay debajo de la tabla: el margen de los «+» y, si la hay, la barra a lo ancho.
+const TABLE_FOOT: f32 = 16.;
+const TABLE_BAR: f32 = 10.;
+/// Hueco entre la barra flotante y el borde de abajo de la vista.
+const TABLE_BAR_GAP: f32 = 10.;
+
+impl Spot {
+    /// Cuánto bajar la cabecera para que quede pegada arriba de la vista, sin salirse de
+    /// la tabla.
+    pub fn head_shift(&self, head: Pixels, bar: bool) -> Pixels {
+        let Some(height) = self.height else {
+            return px(0.);
+        };
+        let grid = height - px(TABLE_FOOT) - if bar { px(TABLE_BAR) } else { px(0.) };
+        let most = (grid - head * 2.).max(px(0.));
+        (self.view.top() - self.top).max(px(0.)).min(most)
+    }
+
+    /// Dónde poner la barra a lo ancho, contando desde arriba de la tabla, cuando la suya
+    /// queda por debajo de la vista: así se desplaza sin bajar hasta el final.
+    pub fn floating_bar(&self, head: Pixels) -> Option<Pixels> {
+        let height = self.height?;
+        let below = self.top + height - px(TABLE_FOOT);
+        let at = self.view.bottom() - px(TABLE_BAR_GAP) - px(6.);
+        // Solo con la tabla a la vista y su propia barra fuera de ella.
+        (below > self.view.bottom() && at > self.top + head * 2. && self.top < self.view.bottom())
+            .then(|| at - self.top)
+    }
+}
+
+/// Lo que se copia de un bloque de código: sus líneas, sin la valla ni el salto final.
+pub(super) fn code_text(inside: &str) -> String {
+    inside.trim_end_matches(['\n', '\r']).to_owned()
 }
 
 /// Celda de tabla dibujada: su recuadro y el texto que muestra.
@@ -199,7 +250,8 @@ impl Body {
             .cells
             .borrow()
             .iter()
-            .find(|(bounds, _)| bounds.contains(&pos))
+            // La última que se dibujó gana: la cabecera fija tapa a las filas de debajo.
+            .rfind(|(bounds, _)| bounds.contains(&pos))
             .map(|(_, range)| range.clone());
         let pieces = self
             .pieces
@@ -1280,6 +1332,8 @@ impl TextInput {
             cells: Rc::default(),
             table_scrolls: RefCell::default(),
             table_drag: Rc::default(),
+            copied: None,
+            table_heads: Rc::default(),
         });
         input
     }
@@ -2078,15 +2132,7 @@ impl TextInput {
                     .px(px(16.))
                     .py(px(13.))
                     .rounded_lg()
-                    .children(self.language(block).map(|name| {
-                        div()
-                            .absolute()
-                            .top(px(5.))
-                            .right(px(12.))
-                            .text_xs()
-                            .text_color(t.faint)
-                            .child(name)
-                    }));
+                    .child(self.code_corner(block, t, cx));
             }
             if block.quote && !source {
                 row = row
@@ -2129,12 +2175,18 @@ impl TextInput {
                 let text = self.content[block.range.clone()].to_owned();
                 row = row.child(self.comments_view(&text, t, cx));
             } else if !source && table::is(block) {
+                let spot = Spot {
+                    top,
+                    height: known,
+                    view: viewport,
+                };
                 let grid = self.table_view(
                     index,
                     block,
                     cursor,
                     focused,
                     menu.as_ref(),
+                    spot,
                     t,
                     cx,
                     &mut pieces,
@@ -2419,6 +2471,7 @@ impl TextInput {
         cursor: usize,
         focused: bool,
         menu: Option<&Menu>,
+        spot: Spot,
         t: &'static Theme,
         cx: &mut Context<Self>,
         pieces: &mut Vec<Piece>,
@@ -2439,19 +2492,26 @@ impl TextInput {
             .entry(i)
             .or_default()
             .clone();
-        let mut grid = div()
-            .flex()
-            .flex_col()
-            .rounded_lg()
-            .border_1()
-            .border_color(t.line)
-            .text_size(px(14.5));
+        let heads = self.body.as_ref().unwrap().table_heads.clone();
+        let head = heads.borrow().get(&i).copied().unwrap_or(px(34.));
+        let wide = scroll.max_offset().x >= px(1.);
+        let shift = spot.head_shift(head, wide);
+        let floating = wide.then(|| spot.floating_bar(head)).flatten();
+        let mut lines = Vec::with_capacity(block.rows.len());
         for (r, cells) in block.rows.iter().enumerate() {
             let mut line = div().flex().w_full().map(|d| {
                 if r == 0 {
-                    d.bg(t.code)
+                    // La cabecera baja con la vista mientras se recorre una tabla larga.
+                    d.relative()
+                        .top(shift)
+                        .bg(t.code)
                         .rounded_t(px(7.))
                         .font_weight(FontWeight::SEMIBOLD)
+                        .when(shift > px(0.), |d| {
+                            d.rounded_b(px(7.)).shadow(vec![
+                                gpui::BoxShadow::new(px(0.), px(2.), t.shadow).blur_radius(px(6.)),
+                            ])
+                        })
                 } else {
                     d.border_t_1().border_color(t.line)
                 }
@@ -2527,6 +2587,7 @@ impl TextInput {
                 );
             }
             let bounds = bounds.clone();
+            let heads = heads.clone();
             line = line.on_children_prepainted(move |children, _, _| {
                 let mut known = bounds.borrow_mut();
                 for (bounds, range) in children.iter().zip(&shown) {
@@ -2534,10 +2595,45 @@ impl TextInput {
                         known.push((*bounds, range.clone()));
                     }
                 }
+                if r == 0 {
+                    let tall = children
+                        .iter()
+                        .map(|b| b.size.height)
+                        .fold(px(0.), Pixels::max);
+                    if tall > px(0.) {
+                        heads.borrow_mut().insert(i, tall);
+                    }
+                }
             });
-            grid = grid.child(line);
+            lines.push(line);
         }
-        let bar = self.table_bar(i, &scroll, t, cx);
+        // Al revés y de abajo arriba: la cabecera se pinta la última y queda encima de las
+        // filas que tapa cuando baja con la vista.
+        let grid = div()
+            .flex()
+            .flex_col_reverse()
+            .rounded_lg()
+            .border_1()
+            .border_color(t.line)
+            .text_size(px(14.5))
+            .children(lines.into_iter().rev());
+        let bar = self
+            .table_bar(i, &scroll, false, t, cx)
+            .map(|bar| bar.when(floating.is_some(), |d| d.invisible()));
+        let float = floating.and_then(|at| {
+            let bar = self.table_bar(i, &scroll, true, t, cx)?;
+            Some(
+                div()
+                    .absolute()
+                    .top(at - px(3.))
+                    .left_0()
+                    .right(px(22.))
+                    .p(px(3.))
+                    .rounded_full()
+                    .bg(t.raised)
+                    .child(bar.mt_0()),
+            )
+        });
         let edge = |id: &'static str, column: bool| {
             div()
                 .id((id, i))
@@ -2579,6 +2675,7 @@ impl TextInput {
                     ))),
             )
             .children(bar)
+            .children(float)
             .child(
                 edge("add-column", true)
                     .top_0()
@@ -2603,6 +2700,7 @@ impl TextInput {
         &self,
         i: usize,
         scroll: &ScrollHandle,
+        floating: bool,
         t: &'static Theme,
         cx: &mut Context<Self>,
     ) -> Option<gpui::Div> {
@@ -2627,7 +2725,14 @@ impl TextInput {
                 .bg(t.line.opacity(0.5))
                 .child(
                     div()
-                        .id(("table-thumb", i))
+                        .id((
+                            if floating {
+                                "table-thumb-float"
+                            } else {
+                                "table-thumb"
+                            },
+                            i,
+                        ))
                         .absolute()
                         .top_0()
                         .left(left)
@@ -2658,6 +2763,80 @@ impl TextInput {
                 .on_mouse_up(MouseButton::Left, move |_, _, _| done.set(None))
                 .on_mouse_up_out(MouseButton::Left, move |_, _, _| out.set(None)),
         )
+    }
+
+    /// Esquina de un bloque de código: su lenguaje y un botón que copia el bloque entero.
+    fn code_corner(&self, block: &Block, t: &'static Theme, cx: &mut Context<Self>) -> gpui::Div {
+        let start = block.range.start;
+        let code = block
+            .inside
+            .clone()
+            .map(|inside| code_text(&self.content[inside]))
+            .unwrap_or_default();
+        let done = self.body.as_ref().is_some_and(|b| b.copied == Some(start));
+        let (name, label) = if done {
+            ("check", "Copiado")
+        } else {
+            ("copy", "Copiar el bloque")
+        };
+        let button = div()
+            .id(("copy-code", start))
+            .role(gpui::Role::Button)
+            .aria_label(label)
+            .size(px(22.))
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .rounded_md()
+            .cursor_pointer()
+            .hover(move |s| s.bg(t.hover))
+            .active(move |s| s.bg(t.active))
+            .tooltip(ui::hint(label, None))
+            .on_mouse_down(MouseButton::Left, |_, window, cx| {
+                window.prevent_default();
+                cx.stop_propagation();
+            })
+            .on_click(cx.listener(move |input, _, _, cx| {
+                cx.stop_propagation();
+                cx.write_to_clipboard(gpui::ClipboardItem::new_string(code.clone()));
+                if let Some(body) = input.body.as_mut() {
+                    body.copied = Some(start);
+                }
+                cx.notify();
+                let timer = cx.background_executor().timer(Duration::from_millis(1500));
+                cx.spawn(async move |this, cx| {
+                    timer.await;
+                    this.update(cx, |input, cx| {
+                        if let Some(body) = input.body.as_mut()
+                            && body.copied == Some(start)
+                        {
+                            body.copied = None;
+                            cx.notify();
+                        }
+                    })
+                    .ok();
+                })
+                .detach();
+            }))
+            .child(ui::icon(
+                name,
+                14.,
+                if done { t.accent_text } else { t.faint },
+            ));
+        div()
+            .absolute()
+            .top(px(3.))
+            .right(px(6.))
+            .flex()
+            .items_center()
+            .gap(px(4.))
+            .text_xs()
+            .text_color(t.faint)
+            .font_family(ui::mono())
+            .line_height(px(22.))
+            .children(self.language(block))
+            .child(button)
     }
 
     /// Lenguaje escrito en la valla de un bloque de código.
@@ -3211,7 +3390,61 @@ pub fn local(base: &Path, dest: &str) -> Option<PathBuf> {
 
 #[cfg(test)]
 mod tests {
-    use super::{super::table, Around, Marker, blocks, continuation, rich};
+    use super::{super::table, Around, Marker, Spot, blocks, code_text, continuation, rich};
+    use gpui::{Bounds, point, px, size};
+
+    /// Vista de 600 de alto que empieza en y = 100.
+    fn spot(top: f32, height: f32) -> Spot {
+        Spot {
+            top: px(top),
+            height: Some(px(height)),
+            view: Bounds::new(point(px(0.), px(100.)), size(px(800.), px(600.))),
+        }
+    }
+
+    #[test]
+    fn a_long_table_keeps_its_header_at_the_top_of_the_view() {
+        let head = px(34.);
+        // Entera a la vista: la cabecera no se mueve.
+        assert_eq!(spot(200., 300.).head_shift(head, true), px(0.));
+        // Empezó 250 por encima de la vista: la cabecera baja eso mismo.
+        assert_eq!(spot(-150., 2000.).head_shift(head, true), px(250.));
+        // Casi pasada: la cabecera no se sale de la tabla.
+        let ending = spot(-1000., 1100.);
+        assert_eq!(ending.head_shift(head, true), px(1100. - 16. - 10. - 68.));
+        // Sin medir aún, quieta.
+        let unknown = Spot {
+            height: None,
+            ..spot(-150., 0.)
+        };
+        assert_eq!(unknown.head_shift(head, false), px(0.));
+    }
+
+    #[test]
+    fn the_scrollbar_of_a_tall_wide_table_floats_at_the_bottom_of_the_view() {
+        let head = px(34.);
+        // Su barra cae debajo de la vista: flota pegada al borde de abajo.
+        assert_eq!(
+            spot(200., 2000.).floating_bar(head),
+            Some(px(700. - 10. - 6. - 200.))
+        );
+        // Se ve el final de la tabla: la barra se queda en su sitio.
+        assert_eq!(spot(200., 300.).floating_bar(head), None);
+        // La tabla empieza debajo de la vista: nada que mostrar.
+        assert_eq!(spot(800., 2000.).floating_bar(head), None);
+        // Asoma solo su borde de arriba: aún no hace falta.
+        assert_eq!(spot(660., 2000.).floating_bar(head), None);
+    }
+
+    #[test]
+    fn copying_a_code_block_leaves_out_the_last_line_break() {
+        assert_eq!(
+            code_text("server {\n    listen 443;\n}\n"),
+            "server {\n    listen 443;\n}"
+        );
+        assert_eq!(code_text("uno\r\n"), "uno");
+        assert_eq!(code_text(""), "");
+    }
 
     fn inline(raw: &str, offset: usize) -> super::Preview {
         super::inline(raw, offset, &Default::default(), crate::theme::sample())

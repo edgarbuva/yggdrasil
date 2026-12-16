@@ -2,6 +2,12 @@
 
 Cada apartado encabeza la página de su versión en GitHub. El proyecto sigue el [versionado semántico](https://semver.org/lang/es/).
 
+## [1.4.0] - 2026-12-16
+
+- Bloques de código: un botón junto al nombre del lenguaje copia el bloque entero, sin las vallas. Al pulsarlo se vuelve una marca un momento.
+- Actualizaciones: Yggdrasil busca versiones nuevas al abrir y cada tres horas mientras sigue abierta. Al encontrar una sale un aviso abajo a la derecha; al pulsarlo se baja, se comprueba, la app se cierra para instalarla y vuelve a abrirse sola. En Windows ahora también se reabre al terminar el instalador.
+- Tablas largas y anchas: la cabecera se queda arriba de la vista mientras se recorre la tabla, y la barra para desplazarla a lo ancho flota pegada al borde de abajo, sin tener que bajar hasta el final.
+
 ## [1.3.2] - 2026-12-16
 
 - Tablas anchas: la rueda del ratón vuelve a bajar por la nota en vez de mover la tabla de lado. Para verla entera hay una barra fina debajo que se arrastra, y también sirven Mayús + rueda y el desplazamiento horizontal del touchpad.

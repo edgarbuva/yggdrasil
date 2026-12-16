@@ -640,6 +640,7 @@ impl Render for Home {
             .when_some(self.rename.as_ref(), |frame, edit| {
                 frame.child(self.rename_dialog(edit, cx))
             })
+            .children(ui::update_notice(cx))
     }
 }
 

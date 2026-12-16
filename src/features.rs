@@ -213,6 +213,37 @@ pub const ALL: &[Feature] = &[
             "Pulsa Intro para la primera opción, o elige otra con las flechas.",
         ]),
     },
+    Feature {
+        icon: "copy",
+        title: "Copiar un bloque de código",
+        about: "Un botón en la esquina de cada bloque de código lo copia entero, sin las vallas.",
+        since: "1.4.0",
+        control: Control::Tour(&[
+            "Pasa por un bloque de código: arriba a la derecha, junto a su lenguaje, está el \
+             botón de copiar.",
+            "Púlsalo: el bloque entero queda en el portapapeles y el botón muestra una marca.",
+        ]),
+    },
+    Feature {
+        icon: "down",
+        title: "Aviso de actualización",
+        about: "Busca versiones nuevas al abrir y cada tres horas. Un aviso la ofrece; al \
+                pulsarlo se instala y la app vuelve a abrirse sola.",
+        since: "1.4.0",
+        control: Control::Updates,
+    },
+    Feature {
+        icon: "table",
+        title: "Cabecera y barra fijas en tablas grandes",
+        about: "En una tabla más alta que la ventana, la cabecera se queda arriba y la barra para \
+                moverla a lo ancho flota abajo, siempre a la vista.",
+        since: "1.4.0",
+        control: Control::Tour(&[
+            "Baja por una tabla larga: su cabecera se queda pegada arriba de la nota.",
+            "Si además es ancha, arrastra la barra que flota abajo para ver el resto de columnas.",
+            "También sirven Mayús + rueda y el desplazamiento lateral del touchpad.",
+        ]),
+    },
 ];
 
 /// Qué enseñar al abrir la app.

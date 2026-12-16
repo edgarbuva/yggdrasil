@@ -734,6 +734,7 @@ impl Render for Workspace {
                 d.child(self.confirmation(&pending.0, cx))
             })
             .children(self.toast(cx))
+            .children(ui::update_notice(cx))
             .when(cfg!(windows), |d| d.child(ui::window_controls(window, t)))
     }
 }

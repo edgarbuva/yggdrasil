@@ -215,12 +215,12 @@ impl Welcome {
                     t,
                     [
                         settings::row(
-                            "Buscar actualizaciones al abrir",
-                            "Como mucho una vez al día.",
+                            "Buscar actualizaciones",
+                            "Al abrir y cada tres horas, con un aviso al encontrarla.",
                             t,
                         )
                         .child(
-                            switch("auto-update", "Buscar actualizaciones al abrir", on)
+                            switch("auto-update", "Buscar actualizaciones", on)
                                 .on_click(move |_, _, cx| crate::update::set_auto(!on, cx)),
                         ),
                         settings::updates_row(cx),

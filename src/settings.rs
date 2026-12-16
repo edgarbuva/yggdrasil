@@ -431,12 +431,12 @@ impl Settings {
                 {
                     let on = crate::update::auto(cx);
                     row(
-                        "Buscar actualizaciones al abrir",
-                        "Como mucho una vez al día. Solo pregunta a GitHub qué versión hay.",
+                        "Buscar actualizaciones",
+                        "Al abrir y cada tres horas. Solo pregunta a GitHub qué versión hay.",
                         t,
                     )
                     .child(
-                        switch("auto-update", "Buscar actualizaciones al abrir", on, t)
+                        switch("auto-update", "Buscar actualizaciones", on, t)
                             .on_click(move |_, _, cx| crate::update::set_auto(!on, cx)),
                     )
                 },
