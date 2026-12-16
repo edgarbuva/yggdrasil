@@ -24,6 +24,13 @@ pub struct Comment {
     pub text: String,
     #[serde(rename = "resuelto", default)]
     pub resolved: bool,
+    /// Comentario al que responde. Las respuestas no marcan texto: van con el suyo.
+    #[serde(
+        rename = "respuesta_a",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub reply_to: Option<String>,
 }
 
 /// Dónde está el bloque de comentarios, si lo hay.
@@ -132,8 +139,7 @@ pub fn add(
     author: &str,
     date: &str,
 ) -> Result<(String, String), Error> {
-    let comment = comment.trim();
-    if comment.is_empty() {
+    if comment.trim().is_empty() {
         return Err(Error::Empty);
     }
     if quote.trim().is_empty() || quote.contains('\n') || quote.contains("<mark") {
@@ -146,19 +152,40 @@ pub fn add(
         1 => body.find(quote).unwrap_or_default(),
         n => return Err(Error::Repeated(n)),
     };
+    add_at(text, at..at + quote.len(), comment, author, date)
+}
+
+/// Marca el trozo `range` de la nota y le añade un comentario. Sirve aunque ese texto se
+/// repita: se marca por posición. Devuelve la nota y el número del comentario.
+pub fn add_at(
+    text: &str,
+    range: Range<usize>,
+    comment: &str,
+    author: &str,
+    date: &str,
+) -> Result<(String, String), Error> {
+    let comment = comment.trim();
+    if comment.is_empty() {
+        return Err(Error::Empty);
+    }
+    let end = block(text).map_or(text.len(), |range| range.start);
+    let quote = text.get(range.clone()).ok_or(Error::Missing)?;
+    if range.end > end
+        || quote.trim().is_empty()
+        || quote.contains('\n')
+        || quote.contains("<mark")
+        || quote.contains("</mark>")
+        || inside_mark(&text[..range.start])
+    {
+        return Err(Error::Shape);
+    }
     let mut all = read(text);
-    let id = (all
-        .iter()
-        .filter_map(|c| c.id.parse::<u32>().ok())
-        .max()
-        .unwrap_or(0)
-        + 1)
-    .to_string();
+    let id = next_id(&all);
     let marked = format!(
         "{}{}{quote}</mark>{}",
-        &text[..at],
+        &text[..range.start],
         open_tag(&id),
-        &text[at + quote.len()..]
+        &text[range.end..]
     );
     all.push(Comment {
         id: id.clone(),
@@ -166,9 +193,89 @@ pub fn add(
         date: date.to_owned(),
         text: comment.to_owned(),
         resolved: false,
+        reply_to: None,
     });
     Ok((write(&marked, &all), id))
 }
+
+/// Si lo que precede deja abierta la marca de otro comentario.
+fn inside_mark(before: &str) -> bool {
+    match before.rfind("<mark data-comment=\"") {
+        Some(open) => !before[open..].contains("</mark>"),
+        None => false,
+    }
+}
+
+fn next_id(all: &[Comment]) -> String {
+    (all.iter()
+        .filter_map(|c| c.id.parse::<u32>().ok())
+        .max()
+        .unwrap_or(0)
+        + 1)
+    .to_string()
+}
+
+/// Responde al comentario `id`. Devuelve la nota y el número de la respuesta.
+pub fn reply(
+    text: &str,
+    id: &str,
+    comment: &str,
+    author: &str,
+    date: &str,
+) -> Result<(String, String), Error> {
+    let comment = comment.trim();
+    if comment.is_empty() {
+        return Err(Error::Empty);
+    }
+    let mut all = read(text);
+    // Se responde siempre al comentario que abre el hilo.
+    let root = match all.iter().find(|c| c.id == id) {
+        Some(c) => c.reply_to.clone().unwrap_or_else(|| c.id.clone()),
+        None => return Err(Error::Unknown),
+    };
+    let new = next_id(&all);
+    all.push(Comment {
+        id: new.clone(),
+        author: author.to_owned(),
+        date: date.to_owned(),
+        text: comment.to_owned(),
+        resolved: false,
+        reply_to: Some(root),
+    });
+    Ok((write(text, &all), new))
+}
+
+/// Comentarios abiertos con sus respuestas debajo, en el orden en que se hicieron.
+pub fn threads(all: &[Comment]) -> Vec<(&Comment, Vec<&Comment>)> {
+    all.iter()
+        .filter(|c| c.reply_to.is_none() && !c.resolved)
+        .map(|c| {
+            let replies = all
+                .iter()
+                .filter(|r| r.reply_to.as_deref() == Some(c.id.as_str()))
+                .collect();
+            (c, replies)
+        })
+        .collect()
+}
+
+/// Nombre con el que firma quien comenta desde la app: el de Configuración o, si no hay,
+/// el del usuario del sistema.
+pub fn me() -> String {
+    crate::storage::setting(AUTHOR)
+        .and_then(|value| value.as_str().map(|s| s.trim().to_owned()))
+        .filter(|name| !name.is_empty())
+        .or_else(|| {
+            std::env::var("USERNAME")
+                .or_else(|_| std::env::var("USER"))
+                .ok()
+                .filter(|name| !name.trim().is_empty())
+        })
+        .unwrap_or_else(|| "Yo".to_owned())
+}
+
+/// Ajuste con el nombre de quien comenta desde la app.
+pub const AUTHOR: &str = "comment_author";
 
 /// Da por resuelto un comentario: se quita la marca del texto y queda en el bloque como
 /// resuelto, para el historial.
@@ -304,6 +411,40 @@ mod tests {
         let (text, _) = add("Hola mundo\n", "mundo", "¿Quién?", "Ana", "d").unwrap();
         assert_eq!(without(&text).trim_end(), "Hola mundo");
         assert_eq!(without("sin nada"), "sin nada");
+    }
+
+    #[test]
+    fn a_repeated_text_is_marked_by_position() {
+        let note = "uno y uno\n";
+        let (text, id) = add_at(note, 6..9, "El segundo", "Ana", "d").unwrap();
+        assert_eq!(id, "1");
+        assert!(text.starts_with("uno y <mark data-comment=\"1\">uno</mark>\n"));
+        // Dentro de otro comentario no se abre uno nuevo.
+        let start = text.find("uno</mark>").unwrap();
+        assert_eq!(
+            add_at(&text, start..start + 2, "x", "a", "d"),
+            Err(Error::Shape)
+        );
+        assert_eq!(add_at(note, 0..9, "x", "a", "d").map(|_| ()), Ok(()));
+    }
+
+    #[test]
+    fn replies_go_with_their_thread() {
+        let (text, id) = add("Hola mundo\n", "mundo", "¿Quién?", "Ana", "d").unwrap();
+        let (text, answer) = reply(&text, &id, "Todos", "Luis", "d").unwrap();
+        assert_eq!(answer, "2");
+        // Responder a una respuesta cuelga del mismo hilo.
+        let (text, _) = reply(&text, &answer, "Vale", "Ana", "d").unwrap();
+        let all = read(&text);
+        let open = threads(&all);
+        assert_eq!(open.len(), 1);
+        assert_eq!(open[0].1.len(), 2);
+        assert!(open[0].1.iter().all(|r| r.reply_to.as_deref() == Some("1")));
+        assert_eq!(quotes(&text).len(), 1);
+        assert_eq!(reply(&text, "9", "x", "a", "d"), Err(Error::Unknown));
+        // Resuelto el hilo, deja de listarse.
+        let done = resolve(&text, &id).unwrap();
+        assert!(threads(&read(&done)).is_empty());
     }
 
     #[test]

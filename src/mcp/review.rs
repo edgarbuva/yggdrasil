@@ -10,10 +10,17 @@ impl Session {
         let vault = self.vault(args, true)?;
         let path = self.note(&vault, args, "path")?;
         let disk = read_note(&path)?;
-        let quote = arg(args, "quote")?;
         let text = arg(args, "text")?;
-        let (next, id) = comments::add(&disk, quote, text, &self.who, &comments::today())
-            .map_err(io::Error::other)?;
+        let (next, id) = match args["reply_to"].as_str().filter(|id| !id.trim().is_empty()) {
+            Some(parent) => {
+                comments::reply(&disk, parent.trim(), text, &self.who, &comments::today())
+            }
+            None => {
+                let quote = arg(args, "quote")?;
+                comments::add(&disk, quote, text, &self.who, &comments::today())
+            }
+        }
+        .map_err(io::Error::other)?;
         let saved = self.save(&vault, &path, &disk, next)?;
         Ok(format!("{saved} Comentario {id}."))
     }
@@ -27,9 +34,14 @@ impl Session {
             return Ok("La nota no tiene comentarios.".into());
         }
         let quotes = comments::quotes(&text);
+        let every = args["all"].as_str() == Some("sí");
         let rows: Vec<String> = all
             .iter()
-            .filter(|c| !c.resolved || args["all"].as_str() == Some("sí"))
+            .filter(|c| {
+                // Las respuestas siguen a su comentario.
+                let root = c.reply_to.as_deref().unwrap_or(&c.id);
+                every || all.iter().any(|r| r.id == root && !r.resolved)
+            })
             .map(|c| {
                 let quote = quotes
                     .iter()
@@ -37,6 +49,10 @@ impl Session {
                     .map(|(_, q)| format!(" sobre «{q}»"))
                     .unwrap_or_default();
                 let done = if c.resolved { " (resuelto)" } else { "" };
+                let quote = match &c.reply_to {
+                    Some(parent) => format!(" en respuesta a {parent}"),
+                    None => quote,
+                };
                 format!(
                     "{}. {} · {}{quote}{done}: {}",
                     c.id, c.author, c.date, c.text

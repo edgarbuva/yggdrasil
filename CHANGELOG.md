@@ -5,6 +5,7 @@ Cada apartado encabeza la página de su versión en GitHub. El proyecto sigue el
 ## [1.3.0] - sin publicar
 
 - Enlazar una nota desde la barra de formato: selecciona un texto, pulsa «Enlazar nota» y elige la nota (o créala). El texto seleccionado queda como texto del enlace, `[[Nota|texto]]`.
+- Comentarios desde la app: selecciona un trozo y pulsa «Comentar» en la barra de formato. Con el cursor en un trozo resaltado se ve su comentario, y en la lista del final de la nota se responde y se resuelve cada uno. Se firman con «Tu nombre», en Configuración › General, o con el usuario del sistema. La IA también responde a un comentario (`add_comment` con `reply_to`).
 
 ## [1.2.0] - 2026-12-16
 

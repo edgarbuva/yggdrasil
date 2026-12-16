@@ -88,6 +88,10 @@ pub(super) struct Body {
     pub(super) link: Option<Entity<TextInput>>,
     /// Buscador para enlazar la selección a una nota.
     pub(super) find: Option<Find>,
+    /// Campo para comentar la selección.
+    pub(super) comment: Option<Entity<TextInput>>,
+    /// Respuesta que se está escribiendo, y a qué comentario.
+    pub(super) reply: Option<(String, Entity<TextInput>)>,
     pub(super) around: Around,
     /// Dónde se dibujó cada celda de tabla en este cuadro y qué texto muestra: un clic
     /// en cualquier punto de la celda entra en ella.
@@ -458,59 +462,8 @@ fn rich(raw: &str, around: &Around, t: &Theme) -> Preview {
     out
 }
 
-/// Lista de los comentarios de la nota, en lugar del bloque con sus datos.
-fn comments_view(block: &str, t: &Theme) -> gpui::Div {
-    let all = crate::comments::read(block);
-    let open: Vec<_> = all.iter().filter(|c| !c.resolved).collect();
-    let solved = all.len() - open.len();
-    let mut list = div()
-        .flex()
-        .flex_col()
-        .gap(px(6.))
-        .p(px(12.))
-        .rounded_lg()
-        .border_1()
-        .border_color(t.line)
-        .text_size(px(13.))
-        .child(
-            div()
-                .text_color(t.muted)
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(format!("Comentarios · {}", open.len())),
-        );
-    for comment in open {
-        list = list.child(
-            div()
-                .flex()
-                .gap(px(8.))
-                .child(div().flex_none().w(px(3.)).rounded_full().bg(commented(t)))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .child(
-                            div()
-                                .text_color(t.faint)
-                                .text_size(px(11.5))
-                                .child(format!("{} · {}", comment.author, comment.date)),
-                        )
-                        .child(comment.text.clone()),
-                ),
-        );
-    }
-    if solved > 0 {
-        list = list.child(
-            div()
-                .text_color(t.faint)
-                .text_size(px(11.5))
-                .child(format!("{solved} resuelto(s)")),
-        );
-    }
-    list
-}
-
 /// Fondo de un trozo comentado.
-fn commented(t: &Theme) -> Hsla {
+pub(super) fn commented(t: &Theme) -> Hsla {
     t.accent.opacity(0.28)
 }
 
@@ -1298,6 +1251,8 @@ impl TextInput {
             soft: None,
             link: None,
             find: None,
+            comment: None,
+            reply: None,
             around: Around::default(),
             cells: Rc::default(),
         });
@@ -2101,8 +2056,8 @@ impl TextInput {
                     .starts_with("<!-- yggdrasil:comentarios")
             {
                 // Los datos de los comentarios se leen como una lista; al entrar se editan.
-                let text = &self.content[block.range.clone()];
-                row = row.child(comments_view(text, t));
+                let text = self.content[block.range.clone()].to_owned();
+                row = row.child(self.comments_view(&text, t, cx));
             } else if !source && table::is(block) {
                 let grid = self.table_view(
                     index,
@@ -2293,7 +2248,7 @@ impl TextInput {
         self.body.as_mut().unwrap().pieces = pieces;
         let linking = {
             let body = self.body.as_ref().unwrap();
-            body.link.is_some() || body.find.is_some()
+            body.link.is_some() || body.find.is_some() || body.comment.is_some()
         };
         let bar = if (focused || linking) && !self.is_selecting && !self.selected_range.is_empty() {
             anchor.zip(self.format_bar(t, cx)).map(|(at, bar)| {
@@ -2302,6 +2257,19 @@ impl TextInput {
                     .left(at.x - px(8.))
                     .top(at.y - px(46.))
                     .child(bar)
+            })
+        } else if focused && !self.is_selecting {
+            // Con el cursor en un trozo comentado se ve su comentario debajo.
+            let here = self.comment_here();
+            anchor.zip(here).map(|(at, here)| {
+                div()
+                    .absolute()
+                    .left(at.x - px(8.))
+                    .top(at.y + px(LINE + 4.))
+                    .child(self.floating(motion::enter(
+                        "comment-here-in",
+                        self.comment_card(here, t, cx),
+                    )))
             })
         } else {
             None

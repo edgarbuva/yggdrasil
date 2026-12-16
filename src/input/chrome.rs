@@ -227,7 +227,9 @@ impl TextInput {
         if let Some(body) = &mut self.body
             && (body.menu.take().is_some()
                 | body.link.take().is_some()
-                | body.find.take().is_some())
+                | body.find.take().is_some()
+                | body.comment.take().is_some()
+                | body.reply.take().is_some())
         {
             cx.notify();
         }
@@ -326,12 +328,12 @@ impl TextInput {
     // ------------------------------------------------------------------ Formato
 
     /// Bloques tal como se les da formato: cada celda de una tabla es uno.
-    fn cells(&self) -> Vec<Block> {
+    pub(super) fn cells(&self) -> Vec<Block> {
         table::open(&self.content, &self.list(), self.cursor_offset())
     }
 
     /// Trozos de la selección que admiten formato, uno por bloque o celda de `cells`.
-    fn parts(&self) -> Vec<(usize, Range<usize>)> {
+    pub(super) fn parts(&self) -> Vec<(usize, Range<usize>)> {
         let list = self.cells();
         let range = &self.selected_range;
         list.iter()
@@ -1090,7 +1092,7 @@ impl TextInput {
             })
     }
 
-    fn floating(&self, menu: impl IntoElement) -> Deferred {
+    pub(super) fn floating(&self, menu: impl IntoElement) -> Deferred {
         deferred(
             anchored()
                 .snap_to_window_with_margin(px(8.))
@@ -1352,6 +1354,39 @@ impl TextInput {
                     ui::icon_button("link-save", "check", "Guardar enlace", Some("↩".into()), t)
                         .on_click(cx.listener(|input, _, window, cx| input.save_link(window, cx))),
                 )
+        } else if let Some(field) = &body.comment {
+            bar.w(px(330.))
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_mouse_down_out(cx.listener(|input, _, _, cx| input.close_menus(cx)))
+                .on_key_down(cx.listener(|input, event: &KeyDownEvent, window, cx| {
+                    match event.keystroke.key.as_str() {
+                        "enter" => input.save_comment(window, cx),
+                        "escape" => {
+                            input.close_menus(cx);
+                            window.focus(&input.focus_handle, cx);
+                        }
+                        _ => {
+                            return;
+                        }
+                    }
+                    cx.stop_propagation();
+                    window.prevent_default();
+                }))
+                .child(ui::icon("comment", 16., t.muted).ml(px(6.)))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .px(px(6.))
+                        .overflow_hidden()
+                        .child(field.clone()),
+                )
+                .child(
+                    ui::icon_button("comment-save", "check", "Comentar", Some("↩".into()), t)
+                        .on_click(
+                            cx.listener(|input, _, window, cx| input.save_comment(window, cx)),
+                        ),
+                )
         } else if let Some(find) = &body.find {
             let picks = self.find_picks(cx);
             let selected = find.selected.min(picks.len().saturating_sub(1));
@@ -1465,6 +1500,7 @@ impl TextInput {
                 );
             }
             let linked = self.has_mark(Mark::Link);
+            let comment = self.can_comment();
             bar.when(parts.len() == 1, |bar| {
                 bar.child(
                     ui::icon_button("Enlace", "link", "Enlace", Some(keys("Mayús+K")), t)
@@ -1475,6 +1511,14 @@ impl TextInput {
                     ui::icon_button("Enlazar nota", "note", "Enlazar nota", None, t)
                         .on_click(cx.listener(|input, _, window, cx| input.open_find(window, cx))),
                 )
+            })
+            .when(comment, |bar| {
+                bar.child(div().w(px(1.)).h(px(18.)).mx(px(3.)).bg(t.line))
+                    .child(
+                        ui::icon_button("Comentar", "comment", "Comentar", None, t).on_click(
+                            cx.listener(|input, _, window, cx| input.open_comment(window, cx)),
+                        ),
+                    )
             })
         };
         Some(self.floating(motion::enter("format-bar-in", bar)))

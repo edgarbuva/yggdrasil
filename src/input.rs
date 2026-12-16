@@ -1,5 +1,6 @@
 // Adapted from GPUI 0.3.0 examples/input.rs (Zed Industries, Apache-2.0, see LICENSE-GPUI).
 mod chrome;
+mod comment;
 mod effects;
 mod markdown;
 mod table;

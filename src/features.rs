@@ -143,6 +143,18 @@ pub const ALL: &[Feature] = &[
             "Elige una o crea otra: el texto seleccionado queda como texto del enlace.",
         ]),
     },
+    Feature {
+        icon: "comment",
+        title: "Comentar desde la app",
+        about: "Comenta un trozo de texto, responde y resuelve comentarios sin salir de la nota.",
+        since: "1.3.0",
+        control: Control::Tour(&[
+            "Selecciona un trozo y pulsa «Comentar» en la barra de formato.",
+            "Pon el cursor en un trozo resaltado para leer su comentario y resolverlo.",
+            "En la lista del final de la nota, responde o resuelve cada comentario.",
+            "Firma con tu nombre: cámbialo en Configuración › General.",
+        ]),
+    },
 ];
 
 /// Qué enseñar al abrir la app.
