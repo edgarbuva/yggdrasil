@@ -386,6 +386,18 @@ impl Settings {
                     )
                     .child(choice)
                 },
+                {
+                    let on = crate::input::raw_default();
+                    row(
+                        "Abrir las notas en Markdown puro",
+                        "El archivo tal cual, con colores, en vez del editor por bloques.",
+                        t,
+                    )
+                    .child(
+                        switch("raw", "Abrir las notas en Markdown puro", on, t)
+                            .on_click(move |_, _, cx| crate::input::set_raw_default(!on, cx)),
+                    )
+                },
                 row(
                     "Tu nombre",
                     "Firma los comentarios que haces. Vacío, usa el del sistema.",

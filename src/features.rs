@@ -155,6 +155,18 @@ pub const ALL: &[Feature] = &[
             "Firma con tu nombre: cámbialo en Configuración › General.",
         ]),
     },
+    Feature {
+        icon: "code",
+        title: "Markdown puro con vista a un lado",
+        about: "Escribe el .md tal cual, con colores de sintaxis, y mira el resultado al lado \
+                mientras escribes.",
+        since: "1.3.0",
+        control: Control::Tour(&[
+            "Pulsa «Markdown puro» (</>) arriba a la derecha de la nota.",
+            "Con «Vista a un lado» la nota con formato se abre a la derecha y cambia al escribir.",
+            "Para abrir siempre así, actívalo en Configuración › General.",
+        ]),
+    },
 ];
 
 /// Qué enseñar al abrir la app.

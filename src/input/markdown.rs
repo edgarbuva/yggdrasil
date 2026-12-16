@@ -92,6 +92,8 @@ pub(super) struct Body {
     pub(super) comment: Option<Entity<TextInput>>,
     /// Respuesta que se está escribiendo, y a qué comentario.
     pub(super) reply: Option<(String, Entity<TextInput>)>,
+    /// Markdown puro: el archivo tal cual, como un solo texto, con colores de sintaxis.
+    pub(super) raw: bool,
     pub(super) around: Around,
     /// Dónde se dibujó cada celda de tabla en este cuadro y qué texto muestra: un clic
     /// en cualquier punto de la celda entra en ella.
@@ -958,6 +960,19 @@ impl Blocks<'_> {
     }
 }
 
+/// Bloques del editor. En Markdown puro todo el archivo es un solo bloque que se escribe
+/// tal cual, sin listas ni formatos que se completen solos.
+pub(super) fn parse(text: &str, raw: bool) -> Vec<Block> {
+    if raw {
+        return vec![Block {
+            range: 0..text.len(),
+            literal: true,
+            ..Default::default()
+        }];
+    }
+    blocks(text)
+}
+
 pub(super) fn blocks(text: &str) -> Vec<Block> {
     let front = visual::front(text);
     let mut out = Blocks {
@@ -1253,6 +1268,7 @@ impl TextInput {
             find: None,
             comment: None,
             reply: None,
+            raw: false,
             around: Around::default(),
             cells: Rc::default(),
         });
@@ -1275,6 +1291,31 @@ impl TextInput {
         }
         self.content = content;
         self.marked_range = None;
+        self.close_menus(cx);
+        cx.notify();
+    }
+
+    /// Si se ve el Markdown puro en vez del editor por bloques.
+    pub fn raw(&self) -> bool {
+        self.body.as_ref().is_some_and(|body| body.raw)
+    }
+
+    /// Cambia entre el editor por bloques y el Markdown puro. El texto no cambia y el
+    /// cursor se queda donde estaba.
+    pub fn set_raw(&mut self, on: bool, cx: &mut Context<Self>) {
+        let Some(body) = self.body.as_mut() else {
+            return;
+        };
+        if body.raw == on {
+            return;
+        }
+        body.raw = on;
+        body.parsed = None;
+        body.previews.clear();
+        body.heights.borrow_mut().known.clear();
+        body.pending.clear();
+        body.carry = None;
+        body.soft = None;
         self.close_menus(cx);
         cx.notify();
     }
@@ -1847,7 +1888,7 @@ impl TextInput {
             .as_ref()
             .is_none_or(|(text, _)| text != &self.content)
         {
-            let parsed = blocks(&self.content);
+            let parsed = parse(&self.content, state.raw);
             let mut retained = HashMap::new();
             for block in &parsed {
                 let shown = block.display_range(&self.content, false);
@@ -2746,6 +2787,17 @@ impl TextInput {
         let raw = &self.content[range.clone()];
         let mut preview = match look {
             Look::Solid => Preview::default(),
+            Look::Raw if self.body.as_ref().is_some_and(|b| b.raw) => {
+                let body = self.body.as_mut().unwrap();
+                let (cache, around) = (&mut body.previews, &body.around);
+                if let Some(preview) = cache.get(raw) {
+                    preview.clone()
+                } else {
+                    let preview = syntax(raw, around, t);
+                    cache.insert(raw.to_owned(), preview.clone());
+                    preview
+                }
+            }
             Look::Raw => plain(raw),
             Look::Rich | Look::Loose => {
                 // Relative offsets stay valid when typing above an unchanged paragraph.
@@ -2838,6 +2890,168 @@ enum Look {
     Loose,
     Raw,
     Solid,
+}
+
+/// Markdown puro con colores: los símbolos se apagan y cada formato se ve con su estilo,
+/// para que el código no se lea plano. Los enlaces llevan el color del editor por bloques.
+fn syntax(raw: &str, around: &Around, t: &Theme) -> Preview {
+    let mut out = plain(raw);
+    let text = out.text.clone();
+    let mut styles = Vec::new();
+    let mut mono = Vec::new();
+    let color = |c: Hsla| HighlightStyle {
+        color: Some(c),
+        ..Default::default()
+    };
+    let mut at = 0;
+    let mut front = text.starts_with("---\n") || text == "---";
+    let mut fence: Option<&str> = None;
+    for (n, full) in text.split_inclusive('\n').enumerate() {
+        let line = full.trim_end_matches('\n');
+        let range = at..at + line.len();
+        at += full.len();
+        let trimmed = line.trim_start();
+        let indent = line.len() - trimmed.len();
+        if front {
+            if n > 0 && line.trim_end() == "---" {
+                front = false;
+            }
+            if line.trim_end() == "---" {
+                layer(&mut styles, range, color(t.faint));
+            } else if let Some(colon) = line.find(':') {
+                layer(
+                    &mut styles,
+                    range.start..range.start + colon,
+                    color(t.accent_text),
+                );
+                layer(&mut styles, range.start + colon..range.end, color(t.muted));
+            } else {
+                layer(&mut styles, range, color(t.muted));
+            }
+            continue;
+        }
+        if let Some(open) = fence {
+            mono.push(range.clone());
+            if trimmed.starts_with(open) && trimmed.trim_end().trim_start_matches(open).is_empty() {
+                fence = None;
+                layer(&mut styles, range, color(t.faint));
+            } else {
+                layer(&mut styles, range, color(t.muted));
+            }
+            continue;
+        }
+        if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
+            fence = Some(&trimmed[..3]);
+            mono.push(range.clone());
+            layer(&mut styles, range, color(t.faint));
+            continue;
+        }
+        let compact = line.replace([' ', '\t'], "");
+        if compact.len() >= 3
+            && (compact.chars().all(|c| c == '-')
+                || compact.chars().all(|c| c == '*')
+                || compact.chars().all(|c| c == '_'))
+        {
+            layer(&mut styles, range, color(t.faint));
+            continue;
+        }
+        let mut body = range.start + indent;
+        let hashes = trimmed.bytes().take_while(|b| *b == b'#').count();
+        if (1..=6).contains(&hashes) && trimmed[hashes..].starts_with([' ', '\t']) {
+            layer(&mut styles, body..body + hashes, color(t.faint));
+            layer(
+                &mut styles,
+                body + hashes..range.end,
+                HighlightStyle {
+                    color: Some(t.text),
+                    font_weight: Some(FontWeight::BOLD),
+                    ..Default::default()
+                },
+            );
+            body += hashes;
+        } else if let Some(rest) = trimmed.strip_prefix('>') {
+            let marks = 1 + rest.len() - rest.trim_start_matches(['>', ' ']).len();
+            layer(&mut styles, body..body + marks, color(t.faint));
+            layer(&mut styles, body + marks..range.end, color(t.muted));
+            body += marks;
+        } else if let Some(marker) = list_marker(trimmed) {
+            layer(&mut styles, body..body + marker, color(t.accent_text));
+            body += marker;
+        } else if trimmed.starts_with('|') {
+            for (i, _) in line.match_indices('|') {
+                layer(
+                    &mut styles,
+                    range.start + i..range.start + i + 1,
+                    color(t.faint),
+                );
+            }
+        }
+        for span in visual::spans(&text, body..range.end) {
+            let inner = span.inner.clone();
+            let style = match span.mark {
+                Mark::Bold => HighlightStyle {
+                    font_weight: Some(FontWeight::BOLD),
+                    ..Default::default()
+                },
+                Mark::Italic => HighlightStyle {
+                    font_style: Some(FontStyle::Italic),
+                    ..Default::default()
+                },
+                Mark::Strike => HighlightStyle {
+                    strikethrough: Some(StrikethroughStyle {
+                        thickness: px(1.),
+                        color: None,
+                    }),
+                    ..Default::default()
+                },
+                Mark::Code => {
+                    mono.push(span.outer.clone());
+                    HighlightStyle {
+                        background_color: Some(t.active),
+                        ..Default::default()
+                    }
+                }
+                Mark::Link => {
+                    let mut style = HighlightStyle::default();
+                    linked(&mut style, around.color(&text[span.outer.clone()], t));
+                    style
+                }
+                Mark::Effect(_) => color(t.accent_text),
+                Mark::Comment => HighlightStyle {
+                    background_color: Some(commented(t)),
+                    ..Default::default()
+                },
+            };
+            layer(&mut styles, inner.clone(), style);
+            layer(&mut styles, span.outer.start..inner.start, color(t.faint));
+            layer(&mut styles, inner.end..span.outer.end, color(t.faint));
+        }
+    }
+    out.styles = styles;
+    out.mono = mono;
+    out
+}
+
+/// Largo del marcador de lista al principio de `line` («- », «1. », «- [ ] »…), si lo hay.
+fn list_marker(line: &str) -> Option<usize> {
+    let digits = line.bytes().take_while(u8::is_ascii_digit).count();
+    let bullet = if line.starts_with(['-', '*', '+']) {
+        1
+    } else if (1..=9).contains(&digits) && line[digits..].starts_with(['.', ')']) {
+        digits + 1
+    } else {
+        return None;
+    };
+    if !line[bullet..].starts_with(' ') {
+        return None;
+    }
+    let mut end = bullet + 1;
+    for task in ["[ ] ", "[x] ", "[X] "] {
+        if line[end..].starts_with(task) {
+            end += task.len();
+        }
+    }
+    Some(end)
 }
 
 fn plain(raw: &str) -> Preview {

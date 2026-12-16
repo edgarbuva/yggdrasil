@@ -1174,6 +1174,20 @@ pub fn menu() -> Vec<gpui::MenuItem> {
     ]
 }
 
+/// Ajuste: las notas se abren en Markdown puro en vez de en el editor por bloques.
+pub const RAW: &str = "raw_markdown";
+
+pub fn raw_default() -> bool {
+    crate::storage::setting(RAW)
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false)
+}
+
+pub fn set_raw_default(on: bool, cx: &mut gpui::App) {
+    crate::storage::remember(cx, RAW, on.into());
+    cx.refresh_windows();
+}
+
 pub fn new(cx: &mut Context<TextInput>) -> TextInput {
     with_name(cx, String::new())
 }

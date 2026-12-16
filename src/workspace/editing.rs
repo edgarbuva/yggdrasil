@@ -102,6 +102,13 @@ impl Workspace {
                     t.editor.as_ref()?.read(cx).content.clone(),
                 ))
             });
+        // Si la nota ya está abierta en Markdown puro, la nueva es su vista a un lado.
+        let raw = input::raw_default()
+            && !self
+                .panes
+                .tabs()
+                .filter(|other| other.id != target && other.path() == Some(&path))
+                .any(|other| other.editor.as_ref().is_some_and(|e| e.read(cx).raw()));
         let Some(tab) = self.panes.tabs_mut().find(|t| t.id == target) else {
             return;
         };
@@ -123,7 +130,15 @@ impl Workspace {
             .unwrap_or(&self.vault.path)
             .to_owned();
         let editor = cx.new(|cx| {
-            input::TextInput::markdown(content, &folder, &self.vault.path, tab.scroll.clone(), cx)
+            let mut editor = input::TextInput::markdown(
+                content,
+                &folder,
+                &self.vault.path,
+                tab.scroll.clone(),
+                cx,
+            );
+            editor.set_raw(raw, cx);
+            editor
         });
         let focus = editor.read(cx).focus_handle(cx);
         cx.subscribe_in(
@@ -798,9 +813,60 @@ impl Workspace {
         } else {
             div().child("Guardado")
         };
+        let raw = tab
+            .editor
+            .as_ref()
+            .is_some_and(|editor| editor.read(cx).raw());
+        let side = path.to_owned();
+        let modes = div()
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(2.))
+            .child(
+                ui::icon_button(("raw", id), "code", "Markdown puro", None, t)
+                    .aria_selected(raw)
+                    .when(raw, |d| d.bg(t.active))
+                    .on_click(cx.listener(move |v, _, _, cx| v.toggle_raw(id, cx))),
+            )
+            .when(raw, |d| {
+                d.child(
+                    ui::icon_button(("side", id), "split-right", "Vista a un lado", None, t)
+                        .on_click(
+                            cx.listener(move |v, _, w, cx| v.side_view(id, side.clone(), w, cx)),
+                        ),
+                )
+            });
         bar.child(trail)
             .child(div().flex_none().child(count))
             .child(state.flex_none())
+            .child(modes)
+    }
+
+    /// Cambia la nota de la pestaña `id` entre el editor por bloques y el Markdown puro.
+    fn toggle_raw(&mut self, id: usize, cx: &mut Context<Self>) {
+        if let Some(editor) = self
+            .panes
+            .tabs()
+            .find(|tab| tab.id == id)
+            .and_then(|tab| tab.editor.clone())
+        {
+            editor.update(cx, |editor, cx| {
+                let on = !editor.raw();
+                editor.set_raw(on, cx)
+            });
+            cx.notify();
+        }
+    }
+
+    /// Abre la misma nota, ya con formato, en un panel a la derecha. Lo que se escribe en
+    /// un lado se ve al momento en el otro.
+    fn side_view(&mut self, id: usize, path: PathBuf, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(pane) = self.panes.pane_of(id) else {
+            return;
+        };
+        self.split(pane, panes::Direction::Right);
+        self.select(path, w, cx);
     }
 
     pub(super) fn document(&self, tab: &Tab, path: &Path, cx: &Context<Self>) -> Div {

@@ -41,7 +41,7 @@ Se publicó con el MCP para memoria, el actualizador y los comentarios que hace 
 | 3. Comentarios | Hecho. En la 1.3.0, desde la app: botón «Comentar» en la barra (`src/input/comment.rs`, marca por posición con `comments::add_at`), tarjeta bajo el cursor en un trozo comentado con «Resolver», y en la lista del final «Responder» y «Resolver» (respuestas con `respuesta_a`). Firma con «Tu nombre» (Configuración › General) o el usuario del sistema. La IA responde con `add_comment` y `reply_to`. Falta: tooltip al pasar el puntero (hoy se ve al poner el cursor) |
 | 4. Dibujo a mano alzada | Pendiente: no dio tiempo. El diseño está abajo |
 | 5. Enlazar nota desde la barra | Hecho en la 1.3.0: botón «Enlazar nota» en la barra de formato (`open_find` en `src/input/chrome.rs`). Abre un buscador en la propia barra, con la selección como búsqueda; ↑↓ y ↩ eligen, Esc cierra sin tocar el texto. Escribe `[[Nota\|texto]]`, o `[[Nota]]` si el texto ya es el nombre |
-| 6. Markdown puro con vista lateral | Pendiente. El diseño está abajo |
+| 6. Markdown puro con vista lateral | Hecho en la 1.3.0: botón </> en la barra de la nota (`toggle_raw` en `src/workspace/editing.rs`). El editor trata todo el archivo como un solo bloque literal (`parse` en `src/input/markdown.rs`), así que se escribe tal cual, y `syntax` colorea títulos, formatos, enlaces, código, listas, citas y propiedades. «Vista a un lado» divide el panel y abre la misma nota con formato; las dos se sincronizan como cualquier nota abierta dos veces. Ajuste global en Configuración › General; el modo de cada pestaña se cambia con el botón. Sin atajo de teclado |
 
 ## 1. MCP como banco de memoria
 

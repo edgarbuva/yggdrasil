@@ -219,7 +219,10 @@ impl TextInput {
     pub(super) fn list(&self) -> Rc<Vec<Block>> {
         match self.body.as_ref().and_then(|body| body.parsed.as_ref()) {
             Some((text, list)) if *text == self.content => list.clone(),
-            _ => Rc::new(blocks(&self.content)),
+            _ => Rc::new(super::markdown::parse(
+                &self.content,
+                self.body.as_ref().is_some_and(|body| body.raw),
+            )),
         }
     }
 
