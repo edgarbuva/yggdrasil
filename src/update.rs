@@ -408,6 +408,8 @@ fn launch(package: &Path) -> io::Result<()> {
 
 /// Órdenes para `cmd`: instala en silencio, espera a que termine y abre la app otra vez.
 /// `/s` hace que `cmd` quite solo las comillas de fuera y deje las de las rutas.
+// Solo Windows la usa; la prueba la comprueba en todos los sistemas.
+#[cfg_attr(not(windows), allow(dead_code))]
 pub fn relaunch_script(package: &Path, exe: &Path) -> String {
     format!(
         r#"/d /s /c "start "" /wait "{}" /SILENT /SUPPRESSMSGBOXES /CLOSEAPPLICATIONS /NORESTART & start "" "{}""#,
