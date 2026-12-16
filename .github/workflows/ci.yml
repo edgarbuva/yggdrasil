@@ -1,10 +1,9 @@
 # Hacia develop solo se revisa en Linux. Hacia main, en Linux y Windows: GitHub a menudo
-# no tiene runners de macOS libres y la PR se queda sin poder terminar.
+# no tiene runners de macOS libres y la PR se queda sin poder terminar. Al unir a main no se
+# repite: lo que llega a main ya pasó por aquí.
 name: CI
 
 on:
-  push:
-    branches: [main]
   pull_request:
     branches: [main, develop]
 

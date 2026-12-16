@@ -215,6 +215,8 @@ pub struct Sim {
     pub pos: Vec<Point>,
     vel: Vec<Point>,
     pinned: Vec<bool>,
+    /// Al arrastrar una nota, solo ella y sus vecinas se mueven; el resto se queda quieto.
+    awake: Option<(u32, Vec<bool>)>,
     alpha: f32,
     target: f32,
     /// Rejilla reutilizada entre pasos: celda de cada nota y notas ordenadas por celda.
@@ -272,6 +274,7 @@ impl Sim {
             pos,
             vel: vec![[0.; 2]; len],
             pinned: vec![false; len],
+            awake: None,
             alpha,
             target: 0.,
             keys: vec![],
@@ -298,6 +301,9 @@ impl Sim {
             return;
         }
         self.pinned[n] = at.is_some();
+        if at.is_some() && self.awake.as_ref().is_none_or(|(held, _)| *held != node) {
+            self.awake = Some((node, self.model.around(node)));
+        }
         if let Some(at) = at {
             self.pos[n] = at;
             self.vel[n] = [0.; 2];
@@ -402,8 +408,9 @@ impl Sim {
             v[0] += a[0];
             v[1] += a[1];
         }
+        let awake = self.awake.as_ref().map(|(_, awake)| awake);
         for n in 0..self.pos.len() {
-            if self.pinned[n] {
+            if self.pinned[n] || awake.is_some_and(|awake| !awake[n]) {
                 self.vel[n] = [0.; 2];
                 continue;
             }
@@ -417,6 +424,10 @@ impl Sim {
             self.pos[n][1] += v[1];
         }
         self.alpha += (self.target - self.alpha) * DECAY;
+        if self.stable() {
+            // Ya asentada tras soltar: la próxima colocación vuelve a mover todo.
+            self.awake = None;
+        }
     }
 
     /// Esquinas del rectángulo que ocupan las notas.
@@ -567,6 +578,34 @@ mod tests {
     }
 
     /// Bóveda grande de mentira: `notes` notas y unos `links` enlaces, siempre los mismos.
+    #[test]
+    fn dragging_a_note_moves_only_its_neighbors() {
+        let mut sim = Sim::new(Arc::new(big(400, 900)), |_| None);
+        settle(&mut sim);
+        let before = sim.pos.clone();
+        let near: Vec<bool> = sim.model.around(0);
+        let start = sim.pos[0];
+        sim.heat(true);
+        for k in 1..=60 {
+            sim.pin(0, Some([start[0] + k as f32 * 4., start[1]]));
+            sim.step();
+        }
+        sim.pin(0, None);
+        sim.heat(false);
+        settle(&mut sim);
+        let mut moved_near = false;
+        for n in 1..sim.pos.len() {
+            if near[n] {
+                moved_near |= distance(before[n], sim.pos[n]) > 1.;
+            } else {
+                assert_eq!(before[n], sim.pos[n], "la nota {n} no es vecina y se movió");
+            }
+        }
+        assert!(moved_near, "las vecinas deben seguir a la nota arrastrada");
+        // Después, una colocación nueva vuelve a mover a todas.
+        assert!(sim.awake.is_none());
+    }
+
     fn big(notes: usize, links: usize) -> Model {
         let ids = (0..notes)
             .map(|n| Id::from(format!("c{}/n{n}", n % 40)))

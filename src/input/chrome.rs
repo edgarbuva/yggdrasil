@@ -356,12 +356,39 @@ impl TextInput {
             return;
         }
         let on = !self.has_mark(mark);
+        let mut saved = false;
+        if on && let Mark::Effect(chosen) = mark {
+            // Un tramo lleva un solo efecto: el nuevo reemplaza al que hubiera.
+            for other in visual::Effect::ALL.into_iter().filter(|e| *e != chosen) {
+                saved |= self.apply(Mark::Effect(other), false, !saved, window, cx);
+            }
+        }
+        self.apply(mark, on, !saved, window, cx);
+    }
+
+    /// Pone o quita `mark` en la selección. Devuelve si cambió algo.
+    fn apply(
+        &mut self,
+        mark: Mark,
+        on: bool,
+        save: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         let list = self.cells();
         let mut text = self.content.to_string();
         let (mut start, mut end) = (None, None);
         for (i, part) in self.parts().into_iter().rev() {
             let spans = typing::spans(&self.content, &list[i]);
-            if on == visual::marked(&self.content, &spans, &part, mark) {
+            let skip = if on {
+                visual::marked(&self.content, &spans, &part, mark)
+            } else {
+                // Quitar también donde solo cubre una parte de la selección.
+                !spans.iter().any(|span| {
+                    span.mark == mark && span.inner.start < part.end && part.start < span.inner.end
+                })
+            };
+            if skip {
                 continue;
             }
             let before = text.len();
@@ -373,9 +400,11 @@ impl TextInput {
             }
         }
         let (Some(start), Some(end)) = (start, end) else {
-            return;
+            return false;
         };
-        self.snapshot(false);
+        if save {
+            self.snapshot(false);
+        }
         self.content = text.into();
         self.selected_range = self.content.floor_char_boundary(start)
             ..self
@@ -385,6 +414,7 @@ impl TextInput {
         window.notify_text_input_changed(&self.focus_handle);
         cx.emit(Edited);
         cx.notify();
+        true
     }
 
     /// Sin selección, el formato se aplica a lo siguiente que se escriba.
@@ -392,6 +422,16 @@ impl TextInput {
         let list = self.cells();
         let at = self.cursor_offset();
         let spans = typing::spans(&self.content, &list[typing::home(&list, at)]);
+        let other_effect = spans.iter().any(|s| {
+            matches!(s.mark, Mark::Effect(_))
+                && s.mark != mark
+                && s.inner.start <= at
+                && at <= s.inner.end
+        });
+        if matches!(mark, Mark::Effect(_)) && other_effect {
+            // Dentro de otro efecto no se abre un segundo.
+            return;
+        }
         if let Some(span) = spans.iter().find(|s| s.mark == mark && s.inner.end == at) {
             // Ya dentro: salir por el final.
             let end = span.outer.end;

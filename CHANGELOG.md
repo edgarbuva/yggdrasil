@@ -2,6 +2,12 @@
 
 Cada apartado encabeza la página de su versión en GitHub. El proyecto sigue el [versionado semántico](https://semver.org/lang/es/).
 
+## [1.1.1] - 2026-12-16
+
+- Un tramo de texto lleva un solo efecto: elegir otro reemplaza al que tenía en vez de sumarse.
+- En el mapa, al arrastrar una nota solo la siguen sus vecinas; las demás se quedan quietas.
+- Los paquetes se compilan solo al publicar una versión, sin repetir las pruebas que ya pasaron en la pull request.
+
 ## [1.1.0] - 2026-12-16
 
 - Bienvenida: la primera vez deja elegir tema, ancho de las notas, ventanas translúcidas, rendimiento e IA; al actualizar enseña lo nuevo y deja activarlo. Se vuelve a abrir desde Configuración.
