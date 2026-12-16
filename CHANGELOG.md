@@ -2,6 +2,15 @@
 
 Cada apartado encabeza la página de su versión en GitHub. El proyecto sigue el [versionado semántico](https://semver.org/lang/es/).
 
+## [1.1.0] - 2026-12-16
+
+- Bienvenida: la primera vez deja elegir tema, ancho de las notas, ventanas translúcidas, rendimiento e IA; al actualizar enseña lo nuevo y deja activarlo. Se vuelve a abrir desde Configuración.
+- Mapa de notas con ⌘G (Ctrl+G): todas las notas y sus enlaces, con búsqueda, filtro por carpeta y «Solo vecinos». Con 10 000 notas ocupa unos 70 MB.
+- Rendimiento en Configuración: Ahorro gasta poca memoria; Rápido dibuja el mapa más nítido.
+- Efectos de texto: Sacudir, Asentir, Temblar, Ondear y Florecer, desde la barra de formato. Se guardan como `<span class="…">`, que otras apps muestran como texto normal, y se animan también en el HTML exportado.
+- Notas a todo el ancho de la ventana, como opción.
+- Ventanas translúcidas que dejan ver el escritorio difuminado.
+
 ## [1.0.0] - 2026-12-15
 
 - Enlaces entre notas con `[[Nota]]`, compatibles con Obsidian, y un buscador al escribir `[[`.

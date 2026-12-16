@@ -134,6 +134,15 @@ Como los de iMessage, en la rama `efectos`, que sale de `mapa`. Hechos: **Sacudi
 - **Sin probar:** que se repita al pasar el puntero (el control remoto de la app no mueve el puntero); el HTML exportado en un navegador; Windows y Linux.
 - **Siguiente:** Big y Small necesitan otro tamaño de letra a mitad de párrafo, que GPUI 0.3 no permite en un `StyledText`: hay que elegir entre aplicarlos al párrafo entero o escribir un motor de texto propio. Explode, el último.
 
+## Bienvenida y novedades
+
+Desde la 1.1.0. La primera vez que se abre la app, un asistente recorre todas las funciones para dejarla al gusto: tema, ancho de las notas, ventanas translúcidas, mapa, rendimiento, efectos e IA. Tras actualizar, enseña solo lo que llegó después de la última versión vista y deja activarlo; quien venía de la 1.0.0 (sin bienvenida) ve lo nuevo desde la 1.0.0.
+
+- **Registro:** `src/features.rs` (`ALL`). Cada función lleva su versión (`since`) y su control: un ajuste o `Control::Tour` con los pasos para usarla. **Toda función nueva entra aquí sin que nadie lo pida**; la regla está en [`CLAUDE.md`](../CLAUDE.md) y una prueba exige que su versión tenga apartado en `CHANGELOG.md`.
+- **Ventana:** `src/welcome.rs`. Portada, un paso por función y «Listo»; «Saltar» la cierra. Se marca como vista (`seen_version` en `settings.json`) al abrirse, así que cerrarla a medias no la repite.
+- **Volver a verla:** Configuración › General › Bienvenida, con «Novedades» (las de esta versión) y «Configurar» (el asistente completo).
+- **Probado en la app (macOS):** datos vacíos (asistente completo, tema claro al momento, permiso de la IA guardado) y datos de la 1.0.0 (novedades de la 1.1.0, Ahorro guardado).
+
 ## Fase nueva: actualizarse desde la app
 
 Un botón «Buscar actualizaciones» en Configuración que mire el último release de GitHub, lo descargue y lo instale. El repo es público y cada release ya publica paquetes y `SHA256SUMS.txt`.

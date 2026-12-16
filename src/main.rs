@@ -9,6 +9,7 @@ mod diagram;
 mod drawing;
 mod emoji;
 mod export;
+mod features;
 mod history;
 mod input;
 mod links;
@@ -27,6 +28,7 @@ mod ui;
 use storage::{Scope, Vault};
 use yggdrasil::storage;
 mod vault_menu;
+mod welcome;
 mod workspace;
 
 use gpui::{App, prelude::*, *};
@@ -733,6 +735,7 @@ fn main() {
                 }
             })
             .detach();
+            welcome::open_if_needed(cx);
             cx.activate(true);
         });
 }
