@@ -448,6 +448,7 @@ fn rich(raw: &str, around: &Around, t: &Theme) -> Preview {
             }
             Mark::Link => linked(&mut style, around.color(&raw[outer.clone()], t)),
             Mark::Effect(effect) => out.effects.push((range.clone(), *effect)),
+            Mark::Comment => style.background_color = Some(commented(t)),
         }
         layer(&mut out.styles, range, style);
     }
@@ -455,11 +456,68 @@ fn rich(raw: &str, around: &Around, t: &Theme) -> Preview {
     out
 }
 
+/// Lista de los comentarios de la nota, en lugar del bloque con sus datos.
+fn comments_view(block: &str, t: &Theme) -> gpui::Div {
+    let all = crate::comments::read(block);
+    let open: Vec<_> = all.iter().filter(|c| !c.resolved).collect();
+    let solved = all.len() - open.len();
+    let mut list = div()
+        .flex()
+        .flex_col()
+        .gap(px(6.))
+        .p(px(12.))
+        .rounded_lg()
+        .border_1()
+        .border_color(t.line)
+        .text_size(px(13.))
+        .child(
+            div()
+                .text_color(t.muted)
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(format!("Comentarios · {}", open.len())),
+        );
+    for comment in open {
+        list = list.child(
+            div()
+                .flex()
+                .gap(px(8.))
+                .child(div().flex_none().w(px(3.)).rounded_full().bg(commented(t)))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .child(
+                            div()
+                                .text_color(t.faint)
+                                .text_size(px(11.5))
+                                .child(format!("{} · {}", comment.author, comment.date)),
+                        )
+                        .child(comment.text.clone()),
+                ),
+        );
+    }
+    if solved > 0 {
+        list = list.child(
+            div()
+                .text_color(t.faint)
+                .text_size(px(11.5))
+                .child(format!("{solved} resuelto(s)")),
+        );
+    }
+    list
+}
+
+/// Fondo de un trozo comentado.
+fn commented(t: &Theme) -> Hsla {
+    t.accent.opacity(0.28)
+}
+
 fn inline(raw: &str, offset: usize, around: &Around, t: &Theme) -> Preview {
     let mut out = Preview::default();
     let mut style = HighlightStyle::default();
     let mut stack = Vec::new();
     let mut opened: Vec<(usize, Effect)> = Vec::new();
+    let mut marks: Vec<HighlightStyle> = Vec::new();
     for (event, span) in Parser::new_ext(raw, visual::INLINE).into_offset_iter() {
         let start = offset + span.start;
         match event {
@@ -520,6 +578,13 @@ fn inline(raw: &str, offset: usize, around: &Around, t: &Theme) -> Preview {
                     && let Some((from, effect)) = opened.pop()
                 {
                     out.effects.push((from..out.text.len(), effect));
+                } else if crate::comments::opened_by(&html).is_some() {
+                    marks.push(style);
+                    style.background_color = Some(commented(t));
+                } else if crate::comments::closes(&html)
+                    && let Some(before) = marks.pop()
+                {
+                    style = before;
                 } else {
                     return Preview::default();
                 }
@@ -527,7 +592,7 @@ fn inline(raw: &str, offset: usize, around: &Around, t: &Theme) -> Preview {
             _ => return Preview::default(),
         }
     }
-    if !opened.is_empty() {
+    if !opened.is_empty() || !marks.is_empty() {
         return Preview::default();
     }
     out.trim_end();
@@ -2026,6 +2091,15 @@ impl TextInput {
                 row = row.child(self.chart_view(kind, next, start, cx));
             } else if let Some((at, made)) = drawn {
                 row = row.child(self.diagram_view(made, at, cx));
+            } else if !source
+                && !active
+                && self.content[block.range.clone()]
+                    .trim_start()
+                    .starts_with("<!-- yggdrasil:comentarios")
+            {
+                // Los datos de los comentarios se leen como una lista; al entrar se editan.
+                let text = &self.content[block.range.clone()];
+                row = row.child(comments_view(text, t));
             } else if !source && table::is(block) {
                 let grid = self.table_view(
                     index,

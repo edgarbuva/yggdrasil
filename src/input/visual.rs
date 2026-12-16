@@ -105,6 +105,8 @@ pub enum Mark {
     Code,
     Link,
     Effect(Effect),
+    /// Trozo con un comentario: `<mark data-comment="…">`. Ver `crate::comments`.
+    Comment,
 }
 
 /// Animación de un tramo de texto. Se guarda como `<span class="…">`: Markdown la deja
@@ -166,7 +168,7 @@ impl Effect {
 
 /// El texto sin las etiquetas de los efectos, para contar palabras.
 pub fn without_effects(text: &str) -> String {
-    let mut out = text.replace("</span>", "");
+    let mut out = crate::comments::without(text).replace("</span>", "");
     for effect in Effect::ALL {
         for quote in ['"', '\''] {
             out = out.replace(
@@ -197,6 +199,8 @@ impl Mark {
                 format!("<span class=\"{}\">", effect.class()),
                 "</span>".to_owned(),
             ),
+            // Los comentarios se crean con su número en `crate::comments`.
+            Self::Comment => ("<mark>".to_owned(), "</mark>".to_owned()),
         }
     }
 }
@@ -219,6 +223,7 @@ pub(super) fn spans(text: &str, range: Range<usize>) -> Vec<Span> {
     let mut links: Vec<Option<usize>> = Vec::new();
     // Tramos con efecto abiertos: su sitio en `out`, que se completa al cerrarse.
     let mut effects: Vec<usize> = Vec::new();
+    let mut comments: Vec<usize> = Vec::new();
     let push = |out: &mut Vec<Span>, outer: Range<usize>, width: usize, mark| {
         let at = range.start;
         if outer.len() >= width * 2 {
@@ -297,6 +302,18 @@ pub(super) fn spans(text: &str, range: Range<usize>) -> Vec<Span> {
                     });
                 } else if closes_effect(&html)
                     && let Some(index) = effects.pop()
+                {
+                    out[index].inner.end = at + span.start;
+                    out[index].outer.end = at + span.end;
+                } else if crate::comments::opened_by(&html).is_some() {
+                    comments.push(out.len());
+                    out.push(Span {
+                        outer: at + span.start..usize::MAX,
+                        inner: at + span.end..usize::MAX,
+                        mark: Mark::Comment,
+                    });
+                } else if crate::comments::closes(&html)
+                    && let Some(index) = comments.pop()
                 {
                     out[index].inner.end = at + span.start;
                     out[index].outer.end = at + span.end;
