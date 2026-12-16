@@ -2,20 +2,24 @@
 
 mod access;
 mod assets;
+mod budget;
 mod change_scope;
 mod chart;
 mod diagram;
 mod drawing;
 mod emoji;
 mod export;
+mod features;
 mod history;
 mod input;
 mod links;
+mod map;
 mod mcp;
 mod merge;
 mod motion;
 mod picker;
 mod pictures;
+mod raster;
 mod scene;
 mod scope;
 mod settings;
@@ -24,6 +28,7 @@ mod ui;
 use storage::{Scope, Vault};
 use yggdrasil::storage;
 mod vault_menu;
+mod welcome;
 mod workspace;
 
 use gpui::{App, prelude::*, *};
@@ -646,6 +651,7 @@ fn home_options(cx: &App) -> WindowOptions {
         app_id: Some(APP_ID.into()),
         window_min_size: Some(size(px(520.), px(440.))),
         window_bounds: Some(WindowBounds::Windowed(bounds)),
+        window_background: theme::background(cx),
         ..Default::default()
     }
 }
@@ -704,6 +710,7 @@ fn main() {
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(|cx: &mut App| {
             theme::init(cx);
+            budget::init(cx);
             motion::sync(cx);
             input::bind(cx);
             cx.on_action(quit);
@@ -728,6 +735,7 @@ fn main() {
                 }
             })
             .detach();
+            welcome::open_if_needed(cx);
             cx.activate(true);
         });
 }

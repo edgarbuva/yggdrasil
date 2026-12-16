@@ -7,6 +7,7 @@ pub(crate) mod header;
 use yggdrasil::memory::{Change, confirmed};
 mod lookup;
 mod maintenance;
+mod mapping;
 mod memory_scope;
 mod note_drag;
 pub(crate) mod outside;
@@ -202,6 +203,7 @@ impl Home {
                                 app_id: Some(crate::APP_ID.into()),
                                 window_min_size: Some(size(px(640.), px(420.))),
                                 window_bounds: Some(WindowBounds::Windowed(bounds)),
+                                window_background: theme::background(cx),
                                 ..Default::default()
                             },
                             move |window, cx| {

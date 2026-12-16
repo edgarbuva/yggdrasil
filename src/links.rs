@@ -376,6 +376,29 @@ impl Graph {
         }
     }
 
+    /// Todas las notas, sin orden.
+    pub fn ids(&self) -> impl Iterator<Item = &Id> {
+        self.notes.keys()
+    }
+
+    /// Cada enlace que lleva a una nota que existe, una vez por pareja y sin contar los de una
+    /// nota consigo misma.
+    pub fn edges(&self) -> Vec<(Id, Id)> {
+        let mut all = vec![];
+        for (from, note) in &self.notes {
+            for target in note.links.iter() {
+                if let Some(to) = self.names.resolve(target, from)
+                    && to != *from
+                {
+                    all.push((from.clone(), to));
+                }
+            }
+        }
+        all.sort_unstable();
+        all.dedup();
+        all
+    }
+
     /// Notas que enlazan con `id`, sin contar la propia.
     pub fn sources(&self, id: &str) -> Vec<Id> {
         let mut all: Vec<_> = self

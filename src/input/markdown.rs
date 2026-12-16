@@ -1,8 +1,9 @@
 use super::{
     chrome::{BlockDrag, Menu},
+    effects,
     table::{self, Align},
     typing,
-    visual::{self, Edit, Mark, Span},
+    visual::{self, Edit, Effect, Mark, Span},
     *,
 };
 use crate::{
@@ -13,8 +14,8 @@ use crate::{
     ui,
 };
 use gpui::{
-    Corners, DragMoveEvent, FontStyle, FontWeight, HighlightStyle, Hsla, ScrollHandle, StyledText,
-    TextLayout, canvas,
+    Corners, DispatchPhase, DragMoveEvent, FontStyle, FontWeight, HighlightStyle, Hsla,
+    ScrollHandle, StyledText, TextLayout, canvas,
 };
 use gpui::{StrikethroughStyle, transparent_black};
 use pulldown_cmark::{CodeBlockKind, Event, LinkType, Options, Parser, Tag, TagEnd};
@@ -53,6 +54,10 @@ const HEADINGS: [(f32, f32); 6] = [
 
 pub(super) struct Body {
     pieces: Vec<Piece>,
+    /// Cuándo empezó a moverse cada tramo con efecto, por lo que dice. Al abrir la nota se
+    /// mueven todos una vez; luego, al pasar el puntero.
+    played: Rc<RefCell<HashMap<String, Instant>>>,
+    opened: Instant,
     pub(super) parsed: Option<(SharedString, Rc<Vec<Block>>)>,
     previews: HashMap<String, Preview>,
     // Los estilos en caché llevan colores: se descartan al cambiar de tema.
@@ -131,6 +136,7 @@ struct Piece {
     range: Range<usize>,
     // Byte offsets in rendered text map back to the unmodified Markdown.
     source: Rc<Vec<usize>>,
+    effects: Vec<effects::Run>,
 }
 
 /// Viaje del cursor entre dos posiciones del texto.
@@ -210,6 +216,114 @@ impl Body {
             .find(|p| index >= p.range.start && index <= p.range.end)
     }
 
+    /// Pinta encima los tramos con efecto, movidos según el tiempo que llevan.
+    fn paint_effects(&self, caret: Option<usize>, window: &mut Window, cx: &App) {
+        let now = Instant::now();
+        let still = cx.reduce_motion();
+        let ink = window.text_style().color;
+        let mut moving = false;
+        let mut zones: Vec<(Bounds<Pixels>, String)> = Vec::new();
+        for piece in &self.pieces {
+            let line_height = piece.layout.line_height();
+            for run in &piece.effects {
+                let Some(line) = piece.layout.line_layout_for_index(run.range.start) else {
+                    continue;
+                };
+                let source =
+                    |at: usize| piece.range.start + piece.source.get(at).copied().unwrap_or(at);
+                // Mientras se escribe dentro, el texto se queda quieto.
+                let editing = caret.is_some_and(|caret| {
+                    (source(run.range.start)..=source(run.range.end - 1) + 1).contains(&caret)
+                });
+                // Al abrir la nota se mueven todos juntos; uno nuevo, en cuanto aparece.
+                let fresh = if now.saturating_duration_since(self.opened) < effects::PLAY {
+                    self.opened
+                } else {
+                    now
+                };
+                let began = *self
+                    .played
+                    .borrow_mut()
+                    .entry(run.key.clone())
+                    .or_insert(fresh);
+                let t = now.saturating_duration_since(began).as_secs_f32();
+                let playing = !still && !editing && t < effects::PLAY.as_secs_f32();
+                moving |= playing;
+                let layout = &line.unwrapped_layout;
+                let lift = (line_height - layout.ascent - layout.descent) / 2. + layout.ascent;
+                let color = run.color.unwrap_or(ink);
+                // Letras del tramo, con lo que avanza cada una hasta la siguiente.
+                let glyphs: Vec<_> = layout
+                    .runs
+                    .iter()
+                    .flat_map(|shaped| shaped.glyphs.iter().map(move |g| (shaped.font_id, g)))
+                    .collect();
+                let mine: Vec<_> = glyphs
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, (_, g))| run.range.contains(&(run.line + g.index)))
+                    .map(|(i, (font, g))| {
+                        let advance = glyphs
+                            .get(i + 1)
+                            .map_or(layout.width, |(_, next)| next.position.x)
+                            - g.position.x;
+                        (*font, *g, advance)
+                    })
+                    .collect();
+                let count = mine.len();
+                for (n, (font, glyph, advance)) in mine.into_iter().enumerate() {
+                    let at = run.line + glyph.index;
+                    let Some(pos) = piece.layout.position_for_index(at) else {
+                        continue;
+                    };
+                    let look = if playing {
+                        effects::pose(run.effect, t, n, count)
+                    } else {
+                        effects::Pose::REST
+                    };
+                    // Al crecer, la letra se abre hacia los lados desde su centro.
+                    let grow = advance * (look.scale - 1.) / 2.;
+                    let origin = pos + look.shift + point(-grow, lift);
+                    let font_size = layout.font_size * look.scale;
+                    let _ = if glyph.is_emoji {
+                        window.paint_emoji(origin, font, glyph.id, font_size)
+                    } else {
+                        window.paint_glyph(origin, font, glyph.id, font_size, color)
+                    };
+                    zones.push((
+                        Bounds::new(pos, size(advance.max(px(1.)), line_height)),
+                        run.key.clone(),
+                    ));
+                }
+            }
+        }
+        if moving {
+            window.request_animation_frame();
+        }
+        if zones.is_empty() || still {
+            return;
+        }
+        // Al pasar el puntero por encima, el tramo vuelve a moverse.
+        let played = self.played.clone();
+        window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, _| {
+            if phase != DispatchPhase::Bubble {
+                return;
+            }
+            let Some((_, key)) = zones.iter().find(|(b, _)| b.contains(&event.position)) else {
+                return;
+            };
+            let mut played = played.borrow_mut();
+            let now = Instant::now();
+            let ready = played
+                .get(key)
+                .is_none_or(|t| now.saturating_duration_since(*t) > effects::PLAY + effects::REST);
+            if ready {
+                played.insert(key.clone(), now);
+                window.refresh();
+            }
+        });
+    }
+
     pub(super) fn position(&self, index: usize) -> Option<Point<Pixels>> {
         let piece = self.piece_at(index)?;
         let offset = if piece.source.is_empty() {
@@ -229,6 +343,7 @@ struct Preview {
     source: Rc<Vec<usize>>,
     styles: Vec<(Range<usize>, HighlightStyle)>,
     mono: Vec<Range<usize>>,
+    effects: Vec<(Range<usize>, Effect)>,
 }
 
 impl Preview {
@@ -332,6 +447,7 @@ fn rich(raw: &str, around: &Around, t: &Theme) -> Preview {
                 out.mono.push(range.clone());
             }
             Mark::Link => linked(&mut style, around.color(&raw[outer.clone()], t)),
+            Mark::Effect(effect) => out.effects.push((range.clone(), *effect)),
         }
         layer(&mut out.styles, range, style);
     }
@@ -343,6 +459,7 @@ fn inline(raw: &str, offset: usize, around: &Around, t: &Theme) -> Preview {
     let mut out = Preview::default();
     let mut style = HighlightStyle::default();
     let mut stack = Vec::new();
+    let mut opened: Vec<(usize, Effect)> = Vec::new();
     for (event, span) in Parser::new_ext(raw, visual::INLINE).into_offset_iter() {
         let start = offset + span.start;
         match event {
@@ -396,11 +513,67 @@ fn inline(raw: &str, offset: usize, around: &Around, t: &Theme) -> Preview {
                 out.mono.push(from..out.text.len());
             }
             Event::SoftBreak | Event::HardBreak => out.push("\n", start, style),
+            Event::InlineHtml(html) => {
+                if let Some(effect) = Effect::opened_by(&html) {
+                    opened.push((out.text.len(), effect));
+                } else if visual::closes_effect(&html)
+                    && let Some((from, effect)) = opened.pop()
+                {
+                    out.effects.push((from..out.text.len(), effect));
+                } else {
+                    return Preview::default();
+                }
+            }
             _ => return Preview::default(),
         }
     }
+    if !opened.is_empty() {
+        return Preview::default();
+    }
     out.trim_end();
     out
+}
+
+/// Separa los tramos con efecto por líneas y los deja invisibles en el texto: se pintan
+/// después, movidos, en el mismo sitio.
+fn veil_effects(preview: &mut Preview) -> Vec<effects::Run> {
+    let mut runs = Vec::new();
+    for (range, effect) in std::mem::take(&mut preview.effects) {
+        let range = range.start.min(preview.text.len())..range.end.min(preview.text.len());
+        let mut start = range.start;
+        while start < range.end {
+            let end = preview.text[start..range.end]
+                .find('\n')
+                .map_or(range.end, |i| start + i);
+            if start < end {
+                let color = preview
+                    .styles
+                    .iter()
+                    .rev()
+                    .find(|(r, _)| r.contains(&start))
+                    .and_then(|(_, s)| s.color);
+                runs.push(effects::Run {
+                    range: start..end,
+                    effect,
+                    color,
+                    line: preview.text[..start].rfind('\n').map_or(0, |i| i + 1),
+                    key: preview.text[start..end].to_owned(),
+                });
+            }
+            start = end + 1;
+        }
+        layer(
+            &mut preview.styles,
+            range.clone(),
+            HighlightStyle::default(),
+        );
+        for (r, s) in &mut preview.styles {
+            if range.start <= r.start && r.end <= range.end {
+                s.fade_out = Some(1.); // Un color transparente se mezcla y no tapa: desvanecer sí.
+            }
+        }
+    }
+    runs
 }
 
 #[derive(Clone)]
@@ -1035,6 +1208,8 @@ impl TextInput {
         input.placeholder = "Escribe, o pulsa «/» para insertar".into();
         input.body = Some(Body {
             pieces: vec![],
+            played: Rc::default(),
+            opened: Instant::now(),
             parsed: None,
             previews: HashMap::new(),
             theme: theme::of(cx),
@@ -1229,8 +1404,8 @@ impl TextInput {
             }
         }
         if word && range.is_empty() && !pending.is_empty() {
-            let open: String = pending.iter().map(|mark| mark.token()).collect();
-            let close: String = pending.iter().rev().map(|mark| mark.token()).collect();
+            let open: String = pending.iter().map(|mark| mark.tags().0).collect();
+            let close: String = pending.iter().rev().map(|mark| mark.tags().1).collect();
             let edit = typing::insert(&self.content, &list, range, &format!("{open}{new}{close}"));
             self.content = edit.text.into();
             return edit.caret - close.len();
@@ -2065,6 +2240,8 @@ impl TextInput {
                     let state = input.body.as_ref().unwrap();
                     state.origin.set(bounds.origin);
                     state.scrolled.set(state.scroll.offset().y);
+                    let typing = input.selected_range.is_empty().then_some(cursor);
+                    state.paint_effects(typing, window, cx);
                     let list = input.list();
                     let solid = list[typing::home(&list, cursor)].solid();
                     if !focused {
@@ -2542,6 +2719,7 @@ impl TextInput {
                 }
             }
         };
+        let effects = veil_effects(&mut preview);
         if preview.text.is_empty() {
             preview.text = " ".into();
             preview.source = Rc::default();
@@ -2597,6 +2775,7 @@ impl TextInput {
             height: px(height),
             range,
             source: preview.source,
+            effects,
         });
         text
     }
@@ -2857,6 +3036,43 @@ mod tests {
         for plain in ["", "texto", "-sin espacio", "2024 fue", "---"] {
             assert!(continuation(plain).is_none(), "{plain}");
         }
+    }
+
+    #[test]
+    fn effects_hide_their_tags_and_leave_a_gap_to_paint() {
+        use super::{Effect, veil_effects};
+        use std::ops::Range;
+        let raw = "di <span class=\"shake\">hola</span> ya";
+        let t = crate::theme::sample();
+        let mut shown = rich(raw, &Around::default(), t);
+        assert_eq!(shown.text, "di hola ya");
+        assert_eq!(shown.effects, vec![(3..7, Effect::Shake)]);
+        let runs = veil_effects(&mut shown);
+        assert_eq!(runs.len(), 1);
+        assert_eq!(
+            (runs[0].range.clone(), runs[0].key.as_str()),
+            (3..7, "hola")
+        );
+        let hidden = |range: &Range<usize>| {
+            shown
+                .styles
+                .iter()
+                .filter(|(r, _)| r.start < range.end && range.start < r.end)
+                .all(|(_, s)| s.fade_out == Some(1.))
+        };
+        assert!(hidden(&(3..7)));
+        assert!(
+            !shown
+                .styles
+                .iter()
+                .any(|(r, s)| r.start < 3 && s.fade_out.is_some())
+        );
+
+        let read = inline(raw, 0);
+        assert_eq!(read.text, "di hola ya");
+        assert_eq!(read.effects, vec![(3..7, Effect::Shake)]);
+        // Lo que no es un efecto completo se sigue viendo tal cual.
+        assert_eq!(inline("a <span class=\"shake\">b", 0).text, "");
     }
 
     #[test]

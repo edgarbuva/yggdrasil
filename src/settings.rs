@@ -1,6 +1,8 @@
 //! Ventana de configuración: apariencia, conexión con IA e historial de lo que hizo.
+use crate::features::Welcome;
 use crate::{
     access::{self, Access, Level},
+    budget,
     history::{self, Change},
     picker, storage,
     theme::{self, Theme},
@@ -92,6 +94,7 @@ pub fn open(cx: &mut App) {
             app_id: Some(crate::APP_ID.into()),
             window_min_size: Some(size(px(640.), px(440.))),
             window_bounds: Some(WindowBounds::Windowed(bounds)),
+            window_background: theme::background(cx),
             ..Default::default()
         };
         let opening = cx.open_window(options, |window, cx| {
@@ -310,6 +313,73 @@ impl Settings {
             t,
             [
                 row("Tema", "Claro, oscuro o el del sistema.", t).child(ui::theme_switch(cx)),
+                {
+                    let on = theme::wide(cx);
+                    row(
+                        "Contenido a todo el ancho",
+                        "La nota ocupa toda la ventana en vez de una columna de lectura.",
+                        t,
+                    )
+                    .child(
+                        switch("wide", "Contenido a todo el ancho", on, t)
+                            .on_click(move |_, _, cx| theme::set_wide(!on, cx)),
+                    )
+                },
+                {
+                    let on = theme::glass(cx);
+                    row(
+                        "Ventanas translúcidas",
+                        "Deja ver el escritorio, difuminado, detrás de las notas.",
+                        t,
+                    )
+                    .child(
+                        switch("glass", "Ventanas translúcidas", on, t)
+                            .on_click(move |_, _, cx| theme::set_glass(!on, cx)),
+                    )
+                },
+                {
+                    let current = budget::mode(cx);
+                    let mut choice = div()
+                        .flex()
+                        .flex_none()
+                        .gap(px(2.))
+                        .p(px(2.))
+                        .rounded_lg()
+                        .bg(t.hover);
+                    for (mode, text) in [
+                        (budget::Mode::Saver, "Ahorro"),
+                        (budget::Mode::Fast, "Rápido"),
+                    ] {
+                        choice = choice.child(
+                            segment(text, mode == current, t)
+                                .on_click(move |_, _, cx| budget::set(mode, cx)),
+                        );
+                    }
+                    row(
+                        "Rendimiento",
+                        "Ahorro gasta menos memoria; Rápido, más nitidez.",
+                        t,
+                    )
+                    .child(choice)
+                },
+                row(
+                    "Bienvenida",
+                    "Vuelve a configurar la app paso a paso o mira lo nuevo.",
+                    t,
+                )
+                .child(
+                    div()
+                        .flex()
+                        .gap(px(8.))
+                        .child(
+                            ui::button("news", "Novedades", ui::Kind::Plain, true, t)
+                                .on_click(|_, _, cx| crate::welcome::open(Welcome::latest(), cx)),
+                        )
+                        .child(
+                            ui::button("setup", "Configurar", ui::Kind::Plain, true, t)
+                                .on_click(|_, _, cx| crate::welcome::open(Welcome::Setup, cx)),
+                        ),
+                ),
                 row("Carpeta para bóvedas nuevas", folder, t).child(
                     ui::button("pick-folder", "Elegir…", ui::Kind::Plain, true, t).on_click(
                         cx.listener(|view, _, _, cx| {
@@ -551,7 +621,7 @@ fn title(text: &'static str, t: &Theme) -> Div {
         .child(text)
 }
 
-fn group(t: &Theme, rows: impl IntoIterator<Item = Div>) -> Div {
+pub(crate) fn group(t: &Theme, rows: impl IntoIterator<Item = Div>) -> Div {
     let rows = rows
         .into_iter()
         .enumerate()
@@ -566,7 +636,11 @@ fn group(t: &Theme, rows: impl IntoIterator<Item = Div>) -> Div {
         .children(rows)
 }
 
-fn row(name: impl Into<SharedString>, detail: impl Into<SharedString>, t: &Theme) -> Div {
+pub(crate) fn row(
+    name: impl Into<SharedString>,
+    detail: impl Into<SharedString>,
+    t: &Theme,
+) -> Div {
     div()
         .flex()
         .items_center()
@@ -591,7 +665,7 @@ fn row(name: impl Into<SharedString>, detail: impl Into<SharedString>, t: &Theme
         )
 }
 
-fn switch(id: &'static str, label: &'static str, on: bool, t: &Theme) -> Stateful<Div> {
+pub(crate) fn switch(id: &'static str, label: &'static str, on: bool, t: &Theme) -> Stateful<Div> {
     let ring = t.text;
     div()
         .id(id)
@@ -614,7 +688,7 @@ fn switch(id: &'static str, label: &'static str, on: bool, t: &Theme) -> Statefu
         .child(div().size(px(18.)).rounded_full().bg(white()))
 }
 
-fn segment(text: &'static str, on: bool, t: &Theme) -> Stateful<Div> {
+pub(crate) fn segment(text: &'static str, on: bool, t: &Theme) -> Stateful<Div> {
     let ring = t.text;
     div()
         .id(text)

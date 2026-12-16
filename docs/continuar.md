@@ -19,7 +19,7 @@ Las funciones 2 a 5 van juntas en `tablas`, no en una rama cada una. La PR #7 va
 | 3 | Exportar a Word, HTML y PDF | Hecha |
 | 4 | Gráficos a partir de tablas | Hecha |
 | 5 | Diagramas Mermaid | Hecha |
-| 6 | Mapa de nodos | Por hacer, la última |
+| 6 | Mapa de nodos | Hecha, en la rama `mapa` |
 | 7 | Compilar, abrir y probar todo en la app | Por hacer |
 
 ## Empezar en otro equipo
@@ -108,12 +108,53 @@ Pedido aparte, en la rama `tablas`. Código en `src/workspace/selection.rs`, con
 
 ## Función 6: mapa de nodos
 
-Rama `mapa`, que sale de `tablas`. Es la última. Los datos ya existen en `links::Graph`, y para dibujar sirven `scene::Scene` y `drawing::view`.
+Hecha en la rama `mapa`, que sale de `develop`. Se abre con ⌘G, desde la paleta («Mapa de notas») o desde una pestaña vacía, y vive en su propia pestaña.
 
-1. Vista en su propia pestaña: notas como nodos y enlaces como líneas.
-2. Colocación por fuerzas en segundo plano, con rejilla para no comparar todos con todos. Se detiene al estabilizarse: sin movimiento, no debe gastar procesador.
-3. Arrastrar, acercar, buscar, filtrar por carpeta y abrir con un clic. Modo local, con los vecinos de la nota abierta.
-4. Mide con 10 000 notas y 50 000 enlaces. Con enlaces, la app ocupaba 39 MB.
+- **Código:**
+  - `src/map.rs`: el modelo (notas, enlaces sin dirección, carpetas, vecinas, subconjuntos y búsqueda) y la colocación por fuerzas. La repulsión solo mira las celdas vecinas de una rejilla y se reparte entre núcleos. La energía baja hasta que se detiene.
+  - `src/raster.rs`: dibuja enlaces y notas en una imagen propia (líneas de Wu, círculos suavizados).
+  - `src/workspace/mapping.rs`: la vista. Arrastrar el fondo, rueda para acercar, arrastrar notas, clic para abrir en otra pestaña, buscar, filtrar por carpeta y «Solo vecinos» de la última nota abierta. Al señalar una nota, un velo apaga el resto y se repintan ella y sus vecinas.
+  - `src/budget.rs`: Configuración › General › Rendimiento. **Ahorro** (por omisión) dibuja la imagen a 1× y escribe hasta 150 nombres; **Rápido** la dibuja a la resolución de la pantalla y escribe hasta 400.
+  - `links::Graph::edges` e `ids`. La vista no retiene el grafo (un `Weak`): si lo hiciera, cada tecla que cambia un enlace lo copiaría entero.
+- **Memoria:** la primera versión dibujaba los enlaces con `PathBuilder`, y GPUI reparte cada trazo en mosaicos en el CPU: con 10 000 notas y 49 000 enlaces ocupaba 900 MB en reposo y más de 1,3 GB al señalar una nota. Dibujando en una imagen, la app ocupa **69 MB** en reposo, al señalar, al acercar y al desplazar, y 68 MB en modo Rápido (`footprint`, macOS, release). Vacía ocupa 34 MB.
+- **Tiempo:** con 10 000 notas y 49 000 enlaces, el modelo tarda 5 ms y la colocación unos 13 ms por paso: unos 4 s en segundo plano hasta quedarse quieta (`cargo test --release map::tests::measure -- --ignored --nocapture`).
+- **Probado en la app (macOS):** bóveda de 15 notas y de 10 000; señalar, arrastrar, acercar, desplazar, buscar sin tildes, filtrar por carpeta, «Solo vecinos», abrir con un clic y cambiar el modo de rendimiento.
+- **Sin probar:** Windows y Linux; el tema claro en el mapa.
+
+## Fase nueva: efectos de texto
+
+Como los de iMessage, en la rama `efectos`, que sale de `mapa`. Hechos: **Sacudir** (`shake`, todo el tramo de lado), **Asentir** (`nod`, todo arriba y abajo), **Temblar** (`jitter`, cada letra por su lado), **Ondear** (`ripple`, una ola que levanta las letras una tras otra) y **Florecer** (`bloom`, las letras crecen una tras otra).
+
+- **Formato:** `<span class="shake">texto</span>`. Markdown lo admite como HTML; Obsidian, GitHub y VS Code quitan la etiqueta y muestran el texto, así que la nota no se rompe fuera de Yggdrasil. Una etiqueta sin cerrar o con otra clase se ve tal cual.
+- **Cómo se pinta:** GPUI coloca el texto como siempre y el tramo queda invisible (`fade_out`; un color transparente no tapa nada porque GPUI lo mezcla). Encima se pinta letra por letra con `paint_glyph` en la misma posición más el desplazamiento del efecto. El cursor, la selección y los saltos de línea no cambian. Florecer pinta la letra con otro tamaño, abierta desde su centro; el hueco no crece, así que tapa un poco a sus vecinas mientras dura. En los que recorren el tramo, el retraso entre letras se acorta en los tramos largos para que la última termine a tiempo (1,1 s). Código: `src/input/effects.rs` (`pose`: desplazamiento y tamaño de cada letra en cada instante) y `paint_effects` en `src/input/markdown.rs`.
+- **Cuándo se mueve:** todos los tramos al abrir la nota, uno nuevo al aplicarlo y otra vez al pasar el puntero. Se queda quieto con el cursor dentro, mientras se escribe, y siempre con «Reducir movimiento» del sistema.
+- **Aplicarlo:** un botón por efecto en la barra de formato, tras un separador. Quita el efecto si ya lo tiene.
+- **Exportar:** el HTML lleva el efecto con CSS (`fx fx-<clase>`); en Temblar, Ondear y Florecer cada letra va en su caja (`fx-l`, con `--i` para el retraso). Cada animación existe dos veces con distinto nombre para que el puntero la vuelva a lanzar. Respeta `prefers-reduced-motion`. Word y PDF dejan el texto sin efecto. El contador de palabras no cuenta las etiquetas.
+- **Probado en la app (macOS):** los cinco al abrir la nota, el texto sin doble trazo, los cinco botones, que se mueva al aplicarlo (Ondear), que el archivo guarde la etiqueta y el contador de palabras.
+- **Sin probar:** que se repita al pasar el puntero (el control remoto de la app no mueve el puntero); el HTML exportado en un navegador; Windows y Linux.
+- **Siguiente:** Big y Small necesitan otro tamaño de letra a mitad de párrafo, que GPUI 0.3 no permite en un `StyledText`: hay que elegir entre aplicarlos al párrafo entero o escribir un motor de texto propio. Explode, el último.
+
+## Bienvenida y novedades
+
+Desde la 1.1.0. La primera vez que se abre la app, un asistente recorre todas las funciones para dejarla al gusto: tema, ancho de las notas, ventanas translúcidas, mapa, rendimiento, efectos e IA. Tras actualizar, enseña solo lo que llegó después de la última versión vista y deja activarlo; quien venía de la 1.0.0 (sin bienvenida) ve lo nuevo desde la 1.0.0.
+
+- **Registro:** `src/features.rs` (`ALL`). Cada función lleva su versión (`since`) y su control: un ajuste o `Control::Tour` con los pasos para usarla. **Toda función nueva entra aquí sin que nadie lo pida**; la regla está en [`CLAUDE.md`](../CLAUDE.md) y una prueba exige que su versión tenga apartado en `CHANGELOG.md`.
+- **Ventana:** `src/welcome.rs`. Portada, un paso por función y «Listo»; «Saltar» la cierra. Se marca como vista (`seen_version` en `settings.json`) al abrirse, así que cerrarla a medias no la repite.
+- **Volver a verla:** Configuración › General › Bienvenida, con «Novedades» (las de esta versión) y «Configurar» (el asistente completo).
+- **Probado en la app (macOS):** datos vacíos (asistente completo, tema claro al momento, permiso de la IA guardado) y datos de la 1.0.0 (novedades de la 1.1.0, Ahorro guardado).
+
+## Fase nueva: actualizarse desde la app
+
+Un botón «Buscar actualizaciones» en Configuración que mire el último release de GitHub, lo descargue y lo instale. El repo es público y cada release ya publica paquetes y `SHA256SUMS.txt`.
+
+1. Consultar `https://api.github.com/repos/edgarbuva/yggdrasil/releases/latest` y comparar `tag_name` con `CARGO_PKG_VERSION`. Al abrir la app, como mucho una vez al día, y siempre al pulsar el botón.
+2. Descargar en segundo plano el paquete del sistema y comprobarlo con `SHA256SUMS.txt` antes de tocar nada.
+3. Instalar según el sistema:
+   - **Windows:** lanzar `…-setup.exe` en modo silencioso (`/VERYSILENT /SUPPRESSMSGBOXES`, Inno Setup) y cerrar la app; el instalador la reemplaza y la vuelve a abrir.
+   - **Linux `.tar.gz`:** reemplazar el ejecutable y reiniciar. **`.deb`:** pide administrador; avisar y abrir la descarga.
+   - **macOS:** hoy el paquete solo lleva firma ad-hoc (`codesign --sign -`) y el release v1.0.0 no trae `.dmg`. Hasta tener firma Developer ID con notarización, solo avisar y abrir la página del release; reemplazar el `.app` a mano puede chocar con Gatekeeper.
+4. Antes de reiniciar, guardar las notas pendientes por la vía normal de salir (`quit`).
+5. Pruebas: comparar versiones (`1.0.0` < `1.0.1` < `1.1.0`), elegir el paquete de cada sistema y rechazar un archivo con la suma equivocada.
 
 ## Probar en la app
 

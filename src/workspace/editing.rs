@@ -181,6 +181,7 @@ impl Workspace {
             window.focus(&focus, cx);
         }
         self.relate(cx);
+        self.center_maps(&path, cx);
         if self.panes.current().id == target {
             self.jump(&path, window, cx);
         }
@@ -778,9 +779,8 @@ impl Workspace {
             )
         };
         let words = tab.editor.as_ref().map_or(0, |editor| {
-            editor
-                .read(cx)
-                .words()
+            // Las etiquetas de los efectos no son palabras del texto.
+            crate::input::visual::without_effects(editor.read(cx).words())
                 .split_whitespace()
                 .filter(|word| word.chars().any(char::is_alphanumeric))
                 .count()
@@ -860,7 +860,12 @@ impl Workspace {
                             .items_center()
                             .pb(px(120.))
                             .child(self.header(tab, path, cx))
-                            .child(div().w_full().max_w(px(760.)).children(tab.editor.clone()))
+                            .child(
+                                div()
+                                    .w_full()
+                                    .max_w(theme::column(cx))
+                                    .children(tab.editor.clone()),
+                            )
                             .children(self.backlinks(tab, path, cx)),
                     )),
             )

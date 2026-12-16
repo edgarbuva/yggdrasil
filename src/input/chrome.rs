@@ -5,7 +5,7 @@ use super::{
     markdown::{Block, GUTTER, blocks},
     table::{self, Act, Align},
     typing,
-    visual::{self, Edit, Kind, Mark},
+    visual::{self, Edit, Effect, Kind, Mark},
 };
 use crate::{
     chart::Kind as Chart,
@@ -1210,6 +1210,21 @@ impl TextInput {
                 let on = self.has_mark(mark);
                 bar = bar.child(
                     ui::icon_button(label, icon, label, Some(key), t)
+                        .aria_selected(on)
+                        .when(on, |d| d.bg(t.active))
+                        .on_click(
+                            cx.listener(move |input, _, window, cx| input.format(mark, window, cx)),
+                        ),
+                );
+            }
+            // Efectos: el texto se mueve al abrir la nota y al pasar el puntero.
+            bar = bar.child(div().w(px(1.)).h(px(18.)).mx(px(3.)).bg(t.line));
+            for effect in Effect::ALL {
+                let (icon, label) = (effect.class(), effect.label());
+                let mark = Mark::Effect(effect);
+                let on = self.has_mark(mark);
+                bar = bar.child(
+                    ui::icon_button(label, icon, label, None, t)
                         .aria_selected(on)
                         .when(on, |d| d.bg(t.active))
                         .on_click(
