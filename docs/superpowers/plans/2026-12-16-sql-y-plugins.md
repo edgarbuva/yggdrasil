@@ -46,7 +46,7 @@
 
 ## Parte A — SQL
 
-### Tarea 1: Modelo y parser de DDL
+### Task 1: Modelo y parser de DDL
 
 **Archivos:**
 - Crear: `src/sql/mod.rs` (modelo y `pub mod parse; pub mod layout; pub mod edit;`), `src/sql/parse.rs`
@@ -76,7 +76,7 @@ pub fn parse(text: &str) -> Schema; // en parse.rs, reexportada
 - [ ] **Paso 4:** `cargo test --locked sql::parse` → PASA.
 - [ ] **Paso 5:** commit: «Lee el DDL de los archivos SQL».
 
-### Tarea 2: Posiciones de las tablas
+### Task 2: Posiciones de las tablas
 
 **Archivos:** crear `src/sql/layout.rs`
 
@@ -96,7 +96,7 @@ pub fn auto(schema: &Schema, known: &Positions) -> Positions; // completa las qu
 - [ ] **Paso 4:** ejecutar → PASA.
 - [ ] **Paso 5:** commit: «Guarda dónde va cada tabla en el propio archivo SQL».
 
-### Tarea 3: Cambios sobre el SQL
+### Task 3: Cambios sobre el SQL
 
 **Archivos:** crear `src/sql/edit.rs`
 
@@ -143,7 +143,7 @@ Reglas:
 - [ ] **Paso 4:** ejecutar → PASA.
 - [ ] **Paso 5:** commit: «Reescribe el SQL desde cambios sobre su esquema».
 
-### Tarea 4: Los archivos SQL en la bóveda y su editor de código
+### Task 4: Los archivos SQL en la bóveda y su editor de código
 
 **Archivos:**
 - Modificar: `src/workspace.rs:48` (`list` admite `sql::is_sql`), el árbol de la barra lateral en `src/workspace/explorer.rs` (icono `code` para los SQL) y la apertura de notas en `src/workspace/panes.rs` / `editing.rs` (un SQL se abre con `input::new` sin cuerpo Markdown, en fuente mono, con `bare` y sin efectos de texto)
@@ -162,7 +162,7 @@ impl Tab { pub fn is_sql(&self) -> bool; }
 - [ ] **Paso 4:** ejecutar → PASA. A mano: abrir un `.sql`, escribir, guardar y ver que Ctrl+Z funciona.
 - [ ] **Paso 5:** commit: «Abre y edita archivos SQL como código».
 
-### Tarea 5: Vista de diagrama (solo ver y mover)
+### Task 5: Vista de diagrama (solo ver y mover)
 
 **Archivos:**
 - Crear: `src/workspace/schema_map.rs` (vista), `src/sql/route.rs` (trazado puro de las líneas)
@@ -191,7 +191,7 @@ Cómo se ve (como en las imágenes):
 - [ ] **Paso 4:** ejecutar → PASA. A mano: el ejemplo de la tarea 1 se ve como la primera imagen, mover una tabla deja la posición en el comentario y Ctrl+Z la devuelve.
 - [ ] **Paso 5:** commit: «Dibuja los archivos SQL como diagrama de tablas».
 
-### Tarea 6: Edición gráfica
+### Task 6: Edición gráfica
 
 **Archivos:** modificar `src/workspace/schema_map.rs`. Crear `src/workspace/schema_edit.rs` (popovers y menú), si `schema_map.rs` pasa de unas 900 líneas.
 
@@ -213,7 +213,7 @@ Gestos:
 - [ ] **Paso 4:** ejecutar → PASA. A mano: crear `nueva_tabla` y relacionar `detalle_pedido.cantidad` con ella, como en la segunda imagen; el código SQL refleja cada paso.
 - [ ] **Paso 5:** commit: «Edita el esquema SQL desde el diagrama».
 
-### Tarea 7: MCP para SQL
+### Task 7: MCP para SQL
 
 **Archivos:** modificar `src/mcp/tools.rs` (dos herramientas nuevas y textos), `src/mcp.rs` (`call`, `place`/`note_name` y `list_notes`) y `src/mcp/tests.rs`
 
@@ -230,7 +230,7 @@ Gestos:
 - [ ] **Paso 4:** ejecutar → PASA.
 - [ ] **Paso 5:** commit: «El MCP lee y cambia archivos SQL».
 
-### Tarea 8: Bienvenida y CHANGELOG del SQL
+### Task 8: Bienvenida y CHANGELOG del SQL
 
 **Archivos:** `src/features.rs` y `CHANGELOG.md`
 - [ ] Añadir en `ALL`:
@@ -245,7 +245,7 @@ Gestos:
 
 ## Parte B — Plugins
 
-### Tarea 9: Manifiesto y compatibilidad de versiones
+### Task 9: Manifiesto y compatibilidad de versiones
 
 **Archivos:** crear `src/plugins/mod.rs` (`pub mod manifest; pub mod version; …`), `src/plugins/manifest.rs` y `src/plugins/version.rs`. Declarar `mod plugins;`.
 
@@ -291,7 +291,7 @@ Los campos desconocidos se ignoran: un manifiesto más nuevo, que use un hueco q
 - [ ] **Paso 4:** ejecutar → PASA.
 - [ ] **Paso 5:** commit: «Lee el manifiesto de los plugins y comprueba su versión».
 
-### Tarea 10: Protocolo y proceso del plugin
+### Task 10: Protocolo y proceso del plugin
 
 **Archivos:** crear `src/plugins/protocol.rs` y `src/plugins/host.rs`
 
@@ -329,7 +329,7 @@ pub const MAX_LINE: usize = 8 * 1024 * 1024;
 - [ ] **Paso 4:** ejecutar → PASA.
 - [ ] **Paso 5:** commit: «Habla con los plugins por stdio con JSON-RPC».
 
-### Tarea 11: Componentes declarativos
+### Task 11: Componentes declarativos
 
 **Archivos:** crear `src/plugins/ui.rs` (modelo y validación) y `src/plugins/view.rs` (dibujo con GPUI)
 
@@ -368,7 +368,7 @@ pub struct PluginEvent { pub id: String, pub value: Value }
 - [ ] **Paso 4:** ejecutar → PASA.
 - [ ] **Paso 5:** commit: «Dibuja la interfaz que describen los plugins».
 
-### Tarea 12: Los huecos en la app
+### Task 12: Los huecos en la app
 
 **Archivos:**
 - Crear: `src/plugins/registry.rs` (plugins instalados y activos, y sus huecos) y `src/workspace/plugin_ui.rs` (integración)
@@ -396,7 +396,7 @@ impl Registry {
 - [ ] **Paso 4:** ejecutar → PASA. A mano con el plugin de ejemplo de la tarea 14: aparece «Tablas» bajo «Notas» y el proceso solo existe tras desplegarla (Administrador de tareas).
 - [ ] **Paso 5:** commit: «Los plugins añaden secciones, botones, vistas y comandos».
 
-### Tarea 13: Instalar y gestionar plugins
+### Task 13: Instalar y gestionar plugins
 
 **Archivos:**
 - Crear: `src/plugins/install.rs`
@@ -429,7 +429,7 @@ Página Configuración › Plugins:
 - [ ] **Paso 4:** ejecutar → PASA.
 - [ ] **Paso 5:** commit: «Instala, activa y quita plugins desde Configuración».
 
-### Tarea 14: Guía para desarrolladores y plugin de ejemplo
+### Task 14: Guía para desarrolladores y plugin de ejemplo
 
 **Archivos:**
 - Crear: `docs/plugins.md` y `examples/plugin-tablas/` (`plugin.json`, `main.py`, `README.md`, `empaquetar.sh`)
@@ -459,7 +459,7 @@ Página Configuración › Plugins:
 - [ ] **Paso 4:** ejecutar la prueba ignorada → PASA, con Python en el PATH.
 - [ ] **Paso 5:** commit: «Guía para escribir plugins y un plugin de ejemplo».
 
-### Tarea 15: Bienvenida, CHANGELOG, comprobación final y PR
+### Task 15: Bienvenida, CHANGELOG, comprobación final y PR
 
 - [ ] Añadir en `features.rs`:
   - «Plugins de la comunidad»: icono `spark`, `Control::Tour` con los pasos de Configuración › Plugins y el aviso de seguridad.
