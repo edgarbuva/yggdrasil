@@ -65,6 +65,10 @@ pub(crate) fn icon_of(text: &str) -> Option<SharedString> {
 /// Icono de una nota sin abrirla entera. No descarga las que solo están en la nube.
 pub(crate) fn peek(path: &Path) -> Option<SharedString> {
     use std::io::Read;
+    // Un SQL no lleva cabecera: no se lee hasta que se abre.
+    if crate::sql::is_sql(path) {
+        return None;
+    }
     if fs::metadata(path).is_ok_and(|meta| storage::remote(&meta)) {
         return None;
     }

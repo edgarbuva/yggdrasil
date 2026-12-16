@@ -123,7 +123,17 @@ impl Workspace {
             .and_then(Path::parent)
             .unwrap_or(&self.vault.path)
             .to_owned();
+        let code = tab.is_sql();
         let editor = cx.new(|cx| {
+            if code {
+                return input::TextInput::code(
+                    content,
+                    &folder,
+                    &self.vault.path,
+                    tab.scroll.clone(),
+                    cx,
+                );
+            }
             let mut editor = input::TextInput::markdown(
                 content,
                 &folder,
@@ -145,7 +155,7 @@ impl Workspace {
         if created {
             window.focus(&focus, cx);
         }
-        if raw && input::preview_default() {
+        if raw && !code && input::preview_default() {
             self.open_preview(target, window, cx);
         }
         self.relate(cx);
@@ -585,7 +595,13 @@ impl Workspace {
             window.focus(&self.focus, cx);
             return;
         }
-        let file = match controls::note_name(&edit.field.read(cx).content) {
+        // Un SQL sigue siendo SQL al cambiarle el nombre.
+        let ext = Some(old.as_path())
+            .filter(|p| crate::sql::is_sql(p))
+            .and_then(Path::extension)
+            .and_then(|e| e.to_str())
+            .unwrap_or("md");
+        let file = match controls::file_name(&edit.field.read(cx).content, ext) {
             Ok(file) => file,
             Err(e) => {
                 edit.error = Some(e.to_string());

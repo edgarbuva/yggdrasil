@@ -94,6 +94,8 @@ pub(super) struct Body {
     pub(super) reply: Option<(String, Entity<TextInput>)>,
     /// Markdown puro: el archivo tal cual, como un solo texto, con colores de sintaxis.
     pub(super) raw: bool,
+    /// Código (un archivo SQL): siempre puro, sin colores de Markdown y en fuente mono.
+    pub(super) code: bool,
     /// Dibujo a mano alzada que se está editando.
     pub(super) sketch: Option<super::sketching::Sketching>,
     pub(super) around: Around,
@@ -1327,6 +1329,7 @@ impl TextInput {
             comment: None,
             reply: None,
             raw: false,
+            code: false,
             sketch: None,
             around: Around::default(),
             cells: Rc::default(),
@@ -1335,6 +1338,24 @@ impl TextInput {
             copied: None,
             table_heads: Rc::default(),
         });
+        input
+    }
+
+    /// Un editor de código: el texto tal cual, en fuente mono y sin formato.
+    pub fn code(
+        content: SharedString,
+        base: &Path,
+        root: &Path,
+        scroll: ScrollHandle,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let mut input = Self::markdown(content, base, root, scroll, cx);
+        input.selected_range = 0..0;
+        input.placeholder = "Escribe SQL".into();
+        if let Some(body) = input.body.as_mut() {
+            body.raw = true;
+            body.code = true;
+        }
         input
     }
 
@@ -1369,7 +1390,7 @@ impl TextInput {
         let Some(body) = self.body.as_mut() else {
             return;
         };
-        if body.raw == on {
+        if body.raw == on || body.code {
             return;
         }
         body.raw = on;
@@ -3085,6 +3106,11 @@ impl TextInput {
         let raw = &self.content[range.clone()];
         let mut preview = match look {
             Look::Solid => Preview::default(),
+            Look::Raw if self.body.as_ref().is_some_and(|b| b.code) => {
+                let mut preview = plain(raw);
+                preview.mono = std::iter::once(0..preview.text.len()).collect();
+                preview
+            }
             Look::Raw if self.body.as_ref().is_some_and(|b| b.raw) => {
                 let body = self.body.as_mut().unwrap();
                 let (cache, around) = (&mut body.previews, &body.around);

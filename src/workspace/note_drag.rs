@@ -250,6 +250,10 @@ impl Workspace {
                     Some(Branch::Failed(_)) => ui::icon("alert", 16., t.danger).into_any_element(),
                     Some(_) if open => ui::icon("folder-open", 16., t.muted).into_any_element(),
                     _ if folder => ui::icon("folder", 16., t.muted).into_any_element(),
+                    _ if crate::sql::is_sql(&entry.path) => {
+                        ui::icon("code", 16., if chosen { t.accent_text } else { t.faint })
+                            .into_any_element()
+                    }
                     _ => header::badge(
                         entry.icon.as_ref(),
                         16.,

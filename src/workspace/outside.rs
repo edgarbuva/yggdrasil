@@ -309,12 +309,14 @@ impl Workspace {
                 Listing::Same => {}
                 Listing::Changed(new) => {
                     *entries = new;
+                    self.forget_sql();
                     self.survey_links(cx);
                     cx.notify();
                 }
                 Listing::Gone if dir != self.vault.path => {
                     self.branches.remove(&dir);
                     self.motion.folds.remove(&dir);
+                    self.forget_sql();
                     self.survey_links(cx);
                     cx.notify();
                 }

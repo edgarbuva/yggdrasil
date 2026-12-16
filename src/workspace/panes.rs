@@ -33,6 +33,10 @@ impl Tab {
     pub fn owns(&self, field: &Entity<input::TextInput>) -> bool {
         self.editor.as_ref() == Some(field) || self.preview.as_ref() == Some(field)
     }
+    /// La pestaña tiene abierto un archivo SQL.
+    pub fn is_sql(&self) -> bool {
+        self.path().is_some_and(crate::sql::is_sql)
+    }
     pub fn path(&self) -> Option<&Path> {
         self.note.as_ref().map(|(path, _)| path.as_path())
     }

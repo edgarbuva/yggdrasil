@@ -15,6 +15,7 @@ pub(crate) mod palette;
 mod panes;
 mod privacy;
 mod selection;
+mod sql_files;
 use super::*;
 use crate::pictures::{Look, Pictures, Want};
 use editing::Navigation;
@@ -45,7 +46,8 @@ fn list(dir: &Path) -> io::Result<Vec<Entry>> {
         if item.file_name().as_encoded_bytes().starts_with(b".") {
             continue;
         }
-        if kind.is_dir() || (kind.is_file() && path.extension().is_some_and(|ext| ext == "md")) {
+        let note = path.extension().is_some_and(|ext| ext == "md") || crate::sql::is_sql(&path);
+        if kind.is_dir() || (kind.is_file() && note) {
             entries.push(Entry {
                 path,
                 folder: kind.is_dir(),
@@ -363,6 +365,7 @@ pub(super) struct Workspace {
     resizing: bool,
     collapsed: bool,
     motion: Motion,
+    sql: sql_files::SqlScan,
 }
 
 impl Workspace {
@@ -394,6 +397,7 @@ impl Workspace {
             resizing: false,
             collapsed,
             motion: Motion::new(collapsed),
+            sql: Default::default(),
         }
     }
     /// Hay un diálogo u operación que debe terminar antes de empezar otra cosa.
@@ -741,6 +745,20 @@ impl Render for Workspace {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn lists_sql_files_next_to_notes() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        for name in ["n.md", "a.sql", "b.PSQL", "c.sqlite", "d.sql.bak"] {
+            fs::write(dir.path().join(name), "")?;
+        }
+        let names: Vec<String> = list(dir.path())?
+            .into_iter()
+            .map(|e| e.path.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(names, ["a.sql", "b.PSQL", "n.md"]);
+        Ok(())
+    }
     use super::{Path, alphabetical, fs, io, list, panes::Tab};
 
     #[test]

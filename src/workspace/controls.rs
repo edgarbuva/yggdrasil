@@ -31,9 +31,13 @@ pub(super) struct Draft {
 }
 
 pub(crate) fn note_name(name: &str) -> io::Result<String> {
+    file_name(name, "md")
+}
+/// Nombre de archivo con la extensión dada, que se añade si no se escribió.
+pub(crate) fn file_name(name: &str, ext: &str) -> io::Result<String> {
     let name = name.trim();
-    let base = name.trim_end_matches(".md");
-    let file = format!("{base}.md");
+    let base = name.trim_end_matches(&format!(".{ext}"));
+    let file = format!("{base}.{ext}");
     if !storage::valid(base) || !storage::valid(&file) {
         return Err(io::Error::other(
             "Escribe un nombre válido sin incluir una ruta.",
