@@ -246,6 +246,7 @@ impl Workspace {
                     ("n", false) => self.run(Command::NewNote, window, cx),
                     ("n", true) => self.run(Command::NewFolder, window, cx),
                     ("t", false) => self.run(Command::NewTab, window, cx),
+                    ("g", false) => self.run(Command::Map, window, cx),
                     ("\\", false) => self.run(Command::Sidebar, window, cx),
                     ("f", true) => self.open_lookup(window, cx),
                     ("k" | "p", false) => self.open_palette(window, cx),
@@ -420,10 +421,11 @@ impl Workspace {
             .overflow_x_scroll()
             .track_scroll(&pane.strip);
         for (index, item) in pane.tabs.iter().enumerate() {
-            let title = item
-                .shown()
-                .map(note_drag::name)
-                .unwrap_or_else(|| "Nueva pestaña".into());
+            let title = match item.shown() {
+                Some(path) => note_drag::name(path),
+                None if item.map.is_some() => "Mapa de notas".into(),
+                None => "Nueva pestaña".into(),
+            };
             let failed = item.path().is_some_and(|path| self.editing.failed(path));
             let current = index == pane.current;
             let icon = item
@@ -669,6 +671,16 @@ impl Workspace {
         if let Some((path, _)) = &tab.note {
             return panel.child(self.document(tab, path, cx).child(veil));
         }
+        if let Some((map, _)) = &tab.map {
+            return panel.child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .relative()
+                    .child(map.clone())
+                    .child(veil),
+            );
+        }
         let row = |name: &'static str, icon, key| {
             let hover = t.hover;
             div()
@@ -722,7 +734,13 @@ impl Workspace {
                                 v.panes.active = id;
                                 v.run(Command::NewFolder, w, cx)
                             }),
-                        )),
+                        ))
+                        .child(row("Mapa de notas", "graph", "G").on_click(cx.listener(
+                            move |v, _, w, cx| {
+                                v.panes.active = id;
+                                v.run(Command::Map, w, cx)
+                            },
+                        ))),
                 )),
         )
     }

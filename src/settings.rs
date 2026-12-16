@@ -1,6 +1,7 @@
 //! Ventana de configuración: apariencia, conexión con IA e historial de lo que hizo.
 use crate::{
     access::{self, Access, Level},
+    budget,
     history::{self, Change},
     picker, storage,
     theme::{self, Theme},
@@ -334,6 +335,31 @@ impl Settings {
                         switch("glass", "Ventanas translúcidas", on, t)
                             .on_click(move |_, _, cx| theme::set_glass(!on, cx)),
                     )
+                },
+                {
+                    let current = budget::mode(cx);
+                    let mut choice = div()
+                        .flex()
+                        .flex_none()
+                        .gap(px(2.))
+                        .p(px(2.))
+                        .rounded_lg()
+                        .bg(t.hover);
+                    for (mode, text) in [
+                        (budget::Mode::Saver, "Ahorro"),
+                        (budget::Mode::Fast, "Rápido"),
+                    ] {
+                        choice = choice.child(
+                            segment(text, mode == current, t)
+                                .on_click(move |_, _, cx| budget::set(mode, cx)),
+                        );
+                    }
+                    row(
+                        "Rendimiento",
+                        "Ahorro gasta menos memoria; Rápido, más nitidez.",
+                        t,
+                    )
+                    .child(choice)
                 },
                 row("Carpeta para bóvedas nuevas", folder, t).child(
                     ui::button("pick-folder", "Elegir…", ui::Kind::Plain, true, t).on_click(

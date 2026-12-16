@@ -13,6 +13,7 @@ pub(super) enum Command {
     NewNote,
     NewFolder,
     NewTab,
+    Map,
     SplitRight,
     SplitDown,
     Sidebar,
@@ -23,7 +24,7 @@ pub(super) enum Command {
     Export(crate::export::Format),
 }
 
-const COMMANDS: [(Command, &str, &str, &str); 13] = [
+const COMMANDS: [(Command, &str, &str, &str); 14] = [
     (Command::NewNote, "note-plus", "Nueva nota", "N"),
     (
         Command::NewFolder,
@@ -32,6 +33,7 @@ const COMMANDS: [(Command, &str, &str, &str); 13] = [
         "Mayús+N",
     ),
     (Command::NewTab, "plus", "Nueva pestaña", "T"),
+    (Command::Map, "graph", "Mapa de notas", "G"),
     (
         Command::SplitRight,
         "split-right",
@@ -397,6 +399,7 @@ impl Workspace {
                 self.panes.add(pane);
                 window.focus(&self.focus, cx);
             }
+            Command::Map => self.open_map(pane, window, cx),
             Command::SplitRight => self.split(pane, Direction::Right),
             Command::SplitDown => self.split(pane, Direction::Down),
             Command::Sidebar => {

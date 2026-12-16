@@ -181,6 +181,7 @@ impl Workspace {
             window.focus(&focus, cx);
         }
         self.relate(cx);
+        self.center_maps(&path, cx);
         if self.panes.current().id == target {
             self.jump(&path, window, cx);
         }
