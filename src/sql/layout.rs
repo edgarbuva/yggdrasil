@@ -101,7 +101,7 @@ pub fn auto(schema: &Schema, known: &Positions) -> Positions {
         if out.contains_key(&table.name) {
             continue;
         }
-        let depth = depth_of(i, &refs, &mut memo, &mut Vec::new());
+        let (depth, _) = depth_of(i, &refs, &mut memo, &mut Vec::new());
         let y = next_y.entry(depth).or_insert(0.0);
         out.insert(table.name.clone(), (depth as f32 * COLUMN_WIDTH, *y));
         *y += 28.0 * (table.columns.len() as f32 + 2.0) + 60.0;
@@ -110,31 +110,42 @@ pub fn auto(schema: &Schema, known: &Positions) -> Positions {
 }
 
 /// Profundidad de una tabla: 0 si no apunta a nadie; si no, 1 + la mayor de las
-/// que referencia. `path` corta los ciclos.
+/// que referencia. `path` corta los ciclos. Devuelve también la posición más
+/// alta de `path` a la que cerró un ciclo (si salió de este subárbol): mientras
+/// no haya tocado el camino de arriba, el resultado es seguro de memorizar.
 fn depth_of(
     i: usize,
     refs: &[Vec<usize>],
     memo: &mut [Option<usize>],
     path: &mut Vec<usize>,
-) -> usize {
+) -> (usize, Option<usize>) {
     if let Some(d) = memo[i] {
-        return d;
+        return (d, None);
     }
-    if path.contains(&i) {
-        return 0;
+    if let Some(pos) = path.iter().position(|&n| n == i) {
+        return (0, Some(pos));
     }
+    let here = path.len();
     path.push(i);
-    let depth = refs[i]
-        .iter()
-        .map(|&j| depth_of(j, refs, memo, path) + 1)
-        .max()
-        .unwrap_or(0);
-    path.pop();
-    // Dentro de un ciclo el valor depende de por dónde se entró: no se guarda.
-    if path.is_empty() {
-        memo[i] = Some(depth);
+    let mut depth = 0;
+    let mut low: Option<usize> = None;
+    for &j in &refs[i] {
+        let (d, hit) = depth_of(j, refs, memo, path);
+        depth = depth.max(d + 1);
+        low = match (low, hit) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
     }
-    depth
+    path.pop();
+    match low {
+        // Todos los ciclos se cierran dentro de este subárbol: no depende de la entrada.
+        Some(pos) if pos < here => (depth, Some(pos)),
+        _ => {
+            memo[i] = Some(depth);
+            (depth, None)
+        }
+    }
 }
 
 #[cfg(test)]
@@ -210,5 +221,26 @@ mod tests {
              CREATE TABLE b (id int, a_id int REFERENCES a(id));",
         );
         assert_eq!(auto(&schema, &Positions::new()).len(), 2);
+    }
+
+    #[test]
+    fn auto_is_fast_on_a_reversed_ladder() {
+        // Cada tabla apunta a las dos anteriores y van listadas al revés.
+        let mut sql = String::new();
+        for i in (0..40).rev() {
+            let mut cols = String::from("id int");
+            for back in [1, 2] {
+                if i >= back {
+                    cols.push_str(&format!(", r{back} int REFERENCES t{}(id)", i - back));
+                }
+            }
+            sql.push_str(&format!("CREATE TABLE t{i} ({cols});\n"));
+        }
+        let schema = parse(&sql);
+        let start = std::time::Instant::now();
+        let all = auto(&schema, &Positions::new());
+        assert!(start.elapsed() < std::time::Duration::from_secs(1));
+        assert_eq!(all.len(), 40);
+        assert_eq!(all["t39"].0, 39.0 * 340.0);
     }
 }
