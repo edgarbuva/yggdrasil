@@ -1,5 +1,7 @@
 # Publica una versión al subir una etiqueta como v0.2.0. La guía está en docs/publicar.md.
-# En una pull request hacia main, o a mano, genera los paquetes sin publicarlos.
+# Solo compila y empaqueta: las pruebas ya pasaron en la pull request de develop a main.
+# En esa pull request solo se comprueba la versión y su apartado del CHANGELOG, sin compilar.
+# A mano (Run workflow) genera los paquetes sin publicarlos.
 name: Versión
 
 on:
@@ -36,25 +38,19 @@ jobs:
           fi
           bash packaging/notes.sh "$version"
           echo "version=$version" >> "$GITHUB_OUTPUT"
-      # En una pull request no se empaqueta para macOS: GitHub a menudo no tiene
-      # runners de macOS libres y la PR se queda sin poder terminar. Al publicar sí se hace.
       - id: matriz
-        env:
-          SIN_MACOS: ${{ github.event_name == 'pull_request' && '1' || '' }}
         run: |
           matriz='[
             {"nombre": "Windows", "os": "windows-2025", "comando": "./packaging/windows/package.ps1"},
             {"nombre": "Linux", "os": "ubuntu-24.04", "comando": "bash packaging/linux/package.sh"},
             {"nombre": "macOS", "os": "macos-15", "comando": "bash packaging/macos/package.sh"}
           ]'
-          if [[ -n "$SIN_MACOS" ]]; then
-            matriz=$(jq -c 'map(select(.nombre != "macOS"))' <<< "$matriz")
-          fi
           echo "matriz=$(jq -c '{include: .}' <<< "$matriz")" >> "$GITHUB_OUTPUT"
 
   paquetes:
     name: ${{ matrix.nombre }}
     needs: version
+    if: github.event_name != 'pull_request'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     env:
@@ -68,8 +64,6 @@ jobs:
         if: runner.os == 'Linux'
         run: bash packaging/linux/dependencies.sh
       - run: rustup toolchain install
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        if: github.event_name == 'pull_request'
       - name: Compilar y empaquetar
         run: ${{ matrix.comando }}
       - uses: actions/upload-artifact@v7

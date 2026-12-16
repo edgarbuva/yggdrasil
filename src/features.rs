@@ -121,13 +121,21 @@ impl Welcome {
 }
 
 impl Welcome {
-    /// Las novedades de esta versión, para volver a verlas cuando se quiera.
+    /// Las novedades de la última versión que trajo funciones, para volver a verlas cuando
+    /// se quiera. En una versión de solo correcciones, las de la anterior.
     pub fn latest() -> Self {
-        let after = ALL
+        let newest = |below: &str| {
+            ALL.iter()
+                .map(|f| f.since)
+                .filter(|v| newer(below, v))
+                .fold("0.0.0", |a, b| if newer(b, a) { b } else { a })
+        };
+        let shown = ALL
             .iter()
             .map(|f| f.since)
-            .filter(|v| newer(VERSION, v))
+            .filter(|v| !newer(v, VERSION))
             .fold("0.0.0", |a, b| if newer(b, a) { b } else { a });
+        let after = newest(shown);
         Self::News {
             after: after.to_owned(),
         }
@@ -189,10 +197,16 @@ mod tests {
         let titles: Vec<_> = news.features().iter().map(|f| f.since).collect();
         assert!(!titles.is_empty());
         assert!(titles.iter().all(|v| newer(v, "1.0.0")));
-        // Las de esta versión siempre tienen algo, y solo de esta versión.
+        // «Novedades» siempre enseña algo: lo de la última versión que trajo funciones.
         let latest = Welcome::latest().features();
         assert!(!latest.is_empty());
-        assert!(latest.iter().all(|f| f.since == VERSION));
+        let since = latest[0].since;
+        assert!(!newer(since, VERSION));
+        assert!(latest.iter().all(|f| f.since == since));
+        assert!(
+            ALL.iter()
+                .all(|f| f.since == since || !newer(f.since, since))
+        );
         // Con la versión actual ya vista no hay nada que enseñar.
         assert_eq!(pending(true, Some(VERSION)), None);
         assert_eq!(pending(false, Some(VERSION)), None);
