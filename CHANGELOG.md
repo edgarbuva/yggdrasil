@@ -2,6 +2,10 @@
 
 Cada apartado encabeza la página de su versión en GitHub. El proyecto sigue el [versionado semántico](https://semver.org/lang/es/).
 
+## [1.3.2] - 2026-12-16
+
+- Tablas anchas: la rueda del ratón vuelve a bajar por la nota en vez de mover la tabla de lado. Para verla entera hay una barra fina debajo que se arrastra, y también sirven Mayús + rueda y el desplazamiento horizontal del touchpad.
+
 ## [1.3.1] - 2026-12-16
 
 - Las tablas ya no se salen de su sitio: el texto largo se parte dentro de su columna.
