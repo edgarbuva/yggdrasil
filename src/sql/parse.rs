@@ -617,11 +617,11 @@ fn join(t: &[Tok]) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::time::{Duration, Instant};
 
-    const SHOP: &str = "\
+    pub(crate) const SHOP: &str = "\
 CREATE TABLE clientes (
   id int PRIMARY KEY,
   nombre varchar(100),
