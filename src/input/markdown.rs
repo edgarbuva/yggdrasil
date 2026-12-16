@@ -252,44 +252,48 @@ impl Body {
                 let layout = &line.unwrapped_layout;
                 let lift = (line_height - layout.ascent - layout.descent) / 2. + layout.ascent;
                 let color = run.color.unwrap_or(ink);
-                let mut n = 0;
-                for shaped in &layout.runs {
-                    for glyph in shaped.glyphs.iter() {
-                        let at = run.line + glyph.index;
-                        if !run.range.contains(&at) {
-                            continue;
-                        }
-                        let Some(pos) = piece.layout.position_for_index(at) else {
-                            continue;
-                        };
-                        let shift = if playing {
-                            effects::offset(run.effect, t, n)
-                        } else {
-                            point(px(0.), px(0.))
-                        };
-                        let origin = pos + shift + point(px(0.), lift);
-                        let _ = if glyph.is_emoji {
-                            window.paint_emoji(origin, shaped.font_id, glyph.id, layout.font_size)
-                        } else {
-                            window.paint_glyph(
-                                origin,
-                                shaped.font_id,
-                                glyph.id,
-                                layout.font_size,
-                                color,
-                            )
-                        };
-                        let next = piece
-                            .layout
-                            .position_for_index(at + 1)
-                            .filter(|p| p.y == pos.y)
-                            .map_or(layout.font_size * 0.6, |p| p.x - pos.x);
-                        zones.push((
-                            Bounds::new(pos, size(next.max(px(1.)), line_height)),
-                            run.key.clone(),
-                        ));
-                        n += 1;
-                    }
+                // Letras del tramo, con lo que avanza cada una hasta la siguiente.
+                let glyphs: Vec<_> = layout
+                    .runs
+                    .iter()
+                    .flat_map(|shaped| shaped.glyphs.iter().map(move |g| (shaped.font_id, g)))
+                    .collect();
+                let mine: Vec<_> = glyphs
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, (_, g))| run.range.contains(&(run.line + g.index)))
+                    .map(|(i, (font, g))| {
+                        let advance = glyphs
+                            .get(i + 1)
+                            .map_or(layout.width, |(_, next)| next.position.x)
+                            - g.position.x;
+                        (*font, *g, advance)
+                    })
+                    .collect();
+                let count = mine.len();
+                for (n, (font, glyph, advance)) in mine.into_iter().enumerate() {
+                    let at = run.line + glyph.index;
+                    let Some(pos) = piece.layout.position_for_index(at) else {
+                        continue;
+                    };
+                    let look = if playing {
+                        effects::pose(run.effect, t, n, count)
+                    } else {
+                        effects::Pose::REST
+                    };
+                    // Al crecer, la letra se abre hacia los lados desde su centro.
+                    let grow = advance * (look.scale - 1.) / 2.;
+                    let origin = pos + look.shift + point(-grow, lift);
+                    let font_size = layout.font_size * look.scale;
+                    let _ = if glyph.is_emoji {
+                        window.paint_emoji(origin, font, glyph.id, font_size)
+                    } else {
+                        window.paint_glyph(origin, font, glyph.id, font_size, color)
+                    };
+                    zones.push((
+                        Bounds::new(pos, size(advance.max(px(1.)), line_height)),
+                        run.key.clone(),
+                    ));
                 }
             }
         }

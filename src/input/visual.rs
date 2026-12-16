@@ -112,14 +112,28 @@ pub enum Mark {
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Effect {
     Shake,
+    Nod,
+    Jitter,
+    Ripple,
+    Bloom,
 }
 
 impl Effect {
-    pub const ALL: [Self; 1] = [Self::Shake];
+    pub const ALL: [Self; 5] = [
+        Self::Shake,
+        Self::Nod,
+        Self::Jitter,
+        Self::Ripple,
+        Self::Bloom,
+    ];
 
     pub fn class(self) -> &'static str {
         match self {
             Self::Shake => "shake",
+            Self::Nod => "nod",
+            Self::Jitter => "jitter",
+            Self::Ripple => "ripple",
+            Self::Bloom => "bloom",
         }
     }
 
@@ -127,6 +141,10 @@ impl Effect {
     pub fn label(self) -> &'static str {
         match self {
             Self::Shake => "Sacudir",
+            Self::Nod => "Asentir",
+            Self::Jitter => "Temblar",
+            Self::Ripple => "Ondear",
+            Self::Bloom => "Florecer",
         }
     }
 

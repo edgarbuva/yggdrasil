@@ -123,16 +123,16 @@ Hecha en la rama `mapa`, que sale de `develop`. Se abre con ⌘G, desde la palet
 
 ## Fase nueva: efectos de texto
 
-Como los de iMessage, en la rama `efectos`, que sale de `mapa`. Hecho: **Sacudir**.
+Como los de iMessage, en la rama `efectos`, que sale de `mapa`. Hechos: **Sacudir** (`shake`, todo el tramo de lado), **Asentir** (`nod`, todo arriba y abajo), **Temblar** (`jitter`, cada letra por su lado), **Ondear** (`ripple`, una ola que levanta las letras una tras otra) y **Florecer** (`bloom`, las letras crecen una tras otra).
 
 - **Formato:** `<span class="shake">texto</span>`. Markdown lo admite como HTML; Obsidian, GitHub y VS Code quitan la etiqueta y muestran el texto, así que la nota no se rompe fuera de Yggdrasil. Una etiqueta sin cerrar o con otra clase se ve tal cual.
-- **Cómo se pinta:** GPUI coloca el texto como siempre y el tramo queda invisible (`fade_out`; un color transparente no tapa nada porque GPUI lo mezcla). Encima se pinta letra por letra con `paint_glyph` en la misma posición más el desplazamiento del efecto. El cursor, la selección y los saltos de línea no cambian. Código: `src/input/effects.rs` (tiempo y desplazamiento de cada efecto) y `paint_effects` en `src/input/markdown.rs`.
+- **Cómo se pinta:** GPUI coloca el texto como siempre y el tramo queda invisible (`fade_out`; un color transparente no tapa nada porque GPUI lo mezcla). Encima se pinta letra por letra con `paint_glyph` en la misma posición más el desplazamiento del efecto. El cursor, la selección y los saltos de línea no cambian. Florecer pinta la letra con otro tamaño, abierta desde su centro; el hueco no crece, así que tapa un poco a sus vecinas mientras dura. En los que recorren el tramo, el retraso entre letras se acorta en los tramos largos para que la última termine a tiempo (1,1 s). Código: `src/input/effects.rs` (`pose`: desplazamiento y tamaño de cada letra en cada instante) y `paint_effects` en `src/input/markdown.rs`.
 - **Cuándo se mueve:** todos los tramos al abrir la nota, uno nuevo al aplicarlo y otra vez al pasar el puntero. Se queda quieto con el cursor dentro, mientras se escribe, y siempre con «Reducir movimiento» del sistema.
-- **Aplicarlo:** botón «Sacudir» en la barra de formato, tras un separador. Quita el efecto si ya lo tiene.
-- **Exportar:** el HTML lleva el efecto con CSS (`fx fx-shake`) y respeta `prefers-reduced-motion`. Word y PDF dejan el texto sin efecto. El contador de palabras no cuenta las etiquetas.
-- **Probado en la app (macOS):** la sacudida al abrir, el texto sin doble trazo, el botón (guarda la etiqueta en el archivo) y el contador.
-- **Sin probar:** que tiemble justo al aplicarlo y al pasar el puntero (el control remoto de la app no mueve el puntero); Windows y Linux.
-- **Siguiente:** Nod, Jitter, Ripple y Bloom solo cambian `effects::offset` y el menú. Big y Small necesitan otro tamaño de letra a mitad de párrafo, que GPUI 0.3 no permite en un `StyledText`: hay que elegir entre aplicarlos al párrafo entero o escribir un motor de texto propio. Explode, el último.
+- **Aplicarlo:** un botón por efecto en la barra de formato, tras un separador. Quita el efecto si ya lo tiene.
+- **Exportar:** el HTML lleva el efecto con CSS (`fx fx-<clase>`); en Temblar, Ondear y Florecer cada letra va en su caja (`fx-l`, con `--i` para el retraso). Cada animación existe dos veces con distinto nombre para que el puntero la vuelva a lanzar. Respeta `prefers-reduced-motion`. Word y PDF dejan el texto sin efecto. El contador de palabras no cuenta las etiquetas.
+- **Probado en la app (macOS):** los cinco al abrir la nota, el texto sin doble trazo, los cinco botones, que se mueva al aplicarlo (Ondear), que el archivo guarde la etiqueta y el contador de palabras.
+- **Sin probar:** que se repita al pasar el puntero (el control remoto de la app no mueve el puntero); el HTML exportado en un navegador; Windows y Linux.
+- **Siguiente:** Big y Small necesitan otro tamaño de letra a mitad de párrafo, que GPUI 0.3 no permite en un `StyledText`: hay que elegir entre aplicarlos al párrafo entero o escribir un motor de texto propio. Explode, el último.
 
 ## Fase nueva: actualizarse desde la app
 

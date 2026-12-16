@@ -1,6 +1,7 @@
 //! Un solo archivo HTML, con los estilos y las imágenes dentro. No carga nada de fuera.
 use super::doc::{Align, Block, Document, Inline, List};
 use super::{Place, escape};
+use crate::input::visual::Effect;
 use std::fmt::Write;
 
 const STYLE: &str = "\
@@ -20,26 +21,19 @@ th{background:var(--soft);text-align:left}hr{border:0;border-top:1px solid var(-
 img{max-width:100%;height:auto}\
 .chart svg{display:block;width:100%;height:auto;background:#fff;border-radius:8px;box-sizing:border-box;padding:10px}\
 .diagram svg{width:auto;max-width:100%;margin:0 auto}.missing{color:var(--muted);font-style:italic}\
-@media print{main{padding:0}a{color:inherit}}\
-.fx{display:inline-block}.fx-shake{animation:fx-shake .9s ease-out both}.fx-shake:hover{animation-name:fx-shake-again}\
-@keyframes fx-shake{0%,100%{transform:none}10%{transform:translateX(-4px)}20%{transform:translateX(3.5px)}\
-30%{transform:translateX(-3px)}40%{transform:translateX(2.4px)}50%{transform:translateX(-1.8px)}\
-60%{transform:translateX(1.2px)}70%{transform:translateX(-.7px)}80%{transform:translateX(.3px)}}\
-@keyframes fx-shake-again{0%,100%{transform:none}10%{transform:translateX(-4px)}20%{transform:translateX(3.5px)}\
-30%{transform:translateX(-3px)}40%{transform:translateX(2.4px)}50%{transform:translateX(-1.8px)}\
-60%{transform:translateX(1.2px)}70%{transform:translateX(-.7px)}80%{transform:translateX(.3px)}}\
-@media (prefers-reduced-motion:reduce){.fx{animation:none!important}}";
+@media print{main{padding:0}a{color:inherit}}";
 
 pub fn write(doc: &Document, place: &Place) -> String {
     let mut out = String::new();
     let title = escape(&doc.title);
+    let motion = effects_css();
     // La política impide que el archivo pida nada a internet al abrirlo.
     let _ = write!(
         out,
         "<!DOCTYPE html>\n<html lang=\"es\">\n<head>\n<meta charset=\"utf-8\">\n\
 <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
 <meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src data:; style-src 'unsafe-inline'\">\n\
-<title>{title}</title>\n<style>{STYLE}</style>\n</head>\n<body>\n<main>\n<h1 class=\"title\">{title}</h1>\n"
+<title>{title}</title>\n<style>{STYLE}{motion}</style>\n</head>\n<body>\n<main>\n<h1 class=\"title\">{title}</h1>\n"
     );
     blocks(&mut out, &doc.blocks, place);
     out.push_str("</main>\n</body>\n</html>\n");
@@ -168,8 +162,24 @@ fn list_html(out: &mut String, list: &List, place: &Place) {
 fn inline(line: &Inline) -> String {
     let mut out = String::new();
     for span in line {
-        let mut text = escape(&span.text).replace('\n', "<br>");
         let style = &span.style;
+        // Los efectos que van letra por letra necesitan cada una en su caja.
+        let mut text = match style.effect {
+            Some(effect) if by_letter(effect) => span
+                .text
+                .chars()
+                .enumerate()
+                .map(|(i, c)| match c {
+                    '\n' => "<br>".to_owned(),
+                    c if c.is_whitespace() => c.to_string(),
+                    c => format!(
+                        "<span class=\"fx-l\" style=\"--i:{i}\">{}</span>",
+                        escape(&c.to_string())
+                    ),
+                })
+                .collect(),
+            _ => escape(&span.text).replace('\n', "<br>"),
+        };
         if style.code {
             text = format!("<code>{text}</code>");
         }
@@ -191,6 +201,70 @@ fn inline(line: &Inline) -> String {
         out.push_str(&text);
     }
     out
+}
+
+/// Si el efecto mueve cada letra por su lado en vez de todo el tramo junto.
+fn by_letter(effect: Effect) -> bool {
+    matches!(effect, Effect::Jitter | Effect::Ripple | Effect::Bloom)
+}
+
+/// Las animaciones de los efectos. Cada una va dos veces con distinto nombre: al pasar el
+/// puntero se cambia a la otra y así vuelve a empezar.
+fn effects_css() -> String {
+    let mut css = String::from(".fx,.fx-l{display:inline-block}");
+    for effect in Effect::ALL {
+        let name = effect.class();
+        let (frames, time) = match effect {
+            Effect::Shake => (
+                "0%,100%{transform:none}10%{transform:translateX(-4px)}20%{transform:translateX(3.5px)}\
+30%{transform:translateX(-3px)}40%{transform:translateX(2.4px)}50%{transform:translateX(-1.8px)}\
+60%{transform:translateX(1.2px)}70%{transform:translateX(-.7px)}80%{transform:translateX(.3px)}",
+                "1.1s ease-out",
+            ),
+            Effect::Nod => (
+                "0%,100%{transform:none}15%{transform:translateY(3.5px)}35%{transform:translateY(-3px)}\
+55%{transform:translateY(2px)}75%{transform:translateY(-1px)}",
+                "1.1s ease-out",
+            ),
+            Effect::Jitter => (
+                "0%,100%{transform:none}10%{transform:translate(1.5px,-1px)}20%{transform:translate(-1.5px,1.5px)}\
+30%{transform:translate(1px,1px)}40%{transform:translate(-1px,-1.5px)}50%{transform:translate(1.2px,.5px)}\
+60%{transform:translate(-.8px,1px)}70%{transform:translate(.5px,-.6px)}80%{transform:translate(-.3px,.3px)}",
+                "1.1s linear",
+            ),
+            Effect::Ripple => (
+                "0%,100%{transform:none}50%{transform:translateY(-5px)}",
+                ".45s ease-in-out",
+            ),
+            Effect::Bloom => (
+                "0%,100%{transform:none}50%{transform:scale(1.45)}",
+                ".45s ease-in-out",
+            ),
+        };
+        let target = if by_letter(effect) {
+            format!(".fx-{name} .fx-l")
+        } else {
+            format!(".fx-{name}")
+        };
+        let hover = if by_letter(effect) {
+            format!(".fx-{name}:hover .fx-l")
+        } else {
+            format!(".fx-{name}:hover")
+        };
+        // Las letras salen una tras otra; en el temblor, cada una en otro punto del ciclo.
+        let delay = match effect {
+            Effect::Ripple | Effect::Bloom => "animation-delay:calc(var(--i) * 40ms)",
+            Effect::Jitter => "animation-delay:calc(var(--i) * -90ms)",
+            _ => "",
+        };
+        let _ = write!(
+            css,
+            "@keyframes fx-{name}{{{frames}}}@keyframes fx-{name}-again{{{frames}}}\
+{target}{{animation:fx-{name} {time} both;{delay}}}{hover}{{animation-name:fx-{name}-again}}"
+        );
+    }
+    css.push_str("@media (prefers-reduced-motion:reduce){.fx,.fx-l{animation:none!important}}");
+    css
 }
 
 fn base64(bytes: &[u8]) -> String {
@@ -243,6 +317,17 @@ mod tests {
         let html = write(&parse("Nota", note), &place());
         assert!(html.contains("di <span class=\"fx fx-shake\"><strong>hola</strong></span> ya"));
         assert!(html.contains("prefers-reduced-motion"));
+        let wave = write(
+            &parse("Nota", "<span class=\"ripple\">a b&</span>\n"),
+            &place(),
+        );
+        assert!(wave.contains(
+            "<span class=\"fx fx-ripple\"><span class=\"fx-l\" style=\"--i:0\">a</span> \
+<span class=\"fx-l\" style=\"--i:2\">b</span><span class=\"fx-l\" style=\"--i:3\">&amp;</span></span>"
+        ));
+        for effect in Effect::ALL {
+            assert!(wave.contains(&format!("@keyframes fx-{}-again", effect.class())));
+        }
         assert!(!html.contains("&lt;span"));
     }
 
