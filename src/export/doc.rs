@@ -116,6 +116,8 @@ pub fn parse(title: &str, text: &str) -> Document {
         | Options::ENABLE_TASKLISTS
         | Options::ENABLE_STRIKETHROUGH
         | Options::ENABLE_WIKILINKS;
+    // Los comentarios son para quien edita: no salen en lo exportado.
+    let text = &crate::comments::without(text);
     let body = &text[crate::input::visual::front(text)..];
     let mut events = Parser::new_ext(body, options).peekable();
     Document {

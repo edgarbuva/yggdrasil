@@ -469,3 +469,44 @@ fn related_section_keeps_what_follows() {
         "Hola\n\n## Relacionado\n\n- [[A]]\n- [[B]]\n\n## Otra\n\nfin\n"
     );
 }
+
+#[test]
+fn comments_mark_text_list_and_resolve() -> io::Result<()> {
+    let mut bench = setup()?;
+    fs::write(bench.root.join("Plan.md"), "Lanzamos en marzo.\n")?;
+    let added = bench
+        .run(
+            "add_comment",
+            json!({ "path": "Plan.md", "quote": "en marzo", "text": "¿No era abril?" }),
+        )
+        .unwrap();
+    assert!(added.ends_with("Comentario 1."), "{added}");
+    let text = fs::read_to_string(bench.root.join("Plan.md"))?;
+    assert!(text.starts_with("Lanzamos <mark data-comment=\"1\">en marzo</mark>."));
+    let list = bench
+        .run("list_comments", json!({ "path": "Plan.md" }))
+        .unwrap();
+    assert!(list.contains("1. IA · "), "{list}");
+    assert!(list.contains("sobre «en marzo»: ¿No era abril?"), "{list}");
+    bench
+        .run("resolve_comment", json!({ "path": "Plan.md", "id": "1" }))
+        .unwrap();
+    let list = bench
+        .run("list_comments", json!({ "path": "Plan.md" }))
+        .unwrap();
+    assert_eq!(list, "Todos los comentarios están resueltos.");
+    assert!(
+        bench
+            .run("resolve_comment", json!({ "path": "Plan.md", "id": "1" }))
+            .is_err()
+    );
+    assert!(
+        bench
+            .run(
+                "add_comment",
+                json!({ "path": "Plan.md", "quote": "no está", "text": "x" })
+            )
+            .is_err()
+    );
+    Ok(())
+}

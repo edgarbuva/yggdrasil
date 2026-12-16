@@ -19,8 +19,8 @@ Recordatorio del proyecto: cada función que el usuario vea entra en `src/featur
 | --- | --- |
 | 1. MCP para memoria con enlaces | Hecho: `note_links`, `related_notes`, `read_notes`, `link_notes` e instrucciones nuevas, con pruebas en `src/mcp/tests.rs`. Falta probarlo con Claude de verdad |
 | 2. Actualizador | Hecho en `src/update.rs`: busca al abrir (una vez al día, se puede apagar) y desde Configuración › General; punto de aviso en el botón de Configuración; baja el paquete con `curl`, comprueba su SHA-256 e instala. Probado: consulta real a GitHub, y descarga y suma del `.dmg` de la 1.1.1 (`cargo test -- --ignored downloads_and_verifies`). **Sin probar: el paso de instalar** (script de macOS, Inno Setup en Windows, reemplazo en Linux); se prueba de verdad al publicar la 1.2.0 desde una 1.2.0 instalada con una versión inventada más alta, o con la 1.2.1 |
-| 3. Comentarios | Pendiente |
-| 4. Dibujo a mano alzada | Pendiente |
+| 3. Comentarios | Hecho en parte. **Hecho:** formato y lógica (`src/comments.rs`), herramientas MCP `add_comment`, `list_comments` y `resolve_comment`, resaltado del trozo en el editor (etiquetas ocultas, como los efectos), tarjeta «Comentarios» en lugar del bloque de datos (se ve en crudo al entrar en él), y fuera del contador de palabras y de lo exportado. **Falta:** crear, responder y resolver comentarios desde la app (ver abajo) |
+| 4. Dibujo a mano alzada | Pendiente: no dio tiempo. El diseño está abajo |
 
 ## 1. MCP como banco de memoria
 
@@ -57,6 +57,15 @@ Los releases de GitHub publican paquetes por sistema y `SHA256SUMS.txt`.
 - Ajuste «Buscar actualizaciones al abrir» en Configuración y su entrada en la bienvenida.
 
 ## 3. Comentarios
+
+**Lo que falta, en orden:**
+
+1. Botón «Comentar» en la barra de formato (`src/input/chrome.rs`, junto a los efectos). Abre un campo pequeño bajo la selección. Al aceptar llama a `comments::add` con el texto seleccionado; si el trozo aparece varias veces, hay que marcar por posición y no por texto (añadir `comments::add_at(text, range, …)`).
+2. En la tarjeta de comentarios (`comments_view` en `src/input/markdown.rs`): «Resolver» (`comments::resolve`) y «Responder» en cada uno. Las respuestas pueden ir en el mismo JSON con un campo `respuesta_a`.
+3. Al pasar el puntero o pulsar el trozo resaltado, mostrar su comentario (como un tooltip) y saltar a la tarjeta.
+4. Autor de los comentarios hechos desde la app: un ajuste «Tu nombre» en Configuración, o el nombre de usuario del sistema.
+
+Diseño original:
 
 Comentarios sobre un trozo de texto, sin estropear el Markdown en otras apps.
 

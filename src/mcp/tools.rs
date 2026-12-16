@@ -106,6 +106,37 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
         ],
     ),
     (
+        "add_comment",
+        Add,
+        "Comenta un trozo de una nota sin cambiar su texto. La persona lo ve resaltado.",
+        &[
+            VAULT,
+            PATH,
+            (
+                "quote",
+                "Texto exacto comentado, de una línea, que aparece una sola vez",
+                true,
+            ),
+            ("text", "El comentario", true),
+        ],
+    ),
+    (
+        "list_comments",
+        Read,
+        "Comentarios de una nota, con su número, autor, fecha y el texto comentado.",
+        &[
+            VAULT,
+            PATH,
+            ("all", "«sí» para incluir también los resueltos", false),
+        ],
+    ),
+    (
+        "resolve_comment",
+        Add,
+        "Da por resuelto un comentario: deja de resaltarse y queda en el historial.",
+        &[VAULT, PATH, ("id", "Número del comentario", true)],
+    ),
+    (
         "create_note",
         Add,
         "Crea una nota, y las carpetas que falten. Falla si ya existe.",

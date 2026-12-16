@@ -108,6 +108,18 @@ pub const ALL: &[Feature] = &[
         control: Control::Updates,
     },
     Feature {
+        icon: "quote",
+        title: "Comentarios",
+        about: "Comentarios sobre un trozo de texto, sin cambiar lo escrito. Otras apps no los \
+                muestran.",
+        since: "1.2.0",
+        control: Control::Tour(&[
+            "Pídele a la IA que revise una nota: deja comentarios en vez de reescribirla.",
+            "El trozo comentado se ve resaltado, y los comentarios aparecen al final de la nota.",
+            "Al resolverlos dejan de resaltarse y quedan como historial.",
+        ]),
+    },
+    Feature {
         icon: "link",
         title: "Memoria enlazada para la IA",
         about: "La IA sigue los enlaces [[…]] entre tus notas para recordar con menos lecturas, \

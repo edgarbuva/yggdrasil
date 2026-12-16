@@ -5,6 +5,7 @@ mod assets;
 mod budget;
 mod change_scope;
 mod chart;
+mod comments;
 mod diagram;
 mod drawing;
 mod emoji;
