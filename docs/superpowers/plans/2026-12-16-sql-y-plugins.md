@@ -213,6 +213,40 @@ Gestos:
 - [ ] **Paso 4:** ejecutar → PASA. A mano: crear `nueva_tabla` y relacionar `detalle_pedido.cantidad` con ella, como en la segunda imagen; el código SQL refleja cada paso.
 - [ ] **Paso 5:** commit: «Edita el esquema SQL desde el diagrama».
 
+### Task 6b: Diagrama de toda la bóveda
+
+Decidido con el usuario el 16/12/2026. Va después de la tarea 6 y antes de la 7.
+
+**Qué es:** Ctrl+Mayús+G abre, como el mapa de nodos (Ctrl+G), una pestaña con **todas las tablas de todos los SQL de la bóveda**, unidas. Las relaciones entre archivos sí se dibujan (una migración por tabla, como en Laravel o en carpetas de migraciones SQL). Dentro de una pestaña SQL, el botón «Diagrama» sigue mostrando solo ese archivo.
+
+**Archivos:**
+- Crear: `src/sql/vault.rs`, que es puro: recorre la bóveda, lee y une los esquemas de cada archivo con `(ruta, Schema)`, y resuelve las relaciones por nombre de tabla entre archivos.
+- Crear: `src/workspace/vault_schema.rs` para la vista. Reutiliza el dibujo de `schema_map.rs`; conviene extraer a funciones compartidas la tarjeta, las líneas y la cámara.
+- Modificar: `Command::Schema`. En cualquier pestaña abre el diagrama de la bóveda. Si se pulsa desde un SQL, se abre filtrado a la carpeta de ese archivo.
+
+**Filtros** (barra de herramientas, como el mapa de nodos):
+- Por carpeta: todas, la raíz o una carpeta concreta, con sus subcarpetas.
+- Por tipo de archivo, mostrado con **nombre de lenguaje e icono SVG propio**, no con la extensión: `.sql`/`.ddl` → «SQL», `.pgsql`/`.psql` → «PostgreSQL», `.mysql` → «MySQL».
+  - Los iconos son dibujos propios y genéricos, no los logotipos de las marcas.
+  - Mismo icono y nombre en la barra lateral y en la cabecera de la tarjeta, que lleva un indicador pequeño del archivo de origen.
+- Buscar tabla por nombre.
+
+**Posiciones:** se guardan en un archivo oculto en la raíz de la bóveda, `.yggdrasil-diagrama.json`, que viaja con la bóveda y con git: `{"version":1,"tables":{"<ruta relativa>#<tabla>":[x,y]}}`. No se tocan los SQL ni las migraciones al mover. Lo que no tenga posición se coloca con `layout::auto` sobre el esquema unido.
+
+**Editar desde el diagrama unido:**
+- Cada cambio va al archivo que define la tabla, con `sql::edit::apply` y el mismo camino de guardado y conflicto que una nota.
+- Si el archivo está abierto en una pestaña, el cambio pasa por su editor (`replace_all`), para que entre en su deshacer.
+- `AddRelation` entre archivos escribe el `ALTER TABLE` en el archivo de la tabla origen.
+- «+ Tabla» crea `nueva_tabla.sql` en la carpeta filtrada, o en la raíz.
+- Ctrl+Z en esta vista deshace con una pila propia de `(ruta, antes, después)`.
+
+**Rendimiento:** solo se recorre la bóveda al abrir la vista y con los cambios de `outside.rs`. Se lee y parsea en segundo plano, con un tope de tamaño por archivo. Un `INSERT` enorme ya se salta rápido (tarea 1).
+
+**Laravel** (migraciones `.php` con `Schema::create`): no entra en la app. Será el primer plugin de ejemplo de la comunidad. El hueco `files`/`views` de la API de plugins (tareas 9–12) debe permitir que un plugin **entregue tablas al diagrama**, así que hay que añadir el punto de extensión `schema`: el plugin devuelve tablas y relaciones con el mismo formato JSON que `read_schema` del MCP. Mientras tanto, `php artisan schema:dump` genera un único `.sql` que ya se ve completo.
+
+- [ ] Pruebas: `merges_tables_from_many_files` (una tabla por archivo; la FK de `posts.user_id` a `users` en otro archivo se resuelve), `filters_by_folder_and_dialect`, `positions_live_in_the_hidden_file` (ida y vuelta, con claves por ruta y tabla), `edits_go_to_the_file_that_defines_the_table`.
+- [ ] Commit: «Diagrama de todas las tablas de la bóveda, con filtros por carpeta y lenguaje».
+
 ### Task 7: MCP para SQL
 
 **Archivos:** modificar `src/mcp/tools.rs` (dos herramientas nuevas y textos), `src/mcp.rs` (`call`, `place`/`note_name` y `list_notes`) y `src/mcp/tests.rs`

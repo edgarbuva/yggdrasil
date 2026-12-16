@@ -12,7 +12,8 @@ Plan: [2026-12-16-sql-y-plugins.md](2026-12-16-sql-y-plugins.md). Rama `version-
 | 4 Archivos SQL en la bóveda, editor de código | hecha y probada a mano |
 | 5 Diagrama (ver, mover, Ctrl+Mayús+G, deshacer) | hecha y probada a mano |
 | **6 Edición gráfica** | **a medias** (ver abajo) |
-| 7–15 | sin empezar |
+| 6b Diagrama de toda la bóveda (nueva, decidida hoy) | sin empezar |
+| 7–15 | sin empezar (la 9–12 debe incluir el punto de extensión `schema` para el plugin de Laravel) |
 
 ### Tarea 6: lo que falta
 
@@ -33,7 +34,7 @@ Falta:
 - Prueba a mano: crear `nueva_tabla` y relacionar `detalle_pedido.cantidad` con ella (segunda imagen).
   La versión de depuración se lanza con `YGGDRASIL_DATA` apuntando a una carpeta de datos de prueba.
 
-Después, seguir con la tarea 7 (MCP `read_schema` / `edit_schema`; `sql::edit::render_table` está
+Después, la tarea 6b (diagrama de toda la bóveda, en el plan) y luego la tarea 7 (MCP `read_schema` / `edit_schema`; `sql::edit::render_table` está
 lista para ella) y el resto del plan en orden.
 
 ## Forma de trabajo
