@@ -8,6 +8,8 @@ Pedido original:
 2. Sistema de actualización: detectar versiones nuevas y actualizar desde la app.
 3. Dibujar a mano alzada en las notas.
 4. Comentarios.
+5. Enlazar una nota desde la barra de formato: seleccionar un texto, pulsar un botón y elegir la nota. Hoy el enlace a una nota solo se crea escribiendo `[[`; la barra solo ofrece enlaces web.
+6. Editar el Markdown puro para quien escribe `.md` a mano: un modo con el código fuente a la izquierda y el renderizado al lado, y colores de sintaxis para que el código no se vea plano.
 
 La versión de la rama ya es 1.2.0 y el CHANGELOG tiene `## [1.2.0] - sin publicar`: al publicar, cambia «sin publicar» por la fecha.
 
@@ -38,6 +40,8 @@ Se publicó con el MCP para memoria, el actualizador y los comentarios que hace 
 | 2. Actualizador | Hecho en `src/update.rs`: busca al abrir (una vez al día, se puede apagar) y desde Configuración › General; punto de aviso en el botón de Configuración; baja el paquete con `curl`, comprueba su SHA-256 e instala. Probado: consulta real a GitHub, y descarga y suma del `.dmg` de la 1.1.1 (`cargo test -- --ignored downloads_and_verifies`). **Sin probar: el paso de instalar** (script de macOS, Inno Setup en Windows, reemplazo en Linux); se prueba de verdad al publicar la 1.2.0 desde una 1.2.0 instalada con una versión inventada más alta, o con la 1.2.1 |
 | 3. Comentarios | Hecho en parte. **Hecho:** formato y lógica (`src/comments.rs`), herramientas MCP `add_comment`, `list_comments` y `resolve_comment`, resaltado del trozo en el editor (etiquetas ocultas, como los efectos), tarjeta «Comentarios» en lugar del bloque de datos (se ve en crudo al entrar en él), y fuera del contador de palabras y de lo exportado. **Falta:** crear, responder y resolver comentarios desde la app (ver abajo) |
 | 4. Dibujo a mano alzada | Pendiente: no dio tiempo. El diseño está abajo |
+| 5. Enlazar nota desde la barra | Pendiente. El diseño está abajo |
+| 6. Markdown puro con vista lateral | Pendiente. El diseño está abajo |
 
 ## 1. MCP como banco de memoria
 
@@ -99,6 +103,24 @@ Comentarios sobre un trozo de texto, sin estropear el Markdown en otras apps.
 - **Base existente:** `src/scene.rs` y `src/drawing.rs` ya pintan escenas (gráficas y diagramas) con GPUI. Habría que añadir trazos libres (`PathBuilder`) a `Shape`.
 - **Edición:** al pulsar el bloque se abre el lienzo con lápiz, goma, color y grosor. Captura con `on_mouse_down`, `on_mouse_move` y `on_mouse_up`, y suavizado de trazos (Catmull-Rom o media móvil).
 - **Comando:** «Insertar dibujo» en la paleta y en el menú de bloque.
+
+## 5. Enlazar una nota desde la barra de formato
+
+- **Qué ve el usuario:** al seleccionar texto aparece la barra flotante; junto al botón de enlace web (icono de cadena, ⌘⇧K) va un botón «Enlazar nota». Al pulsarlo se abre el mismo buscador que `[[`, y el texto seleccionado queda como texto del enlace: `[[Nota|menciona]]`.
+- **Dónde:** la barra está en `src/input/chrome.rs` (hacia la línea 1192, con el botón de enlace en ~1228 y ~1275). El buscador de notas es `Menu::Note` y `link_note` (~627); hay que hacer que, con selección, en vez de reemplazar lo escrito tras `[[` envuelva la selección.
+- **Sin selección:** el botón no aparece en la barra, porque la barra solo sale con texto seleccionado; `[[` sigue funcionando como hasta ahora.
+- **Pendiente de confirmar:** que el buscador respete la selección al cerrarlo con Esc (debe dejar el texto como estaba).
+- **Funcionalidad nueva:** entra en `src/features.rs` (`since: "1.3.0"`) con su línea en el CHANGELOG, y en la bienvenida como «Tour» con los pasos.
+
+## 6. Markdown puro con vista lateral
+
+Para quien prefiere escribir el `.md` al natural, sin el editor por bloques.
+
+- **Qué hace:** un modo (en Configuración, y un interruptor en la cabecera de la nota) que muestra el archivo tal cual, como texto plano editable. Con la opción «Vista a un lado», el renderizado aparece en la mitad derecha y se actualiza al escribir.
+- **Colores de sintaxis:** títulos, negritas, cursivas, enlaces `[[…]]`, código, listas, citas y propiedades del frontmatter, cada uno con un color del tema (`src/theme.rs`), para que el código no se vea plano. Los colores de `[[…]]` deben coincidir con los del editor por bloques.
+- **Dónde:** el editor por bloques está en `src/input/markdown.rs` y `src/input.rs`; el modo de texto plano necesita un camino aparte que guarde el texto tal cual sin reconvertirlo a bloques. El lector de marcas de `src/input/visual.rs` no se usa aquí.
+- **Preguntas abiertas:** si el modo se recuerda por nota o es global; si la vista lateral se puede ocultar con un atajo; si el cambio de modo puede perder el cursor.
+- **Funcionalidad nueva:** igual que el 5: `src/features.rs` con `since: "1.3.0"`, CHANGELOG y, si tiene ajuste, en Configuración.
 
 ## Comprobar antes de entregar
 
