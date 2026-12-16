@@ -974,17 +974,7 @@ impl Workspace {
                         Ok(new) => {
                             target.update(cx, |field, cx| field.replace_all(new, window, cx))
                         }
-                        Err(e) => {
-                            if let Some(path) = view
-                                .panes
-                                .tabs()
-                                .find(|t| t.editor.as_ref() == Some(&target))
-                                .and_then(Tab::path)
-                            {
-                                view.editing.errors.insert(path.to_owned(), e.to_string());
-                                cx.notify();
-                            }
-                        }
+                        Err(e) => view.announce(e.to_string(), cx),
                     }
                 }
                 schema_map::SchemaEvent::Step(forward) => {

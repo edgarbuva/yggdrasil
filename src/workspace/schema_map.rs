@@ -46,6 +46,47 @@ fn card_height(columns: usize) -> f32 {
     HEAD + ROW * columns as f32 + FOOT
 }
 
+/// Tabla e índice de la columna bajo un punto del diagrama. La cabecera y el pie
+/// no son columna. Si las tarjetas se solapan, gana la de encima (la última).
+fn hit_column(cards: &[(String, Card, usize)], at: (f32, f32)) -> Option<(String, usize)> {
+    let (name, c, columns) = cards.iter().rev().find(|(_, c, columns)| {
+        at.0 >= c.x && at.0 <= c.x + c.w && at.1 >= c.y && at.1 <= c.y + card_height(*columns)
+    })?;
+    let row = (at.1 - c.y - HEAD) / ROW;
+    (row >= 0. && (row as usize) < *columns).then(|| (name.clone(), row as usize))
+}
+
+/// La primera línea que pasa a menos de `tolerance` del punto.
+fn hit_relation(paths: &[Vec<(f32, f32)>], at: (f32, f32), tolerance: f32) -> Option<usize> {
+    paths.iter().position(|path| {
+        path.windows(2)
+            .any(|w| distance(w[0], w[1], at) <= tolerance)
+    })
+}
+
+/// Distancia de `p` al segmento `a`–`b`.
+fn distance(a: (f32, f32), b: (f32, f32), p: (f32, f32)) -> f32 {
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    let len = dx * dx + dy * dy;
+    let t = if len == 0. {
+        0.
+    } else {
+        (((p.0 - a.0) * dx + (p.1 - a.1) * dy) / len).clamp(0., 1.)
+    };
+    ((a.0 + t * dx - p.0).powi(2) + (a.1 + t * dy - p.1).powi(2)).sqrt()
+}
+
+/// Primer nombre libre: `base`, `base_2`, `base_3`…
+fn free_name(taken: impl Fn(&str) -> bool, base: &str) -> String {
+    if !taken(base) {
+        return base.into();
+    }
+    (2..)
+        .map(|n| format!("{base}_{n}"))
+        .find(|name| !taken(name))
+        .unwrap_or_default()
+}
+
 enum Drag {
     None,
     Pan(gpui::Point<Pixels>),
@@ -54,6 +95,13 @@ enum Drag {
         from: gpui::Point<Pixels>,
         start: (f32, f32),
         moved: bool,
+    },
+    /// Una relación nueva, desde el tirador de una columna hasta el puntero.
+    Link {
+        table: String,
+        column: String,
+        start: (f32, f32),
+        at: gpui::Point<Pixels>,
     },
 }
 
@@ -79,6 +127,10 @@ pub(crate) struct SchemaMap {
     drag: Drag,
     bounds: Rc<Cell<Bounds<Pixels>>>,
     focus: FocusHandle,
+    /// La tarjeta bajo el puntero: enseña sus tiradores.
+    hover: Option<usize>,
+    /// La relación elegida (índice en `schema.relations`); Supr la borra.
+    selected: Option<usize>,
 }
 
 impl EventEmitter<SchemaEvent> for SchemaMap {}
@@ -100,6 +152,8 @@ impl SchemaMap {
             drag: Drag::None,
             bounds: Rc::new(Cell::new(Bounds::default())),
             focus: cx.focus_handle(),
+            hover: None,
+            selected: None,
         }
     }
 
@@ -212,6 +266,17 @@ impl SchemaMap {
     fn mouse_down(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.focus, cx);
         window.prevent_default();
+        let world = self.to_world(event.position);
+        if let Some((table, column, start)) = self.hit_handle(world) {
+            self.drag = Drag::Link {
+                table,
+                column,
+                start,
+                at: event.position,
+            };
+            cx.notify();
+            return;
+        }
         self.drag = match self.hit(event.position) {
             Some(index) => Drag::Card {
                 index,
@@ -219,7 +284,16 @@ impl SchemaMap {
                 start: self.position(index),
                 moved: false,
             },
-            None => Drag::Pan(event.position),
+            None => {
+                let (indices, paths): (Vec<usize>, Vec<_>) = self.world_lines().into_iter().unzip();
+                self.selected =
+                    hit_relation(&paths, world, 6. / self.camera.zoom).map(|i| indices[i]);
+                if self.selected.is_some() {
+                    Drag::None
+                } else {
+                    Drag::Pan(event.position)
+                }
+            }
         };
         cx.notify();
     }
@@ -253,14 +327,43 @@ impl SchemaMap {
                 }
                 cx.notify();
             }
-            Drag::None => {}
+            Drag::Link { at, .. } => {
+                *at = event.position;
+                cx.notify();
+            }
+            Drag::None => {
+                let hover = self.hit(event.position);
+                if hover != self.hover {
+                    self.hover = hover;
+                    cx.notify();
+                }
+            }
         }
     }
 
     fn mouse_up(&mut self, cx: &mut Context<Self>) {
+        let drag = std::mem::replace(&mut self.drag, Drag::None);
+        if let Drag::Link {
+            table, column, at, ..
+        } = &drag
+        {
+            let target = hit_column(&self.cards(), self.to_world(*at));
+            if let Some((to, row)) = target
+                && let Some(t) = self.schema.tables.iter().find(|t| t.name == to)
+                && let Some(c) = t.columns.get(row)
+                && !(to == *table && c.name == *column)
+            {
+                cx.emit(SchemaEvent::Edit(SchemaEdit::AddRelation {
+                    from_table: table.clone(),
+                    from_column: column.clone(),
+                    to_table: to,
+                    to_column: c.name.clone(),
+                }));
+            }
+        }
         if let Drag::Card {
             index, moved: true, ..
-        } = std::mem::replace(&mut self.drag, Drag::None)
+        } = drag
             && let Some(t) = self.schema.tables.get(index)
         {
             let (x, y) = self.position(index);
@@ -289,8 +392,30 @@ impl SchemaMap {
         cx.notify();
     }
 
-    fn key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+    fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        // Lo que se teclea en un campo de la vista no es para el diagrama.
+        if !self.focus.is_focused(window) {
+            return;
+        }
         let key = &event.keystroke;
+        if matches!(key.key.as_str(), "delete" | "backspace")
+            && let Some(r) = self
+                .selected
+                .take()
+                .and_then(|i| self.schema.relations.get(i))
+        {
+            cx.emit(SchemaEvent::Edit(SchemaEdit::DropRelation {
+                from_table: r.from.0.clone(),
+                from_column: r.from.1.clone(),
+            }));
+            cx.stop_propagation();
+            return;
+        }
+        if key.key == "escape" && self.selected.take().is_some() {
+            cx.notify();
+            cx.stop_propagation();
+            return;
+        }
         if !key.modifiers.secondary(cx) || key.modifiers.alt {
             return;
         }
@@ -302,9 +427,42 @@ impl SchemaMap {
         cx.stop_propagation();
     }
 
-    /// Las líneas de cada relación, en coordenadas de la vista, con el punto donde
-    /// van las insignias «N» (lado de la FK) y «1» (lado de la PK).
-    fn lines(&self) -> Vec<Vec<(f32, f32)>> {
+    /// Las tarjetas como las ve `hit_column`: nombre, caja y número de columnas.
+    fn cards(&self) -> Vec<(String, Card, usize)> {
+        let tables = &self.schema.tables;
+        (0..tables.len())
+            .map(|i| {
+                let (x, y) = self.position(i);
+                let card = Card {
+                    x,
+                    y,
+                    w: CARD_W,
+                    row_y: 0.,
+                };
+                (tables[i].name.clone(), card, tables[i].columns.len())
+            })
+            .collect()
+    }
+
+    /// El tirador (a cada lado de una columna) bajo un punto del diagrama: tabla,
+    /// columna y centro del tirador.
+    fn hit_handle(&self, at: (f32, f32)) -> Option<(String, String, (f32, f32))> {
+        let reach = 8. / self.camera.zoom;
+        let i = self.hover?;
+        let table = self.schema.tables.get(i)?;
+        let (x, y) = self.position(i);
+        table.columns.iter().enumerate().find_map(|(row, c)| {
+            let cy = y + HEAD + ROW * row as f32 + ROW / 2.;
+            [x, x + CARD_W]
+                .into_iter()
+                .find(|hx| (at.0 - hx).abs() <= reach && (at.1 - cy).abs() <= reach)
+                .map(|hx| (table.name.clone(), c.name.clone(), (hx, cy)))
+        })
+    }
+
+    /// Las líneas de cada relación, en coordenadas del diagrama, con el índice de su
+    /// relación. Las que nombran una tabla o columna que no existe no se dibujan.
+    fn world_lines(&self) -> Vec<(usize, Vec<(f32, f32)>)> {
         let tables = &self.schema.tables;
         let find = |(table, column): &(String, String)| {
             let i = tables.iter().position(|t| &t.name == table)?;
@@ -320,14 +478,33 @@ impl SchemaMap {
         self.schema
             .relations
             .iter()
-            .filter_map(|r| Some((find(&r.from)?, find(&r.to)?)))
-            .map(|(a, b)| {
-                route(a, b)
-                    .into_iter()
-                    .map(|(x, y)| self.to_screen(x, y))
-                    .collect()
+            .enumerate()
+            .filter_map(|(i, r)| Some((i, route(find(&r.from)?, find(&r.to)?))))
+            .collect()
+    }
+
+    /// Las líneas en coordenadas de la vista, para pintarlas.
+    fn lines(&self) -> Vec<(usize, Vec<(f32, f32)>)> {
+        self.world_lines()
+            .into_iter()
+            .map(|(i, path)| {
+                (
+                    i,
+                    path.into_iter()
+                        .map(|(x, y)| self.to_screen(x, y))
+                        .collect(),
+                )
             })
             .collect()
+    }
+
+    fn add_table(&mut self, cx: &mut Context<Self>) {
+        let tables = &self.schema.tables;
+        let name = free_name(
+            |n| tables.iter().any(|t| t.name.eq_ignore_ascii_case(n)),
+            "nueva_tabla",
+        );
+        cx.emit(SchemaEvent::Edit(SchemaEdit::AddTable { name }));
     }
 
     fn card(&self, index: usize, t: &Theme) -> Div {
@@ -452,6 +629,10 @@ impl SchemaMap {
             .border_color(t.line)
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(
+                ui::button("schema-add", "+ Tabla", ui::Kind::Plain, true, t)
+                    .on_click(cx.listener(|v, _, _, cx| v.add_table(cx))),
+            )
+            .child(
                 ui::icon_button("schema-fit", "maximize", "Encajar", None, t).on_click(
                     cx.listener(|v, _, _, cx| {
                         v.fit();
@@ -478,7 +659,7 @@ impl Render for SchemaMap {
         let t = theme::of(cx);
         let lines = self.lines();
         let mut badges = Vec::new();
-        for line in &lines {
+        for (_, line) in &lines {
             let (Some(first), Some(last)) = (line.first(), line.last()) else {
                 continue;
             };
@@ -499,7 +680,33 @@ impl Render for SchemaMap {
         };
         let shared = self.bounds.clone();
         let (zoom, cam) = (self.camera.zoom, self.camera);
-        let (dot, ink) = (t.line, t.line_strong);
+        let (dot, ink, accent) = (t.line, t.line_strong, t.accent);
+        let selected = self.selected;
+        // La relación que se está trazando, del tirador al puntero.
+        let pending = match &self.drag {
+            Drag::Link { start, at, .. } => {
+                let b = self.bounds.get().origin;
+                Some((
+                    self.to_screen(start.0, start.1),
+                    (f32::from(at.x - b.x), f32::from(at.y - b.y)),
+                ))
+            }
+            _ => None,
+        };
+        // Tiradores de la tarjeta bajo el puntero, a cada lado de cada columna.
+        let handles: Vec<(f32, f32)> = self
+            .hover
+            .filter(|_| matches!(self.drag, Drag::None | Drag::Link { .. }))
+            .and_then(|i| Some((self.position(i), self.schema.tables.get(i)?.columns.len())))
+            .map(|((x, y), n)| {
+                (0..n)
+                    .flat_map(|row| {
+                        let cy = y + HEAD + ROW * row as f32 + ROW / 2.;
+                        [self.to_screen(x, cy), self.to_screen(x + CARD_W, cy)]
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
         let cards: Vec<Div> = (0..self.schema.tables.len())
             .map(|i| self.card(i, t))
             .collect();
@@ -549,8 +756,9 @@ impl Render for SchemaMap {
                             }
                             x += step;
                         }
-                        for line in &lines {
-                            let mut path = PathBuilder::stroke(px(1.5));
+                        for (i, line) in &lines {
+                            let chosen = selected == Some(*i);
+                            let mut path = PathBuilder::stroke(px(if chosen { 2.5 } else { 1.5 }));
                             for (n, (x, y)) in line.iter().enumerate() {
                                 let at = point(o.x + px(*x), o.y + px(*y));
                                 if n == 0 {
@@ -560,7 +768,15 @@ impl Render for SchemaMap {
                                 }
                             }
                             if let Ok(path) = path.build() {
-                                window.paint_path(path, ink);
+                                window.paint_path(path, if chosen { accent } else { ink });
+                            }
+                        }
+                        if let Some((a, b)) = pending {
+                            let mut path = PathBuilder::stroke(px(2.));
+                            path.move_to(point(o.x + px(a.0), o.y + px(a.1)));
+                            path.line_to(point(o.x + px(b.0), o.y + px(b.1)));
+                            if let Ok(path) = path.build() {
+                                window.paint_path(path, accent);
                             }
                         }
                     },
@@ -570,6 +786,17 @@ impl Render for SchemaMap {
             )
             .children(cards)
             .children(badges)
+            .children(handles.into_iter().map(|(x, y)| {
+                div()
+                    .absolute()
+                    .left(px(x - 5.))
+                    .top(px(y - 5.))
+                    .size(px(10.))
+                    .rounded_full()
+                    .bg(t.raised)
+                    .border_2()
+                    .border_color(t.accent)
+            }))
             .when_some(message, |d, text| {
                 d.child(
                     div()
@@ -583,5 +810,54 @@ impl Render for SchemaMap {
                 )
             })
             .child(self.toolbar(cx))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Card, HEAD, ROW, free_name, hit_column, hit_relation};
+
+    #[test]
+    fn hits_the_column_under_the_pointer() {
+        let card = Card {
+            x: 100.,
+            y: 50.,
+            w: 260.,
+            row_y: 0.,
+        };
+        let cards = vec![("clientes".to_string(), card, 3)];
+        assert_eq!(
+            hit_column(&cards, (150., 60.)),
+            None,
+            "la cabecera no es columna"
+        );
+        let second = (150., 50. + HEAD + ROW + 5.);
+        assert_eq!(hit_column(&cards, second), Some(("clientes".into(), 1)));
+        assert_eq!(
+            hit_column(&cards, (90., 50. + HEAD + 5.)),
+            None,
+            "fuera de la tarjeta"
+        );
+    }
+
+    #[test]
+    fn hits_a_relation_within_tolerance() {
+        let paths = vec![
+            vec![(0., 0.), (100., 0.)],
+            vec![(0., 50.), (50., 50.), (50., 150.)],
+        ];
+        assert_eq!(hit_relation(&paths, (40., 3.), 6.), Some(0));
+        assert_eq!(hit_relation(&paths, (54., 120.), 6.), Some(1));
+        assert_eq!(hit_relation(&paths, (80., 100.), 6.), None);
+    }
+
+    #[test]
+    fn new_tables_get_a_free_name() {
+        let taken = ["nueva_tabla", "nueva_tabla_2"];
+        assert_eq!(
+            free_name(|n| taken.contains(&n), "nueva_tabla"),
+            "nueva_tabla_3"
+        );
+        assert_eq!(free_name(|_| false, "nueva_tabla"), "nueva_tabla");
     }
 }
