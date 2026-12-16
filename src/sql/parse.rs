@@ -91,6 +91,11 @@ fn block_end(b: &[u8], from: usize) -> usize {
 fn quote_end(b: &[u8], from: usize, q: u8) -> usize {
     let mut i = from + 1;
     while i < b.len() {
+        // MySQL escapa con barra invertida (`'O\'Brien'`).
+        if q == b'\'' && b[i] == b'\\' {
+            i += 2;
+            continue;
+        }
         if b[i] == q {
             if b.get(i + 1) == Some(&q) {
                 i += 2;
@@ -224,6 +229,10 @@ impl<'a, 'b> Cur<'a, 'b> {
     fn peek(&self) -> Option<&'b Tok<'a>> {
         self.t.get(self.i)
     }
+    /// Avanza sin pasarse del final de las fichas.
+    fn bump(&mut self, n: usize) {
+        self.i = (self.i + n).min(self.t.len());
+    }
     fn eat_kw(&mut self, kw: &str) -> bool {
         if self.peek().is_some_and(|x| x.is_kw(kw)) {
             self.i += 1;
@@ -351,7 +360,7 @@ fn parse_alter(t: &[Tok], span: Range<usize>, schema: &mut Schema) {
                 schema.relations.extend(rels);
             }
         } else {
-            c.i += 1;
+            c.bump(1);
         }
     }
 }
@@ -359,9 +368,9 @@ fn parse_alter(t: &[Tok], span: Range<usize>, schema: &mut Schema) {
 fn parse_create(t: &[Tok], span: Range<usize>, schema: &mut Schema) {
     let mut c = Cur { t, i: 0 };
     while c.peek().is_some_and(|x| !x.is_kw("table")) {
-        c.i += 1;
+        c.bump(1);
     }
-    c.i += 1;
+    c.bump(1);
     if c.eat_kw("if") {
         c.eat_kw("not");
         c.eat_kw("exists");
@@ -521,7 +530,7 @@ fn parse_column(item: &[Tok], table: &str, relations: &mut Vec<Relation>) -> Opt
         if tok.is_sym('(') {
             c.skip_group();
         } else {
-            c.i += 1;
+            c.bump(1);
         }
     }
     let mut col = Column {
@@ -533,7 +542,7 @@ fn parse_column(item: &[Tok], table: &str, relations: &mut Vec<Relation>) -> Opt
         default: None,
     };
     while let Some(tok) = c.peek() {
-        c.i += 1;
+        c.bump(1);
         if tok.is_kw("not") && c.eat_kw("null") {
             col.nullable = false;
         } else if tok.is_kw("primary") {
@@ -560,15 +569,15 @@ fn parse_column(item: &[Tok], table: &str, relations: &mut Vec<Relation>) -> Opt
 /// llamada o conversión `::tipo`.
 fn skip_default(c: &mut Cur) {
     while c.peek().is_some_and(|x| x.is_sym('-') || x.is_sym('+')) {
-        c.i += 1;
+        c.bump(1);
     }
     match c.peek() {
         Some(t) if t.is_sym('(') => c.skip_group(),
         Some(_) => {
-            c.i += 1;
+            c.bump(1);
             // Las partes de un número con decimales (`1.5`).
             while c.peek().is_some_and(|x| x.is_sym('.')) {
-                c.i += 2;
+                c.bump(2);
             }
             if c.peek().is_some_and(|x| x.is_sym('(')) {
                 c.skip_group();
@@ -577,11 +586,11 @@ fn skip_default(c: &mut Cur) {
         None => return,
     }
     while c.peek().is_some_and(|x| x.is_sym(':')) {
-        c.i += 1;
+        c.bump(1);
         if !c.eat_sym(':') {
             break;
         }
-        c.i += 1;
+        c.bump(1);
         if c.peek().is_some_and(|x| x.is_sym('(')) {
             c.skip_group();
         }
@@ -715,22 +724,24 @@ CREATE TABLE detalle_pedido (
     #[test]
     fn understands_each_dialect() {
         let s = parse(
-            "CREATE TABLE \"Order Items\" (id SERIAL PRIMARY KEY);\n\
+            "CREATE TABLE \"ñandú\" (año int);\n\
+             CREATE TABLE \"Order Items\" (id SERIAL PRIMARY KEY);\n\
              CREATE TABLE `Clientes` (id INT AUTO_INCREMENT PRIMARY KEY, n varchar(5) NOT NULL UNIQUE DEFAULT 'x');\n\
              CREATE TABLE [dbo].[x] (a int, b int, PRIMARY KEY (a, b));\n\
              CREATE TABLE IF NOT EXISTS public.pedidos (id int);",
         );
         let names: Vec<_> = s.tables.iter().map(|t| t.name.as_str()).collect();
-        assert_eq!(names, ["Order Items", "Clientes", "x", "pedidos"]);
-        assert_eq!(s.tables[0].columns[0].ty, "SERIAL");
-        assert!(s.tables[0].columns[0].primary);
+        assert_eq!(names, ["ñandú", "Order Items", "Clientes", "x", "pedidos"]);
+        assert_eq!(s.tables[0].columns[0].name, "año");
+        assert_eq!(s.tables[1].columns[0].ty, "SERIAL");
         assert!(s.tables[1].columns[0].primary);
-        assert_eq!(s.tables[1].columns[0].ty, "INT");
-        let n = &s.tables[1].columns[1];
+        assert!(s.tables[2].columns[0].primary);
+        assert_eq!(s.tables[2].columns[0].ty, "INT");
+        let n = &s.tables[2].columns[1];
         assert!(!n.nullable && n.unique);
         assert_eq!(n.default.as_deref(), Some("'x'"));
-        assert!(s.tables[2].columns.iter().all(|c| c.primary));
-        assert_eq!(s.tables[3].columns.len(), 1);
+        assert!(s.tables[3].columns.iter().all(|c| c.primary));
+        assert_eq!(s.tables[4].columns.len(), 1);
     }
 
     #[test]
@@ -790,5 +801,29 @@ CREATE TABLE detalle_pedido (
         let s = parse(&text);
         assert!(start.elapsed() < limit, "tardó {:?}", start.elapsed());
         assert_eq!(s.tables.len(), 1);
+    }
+
+    #[test]
+    fn unfinished_defaults_do_not_panic() {
+        for text in [
+            "CREATE TABLE t (a numeric DEFAULT 1.",
+            "CREATE TABLE t (a text DEFAULT 'x'::",
+            "CREATE TABLE t (a text DEFAULT",
+            "CREATE TABLE t (a text DEFAULT -",
+        ] {
+            let s = parse(text);
+            assert_eq!(s.tables.len(), 1, "{text}");
+            assert_eq!(s.tables[0].columns.len(), 1, "{text}");
+        }
+    }
+
+    #[test]
+    fn mysql_backslash_escapes_do_not_break_statements() {
+        let text = "INSERT INTO t VALUES ('O\\'Brien; CREATE TABLE fake (x int);');\nCREATE TABLE real (id int);";
+        let s = parse(text);
+        assert_eq!(s.tables.len(), 1);
+        assert_eq!(s.tables[0].name, "real");
+        let start = text.find("CREATE TABLE real").unwrap();
+        assert_eq!(s.tables[0].span, start..text.len());
     }
 }

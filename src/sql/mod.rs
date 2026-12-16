@@ -3,10 +3,11 @@
 //! tiene archivos SQL.
 
 // Se quita cuando la vista de diagrama (tarea 5) use el módulo.
-#![allow(dead_code, unused_imports)]
+#![allow(dead_code)]
 
 pub mod parse;
 
+#[allow(unused_imports)]
 pub use parse::parse;
 
 use std::ops::Range;
