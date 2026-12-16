@@ -115,6 +115,19 @@ Rama `mapa`, que sale de `tablas`. Es la última. Los datos ya existen en `links
 3. Arrastrar, acercar, buscar, filtrar por carpeta y abrir con un clic. Modo local, con los vecinos de la nota abierta.
 4. Mide con 10 000 notas y 50 000 enlaces. Con enlaces, la app ocupaba 39 MB.
 
+## Fase nueva: actualizarse desde la app
+
+Un botón «Buscar actualizaciones» en Configuración que mire el último release de GitHub, lo descargue y lo instale. El repo es público y cada release ya publica paquetes y `SHA256SUMS.txt`.
+
+1. Consultar `https://api.github.com/repos/edgarbuva/yggdrasil/releases/latest` y comparar `tag_name` con `CARGO_PKG_VERSION`. Al abrir la app, como mucho una vez al día, y siempre al pulsar el botón.
+2. Descargar en segundo plano el paquete del sistema y comprobarlo con `SHA256SUMS.txt` antes de tocar nada.
+3. Instalar según el sistema:
+   - **Windows:** lanzar `…-setup.exe` en modo silencioso (`/VERYSILENT /SUPPRESSMSGBOXES`, Inno Setup) y cerrar la app; el instalador la reemplaza y la vuelve a abrir.
+   - **Linux `.tar.gz`:** reemplazar el ejecutable y reiniciar. **`.deb`:** pide administrador; avisar y abrir la descarga.
+   - **macOS:** hoy el paquete solo lleva firma ad-hoc (`codesign --sign -`) y el release v1.0.0 no trae `.dmg`. Hasta tener firma Developer ID con notarización, solo avisar y abrir la página del release; reemplazar el `.app` a mano puede chocar con Gatekeeper.
+4. Antes de reiniciar, guardar las notas pendientes por la vía normal de salir (`quit`).
+5. Pruebas: comparar versiones (`1.0.0` < `1.0.1` < `1.1.0`), elegir el paquete de cada sistema y rechazar un archivo con la suma equivocada.
+
 ## Probar en la app
 
 ```bash

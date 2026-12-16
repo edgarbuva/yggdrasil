@@ -390,7 +390,7 @@ impl Workspace {
                                 .min_w_0()
                                 .min_h_0()
                                 .overflow_hidden()
-                                .bg(theme::of(cx).canvas)
+                                .bg(theme::pane(cx))
                                 .child(
                                     self.layout(b, top && !down, false, edge && !down, cx)
                                         .opacity(p),
@@ -534,7 +534,7 @@ impl Workspace {
         };
         let body = div()
             .w_full()
-            .max_w(px(760.))
+            .max_w(theme::column(cx))
             .px(px(40.))
             .pt(px(72.))
             .flex()
@@ -645,7 +645,7 @@ impl Workspace {
             .size_full()
             .flex()
             .flex_col()
-            .bg(t.canvas)
+            .bg(theme::pane(cx))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |v, _, _, cx| {

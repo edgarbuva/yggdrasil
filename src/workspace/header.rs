@@ -514,7 +514,7 @@ impl Workspace {
                 div()
                     .relative()
                     .w_full()
-                    .max_w(px(760.))
+                    .max_w(theme::column(cx))
                     .pl(side)
                     .pr(px(40.))
                     .pt(px(if covered && icon.is_some() {

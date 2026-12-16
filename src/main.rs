@@ -646,6 +646,7 @@ fn home_options(cx: &App) -> WindowOptions {
         app_id: Some(APP_ID.into()),
         window_min_size: Some(size(px(520.), px(440.))),
         window_bounds: Some(WindowBounds::Windowed(bounds)),
+        window_background: theme::background(cx),
         ..Default::default()
     }
 }

@@ -92,6 +92,7 @@ pub fn open(cx: &mut App) {
             app_id: Some(crate::APP_ID.into()),
             window_min_size: Some(size(px(640.), px(440.))),
             window_bounds: Some(WindowBounds::Windowed(bounds)),
+            window_background: theme::background(cx),
             ..Default::default()
         };
         let opening = cx.open_window(options, |window, cx| {
@@ -310,6 +311,30 @@ impl Settings {
             t,
             [
                 row("Tema", "Claro, oscuro o el del sistema.", t).child(ui::theme_switch(cx)),
+                {
+                    let on = theme::wide(cx);
+                    row(
+                        "Contenido a todo el ancho",
+                        "La nota ocupa toda la ventana en vez de una columna de lectura.",
+                        t,
+                    )
+                    .child(
+                        switch("wide", "Contenido a todo el ancho", on, t)
+                            .on_click(move |_, _, cx| theme::set_wide(!on, cx)),
+                    )
+                },
+                {
+                    let on = theme::glass(cx);
+                    row(
+                        "Ventanas translúcidas",
+                        "Deja ver el escritorio, difuminado, detrás de las notas.",
+                        t,
+                    )
+                    .child(
+                        switch("glass", "Ventanas translúcidas", on, t)
+                            .on_click(move |_, _, cx| theme::set_glass(!on, cx)),
+                    )
+                },
                 row("Carpeta para bóvedas nuevas", folder, t).child(
                     ui::button("pick-folder", "Elegir…", ui::Kind::Plain, true, t).on_click(
                         cx.listener(|view, _, _, cx| {
