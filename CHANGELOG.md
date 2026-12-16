@@ -2,9 +2,9 @@
 
 Cada apartado encabeza la página de su versión en GitHub. El proyecto sigue el [versionado semántico](https://semver.org/lang/es/).
 
-## [1.2.0] - sin publicar
+## [1.2.0] - 2026-12-16
 
-- Comentarios: un trozo de texto se puede comentar sin cambiarlo. Se resalta en la nota y los comentarios se leen al final. Se guardan como `<mark data-comment>` y un comentario HTML, que otras apps no muestran, y no salen al exportar. La IA los deja, los lista y los resuelve (`add_comment`, `list_comments`, `resolve_comment`).
+- Comentarios: la IA puede comentar un trozo de texto sin cambiarlo. Se resalta en la nota y los comentarios se leen al final. Crearlos desde la app llega en la 1.3.0. Se guardan como `<mark data-comment>` y un comentario HTML, que otras apps no muestran, y no salen al exportar. La IA los deja, los lista y los resuelve (`add_comment`, `list_comments`, `resolve_comment`).
 - Actualizaciones desde la app: Yggdrasil busca versiones nuevas al abrir (como mucho una vez al día, y se puede apagar) o desde Configuración › General, y las instala con un botón. Comprueba el paquete con la suma SHA-256 publicada antes de instalarlo. En Linux con el paquete `.deb` hay que descargarla a mano.
 - La IA usa tus notas como memoria enlazada: sigue los enlaces [[…]] de una nota y quién la enlaza (`note_links`), reúne las notas relacionadas a uno o dos pasos con una línea de cada una (`related_notes`), lee varias notas de una vez (`read_notes`) y enlaza ella misma lo que aprende (`link_notes`).
 

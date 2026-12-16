@@ -13,13 +13,22 @@ La versión de la rama ya es 1.2.0 y el CHANGELOG tiene `## [1.2.0] - sin public
 
 Recordatorio del proyecto: cada función que el usuario vea entra en `src/features.rs` (`since: "1.2.0"`) y en `CHANGELOG.md`. Ver [`CLAUDE.md`](../CLAUDE.md).
 
+## La 1.2.0 ya salió
+
+Se publicó con el MCP para memoria, el actualizador y los comentarios que hace la IA. **Lo que queda va en la 1.3.0**, en una rama nueva desde `develop`:
+
+- Terminar los comentarios en la app (apartado 3, «Lo que falta»).
+- Dibujo a mano alzada (apartado 4).
+- Subir `Cargo.toml` a 1.3.0, con `cargo check` para `Cargo.lock`, y añadir `## [1.3.0]` al CHANGELOG. Las funciones nuevas llevan `since: "1.3.0"` en `src/features.rs`.
+- **Probar el actualizador:** con la 1.2.0 instalada desde el release (no una compilación local), publicar la 1.3.0 y pulsar Configuración › General › Buscar › Instalar. Debe bajar el paquete, cerrarse, reemplazarse y abrirse ya en la 1.3.0. Si falla, el error sale en esa misma fila.
+
 ## Para retomar
 
 1. Abrir la rama `version-1.2.0`, comprobar que todo pasa (comandos al final) y leer la tabla de estado.
 2. Terminar los comentarios en la app (apartado 3, «Lo que falta»).
 3. Dibujo a mano alzada (apartado 4). Al terminar, registrarlo en `src/features.rs` y en el CHANGELOG.
 4. Probar el MCP con Claude de verdad sobre una bóveda de memoria: pedirle que recuerde cosas y comprobar que usa `related_notes` y `link_notes`.
-5. Publicar: poner la fecha en `## [1.2.0]` del CHANGELOG, PR a `develop` y luego a `main`, y crear la etiqueta `v1.2.0`. Con la 1.2.0 publicada, instalar desde una 1.2.0 local la siguiente versión para probar de verdad el paso de instalar del actualizador.
+5. Publicar la 1.3.0 igual que la 1.2.0 (ver [publicar.md](publicar.md)) y probar con ella el botón de actualizar.
 
 ## Estado
 
