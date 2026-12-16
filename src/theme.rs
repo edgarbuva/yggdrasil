@@ -1,6 +1,9 @@
 //! Fresno y savia: neutros de corteza y un único acento ámbar.
 use crate::storage;
-use gpui::{App, Global, Hsla, Length, Rgba, Task, WindowAppearance, px, relative, rgb, rgba};
+use gpui::{
+    App, Global, Hsla, Length, Rgba, Task, WindowAppearance, WindowBackgroundAppearance, px,
+    relative, rgb, rgba, transparent_black,
+};
 use std::{
     sync::LazyLock,
     time::{Duration, Instant},
@@ -87,6 +90,22 @@ const FADE: Duration = Duration::from_millis(240);
 static RAMP: LazyLock<Vec<Theme>> = LazyLock::new(|| {
     (0..=SHADES)
         .map(|i| between(&LIGHT, &DARK, i as f32 / SHADES as f32))
+        .collect()
+});
+
+/// La misma rampa con el documento y la barra lateral translúcidos, para que se vea el
+/// escritorio. Menús, diálogos y bloques de código siguen opacos: ahí se lee.
+static GLASS: LazyLock<Vec<Theme>> = LazyLock::new(|| {
+    (0..=SHADES)
+        .map(|i| {
+            let p = i as f32 / SHADES as f32;
+            let mut theme = between(&LIGHT, &DARK, p);
+            // El oscuro aguanta menos transparencia antes de que el texto pierda contraste.
+            theme.canvas = theme.canvas.opacity(0.74 + 0.08 * p);
+            // La barra lateral se pinta encima del documento: solo lo tiñe.
+            theme.side = theme.side.opacity(0.4);
+            theme
+        })
         .collect()
 });
 
@@ -188,7 +207,8 @@ struct Current {
 impl Global for Current {}
 
 pub fn of(cx: &App) -> &'static Theme {
-    &RAMP[cx.global::<Current>().shade]
+    let shade = cx.global::<Current>().shade;
+    if glass(cx) { &GLASS[shade] } else { &RAMP[shade] }
 }
 
 /// Si el tema que se ve es el oscuro.
@@ -216,6 +236,50 @@ pub fn init(cx: &mut App) {
     current.shade = if current.dark { SHADES } else { 0 };
     let wide = storage::setting(WIDE).and_then(|v| v.as_bool()).unwrap_or(false);
     cx.set_global(Wide(wide));
+    let glass = storage::setting(GLASS_KEY).and_then(|v| v.as_bool()).unwrap_or(false);
+    cx.set_global(Glass(glass));
+}
+
+/// Si las ventanas dejan ver el escritorio a través del fondo.
+struct Glass(bool);
+impl Global for Glass {}
+
+const GLASS_KEY: &str = "glass";
+
+pub fn glass(cx: &App) -> bool {
+    cx.try_global::<Glass>().is_some_and(|g| g.0)
+}
+
+/// Fondo con el que se abre cada ventana.
+pub fn background(cx: &App) -> WindowBackgroundAppearance {
+    if glass(cx) {
+        WindowBackgroundAppearance::Blurred
+    } else {
+        WindowBackgroundAppearance::Opaque
+    }
+}
+
+/// Relleno de un panel que ya está sobre el fondo de la ventana. En modo translúcido no
+/// pinta nada, para no apilar capas que tapen el escritorio.
+pub fn pane(cx: &App) -> Hsla {
+    if glass(cx) {
+        transparent_black()
+    } else {
+        of(cx).canvas
+    }
+}
+
+/// Activa o quita la transparencia en todas las ventanas abiertas y lo recuerda.
+pub fn set_glass(on: bool, cx: &mut App) {
+    cx.set_global(Glass(on));
+    storage::remember(cx, GLASS_KEY, on.into());
+    let appearance = background(cx);
+    for handle in cx.windows() {
+        handle
+            .update(cx, |_, window, _| window.set_background_appearance(appearance))
+            .ok();
+    }
+    cx.refresh_windows();
 }
 
 /// Si la nota ocupa todo el ancho de la ventana en vez de una columna de lectura.
