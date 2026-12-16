@@ -860,7 +860,12 @@ impl Workspace {
                             .items_center()
                             .pb(px(120.))
                             .child(self.header(tab, path, cx))
-                            .child(div().w_full().max_w(theme::column(cx)).children(tab.editor.clone()))
+                            .child(
+                                div()
+                                    .w_full()
+                                    .max_w(theme::column(cx))
+                                    .children(tab.editor.clone()),
+                            )
                             .children(self.backlinks(tab, path, cx)),
                     )),
             )

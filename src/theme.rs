@@ -208,7 +208,11 @@ impl Global for Current {}
 
 pub fn of(cx: &App) -> &'static Theme {
     let shade = cx.global::<Current>().shade;
-    if glass(cx) { &GLASS[shade] } else { &RAMP[shade] }
+    if glass(cx) {
+        &GLASS[shade]
+    } else {
+        &RAMP[shade]
+    }
 }
 
 /// Si el tema que se ve es el oscuro.
@@ -234,9 +238,13 @@ pub fn init(cx: &mut App) {
     let current = cx.global_mut::<Current>();
     current.fade = None;
     current.shade = if current.dark { SHADES } else { 0 };
-    let wide = storage::setting(WIDE).and_then(|v| v.as_bool()).unwrap_or(false);
+    let wide = storage::setting(WIDE)
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
     cx.set_global(Wide(wide));
-    let glass = storage::setting(GLASS_KEY).and_then(|v| v.as_bool()).unwrap_or(false);
+    let glass = storage::setting(GLASS_KEY)
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
     cx.set_global(Glass(glass));
 }
 
@@ -276,7 +284,9 @@ pub fn set_glass(on: bool, cx: &mut App) {
     let appearance = background(cx);
     for handle in cx.windows() {
         handle
-            .update(cx, |_, window, _| window.set_background_appearance(appearance))
+            .update(cx, |_, window, _| {
+                window.set_background_appearance(appearance)
+            })
             .ok();
     }
     cx.refresh_windows();
