@@ -1,4 +1,5 @@
 //! Ventana de configuración: apariencia, conexión con IA e historial de lo que hizo.
+use crate::features::Welcome;
 use crate::{
     access::{self, Access, Level},
     budget,
@@ -361,6 +362,24 @@ impl Settings {
                     )
                     .child(choice)
                 },
+                row(
+                    "Bienvenida",
+                    "Vuelve a configurar la app paso a paso o mira lo nuevo.",
+                    t,
+                )
+                .child(
+                    div()
+                        .flex()
+                        .gap(px(8.))
+                        .child(
+                            ui::button("news", "Novedades", ui::Kind::Plain, true, t)
+                                .on_click(|_, _, cx| crate::welcome::open(Welcome::latest(), cx)),
+                        )
+                        .child(
+                            ui::button("setup", "Configurar", ui::Kind::Plain, true, t)
+                                .on_click(|_, _, cx| crate::welcome::open(Welcome::Setup, cx)),
+                        ),
+                ),
                 row("Carpeta para bóvedas nuevas", folder, t).child(
                     ui::button("pick-folder", "Elegir…", ui::Kind::Plain, true, t).on_click(
                         cx.listener(|view, _, _, cx| {
@@ -602,7 +621,7 @@ fn title(text: &'static str, t: &Theme) -> Div {
         .child(text)
 }
 
-fn group(t: &Theme, rows: impl IntoIterator<Item = Div>) -> Div {
+pub(crate) fn group(t: &Theme, rows: impl IntoIterator<Item = Div>) -> Div {
     let rows = rows
         .into_iter()
         .enumerate()
@@ -617,7 +636,11 @@ fn group(t: &Theme, rows: impl IntoIterator<Item = Div>) -> Div {
         .children(rows)
 }
 
-fn row(name: impl Into<SharedString>, detail: impl Into<SharedString>, t: &Theme) -> Div {
+pub(crate) fn row(
+    name: impl Into<SharedString>,
+    detail: impl Into<SharedString>,
+    t: &Theme,
+) -> Div {
     div()
         .flex()
         .items_center()
@@ -642,7 +665,7 @@ fn row(name: impl Into<SharedString>, detail: impl Into<SharedString>, t: &Theme
         )
 }
 
-fn switch(id: &'static str, label: &'static str, on: bool, t: &Theme) -> Stateful<Div> {
+pub(crate) fn switch(id: &'static str, label: &'static str, on: bool, t: &Theme) -> Stateful<Div> {
     let ring = t.text;
     div()
         .id(id)
@@ -665,7 +688,7 @@ fn switch(id: &'static str, label: &'static str, on: bool, t: &Theme) -> Statefu
         .child(div().size(px(18.)).rounded_full().bg(white()))
 }
 
-fn segment(text: &'static str, on: bool, t: &Theme) -> Stateful<Div> {
+pub(crate) fn segment(text: &'static str, on: bool, t: &Theme) -> Stateful<Div> {
     let ring = t.text;
     div()
         .id(text)

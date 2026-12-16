@@ -1,0 +1,224 @@
+//! Las funciones que la bienvenida presenta. La primera vez se recorren todas para dejar la
+//! app al gusto; después de actualizar, solo las que llegaron desde la última versión vista.
+//!
+//! Cada función nueva que se vea o se configure entra aquí, con la versión en que sale.
+//! Las pruebas de abajo exigen que esa versión tenga su apartado en `CHANGELOG.md`.
+
+/// Versión de esta compilación.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// Última versión publicada sin bienvenida: quien ya la usaba ve las novedades desde ahí.
+const BEFORE_WELCOME: &str = "1.0.0";
+
+/// Qué se puede hacer con la función desde la bienvenida.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Control {
+    Theme,
+    Wide,
+    Glass,
+    Performance,
+    Ai,
+    /// Solo se explica cómo usarla, paso a paso.
+    Tour(&'static [&'static str]),
+}
+
+#[derive(Debug)]
+pub struct Feature {
+    pub icon: &'static str,
+    pub title: &'static str,
+    pub about: &'static str,
+    /// Versión en la que llegó.
+    pub since: &'static str,
+    pub control: Control,
+}
+
+/// En el orden en que se presentan.
+pub const ALL: &[Feature] = &[
+    Feature {
+        icon: "sun",
+        title: "Tema",
+        about: "Claro, oscuro o el mismo que el sistema.",
+        since: "0.1.0",
+        control: Control::Theme,
+    },
+    Feature {
+        icon: "maximize",
+        title: "Notas a todo el ancho",
+        about: "La nota ocupa toda la ventana en vez de una columna de lectura. Útil con tablas \
+                anchas o pantallas grandes.",
+        since: "1.1.0",
+        control: Control::Wide,
+    },
+    Feature {
+        icon: "monitor",
+        title: "Ventanas translúcidas",
+        about: "Deja ver el escritorio, difuminado, detrás de las notas.",
+        since: "1.1.0",
+        control: Control::Glass,
+    },
+    Feature {
+        icon: "graph",
+        title: "Mapa de notas",
+        about: "Todas las notas de la bóveda y los enlaces entre ellas, en un mapa que se \
+                coloca solo.",
+        since: "1.1.0",
+        control: Control::Tour(&[
+            "Ábrelo con {G} o con «Mapa de notas» en la paleta.",
+            "Arrastra el fondo para moverte y usa la rueda para acercar.",
+            "Un clic en una nota la abre en otra pestaña; «Solo vecinos» muestra las que \
+             enlazan con la que tienes abierta.",
+        ]),
+    },
+    Feature {
+        icon: "chart",
+        title: "Rendimiento",
+        about: "Ahorro gasta poca memoria. Rápido dibuja el mapa más nítido y con más nombres, \
+                y gasta más.",
+        since: "1.1.0",
+        control: Control::Performance,
+    },
+    Feature {
+        icon: "ripple",
+        title: "Efectos de texto",
+        about: "Palabras que se sacuden, asienten, tiemblan, ondean o florecen, como en los \
+                mensajes del móvil.",
+        since: "1.1.0",
+        control: Control::Tour(&[
+            "Selecciona un texto y elige un efecto en la barra de formato que aparece encima.",
+            "Se mueve al abrir la nota y cuando pasas el puntero por encima.",
+            "En otras apps la nota se ve normal: el efecto se guarda como una etiqueta que \
+             ignoran.",
+        ]),
+    },
+    Feature {
+        icon: "spark",
+        title: "Inteligencia artificial",
+        about: "Un asistente como Claude puede leer y escribir en las bóvedas que elijas. Lo \
+                que lea llega a su proveedor.",
+        since: "0.1.0",
+        control: Control::Ai,
+    },
+];
+
+/// Qué enseñar al abrir la app.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Welcome {
+    /// Primera vez: todo, para configurarlo.
+    Setup,
+    /// Tras actualizar: lo que llegó después de esa versión.
+    News { after: String },
+}
+
+impl Welcome {
+    pub fn features(&self) -> Vec<&'static Feature> {
+        ALL.iter()
+            .filter(|f| match self {
+                Self::Setup => true,
+                Self::News { after } => newer(f.since, after) && !newer(f.since, VERSION),
+            })
+            .collect()
+    }
+}
+
+impl Welcome {
+    /// Las novedades de esta versión, para volver a verlas cuando se quiera.
+    pub fn latest() -> Self {
+        let after = ALL
+            .iter()
+            .map(|f| f.since)
+            .filter(|v| newer(VERSION, v))
+            .fold("0.0.0", |a, b| if newer(b, a) { b } else { a });
+        Self::News {
+            after: after.to_owned(),
+        }
+    }
+}
+
+/// `installed`: ya había bóvedas o preferencias. `seen`: la versión que se vio la última vez.
+pub fn pending(installed: bool, seen: Option<&str>) -> Option<Welcome> {
+    let after = match seen {
+        None if !installed => return Some(Welcome::Setup),
+        None => BEFORE_WELCOME,
+        Some(seen) => seen,
+    };
+    let news = Welcome::News {
+        after: after.to_owned(),
+    };
+    (!news.features().is_empty()).then_some(news)
+}
+
+/// Si `a` es una versión posterior a `b`. Lo que no se entienda cuenta como 0.
+pub fn newer(a: &str, b: &str) -> bool {
+    let parts = |v: &str| -> [u64; 3] {
+        let mut out = [0; 3];
+        let core = v.split(['-', '+']).next().unwrap_or("");
+        for (slot, part) in out.iter_mut().zip(core.split('.')) {
+            *slot = part.trim().parse().unwrap_or(0);
+        }
+        out
+    };
+    parts(a) > parts(b)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn versions_compare_by_number() {
+        assert!(newer("1.1.0", "1.0.0"));
+        assert!(newer("1.10.0", "1.9.3"));
+        assert!(newer("2.0.0", "1.99.99"));
+        assert!(!newer("1.0.0", "1.0.0"));
+        assert!(!newer("1.0.0-beta.1", "1.0.0"));
+        assert!(!newer("0.9.0", "1.0.0"));
+    }
+
+    #[test]
+    fn first_launch_sets_everything_up_and_updates_show_only_what_is_new() {
+        assert_eq!(pending(false, None), Some(Welcome::Setup));
+        assert_eq!(Welcome::Setup.features().len(), ALL.len());
+        // Quien usaba la 1.0.0 nunca vio la bienvenida: ve lo nuevo desde entonces.
+        let news = pending(true, None).unwrap();
+        assert_eq!(
+            news,
+            Welcome::News {
+                after: "1.0.0".into()
+            }
+        );
+        let titles: Vec<_> = news.features().iter().map(|f| f.since).collect();
+        assert!(!titles.is_empty());
+        assert!(titles.iter().all(|v| newer(v, "1.0.0")));
+        // Las de esta versión siempre tienen algo, y solo de esta versión.
+        let latest = Welcome::latest().features();
+        assert!(!latest.is_empty());
+        assert!(latest.iter().all(|f| f.since == VERSION));
+        // Con la versión actual ya vista no hay nada que enseñar.
+        assert_eq!(pending(true, Some(VERSION)), None);
+        assert_eq!(pending(false, Some(VERSION)), None);
+    }
+
+    #[test]
+    fn every_feature_version_is_published_in_the_changelog() {
+        let log = include_str!("../CHANGELOG.md");
+        for feature in ALL {
+            assert!(
+                !newer(feature.since, VERSION),
+                "«{}» sale en {}, después de esta versión ({VERSION})",
+                feature.title,
+                feature.since
+            );
+            assert!(
+                log.contains(&format!("## [{}]", feature.since)),
+                "Falta el apartado {} de «{}» en CHANGELOG.md",
+                feature.since,
+                feature.title
+            );
+        }
+        // Y lo nuevo de esta versión tiene su sitio en la bienvenida.
+        assert!(
+            log.contains(&format!("## [{VERSION}]")),
+            "Falta el apartado de la versión {VERSION} en CHANGELOG.md"
+        );
+    }
+}

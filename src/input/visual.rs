@@ -104,16 +104,99 @@ pub enum Mark {
     Strike,
     Code,
     Link,
+    Effect(Effect),
+}
+
+/// Animación de un tramo de texto. Se guarda como `<span class="…">`: Markdown la deja
+/// pasar como HTML y las apps que no la conocen muestran el texto sin más.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Effect {
+    Shake,
+    Nod,
+    Jitter,
+    Ripple,
+    Bloom,
+}
+
+impl Effect {
+    pub const ALL: [Self; 5] = [
+        Self::Shake,
+        Self::Nod,
+        Self::Jitter,
+        Self::Ripple,
+        Self::Bloom,
+    ];
+
+    pub fn class(self) -> &'static str {
+        match self {
+            Self::Shake => "shake",
+            Self::Nod => "nod",
+            Self::Jitter => "jitter",
+            Self::Ripple => "ripple",
+            Self::Bloom => "bloom",
+        }
+    }
+
+    /// Nombre en el menú de formato. El icono se llama como la clase.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Shake => "Sacudir",
+            Self::Nod => "Asentir",
+            Self::Jitter => "Temblar",
+            Self::Ripple => "Ondear",
+            Self::Bloom => "Florecer",
+        }
+    }
+
+    /// El efecto que abre esta etiqueta, si es una de las nuestras.
+    pub fn opened_by(html: &str) -> Option<Self> {
+        let rest = html.trim().strip_prefix("<span")?.strip_suffix('>')?.trim();
+        let value = rest
+            .strip_prefix("class")?
+            .trim_start()
+            .strip_prefix('=')?
+            .trim();
+        let value = value
+            .strip_prefix('"')
+            .and_then(|v| v.strip_suffix('"'))
+            .or_else(|| value.strip_prefix('\'').and_then(|v| v.strip_suffix('\'')))?;
+        Self::ALL.into_iter().find(|e| e.class() == value)
+    }
+}
+
+/// El texto sin las etiquetas de los efectos, para contar palabras.
+pub fn without_effects(text: &str) -> String {
+    let mut out = text.replace("</span>", "");
+    for effect in Effect::ALL {
+        for quote in ['"', '\''] {
+            out = out.replace(
+                &format!("<span class={quote}{}{quote}>", effect.class()),
+                "",
+            );
+        }
+    }
+    out
+}
+
+/// Cierre de un tramo con efecto.
+pub fn closes_effect(html: &str) -> bool {
+    html.trim() == "</span>"
 }
 
 impl Mark {
-    pub fn token(self) -> &'static str {
+    /// Símbolos que abren y cierran la marca.
+    pub fn tags(self) -> (String, String) {
+        let same = |token: &str| (token.to_owned(), token.to_owned());
         match self {
-            Self::Bold => "**",
-            Self::Italic => "*",
-            Self::Strike => "~~",
-            Self::Code => "`",
-            Self::Link => "",
+            Self::Bold => same("**"),
+            Self::Italic => same("*"),
+            Self::Strike => same("~~"),
+            Self::Code => same("`"),
+            Self::Link => same(""),
+            Self::Effect(effect) => (
+                format!("<span class=\"{}\">", effect.class()),
+                "</span>".to_owned(),
+            ),
         }
     }
 }
@@ -134,6 +217,8 @@ pub(super) fn spans(text: &str, range: Range<usize>) -> Vec<Span> {
     let raw = &text[range.clone()];
     let mut out: Vec<Span> = Vec::new();
     let mut links: Vec<Option<usize>> = Vec::new();
+    // Tramos con efecto abiertos: su sitio en `out`, que se completa al cerrarse.
+    let mut effects: Vec<usize> = Vec::new();
     let push = |out: &mut Vec<Span>, outer: Range<usize>, width: usize, mark| {
         let at = range.start;
         if outer.len() >= width * 2 {
@@ -201,9 +286,27 @@ pub(super) fn spans(text: &str, range: Range<usize>) -> Vec<Span> {
                 let width = raw[span.clone()].bytes().take_while(|b| *b == b'`').count();
                 push(&mut out, span, width, Mark::Code);
             }
+            Event::InlineHtml(html) => {
+                let at = range.start;
+                if let Some(effect) = Effect::opened_by(&html) {
+                    effects.push(out.len());
+                    out.push(Span {
+                        outer: at + span.start..usize::MAX,
+                        inner: at + span.end..usize::MAX,
+                        mark: Mark::Effect(effect),
+                    });
+                } else if closes_effect(&html)
+                    && let Some(index) = effects.pop()
+                {
+                    out[index].inner.end = at + span.start;
+                    out[index].outer.end = at + span.end;
+                }
+            }
             _ => {}
         }
     }
+    // Una etiqueta sin cerrar no es un efecto: se ve tal cual.
+    out.retain(|span| span.outer.end != usize::MAX);
     out
 }
 
@@ -485,9 +588,9 @@ pub(super) fn toggle(
         cuts.sort_unstable();
         parts = cuts.chunks(2).map(|cut| cut[0]..cut[1]).collect();
     }
-    let mut token = mark.token().to_owned();
+    let (mut open, mut close) = mark.tags();
     if mark == Mark::Code && text[target.clone()].contains('`') {
-        token = "``".into();
+        (open, close) = ("``".into(), "``".into());
     }
     // Borrados de símbolos viejos e inserciones de los nuevos, por posición.
     let mut changes: Vec<(Range<usize>, String)> = Vec::new();
@@ -504,8 +607,8 @@ pub(super) fn toggle(
         }
         let start = part.start + raw.len() - raw.trim_start().len();
         let end = part.start + raw.trim_end().len();
-        changes.push((start..start, token.clone()));
-        changes.push((end..end, token.clone()));
+        changes.push((start..start, open.clone()));
+        changes.push((end..end, close.clone()));
     }
     changes.sort_by_key(|(range, _)| (range.start, range.end));
     let shown = |text: &str, range: Range<usize>| -> String {
@@ -1242,6 +1345,36 @@ mod tests {
 
     fn all(text: &str) -> Vec<Span> {
         spans(text, 0..text.len())
+    }
+
+    #[test]
+    fn effects_are_html_spans_that_toggle_on_and_off() {
+        let shake = Mark::Effect(Effect::Shake);
+        let text = "hola <span class=\"shake\">mundo</span> ya";
+        let found = all(text);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].mark, shake);
+        assert_eq!(&text[found[0].inner.clone()], "mundo");
+        assert_eq!(
+            &text[found[0].outer.clone()],
+            "<span class=\"shake\">mundo</span>"
+        );
+        assert_eq!(all("a <span class='shake'>b</span>")[0].mark, shake);
+        // Sin cerrar o con una clase que no es nuestra, es texto como cualquier otro.
+        assert!(all("a <span class=\"shake\">b").is_empty());
+        assert!(all("a <span class=\"rojo\">b</span>").is_empty());
+
+        let plain = "di hola ya";
+        let (on, range) = toggle(plain, &all(plain), &(3..7), shake, true).unwrap();
+        assert_eq!(on, "di <span class=\"shake\">hola</span> ya");
+        assert_eq!(&on[range.clone()], "hola");
+        assert!(marked(&on, &all(&on), &range, shake));
+        let (off, _) = toggle(&on, &all(&on), &range, shake, false).unwrap();
+        assert_eq!(off, plain);
+        assert_eq!(
+            without_effects("**<span class=\"shake\">dos</span>** <span class='shake'>y</span>"),
+            "**dos** y"
+        );
     }
 
     /// `|` marca el cursor o los extremos de la selección.
