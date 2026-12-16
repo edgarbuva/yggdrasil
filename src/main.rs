@@ -25,6 +25,7 @@ mod scene;
 mod scope;
 mod settings;
 mod sketch;
+mod sql;
 mod theme;
 mod ui;
 use storage::{Scope, Vault};
