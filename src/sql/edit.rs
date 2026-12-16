@@ -209,6 +209,8 @@ pub fn apply(text: &str, edit: &SchemaEdit) -> Result<String, SqlError> {
 }
 
 /// El `CREATE TABLE` de una tabla, con 4 espacios de sangría y sus FK en línea.
+// Fuera de las pruebas aún no la llama nadie: el MCP (tarea 7) la usa.
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn render_table(table: &Table, relations: &[Relation]) -> String {
     render_table_with(table, relations, "\n")
 }
@@ -736,6 +738,16 @@ ALTER TABLE c ADD CONSTRAINT x FOREIGN KEY (a_id) REFERENCES a(id), ADD CONSTRAI
             shape(&after)
                 .1
                 .contains(&rel("pedidos", "cliente_id", "clientes", "cliente"))
+        );
+    }
+
+    #[test]
+    fn render_table_indents_and_keeps_inline_keys() {
+        let s = parse(SHOP);
+        let out = render_table(table(&s, "pedidos"), &s.relations);
+        assert_eq!(
+            out,
+            "CREATE TABLE pedidos (\n    id int PRIMARY KEY,\n    cliente_id int REFERENCES clientes(id),\n    fecha date,\n    estado varchar(30),\n    total decimal(10,2)\n);"
         );
     }
 

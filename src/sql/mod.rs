@@ -2,14 +2,11 @@
 //! de tablas y relaciones. Es puro (sin interfaz) y solo se carga si la bóveda
 //! tiene archivos SQL.
 
-// Se quita cuando la vista de diagrama (tarea 5) use el módulo.
-#![allow(dead_code)]
-
 pub mod edit;
 pub mod layout;
 pub mod parse;
+pub mod route;
 
-#[allow(unused_imports)]
 pub use parse::parse;
 
 use std::ops::Range;

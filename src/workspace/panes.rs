@@ -26,6 +26,8 @@ pub(super) struct Tab {
     pub backlinks: backlinks::Backlinks,
     /// La pestaña enseña el mapa de nodos en vez de una nota.
     pub map: Option<(Entity<mapping::NoteMap>, Subscription)>,
+    /// El archivo SQL de la pestaña se ve como diagrama en vez de como código.
+    pub schema: Option<(Entity<schema_map::SchemaMap>, Subscription)>,
 }
 
 impl Tab {
@@ -65,6 +67,7 @@ impl Tab {
         match result {
             Ok(text) => {
                 self.map = None;
+                self.schema = None;
                 self.opened += 1;
                 self.note = Some((path, text.into()));
                 self.error = None;

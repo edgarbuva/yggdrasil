@@ -14,6 +14,7 @@ pub(crate) mod outside;
 pub(crate) mod palette;
 mod panes;
 mod privacy;
+mod schema_map;
 mod selection;
 mod sql_files;
 use super::*;

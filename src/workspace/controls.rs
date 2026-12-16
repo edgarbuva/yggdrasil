@@ -251,6 +251,7 @@ impl Workspace {
                     ("n", true) => self.run(Command::NewFolder, window, cx),
                     ("t", false) => self.run(Command::NewTab, window, cx),
                     ("g", false) => self.run(Command::Map, window, cx),
+                    ("g", true) => self.run(Command::Schema, window, cx),
                     ("\\", false) => self.run(Command::Sidebar, window, cx),
                     ("f", true) => self.open_lookup(window, cx),
                     ("k" | "p", false) => self.open_palette(window, cx),

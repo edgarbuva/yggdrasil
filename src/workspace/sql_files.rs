@@ -35,8 +35,6 @@ pub(super) struct SqlScan {
 impl Workspace {
     /// Si la bóveda tiene algún SQL. La primera vez lo busca en segundo plano y
     /// responde `false` hasta saberlo; después responde lo guardado.
-    // La usa la vista de diagrama (tarea 5).
-    #[allow(dead_code)]
     pub(super) fn vault_has_sql(&mut self, cx: &mut Context<Self>) -> bool {
         if let Some(known) = self.sql.known {
             return known;

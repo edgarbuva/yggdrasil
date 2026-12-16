@@ -314,6 +314,31 @@ impl TextInput {
         }
     }
 
+    /// Sustituye todo el texto como un solo paso que se puede deshacer. Lo usan
+    /// las vistas que cambian el archivo sin teclear en él, como el diagrama SQL.
+    pub fn replace_all(&mut self, text: String, window: &Window, cx: &mut Context<Self>) {
+        if self.content.as_ref() == text {
+            return;
+        }
+        self.snapshot(false);
+        let at = text.floor_char_boundary(self.selected_range.start.min(text.len()));
+        self.content = text.into();
+        self.selected_range = at..at;
+        self.marked_range = None;
+        window.notify_text_input_changed(&self.focus_handle);
+        cx.emit(Edited);
+        cx.notify();
+    }
+
+    /// Deshace o rehace un paso desde fuera del campo (sin que tenga el foco).
+    pub fn step_back(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if forward {
+            self.redo(&Redo, window, cx);
+        } else {
+            self.undo(&Undo, window, cx);
+        }
+    }
+
     fn redo(&mut self, _: &Redo, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(revision) = self.redo.pop() {
             let current = self.restore(revision, window, cx);

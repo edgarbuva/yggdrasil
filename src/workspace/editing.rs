@@ -193,6 +193,9 @@ impl Workspace {
                                 other.update(cx, |field, cx| field.sync(text.clone(), cx));
                             }
                         }
+                        if let Some((schema, _)) = &tab.schema {
+                            schema.update(cx, |map, cx| map.set_text(text.clone(), cx));
+                        }
                     }
                     view.sync_icon(&path, &text);
                     view.schedule(path, window, cx);
@@ -863,6 +866,33 @@ impl Workspace {
             .as_ref()
             .is_some_and(|editor| editor.read(cx).raw());
         let previewing = tab.preview.is_some();
+        if tab.is_sql() {
+            let diagram = tab.schema.is_some();
+            let modes = div()
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap(px(2.))
+                .child(
+                    ui::icon_button(("sql-code", id), "code", "Código", None, t)
+                        .aria_selected(!diagram)
+                        .when(!diagram, |d| d.bg(t.active))
+                        .on_click(cx.listener(move |v, _, w, cx| v.show_schema(id, false, w, cx))),
+                )
+                .child(
+                    ui::icon_button(
+                        ("sql-diagram", id),
+                        "table",
+                        "Diagrama",
+                        Some(format!("{}+Mayús+G", input::shortcut("secondary"))),
+                        t,
+                    )
+                    .aria_selected(diagram)
+                    .when(diagram, |d| d.bg(t.active))
+                    .on_click(cx.listener(move |v, _, w, cx| v.show_schema(id, true, w, cx))),
+                );
+            return bar.child(trail).child(state.flex_none()).child(modes);
+        }
         let modes = div()
             .flex_none()
             .flex()
@@ -905,6 +935,68 @@ impl Workspace {
         } else if let Some(tab) = self.panes.tabs_mut().find(|tab| tab.id == id) {
             tab.preview = None;
         }
+        cx.notify();
+    }
+
+    /// Enseña el archivo SQL de la pestaña `id` como diagrama (`on`) o como código.
+    /// La vista solo se crea al pedirla, y se suelta al volver al código.
+    pub(super) fn show_schema(
+        &mut self,
+        id: usize,
+        on: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(tab) = self.panes.tabs_mut().find(|tab| tab.id == id) else {
+            return;
+        };
+        let Some(editor) = tab.editor.clone().filter(|_| tab.is_sql()) else {
+            return;
+        };
+        if !on {
+            tab.schema = None;
+            window.focus(&editor.read(cx).focus_handle(cx), cx);
+            cx.notify();
+            return;
+        }
+        if tab.schema.is_some() {
+            return;
+        }
+        let map = cx.new(schema_map::SchemaMap::new);
+        let target = editor.clone();
+        let events = cx.subscribe_in(
+            &map,
+            window,
+            move |view, _, event, window, cx| match event {
+                schema_map::SchemaEvent::Edit(edit) => {
+                    let text = target.read(cx).content.to_string();
+                    match crate::sql::edit::apply(&text, edit) {
+                        Ok(new) => {
+                            target.update(cx, |field, cx| field.replace_all(new, window, cx))
+                        }
+                        Err(e) => {
+                            if let Some(path) = view
+                                .panes
+                                .tabs()
+                                .find(|t| t.editor.as_ref() == Some(&target))
+                                .and_then(Tab::path)
+                            {
+                                view.editing.errors.insert(path.to_owned(), e.to_string());
+                                cx.notify();
+                            }
+                        }
+                    }
+                }
+                schema_map::SchemaEvent::Step(forward) => {
+                    target.update(cx, |field, cx| field.step_back(*forward, window, cx))
+                }
+            },
+        );
+        let text = editor.read(cx).content.clone();
+        map.update(cx, |map, cx| map.set_text(text, cx));
+        let focus = map.read(cx).focus_handle().clone();
+        window.focus(&focus, cx);
+        tab.schema = Some((map, events));
         cx.notify();
     }
 
@@ -963,28 +1055,37 @@ impl Workspace {
                     .flex_1()
                     .min_h_0()
                     .flex()
-                    .child(self.note_column(tab, path, cx))
-                    .children(tab.preview.clone().map(|preview| {
-                        div()
-                            .id(("preview", id))
-                            .flex_1()
-                            .min_w_0()
-                            .h_full()
-                            .overflow_y_scroll()
-                            .track_scroll(&tab.preview_scroll)
-                            .border_l_1()
-                            .border_color(t.line)
-                            .child(
-                                div()
-                                    .w_full()
-                                    .flex()
-                                    .flex_col()
-                                    .items_center()
-                                    .pt(px(24.))
-                                    .pb(px(120.))
-                                    .child(div().w_full().max_w(theme::column(cx)).child(preview)),
-                            )
-                    })),
+                    .when_some(tab.schema.as_ref(), |d, (schema, _)| {
+                        d.child(div().flex_1().min_w_0().h_full().child(schema.clone()))
+                    })
+                    .when(tab.schema.is_none(), |d| {
+                        d.child(self.note_column(tab, path, cx))
+                    })
+                    .children(tab.preview.clone().filter(|_| tab.schema.is_none()).map(
+                        |preview| {
+                            div()
+                                .id(("preview", id))
+                                .flex_1()
+                                .min_w_0()
+                                .h_full()
+                                .overflow_y_scroll()
+                                .track_scroll(&tab.preview_scroll)
+                                .border_l_1()
+                                .border_color(t.line)
+                                .child(
+                                    div()
+                                        .w_full()
+                                        .flex()
+                                        .flex_col()
+                                        .items_center()
+                                        .pt(px(24.))
+                                        .pb(px(120.))
+                                        .child(
+                                            div().w_full().max_w(theme::column(cx)).child(preview),
+                                        ),
+                                )
+                        },
+                    )),
             )
     }
 
