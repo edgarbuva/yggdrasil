@@ -5,6 +5,7 @@
 // Se quita cuando la vista de diagrama (tarea 5) use el módulo.
 #![allow(dead_code)]
 
+pub mod edit;
 pub mod layout;
 pub mod parse;
 

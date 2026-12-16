@@ -14,7 +14,7 @@ pub const MARK: &str = "-- yggdrasil:layout ";
 const COLUMN_WIDTH: f32 = 340.0;
 
 /// Rango en bytes de la línea (sin su salto) que empieza por `MARK`, si hay.
-fn find_line(text: &str) -> Option<std::ops::Range<usize>> {
+pub(super) fn find_line(text: &str) -> Option<std::ops::Range<usize>> {
     let mut start = 0;
     for line in text.split_inclusive('\n') {
         let content = line.trim_end_matches(['\n', '\r']);
