@@ -179,6 +179,22 @@ impl Welcome {
                 )
                 .into_any_element()
             }
+            Control::Preview => {
+                let on = crate::input::preview_default();
+                settings::group(
+                    t,
+                    [settings::row(
+                        "Vista previa automática",
+                        "Si no, se abre con el botón «Vista previa».",
+                        t,
+                    )
+                    .child(
+                        switch("preview", "Vista previa automática", on)
+                            .on_click(move |_, _, cx| crate::input::set_preview_default(!on, cx)),
+                    )],
+                )
+                .into_any_element()
+            }
             Control::Glass => {
                 let on = theme::glass(cx);
                 settings::group(

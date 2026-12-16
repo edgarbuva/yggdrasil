@@ -398,6 +398,19 @@ impl Settings {
                             .on_click(move |_, _, cx| crate::input::set_raw_default(!on, cx)),
                     )
                 },
+                {
+                    let on = crate::input::preview_default();
+                    row(
+                        "Vista previa automática",
+                        "Al pasar a Markdown puro, la nota con formato aparece al lado. Si no, \
+                         se abre con su botón.",
+                        t,
+                    )
+                    .child(
+                        switch("preview", "Vista previa automática", on, t)
+                            .on_click(move |_, _, cx| crate::input::set_preview_default(!on, cx)),
+                    )
+                },
                 row(
                     "Tu nombre",
                     "Firma los comentarios que haces. Vacío, usa el del sistema.",

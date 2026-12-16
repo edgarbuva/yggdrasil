@@ -14,6 +14,9 @@ pub(super) struct Tab {
     pub id: usize,
     pub note: Option<(PathBuf, SharedString)>,
     pub editor: Option<Entity<input::TextInput>>,
+    /// Vista previa con formato junto al Markdown puro, en la misma pestaña.
+    pub preview: Option<Entity<input::TextInput>>,
+    pub preview_scroll: ScrollHandle,
     pub read_id: u64,
     pub loading: Option<Loading>,
     /// Notas abiertas en esta pestaña: cada una entra con su propio gesto.
@@ -26,6 +29,10 @@ pub(super) struct Tab {
 }
 
 impl Tab {
+    /// Si `field` es el editor o la vista previa de esta pestaña.
+    pub fn owns(&self, field: &Entity<input::TextInput>) -> bool {
+        self.editor.as_ref() == Some(field) || self.preview.as_ref() == Some(field)
+    }
     pub fn path(&self) -> Option<&Path> {
         self.note.as_ref().map(|(path, _)| path.as_path())
     }
@@ -165,13 +172,6 @@ impl Panes {
     }
     pub fn tabs_mut(&mut self) -> impl Iterator<Item = &mut Tab> {
         self.items.values_mut().flat_map(|pane| &mut pane.tabs)
-    }
-    /// Panel que contiene la pestaña `tab`.
-    pub fn pane_of(&self, tab: usize) -> Option<usize> {
-        self.items
-            .iter()
-            .find(|(_, pane)| pane.tabs.iter().any(|t| t.id == tab))
-            .map(|(id, _)| *id)
     }
     pub fn current(&mut self) -> &mut Tab {
         let pane = self.items.get_mut(&self.active).unwrap();

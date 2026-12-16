@@ -1189,6 +1189,20 @@ pub fn set_raw_default(on: bool, cx: &mut gpui::App) {
     cx.refresh_windows();
 }
 
+/// Si al pasar a Markdown puro se abre sola la vista previa, o solo con su botón.
+pub const PREVIEW: &str = "raw_preview";
+
+pub fn preview_default() -> bool {
+    crate::storage::setting(PREVIEW)
+        .and_then(|v| v.as_bool())
+        .unwrap_or(true)
+}
+
+pub fn set_preview_default(on: bool, cx: &mut gpui::App) {
+    crate::storage::remember(cx, PREVIEW, on.into());
+    cx.refresh_windows();
+}
+
 pub fn new(cx: &mut Context<TextInput>) -> TextInput {
     with_name(cx, String::new())
 }

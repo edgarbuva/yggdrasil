@@ -102,13 +102,7 @@ impl Workspace {
                     t.editor.as_ref()?.read(cx).content.clone(),
                 ))
             });
-        // Si la nota ya está abierta en Markdown puro, la nueva es su vista a un lado.
-        let raw = input::raw_default()
-            && !self
-                .panes
-                .tabs()
-                .filter(|other| other.id != target && other.path() == Some(&path))
-                .any(|other| other.editor.as_ref().is_some_and(|e| e.read(cx).raw()));
+        let raw = input::raw_default();
         let Some(tab) = self.panes.tabs_mut().find(|t| t.id == target) else {
             return;
         };
@@ -141,24 +135,53 @@ impl Workspace {
             editor
         });
         let focus = editor.read(cx).focus_handle(cx);
+        self.listen(&editor, window, cx);
+        let Some(tab) = self.panes.tabs_mut().find(|t| t.id == target) else {
+            return;
+        };
+        tab.editor = Some(editor);
+        tab.preview = None;
+        let path = tab.path().unwrap().to_owned();
+        if created {
+            window.focus(&focus, cx);
+        }
+        if raw && input::preview_default() {
+            self.open_preview(target, window, cx);
+        }
+        self.relate(cx);
+        self.center_maps(&path, cx);
+        if self.panes.current().id == target {
+            self.jump(&path, window, cx);
+        }
+        cx.notify();
+    }
+
+    /// Escucha a un editor de nota: guarda lo que se escribe y lo lleva a las demás vistas
+    /// de la misma nota, inserta imágenes y sigue enlaces.
+    fn listen(
+        &mut self,
+        editor: &Entity<input::TextInput>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         cx.subscribe_in(
-            &editor,
+            editor,
             window,
             |view, source, _: &input::Edited, window, cx| {
                 let path = view
                     .panes
                     .tabs()
-                    .find(|tab| tab.editor.as_ref() == Some(source))
+                    .find(|tab| tab.owns(source))
                     .and_then(Tab::path)
                     .map(Path::to_owned);
                 if let Some(path) = path {
                     let text = source.read(cx).content.clone();
                     for tab in view.panes.tabs_mut().filter(|t| t.path() == Some(&path)) {
                         tab.read_id += 1;
-                        if let Some(other) = &tab.editor
-                            && other != source
-                        {
-                            other.update(cx, |field, cx| field.sync(text.clone(), cx));
+                        for other in [&tab.editor, &tab.preview].into_iter().flatten() {
+                            if other != source {
+                                other.update(cx, |field, cx| field.sync(text.clone(), cx));
+                            }
                         }
                     }
                     view.sync_icon(&path, &text);
@@ -169,7 +192,7 @@ impl Workspace {
         )
         .detach();
         cx.subscribe_in(
-            &editor,
+            editor,
             window,
             |view, source, _: &input::PickImage, window, cx| {
                 view.image_block(source.clone(), window, cx)
@@ -177,28 +200,34 @@ impl Workspace {
         )
         .detach();
         cx.subscribe_in(
-            &editor,
+            editor,
             window,
             |view, source, link: &input::NoteLink, window, cx| {
-                let tab = view
-                    .panes
-                    .tabs()
-                    .find(|tab| tab.editor.as_ref() == Some(source));
+                let tab = view.panes.tabs().find(|tab| tab.owns(source));
                 if let Some(path) = tab.and_then(Tab::path).map(Path::to_owned) {
                     view.follow_link(path, link, window, cx);
                 }
             },
         )
         .detach();
-        tab.editor = Some(editor);
-        let path = tab.path().unwrap().to_owned();
-        if created {
-            window.focus(&focus, cx);
-        }
-        self.relate(cx);
-        self.center_maps(&path, cx);
-        if self.panes.current().id == target {
-            self.jump(&path, window, cx);
+    }
+
+    /// Abre en la pestaña `id` la vista previa con formato, junto al Markdown puro.
+    fn open_preview(&mut self, id: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(tab) = self.panes.tabs().find(|tab| tab.id == id) else {
+            return;
+        };
+        let (Some(editor), Some(path)) = (tab.editor.clone(), tab.path()) else {
+            return;
+        };
+        let folder = path.parent().unwrap_or(&self.vault.path).to_owned();
+        let scroll = tab.preview_scroll.clone();
+        let content = editor.read(cx).content.clone();
+        let root = self.vault.path.clone();
+        let preview = cx.new(|cx| input::TextInput::markdown(content, &folder, &root, scroll, cx));
+        self.listen(&preview, window, cx);
+        if let Some(tab) = self.panes.tabs_mut().find(|tab| tab.id == id) {
+            tab.preview = Some(preview);
         }
         cx.notify();
     }
@@ -817,7 +846,7 @@ impl Workspace {
             .editor
             .as_ref()
             .is_some_and(|editor| editor.read(cx).raw());
-        let side = path.to_owned();
+        let previewing = tab.preview.is_some();
         let modes = div()
             .flex_none()
             .flex()
@@ -827,14 +856,14 @@ impl Workspace {
                 ui::icon_button(("raw", id), "code", "Markdown puro", None, t)
                     .aria_selected(raw)
                     .when(raw, |d| d.bg(t.active))
-                    .on_click(cx.listener(move |v, _, _, cx| v.toggle_raw(id, cx))),
+                    .on_click(cx.listener(move |v, _, w, cx| v.toggle_raw(id, w, cx))),
             )
             .when(raw, |d| {
                 d.child(
-                    ui::icon_button(("side", id), "split-right", "Vista a un lado", None, t)
-                        .on_click(
-                            cx.listener(move |v, _, w, cx| v.side_view(id, side.clone(), w, cx)),
-                        ),
+                    ui::icon_button(("preview", id), "split-right", "Vista previa", None, t)
+                        .aria_selected(previewing)
+                        .when(previewing, |d| d.bg(t.active))
+                        .on_click(cx.listener(move |v, _, w, cx| v.toggle_preview(id, w, cx))),
                 )
             });
         bar.child(trail)
@@ -844,29 +873,34 @@ impl Workspace {
     }
 
     /// Cambia la nota de la pestaña `id` entre el editor por bloques y el Markdown puro.
-    fn toggle_raw(&mut self, id: usize, cx: &mut Context<Self>) {
-        if let Some(editor) = self
+    fn toggle_raw(&mut self, id: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(editor) = self
             .panes
             .tabs()
             .find(|tab| tab.id == id)
             .and_then(|tab| tab.editor.clone())
-        {
-            editor.update(cx, |editor, cx| {
-                let on = !editor.raw();
-                editor.set_raw(on, cx)
-            });
-            cx.notify();
-        }
-    }
-
-    /// Abre la misma nota, ya con formato, en un panel a la derecha. Lo que se escribe en
-    /// un lado se ve al momento en el otro.
-    fn side_view(&mut self, id: usize, path: PathBuf, w: &mut Window, cx: &mut Context<Self>) {
-        let Some(pane) = self.panes.pane_of(id) else {
+        else {
             return;
         };
-        self.split(pane, panes::Direction::Right);
-        self.select(path, w, cx);
+        let on = !editor.read(cx).raw();
+        editor.update(cx, |editor, cx| editor.set_raw(on, cx));
+        if on && input::preview_default() {
+            self.open_preview(id, window, cx);
+        } else if let Some(tab) = self.panes.tabs_mut().find(|tab| tab.id == id) {
+            tab.preview = None;
+        }
+        cx.notify();
+    }
+
+    /// Muestra u oculta la vista previa de la pestaña `id`.
+    fn toggle_preview(&mut self, id: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(tab) = self.panes.tabs_mut().find(|tab| tab.id == id) else {
+            return;
+        };
+        if tab.preview.take().is_none() {
+            self.open_preview(id, window, cx);
+        }
+        cx.notify();
     }
 
     pub(super) fn document(&self, tab: &Tab, path: &Path, cx: &Context<Self>) -> Div {
@@ -910,31 +944,63 @@ impl Workspace {
             })
             .child(
                 div()
-                    .id(("body", id))
                     .flex_1()
                     .min_h_0()
-                    .overflow_y_scroll()
-                    .track_scroll(&tab.scroll)
-                    .child(motion::rise(
-                        ("opened", tab.opened),
-                        210,
-                        9.,
+                    .flex()
+                    .child(self.note_column(tab, path, cx))
+                    .children(tab.preview.clone().map(|preview| {
                         div()
-                            .w_full()
-                            .flex()
-                            .flex_col()
-                            .items_center()
-                            .pb(px(120.))
-                            .child(self.header(tab, path, cx))
+                            .id(("preview", id))
+                            .flex_1()
+                            .min_w_0()
+                            .h_full()
+                            .overflow_y_scroll()
+                            .track_scroll(&tab.preview_scroll)
+                            .border_l_1()
+                            .border_color(t.line)
                             .child(
                                 div()
                                     .w_full()
-                                    .max_w(theme::column(cx))
-                                    .children(tab.editor.clone()),
+                                    .flex()
+                                    .flex_col()
+                                    .items_center()
+                                    .pt(px(24.))
+                                    .pb(px(120.))
+                                    .child(div().w_full().max_w(theme::column(cx)).child(preview)),
                             )
-                            .children(self.backlinks(tab, path, cx)),
-                    )),
+                    })),
             )
+    }
+
+    /// La nota que se edita, con su cabecera y las notas que la enlazan.
+    fn note_column(&self, tab: &Tab, path: &Path, cx: &Context<Self>) -> Stateful<Div> {
+        let id = tab.id;
+        div()
+            .id(("body", id))
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .overflow_y_scroll()
+            .track_scroll(&tab.scroll)
+            .child(motion::rise(
+                ("opened", tab.opened),
+                210,
+                9.,
+                div()
+                    .w_full()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .pb(px(120.))
+                    .child(self.header(tab, path, cx))
+                    .child(
+                        div()
+                            .w_full()
+                            .max_w(theme::column(cx))
+                            .children(tab.editor.clone()),
+                    )
+                    .children(self.backlinks(tab, path, cx)),
+            ))
     }
 }
 

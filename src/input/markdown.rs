@@ -2402,6 +2402,9 @@ impl TextInput {
     }
 
     /// Una tabla con cada celda editable en su sitio, su menú y los «+» de los bordes.
+    /// Ancho mínimo de la columna más estrecha de una tabla: por debajo, se desplaza a lo ancho.
+    const MIN_COLUMN: f32 = 110.;
+
     #[allow(clippy::too_many_arguments)]
     fn table_view(
         &mut self,
@@ -2481,7 +2484,8 @@ impl TextInput {
                             Align::Center => d.justify_center(),
                             Align::Right => d.justify_end(),
                         })
-                        .child(piece)
+                        // Sin `min_w_0` el texto no se parte y se sale de su columna.
+                        .child(div().min_w_0().overflow_hidden().child(piece))
                         .on_mouse_down(
                             MouseButton::Right,
                             cx.listener(move |input, event: &MouseDownEvent, window, cx| {
@@ -2545,7 +2549,16 @@ impl TextInput {
             .pr(px(22.))
             .pb(px(16.))
             .group(group.clone())
-            .child(grid)
+            .child(
+                // En una columna estrecha la tabla no aplasta sus palabras: se desplaza.
+                div()
+                    .id(("table-scroll", i))
+                    .w_full()
+                    .overflow_x_scroll()
+                    .child(grid.min_w(px(
+                        Self::MIN_COLUMN / shares.iter().copied().fold(1., f32::min).max(0.05)
+                    ))),
+            )
             .child(
                 edge("add-column", true)
                     .top_0()
