@@ -53,6 +53,7 @@ enum Insert {
     Block(Kind),
     Table,
     Image,
+    Sketch,
 }
 
 const CATALOG: &[(Insert, &str, &str, &str)] = &[
@@ -108,6 +109,12 @@ const CATALOG: &[(Insert, &str, &str, &str)] = &[
         "filas columnas cuadricula hoja",
     ),
     (Insert::Image, "image", "Imagen", "foto picture"),
+    (
+        Insert::Sketch,
+        "pencil",
+        "Dibujo",
+        "dibujar mano alzada boceto lapiz",
+    ),
 ];
 
 /// Acciones del menú de una tabla, en grupos separados por una raya.
@@ -575,6 +582,10 @@ impl TextInput {
             Insert::Image => {
                 self.commit(Edit::new(text, at), window, cx);
                 cx.emit(PickImage);
+                return;
+            }
+            Insert::Sketch => {
+                self.insert_sketch(text, at, window, cx);
                 return;
             }
         };

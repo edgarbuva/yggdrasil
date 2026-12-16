@@ -15,6 +15,10 @@ La versión de la rama ya es 1.2.0 y el CHANGELOG tiene `## [1.2.0] - sin public
 
 Recordatorio del proyecto: cada función que el usuario vea entra en `src/features.rs` (`since: "1.2.0"`) y en `CHANGELOG.md`. Ver [`CLAUDE.md`](../CLAUDE.md).
 
+## La 1.3.0
+
+Rama `version-1.3.0`. Hechas las partes 3 (comentarios en la app), 4 (dibujo), 5 (enlazar nota desde la barra) y 6 (Markdown puro con vista a un lado), cada una probada en la app con datos aislados (`YGGDRASIL_DATA`). Queda probar el actualizador desde una 1.2.0 instalada.
+
 ## La 1.2.0 ya salió
 
 Se publicó con el MCP para memoria, el actualizador y los comentarios que hace la IA. **Lo que queda va en la 1.3.0**, en una rama nueva desde `develop`:
@@ -39,7 +43,7 @@ Se publicó con el MCP para memoria, el actualizador y los comentarios que hace 
 | 1. MCP para memoria con enlaces | Hecho: `note_links`, `related_notes`, `read_notes`, `link_notes` e instrucciones nuevas, con pruebas en `src/mcp/tests.rs`. Falta probarlo con Claude de verdad |
 | 2. Actualizador | Hecho en `src/update.rs`: busca al abrir (una vez al día, se puede apagar) y desde Configuración › General; punto de aviso en el botón de Configuración; baja el paquete con `curl`, comprueba su SHA-256 e instala. Probado: consulta real a GitHub, y descarga y suma del `.dmg` de la 1.1.1 (`cargo test -- --ignored downloads_and_verifies`). **Sin probar: el paso de instalar** (script de macOS, Inno Setup en Windows, reemplazo en Linux); se prueba de verdad al publicar la 1.2.0 desde una 1.2.0 instalada con una versión inventada más alta, o con la 1.2.1 |
 | 3. Comentarios | Hecho. En la 1.3.0, desde la app: botón «Comentar» en la barra (`src/input/comment.rs`, marca por posición con `comments::add_at`), tarjeta bajo el cursor en un trozo comentado con «Resolver», y en la lista del final «Responder» y «Resolver» (respuestas con `respuesta_a`). Firma con «Tu nombre» (Configuración › General) o el usuario del sistema. La IA responde con `add_comment` y `reply_to`. Falta: tooltip al pasar el puntero (hoy se ve al poner el cursor) |
-| 4. Dibujo a mano alzada | Pendiente: no dio tiempo. El diseño está abajo |
+| 4. Dibujo a mano alzada | Hecho en la 1.3.0: bloque ` ```dibujo ` con JSON compacto (`src/sketch.rs`: formato, suavizado Catmull-Rom, escena). Lienzo en `src/input/sketching.rs` con lápiz, goma, 6 colores, 3 grosores y «Deshacer trazo»; cada trazo se guarda al soltar, con deshacer. Se inserta desde el menú + («Dibujo») o la paleta («Insertar dibujo»). Al exportar sale como figura. Falta: cambiar el tamaño del lienzo |
 | 5. Enlazar nota desde la barra | Hecho en la 1.3.0: botón «Enlazar nota» en la barra de formato (`open_find` en `src/input/chrome.rs`). Abre un buscador en la propia barra, con la selección como búsqueda; ↑↓ y ↩ eligen, Esc cierra sin tocar el texto. Escribe `[[Nota\|texto]]`, o `[[Nota]]` si el texto ya es el nombre |
 | 6. Markdown puro con vista lateral | Hecho en la 1.3.0: botón </> en la barra de la nota (`toggle_raw` en `src/workspace/editing.rs`). El editor trata todo el archivo como un solo bloque literal (`parse` en `src/input/markdown.rs`), así que se escribe tal cual, y `syntax` colorea títulos, formatos, enlaces, código, listas, citas y propiedades. «Vista a un lado» divide el panel y abre la misma nota con formato; las dos se sincronizan como cualquier nota abierta dos veces. Ajuste global en Configuración › General; el modo de cada pestaña se cambia con el botón. Sin atajo de teclado |
 

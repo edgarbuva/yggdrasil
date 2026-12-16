@@ -3,6 +3,7 @@ mod chrome;
 mod comment;
 mod effects;
 mod markdown;
+mod sketching;
 mod table;
 mod typing;
 pub mod visual;

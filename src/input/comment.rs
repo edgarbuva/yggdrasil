@@ -85,7 +85,7 @@ impl TextInput {
     }
 
     /// Cambia la nota sin mover la vista: el cursor sigue sobre el mismo texto.
-    fn swap(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn swap(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
         if self.content.as_ref() == text {
             return;
         }

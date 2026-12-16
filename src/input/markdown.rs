@@ -33,7 +33,7 @@ const CODE: f32 = 21.;
 /// Alto de un gráfico.
 const CHART: f32 = 260.;
 /// Ancho del texto de una nota en la columna más ancha.
-const COLUMN: f32 = 760. - GUTTER - MARGIN;
+pub(super) const COLUMN: f32 = 760. - GUTTER - MARGIN;
 /// Separación entre dos bloques.
 const GAP: f32 = 12.;
 /// Margen izquierdo, donde viven las asas.
@@ -94,6 +94,8 @@ pub(super) struct Body {
     pub(super) reply: Option<(String, Entity<TextInput>)>,
     /// Markdown puro: el archivo tal cual, como un solo texto, con colores de sintaxis.
     pub(super) raw: bool,
+    /// Dibujo a mano alzada que se está editando.
+    pub(super) sketch: Option<super::sketching::Sketching>,
     pub(super) around: Around,
     /// Dónde se dibujó cada celda de tabla en este cuadro y qué texto muestra: un clic
     /// en cualquier punto de la celda entra en ella.
@@ -1269,6 +1271,7 @@ impl TextInput {
             comment: None,
             reply: None,
             raw: false,
+            sketch: None,
             around: Around::default(),
             cells: Rc::default(),
         });
@@ -1310,6 +1313,7 @@ impl TextInput {
             return;
         }
         body.raw = on;
+        body.sketch = None;
         body.parsed = None;
         body.previews.clear();
         body.heights.borrow_mut().known.clear();
@@ -2044,7 +2048,22 @@ impl TextInput {
             let failed = mermaid
                 .as_ref()
                 .and_then(|(_, made)| made.as_ref().as_ref().err().cloned());
-            if block.code && drawn.is_none() {
+            // Un bloque ```dibujo se ve pintado; al pulsarlo se abre su lienzo.
+            let sketching = self
+                .body
+                .as_ref()
+                .unwrap()
+                .sketch
+                .as_ref()
+                .is_some_and(|s| s.at == block.range.start)
+                && self.is_sketch(block);
+            let sketched = block
+                .inside
+                .clone()
+                .filter(|_| !sketching && !active && self.is_sketch(block))
+                .map(|inside| crate::sketch::cached(&self.content[inside]))
+                .filter(|made| made.is_ok());
+            if block.code && drawn.is_none() && sketched.is_none() && !sketching {
                 row = row
                     .relative()
                     .bg(t.code)
@@ -2086,7 +2105,11 @@ impl TextInput {
                 let next = parsed.get(index + 1).filter(|next| table::is(next))?;
                 Some((kind, next))
             });
-            if let Some((kind, next)) = chart {
+            if sketching {
+                row = row.child(self.sketch_editor(t, cx));
+            } else if let Some(made) = sketched {
+                row = row.child(self.sketch_view(start, made, t, cx));
+            } else if let Some((kind, next)) = chart {
                 row = row.child(self.chart_view(kind, next, start, cx));
             } else if let Some((at, made)) = drawn {
                 row = row.child(self.diagram_view(made, at, cx));
@@ -2542,7 +2565,7 @@ impl TextInput {
     }
 
     /// Lenguaje escrito en la valla de un bloque de código.
-    fn language(&self, block: &Block) -> Option<String> {
+    pub(super) fn language(&self, block: &Block) -> Option<String> {
         let start = block.inside.as_ref()?.start;
         let fence = self.content[block.range.start..start].trim();
         let name = fence.trim_matches(['`', '~']).trim();

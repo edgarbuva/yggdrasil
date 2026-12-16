@@ -175,6 +175,13 @@ fn blocks(events: &mut Events) -> Vec<Block> {
                     out.push(Block::Figure(Figure::Diagram(crate::diagram::scene(
                         &diagram,
                     ))));
+                } else if language == crate::sketch::LANGUAGE
+                    && let Ok(sketch) = crate::sketch::parse(&text)
+                {
+                    // Un dibujo a mano alzada sale como figura, igual que un diagrama.
+                    out.push(Block::Figure(Figure::Diagram(crate::sketch::scene(
+                        &sketch,
+                    ))));
                 } else {
                     out.push(Block::Code { language, text });
                 }
@@ -531,6 +538,14 @@ mod tests {
         let doc = parse("x", note);
         assert!(matches!(&doc.blocks[0], Block::Figure(f) if f.is_diagram()));
         assert!(matches!(&doc.blocks[1], Block::Code { language, .. } if language == "mermaid"));
+    }
+
+    #[test]
+    fn sketches_are_drawn_unless_they_fail() {
+        let note = "```dibujo\n{\"ancho\":100,\"alto\":50,\"trazos\":[{\"color\":1,\"puntos\":[0,0,9,9]}]}\n```\n\n```dibujo\n{roto\n```\n";
+        let doc = parse("x", note);
+        assert!(matches!(&doc.blocks[0], Block::Figure(f) if f.is_diagram()));
+        assert!(matches!(&doc.blocks[1], Block::Code { language, .. } if language == "dibujo"));
     }
 
     #[test]

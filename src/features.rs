@@ -167,6 +167,18 @@ pub const ALL: &[Feature] = &[
             "Para abrir siempre así, actívalo en Configuración › General.",
         ]),
     },
+    Feature {
+        icon: "pencil",
+        title: "Dibujo a mano alzada",
+        about: "Dibuja con el ratón o el lápiz dentro de la nota. Otras apps ven el dibujo como \
+                un bloque de código; al exportar sale como imagen.",
+        since: "1.3.0",
+        control: Control::Tour(&[
+            "Pulsa + junto a un bloque y elige «Dibujo», o «Insertar dibujo» en la paleta.",
+            "Dibuja con el lápiz; elige color y grosor, o borra trazos con la goma.",
+            "Pulsa «Listo» o Esc. Para seguir dibujando, pulsa el dibujo.",
+        ]),
+    },
 ];
 
 /// Qué enseñar al abrir la app.
