@@ -121,6 +121,19 @@ Hecha en la rama `mapa`, que sale de `develop`. Se abre con ⌘G, desde la palet
 - **Probado en la app (macOS):** bóveda de 15 notas y de 10 000; señalar, arrastrar, acercar, desplazar, buscar sin tildes, filtrar por carpeta, «Solo vecinos», abrir con un clic y cambiar el modo de rendimiento.
 - **Sin probar:** Windows y Linux; el tema claro en el mapa.
 
+## Fase nueva: efectos de texto
+
+Como los de iMessage, en la rama `efectos`, que sale de `mapa`. Hecho: **Sacudir**.
+
+- **Formato:** `<span class="shake">texto</span>`. Markdown lo admite como HTML; Obsidian, GitHub y VS Code quitan la etiqueta y muestran el texto, así que la nota no se rompe fuera de Yggdrasil. Una etiqueta sin cerrar o con otra clase se ve tal cual.
+- **Cómo se pinta:** GPUI coloca el texto como siempre y el tramo queda invisible (`fade_out`; un color transparente no tapa nada porque GPUI lo mezcla). Encima se pinta letra por letra con `paint_glyph` en la misma posición más el desplazamiento del efecto. El cursor, la selección y los saltos de línea no cambian. Código: `src/input/effects.rs` (tiempo y desplazamiento de cada efecto) y `paint_effects` en `src/input/markdown.rs`.
+- **Cuándo se mueve:** todos los tramos al abrir la nota, uno nuevo al aplicarlo y otra vez al pasar el puntero. Se queda quieto con el cursor dentro, mientras se escribe, y siempre con «Reducir movimiento» del sistema.
+- **Aplicarlo:** botón «Sacudir» en la barra de formato, tras un separador. Quita el efecto si ya lo tiene.
+- **Exportar:** el HTML lleva el efecto con CSS (`fx fx-shake`) y respeta `prefers-reduced-motion`. Word y PDF dejan el texto sin efecto. El contador de palabras no cuenta las etiquetas.
+- **Probado en la app (macOS):** la sacudida al abrir, el texto sin doble trazo, el botón (guarda la etiqueta en el archivo) y el contador.
+- **Sin probar:** que tiemble justo al aplicarlo y al pasar el puntero (el control remoto de la app no mueve el puntero); Windows y Linux.
+- **Siguiente:** Nod, Jitter, Ripple y Bloom solo cambian `effects::offset` y el menú. Big y Small necesitan otro tamaño de letra a mitad de párrafo, que GPUI 0.3 no permite en un `StyledText`: hay que elegir entre aplicarlos al párrafo entero o escribir un motor de texto propio. Explode, el último.
+
 ## Fase nueva: actualizarse desde la app
 
 Un botón «Buscar actualizaciones» en Configuración que mire el último release de GitHub, lo descargue y lo instale. El repo es público y cada release ya publica paquetes y `SHA256SUMS.txt`.

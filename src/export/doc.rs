@@ -1,5 +1,6 @@
 //! La nota leída una sola vez: párrafos, listas, tablas, código e imágenes. Cada formato de
 //! salida escribe esta misma estructura.
+use crate::input::visual::{Effect, closes_effect};
 use pulldown_cmark::{Alignment, CodeBlockKind, Event, LinkType, Options, Parser, Tag, TagEnd};
 use std::iter::Peekable;
 
@@ -63,6 +64,8 @@ pub struct Style {
     pub code: bool,
     /// Solo direcciones que se pueden abrir fuera de la nota.
     pub link: Option<String>,
+    /// Animación del texto; solo el HTML la reproduce, los demás formatos la ignoran.
+    pub effect: Option<Effect>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -351,6 +354,17 @@ fn inline(events: &mut Events, end: Option<TagEnd>) -> Vec<Piece> {
                 if styles.len() > 1 {
                     styles.pop();
                 }
+            }
+            Event::InlineHtml(part) if Effect::opened_by(&part).is_some() => {
+                styles.push(Style {
+                    effect: Effect::opened_by(&part),
+                    ..style
+                });
+            }
+            Event::InlineHtml(part)
+                if closes_effect(&part) && styles.len() > 1 && style.effect.is_some() =>
+            {
+                styles.pop();
             }
             Event::Text(part) | Event::InlineHtml(part) | Event::InlineMath(part) => {
                 text(part.into_string(), style)

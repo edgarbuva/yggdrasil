@@ -779,9 +779,8 @@ impl Workspace {
             )
         };
         let words = tab.editor.as_ref().map_or(0, |editor| {
-            editor
-                .read(cx)
-                .words()
+            // Las etiquetas de los efectos no son palabras del texto.
+            crate::input::visual::without_effects(editor.read(cx).words())
                 .split_whitespace()
                 .filter(|word| word.chars().any(char::is_alphanumeric))
                 .count()

@@ -20,7 +20,15 @@ th{background:var(--soft);text-align:left}hr{border:0;border-top:1px solid var(-
 img{max-width:100%;height:auto}\
 .chart svg{display:block;width:100%;height:auto;background:#fff;border-radius:8px;box-sizing:border-box;padding:10px}\
 .diagram svg{width:auto;max-width:100%;margin:0 auto}.missing{color:var(--muted);font-style:italic}\
-@media print{main{padding:0}a{color:inherit}}";
+@media print{main{padding:0}a{color:inherit}}\
+.fx{display:inline-block}.fx-shake{animation:fx-shake .9s ease-out both}.fx-shake:hover{animation-name:fx-shake-again}\
+@keyframes fx-shake{0%,100%{transform:none}10%{transform:translateX(-4px)}20%{transform:translateX(3.5px)}\
+30%{transform:translateX(-3px)}40%{transform:translateX(2.4px)}50%{transform:translateX(-1.8px)}\
+60%{transform:translateX(1.2px)}70%{transform:translateX(-.7px)}80%{transform:translateX(.3px)}}\
+@keyframes fx-shake-again{0%,100%{transform:none}10%{transform:translateX(-4px)}20%{transform:translateX(3.5px)}\
+30%{transform:translateX(-3px)}40%{transform:translateX(2.4px)}50%{transform:translateX(-1.8px)}\
+60%{transform:translateX(1.2px)}70%{transform:translateX(-.7px)}80%{transform:translateX(.3px)}}\
+@media (prefers-reduced-motion:reduce){.fx{animation:none!important}}";
 
 pub fn write(doc: &Document, place: &Place) -> String {
     let mut out = String::new();
@@ -177,6 +185,9 @@ fn inline(line: &Inline) -> String {
         if let Some(link) = &style.link {
             text = format!("<a href=\"{}\">{text}</a>", escape(link));
         }
+        if let Some(effect) = style.effect {
+            text = format!("<span class=\"fx fx-{}\">{text}</span>", effect.class());
+        }
         out.push_str(&text);
     }
     out
@@ -224,6 +235,15 @@ mod tests {
         assert!(html.contains("Imagen: logo"));
         assert!(html.contains("<input type=\"checkbox\" disabled checked>hecha"));
         assert!(!html.contains("<script"));
+    }
+
+    #[test]
+    fn effects_animate_in_html_and_vanish_elsewhere() {
+        let note = "di <span class=\"shake\">**hola**</span> ya\n";
+        let html = write(&parse("Nota", note), &place());
+        assert!(html.contains("di <span class=\"fx fx-shake\"><strong>hola</strong></span> ya"));
+        assert!(html.contains("prefers-reduced-motion"));
+        assert!(!html.contains("&lt;span"));
     }
 
     #[test]

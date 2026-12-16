@@ -34,6 +34,7 @@ const ICONS: &[(&str, &[u8])] = &[
         include_bytes!("../assets/icons/folder-plus.svg"),
     ),
     ("graph", include_bytes!("../assets/icons/graph.svg")),
+    ("shake", include_bytes!("../assets/icons/shake.svg")),
     ("maximize", include_bytes!("../assets/icons/maximize.svg")),
     ("minimize", include_bytes!("../assets/icons/minimize.svg")),
     ("minus", include_bytes!("../assets/icons/minus.svg")),
