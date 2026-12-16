@@ -18,6 +18,7 @@ pub enum Control {
     Glass,
     Performance,
     Ai,
+    Updates,
     /// Solo se explica cómo usarla, paso a paso.
     Tour(&'static [&'static str]),
 }
@@ -97,6 +98,14 @@ pub const ALL: &[Feature] = &[
                 que lea llega a su proveedor.",
         since: "0.1.0",
         control: Control::Ai,
+    },
+    Feature {
+        icon: "down",
+        title: "Actualizaciones desde la app",
+        about: "Yggdrasil avisa cuando hay una versión nueva y la instala con un botón, \
+                comprobando que el paquete llega entero.",
+        since: "1.2.0",
+        control: Control::Updates,
     },
     Feature {
         icon: "link",

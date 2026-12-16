@@ -4,6 +4,7 @@ Cada apartado encabeza la página de su versión en GitHub. El proyecto sigue el
 
 ## [1.2.0] - sin publicar
 
+- Actualizaciones desde la app: Yggdrasil busca versiones nuevas al abrir (como mucho una vez al día, y se puede apagar) o desde Configuración › General, y las instala con un botón. Comprueba el paquete con la suma SHA-256 publicada antes de instalarlo. En Linux con el paquete `.deb` hay que descargarla a mano.
 - La IA usa tus notas como memoria enlazada: sigue los enlaces [[…]] de una nota y quién la enlaza (`note_links`), reúne las notas relacionadas a uno o dos pasos con una línea de cada una (`related_notes`), lee varias notas de una vez (`read_notes`) y enlaza ella misma lo que aprende (`link_notes`).
 
 ## [1.1.1] - 2026-12-16

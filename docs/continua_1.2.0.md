@@ -18,7 +18,7 @@ Recordatorio del proyecto: cada función que el usuario vea entra en `src/featur
 | Parte | Estado |
 | --- | --- |
 | 1. MCP para memoria con enlaces | Hecho: `note_links`, `related_notes`, `read_notes`, `link_notes` e instrucciones nuevas, con pruebas en `src/mcp/tests.rs`. Falta probarlo con Claude de verdad |
-| 2. Actualizador | Pendiente |
+| 2. Actualizador | Hecho en `src/update.rs`: busca al abrir (una vez al día, se puede apagar) y desde Configuración › General; punto de aviso en el botón de Configuración; baja el paquete con `curl`, comprueba su SHA-256 e instala. Probado: consulta real a GitHub, y descarga y suma del `.dmg` de la 1.1.1 (`cargo test -- --ignored downloads_and_verifies`). **Sin probar: el paso de instalar** (script de macOS, Inno Setup en Windows, reemplazo en Linux); se prueba de verdad al publicar la 1.2.0 desde una 1.2.0 instalada con una versión inventada más alta, o con la 1.2.1 |
 | 3. Comentarios | Pendiente |
 | 4. Dibujo a mano alzada | Pendiente |
 
