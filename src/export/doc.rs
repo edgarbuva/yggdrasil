@@ -542,10 +542,10 @@ mod tests {
 
     #[test]
     fn sketches_are_drawn_unless_they_fail() {
-        let note = "```dibujo\n{\"ancho\":100,\"alto\":50,\"trazos\":[{\"color\":1,\"puntos\":[0,0,9,9]}]}\n```\n\n```dibujo\n{roto\n```\n";
+        let note = "```sketch\n{\"width\":100,\"height\":50,\"strokes\":[{\"color\":1,\"points\":[0,0,9,9]}]}\n```\n\n```sketch\n{roto\n```\n";
         let doc = parse("x", note);
         assert!(matches!(&doc.blocks[0], Block::Figure(f) if f.is_diagram()));
-        assert!(matches!(&doc.blocks[1], Block::Code { language, .. } if language == "dibujo"));
+        assert!(matches!(&doc.blocks[1], Block::Code { language, .. } if language == "sketch"));
     }
 
     #[test]

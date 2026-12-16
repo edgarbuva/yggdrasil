@@ -3,39 +3,40 @@
 //! comentario HTML que las demás apps no muestran:
 //!
 //! ```text
-//! <!-- yggdrasil:comentarios
-//! [{"id":"1","autor":"Ana","fecha":"2026-12-16","texto":"¿Seguro?","resuelto":false}]
+//! <!-- yggdrasil:comments
+//! [{"id":"1","author":"Ana","date":"2026-12-16","text":"¿Seguro?","resolved":false}]
 //! -->
 //! ```
 use serde::{Deserialize, Serialize};
 use std::ops::Range;
 
-const OPEN: &str = "<!-- yggdrasil:comentarios";
+const OPEN: &str = "<!-- yggdrasil:comments";
+/// Como se llamaba el bloque en la 1.2.0: se sigue leyendo y al guardar pasa a `OPEN`.
+const LEGACY: &str = "<!-- yggdrasil:comentarios";
 const CLOSE: &str = "-->";
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Comment {
     pub id: String,
-    #[serde(rename = "autor")]
+    #[serde(alias = "autor")]
     pub author: String,
-    #[serde(rename = "fecha")]
+    #[serde(alias = "fecha")]
     pub date: String,
-    #[serde(rename = "texto")]
+    #[serde(alias = "texto")]
     pub text: String,
-    #[serde(rename = "resuelto", default)]
+    #[serde(alias = "resuelto", default)]
     pub resolved: bool,
     /// Comentario al que responde. Las respuestas no marcan texto: van con el suyo.
-    #[serde(
-        rename = "respuesta_a",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reply_to: Option<String>,
 }
 
 /// Dónde está el bloque de comentarios, si lo hay.
 fn block(text: &str) -> Option<Range<usize>> {
-    let start = text.rfind(OPEN)?;
+    let start = [OPEN, LEGACY]
+        .into_iter()
+        .filter_map(|open| text.rfind(open))
+        .max()?;
     let end = text[start..].find(CLOSE)? + start + CLOSE.len();
     Some(start..end)
 }
@@ -44,7 +45,13 @@ fn block(text: &str) -> Option<Range<usize>> {
 pub fn read(text: &str) -> Vec<Comment> {
     block(text)
         .and_then(|range| {
-            let inner = &text[range.start + OPEN.len()..range.end - CLOSE.len()];
+            let inner = &text[range.clone()];
+            let open = if inner.starts_with(OPEN) {
+                OPEN
+            } else {
+                LEGACY
+            };
+            let inner = &inner[open.len()..inner.len() - CLOSE.len()];
             serde_json::from_str(inner.trim()).ok()
         })
         .unwrap_or_default()
@@ -351,12 +358,28 @@ mod tests {
     use super::*;
 
     #[test]
+    fn notes_from_1_2_0_are_still_read_and_move_to_the_new_names() {
+        let old = "Lanzamos <mark data-comment=\"1\">en marzo</mark>.\n\n<!-- yggdrasil:comentarios\n\
+                   [{\"id\":\"1\",\"autor\":\"Ana\",\"fecha\":\"2026-12-16\",\"texto\":\"¿Seguro?\",\"resuelto\":false}]\n-->\n";
+        let all = read(old);
+        assert_eq!(all.len(), 1);
+        assert_eq!(
+            (all[0].author.as_str(), all[0].text.as_str()),
+            ("Ana", "¿Seguro?")
+        );
+        let (text, _) = add(old, "Lanzamos", "Bien", "IA", "2026-12-17").unwrap();
+        assert!(!text.contains(LEGACY));
+        assert!(text.contains("\"author\":\"Ana\""));
+        assert_eq!(read(&text).len(), 2);
+    }
+
+    #[test]
     fn a_comment_marks_its_text_and_lives_at_the_end() {
         let note = "# Plan\n\nLanzamos en marzo.\n";
         let (text, id) = add(note, "en marzo", "¿No era abril?", "Ana", "2026-12-16").unwrap();
         assert_eq!(id, "1");
         assert!(text.starts_with(
-            "# Plan\n\nLanzamos <mark data-comment=\"1\">en marzo</mark>.\n\n<!-- yggdrasil:comentarios\n"
+            "# Plan\n\nLanzamos <mark data-comment=\"1\">en marzo</mark>.\n\n<!-- yggdrasil:comments\n"
         ));
         assert!(text.ends_with("-->\n"));
         let all = read(&text);

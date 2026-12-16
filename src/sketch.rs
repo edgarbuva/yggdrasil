@@ -2,8 +2,8 @@
 //! enseñan como texto y Yggdrasil pinta:
 //!
 //! ```text
-//! ```dibujo
-//! {"ancho":640,"alto":320,"trazos":[{"color":0,"grosor":3,"puntos":[10,20,14,26]}]}
+//! ```sketch
+//! {"width":640,"height":320,"strokes":[{"color":0,"width":3,"points":[10,20,14,26]}]}
 //! ```
 //! ```
 //!
@@ -13,7 +13,7 @@ use crate::scene::{Paint, Scene, Shape};
 use serde::{Deserialize, Serialize};
 
 /// Lenguaje del bloque de código.
-pub const LANGUAGE: &str = "dibujo";
+pub const LANGUAGE: &str = "sketch";
 /// Colores que ofrece el lápiz: el del texto y los de la paleta.
 pub const COLORS: usize = 6;
 /// Grosores que ofrece el lápiz.
@@ -23,10 +23,10 @@ pub const WIDTHS: [f32; 3] = [2., 4., 8.];
 pub struct Stroke {
     #[serde(default)]
     pub color: usize,
-    #[serde(rename = "grosor", default = "normal")]
+    #[serde(default = "normal")]
     pub width: f32,
     /// `x, y, x, y…`, redondeados a enteros para que el texto no crezca.
-    #[serde(rename = "puntos", default)]
+    #[serde(default)]
     pub points: Vec<i32>,
 }
 
@@ -36,11 +36,9 @@ fn normal() -> f32 {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Sketch {
-    #[serde(rename = "ancho")]
     pub width: u32,
-    #[serde(rename = "alto")]
     pub height: u32,
-    #[serde(rename = "trazos", default)]
+    #[serde(default)]
     pub strokes: Vec<Stroke>,
 }
 
@@ -221,12 +219,12 @@ mod tests {
             ..Default::default()
         };
         let text = write(&sketch);
-        assert!(text.starts_with("{\"ancho\":640,\"alto\":320,\"trazos\":[{\"color\":2"));
+        assert!(text.starts_with("{\"width\":640,\"height\":320,\"strokes\":[{\"color\":2"));
         assert_eq!(parse(&text), Ok(sketch.clone()));
         assert_eq!(scene(&sketch).shapes.len(), 1);
         assert_eq!(parse(""), Ok(Sketch::default()));
         assert!(parse("{").is_err());
-        assert!(parse("{\"ancho\":0,\"alto\":10}").is_err());
+        assert!(parse("{\"width\":0,\"height\":10}").is_err());
     }
 
     #[test]

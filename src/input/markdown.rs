@@ -2048,7 +2048,7 @@ impl TextInput {
             let failed = mermaid
                 .as_ref()
                 .and_then(|(_, made)| made.as_ref().as_ref().err().cloned());
-            // Un bloque ```dibujo se ve pintado; al pulsarlo se abre su lienzo.
+            // Un bloque ```sketch se ve pintado; al pulsarlo se abre su lienzo.
             let sketching = self
                 .body
                 .as_ref()
@@ -2117,7 +2117,7 @@ impl TextInput {
                 && !active
                 && self.content[block.range.clone()]
                     .trim_start()
-                    .starts_with("<!-- yggdrasil:comentarios")
+                    .starts_with("<!-- yggdrasil:comment")
             {
                 // Los datos de los comentarios se leen como una lista; al entrar se editan.
                 let text = self.content[block.range.clone()].to_owned();
