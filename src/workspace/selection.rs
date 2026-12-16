@@ -177,7 +177,7 @@ impl Workspace {
     fn visible_notes(&self) -> Vec<PathBuf> {
         fn walk(v: &Workspace, entries: &[Entry], out: &mut Vec<PathBuf>) {
             for entry in entries {
-                if !entry.folder {
+                if !entry.folder && !is_canvas(&entry.path) {
                     out.push(entry.path.clone());
                 } else if let Some(Branch::Open(children)) = v.branches.get(&entry.path) {
                     walk(v, children, out);

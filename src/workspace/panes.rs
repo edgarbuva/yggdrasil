@@ -11,7 +11,10 @@ pub(super) struct Loading {
 
 #[derive(Default)]
 pub(super) struct Tab {
+    #[cfg(any(windows, target_os = "macos"))]
+    pub(super) surface: std::rc::Rc<super::embedded::Surface>,
     pub id: usize,
+    pub board: Option<canvases::Board>,
     pub note: Option<(PathBuf, SharedString)>,
     pub editor: Option<Entity<input::TextInput>>,
     /// Vista previa con formato junto al Markdown puro, en la misma pestaña.
@@ -45,6 +48,7 @@ impl Tab {
     pub fn shown(&self) -> Option<&Path> {
         self.loading()
             .map(|loading| loading.path.as_path())
+            .or_else(|| self.board.as_ref().map(|b| b.path.as_path()))
             .or(self.path())
     }
     pub fn dirty(&self, cx: &App) -> bool {
@@ -61,6 +65,11 @@ impl Tab {
         match result {
             Ok(text) => {
                 self.map = None;
+                self.board = None;
+                #[cfg(any(windows, target_os = "macos"))]
+                {
+                    self.surface = Default::default();
+                }
                 self.opened += 1;
                 self.note = Some((path, text.into()));
                 self.error = None;
@@ -230,11 +239,10 @@ impl Panes {
             .items
             .iter()
             .flat_map(|(&id, p)| {
-                p.tabs
-                    .iter()
-                    .enumerate()
-                    .rev()
-                    .filter_map(move |(i, t)| (t.path() == Some(path)).then_some((id, i)))
+                p.tabs.iter().enumerate().rev().filter_map(move |(i, t)| {
+                    (t.path() == Some(path) || t.board.as_ref().is_some_and(|b| b.path == path))
+                        .then_some((id, i))
+                })
             })
             .collect();
         for (id, i) in targets {

@@ -34,6 +34,7 @@ pub(super) struct Title {
 #[derive(Default)]
 pub(super) struct Editing {
     pub pending: Option<(PathBuf, Navigation)>,
+    pub canvas_warning: Option<(String, Navigation)>,
     pub title: Option<Title>,
     pub saving: HashSet<PathBuf>,
     pub timers: HashMap<PathBuf, (Instant, Task<()>)>,
@@ -349,11 +350,20 @@ impl Workspace {
             self.editing.exit_after_rename = true;
             return false;
         }
-        if self.editing.leaving.is_some() || self.editing.pending.is_some() {
+        if self.editing.canvas_warning.is_some()
+            || self.editing.leaving.is_some()
+            || self.editing.pending.is_some()
+        {
             return false;
         }
         if let Some(path) = self.needs_flush(&Navigation::Exit, cx) {
             self.flush(path, Navigation::Exit, window, cx);
+            return false;
+        }
+        if let Some(names) = self.pending_canvases(&Navigation::Exit) {
+            self.editing.canvas_warning = Some((names, Navigation::Exit));
+            window.focus(&self.focus, cx);
+            cx.notify();
             return false;
         }
         true
@@ -365,7 +375,10 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.editing.leaving.is_some() || self.editing.pending.is_some() {
+        if self.editing.canvas_warning.is_some()
+            || self.editing.leaving.is_some()
+            || self.editing.pending.is_some()
+        {
             return;
         }
         if matches!(action, Navigation::Exit) {
@@ -388,6 +401,21 @@ impl Workspace {
             self.flush(path, action, window, cx);
             return;
         }
+        if let Some(names) = self.pending_canvases(&action) {
+            self.editing.canvas_warning = Some((names, action));
+            window.focus(&self.focus, cx);
+            cx.notify();
+            return;
+        }
+        self.finish_navigation(action, window, cx);
+    }
+
+    pub(super) fn finish_navigation(
+        &mut self,
+        action: Navigation,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         match action {
             Navigation::Close(id, index) => self.panes.close(id, index),
             Navigation::Open(path) => self.select(path, window, cx),
@@ -397,7 +425,7 @@ impl Workspace {
                 self.change_note(path, new, consent, window, cx)
             }
             Navigation::Batch(batch) => self.run_batch(batch, window, cx),
-            Navigation::Exit => unreachable!(),
+            Navigation::Exit => window.remove_window(),
         }
         cx.notify();
     }

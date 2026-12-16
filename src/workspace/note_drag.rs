@@ -250,6 +250,9 @@ impl Workspace {
                     Some(Branch::Failed(_)) => ui::icon("alert", 16., t.danger).into_any_element(),
                     Some(_) if open => ui::icon("folder-open", 16., t.muted).into_any_element(),
                     _ if folder => ui::icon("folder", 16., t.muted).into_any_element(),
+                    _ if is_canvas(path) => {
+                        ui::icon("pencil", 16., t.accent_text).into_any_element()
+                    }
                     _ => header::badge(
                         entry.icon.as_ref(),
                         16.,
@@ -349,7 +352,7 @@ impl Workspace {
                 .child(row.on_click(cx.listener(move |v, e: &ClickEvent, w, cx| {
                     if folder {
                         v.toggle(path.clone(), cx)
-                    } else if !v.pick_note(&path, e.modifiers(), cx) {
+                    } else if is_canvas(&path) || !v.pick_note(&path, e.modifiers(), cx) {
                         v.clear_selection(cx);
                         v.navigate(Navigation::Open(path.clone()), w, cx)
                     }
