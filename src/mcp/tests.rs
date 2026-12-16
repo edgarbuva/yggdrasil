@@ -303,3 +303,210 @@ fn undoing_does_not_follow_new_links() -> io::Result<()> {
     assert!(!away.join("c.md").exists() && !b.base.join("c.md").exists());
     Ok(())
 }
+
+/// Una memoria pequeña: el índice enlaza con Ana y con Web; Web enlaza con Ana y con Precios.
+fn memory(bench: &Bench) -> io::Result<()> {
+    fs::create_dir(bench.root.join("Personas"))?;
+    fs::create_dir(bench.root.join("Proyectos"))?;
+    fs::write(
+        bench.root.join("Índice.md"),
+        "Empieza aquí.\n\n- [[Ana]]\n- [[Web]]\n- [[Falta]]\n",
+    )?;
+    fs::write(
+        bench.root.join("Personas/Ana.md"),
+        "---\nresumen: Diseñadora; prefiere reuniones cortas\n---\nTrabaja en [[Web]].\n",
+    )?;
+    fs::write(
+        bench.root.join("Proyectos/Web.md"),
+        "La web nueva, con [[Ana]].\n\nCostes en [[Precios]].\n",
+    )?;
+    fs::write(bench.root.join("Precios.md"), "Tarifas de 2026.\n")?;
+    fs::write(bench.root.join("Suelta.md"), "Nadie me enlaza.\n")?;
+    Ok(())
+}
+
+#[test]
+fn note_links_lists_outgoing_missing_and_incoming_links() -> io::Result<()> {
+    let mut bench = setup()?;
+    memory(&bench)?;
+    let text = bench
+        .run("note_links", json!({ "path": "Proyectos/Web.md" }))
+        .unwrap();
+    assert!(text.contains("- Personas/Ana"), "{text}");
+    assert!(text.contains("- Precios"), "{text}");
+    // Entran desde el índice y desde Ana, con la frase donde se nombra.
+    assert!(text.contains("- Índice: Web"), "{text}");
+    assert!(text.contains("- Personas/Ana: Trabaja en Web."), "{text}");
+    let index = bench
+        .run("note_links", json!({ "path": "Índice.md" }))
+        .unwrap();
+    assert!(index.contains("Falta (no existe"), "{index}");
+    let alone = bench
+        .run("note_links", json!({ "path": "Suelta.md" }))
+        .unwrap();
+    assert!(alone.contains("huérfana"), "{alone}");
+    assert!(bench.run("note_links", json!({ "path": "No.md" })).is_err());
+    Ok(())
+}
+
+#[test]
+fn related_notes_reach_two_steps_with_a_summary() -> io::Result<()> {
+    let mut bench = setup()?;
+    memory(&bench)?;
+    let text = bench
+        .run("related_notes", json!({ "path": "Precios.md" }))
+        .unwrap();
+    let (near, far) = text.split_once("A dos pasos").expect(&text);
+    assert!(
+        near.contains("- Proyectos/Web — La web nueva, con Ana."),
+        "{text}"
+    );
+    // Ana e Índice están a dos pasos, por Web; Ana trae su resumen.
+    assert!(
+        far.contains("- Personas/Ana (por Web) — Diseñadora; prefiere reuniones cortas"),
+        "{text}"
+    );
+    assert!(far.contains("- Índice (por Web)"), "{text}");
+    let only = bench
+        .run(
+            "related_notes",
+            json!({ "path": "Precios.md", "depth": "1" }),
+        )
+        .unwrap();
+    assert!(!only.contains("A dos pasos"), "{only}");
+    let alone = bench
+        .run("related_notes", json!({ "path": "Suelta.md" }))
+        .unwrap();
+    assert!(alone.contains("no tiene enlaces"), "{alone}");
+    Ok(())
+}
+
+#[test]
+fn read_notes_reads_several_at_once() -> io::Result<()> {
+    let mut bench = setup()?;
+    memory(&bench)?;
+    let text = bench
+        .run(
+            "read_notes",
+            json!({ "paths": ["Precios.md", "No.md", "Suelta.md"] }),
+        )
+        .unwrap();
+    assert!(
+        text.contains("===== Precios.md\nTarifas de 2026."),
+        "{text}"
+    );
+    assert!(
+        text.contains("===== No.md\n(No existe esa nota.)"),
+        "{text}"
+    );
+    assert!(text.contains("===== Suelta.md\nNadie me enlaza."), "{text}");
+    let many: Vec<String> = (0..11).map(|n| format!("{n}.md")).collect();
+    assert!(bench.run("read_notes", json!({ "paths": many })).is_err());
+    // Fuera de la bóveda no se lee nada.
+    assert!(
+        bench
+            .run("read_notes", json!({ "paths": ["../fuera.md"] }))
+            .is_err()
+    );
+    Ok(())
+}
+
+#[test]
+fn link_notes_adds_one_related_link_and_never_twice() -> io::Result<()> {
+    let mut bench = setup()?;
+    memory(&bench)?;
+    let first = bench
+        .run(
+            "link_notes",
+            json!({ "from": "Suelta.md", "to": "Personas/Ana.md", "why": "la conocí ahí" }),
+        )
+        .unwrap();
+    assert!(first.contains("Cambio"), "{first}");
+    let text = fs::read_to_string(bench.root.join("Suelta.md"))?;
+    assert_eq!(
+        text,
+        "Nadie me enlaza.\n\n## Relacionado\n\n- [[Ana]]: la conocí ahí\n"
+    );
+    bench
+        .run(
+            "link_notes",
+            json!({ "from": "Suelta.md", "to": "Precios.md" }),
+        )
+        .unwrap();
+    let text = fs::read_to_string(bench.root.join("Suelta.md"))?;
+    assert!(
+        text.ends_with("- [[Ana]]: la conocí ahí\n- [[Precios]]\n"),
+        "{text}"
+    );
+    let again = bench
+        .run(
+            "link_notes",
+            json!({ "from": "Suelta.md", "to": "Precios.md" }),
+        )
+        .unwrap();
+    assert!(again.contains("ya enlaza"), "{again}");
+    // Ahora Ana sabe que Suelta la enlaza.
+    let back = bench
+        .run("note_links", json!({ "path": "Personas/Ana.md" }))
+        .unwrap();
+    assert!(back.contains("- Suelta: Ana: la conocí ahí"), "{back}");
+    assert!(
+        bench
+            .run(
+                "link_notes",
+                json!({ "from": "Suelta.md", "to": "Suelta.md" })
+            )
+            .is_err()
+    );
+    Ok(())
+}
+
+#[test]
+fn related_section_keeps_what_follows() {
+    let text = "Hola\n\n## Relacionado\n\n- [[A]]\n\n## Otra\n\nfin\n";
+    assert_eq!(
+        graph::add_related(text, "- [[B]]"),
+        "Hola\n\n## Relacionado\n\n- [[A]]\n- [[B]]\n\n## Otra\n\nfin\n"
+    );
+}
+
+#[test]
+fn comments_mark_text_list_and_resolve() -> io::Result<()> {
+    let mut bench = setup()?;
+    fs::write(bench.root.join("Plan.md"), "Lanzamos en marzo.\n")?;
+    let added = bench
+        .run(
+            "add_comment",
+            json!({ "path": "Plan.md", "quote": "en marzo", "text": "¿No era abril?" }),
+        )
+        .unwrap();
+    assert!(added.ends_with("Comentario 1."), "{added}");
+    let text = fs::read_to_string(bench.root.join("Plan.md"))?;
+    assert!(text.starts_with("Lanzamos <mark data-comment=\"1\">en marzo</mark>."));
+    let list = bench
+        .run("list_comments", json!({ "path": "Plan.md" }))
+        .unwrap();
+    assert!(list.contains("1. IA · "), "{list}");
+    assert!(list.contains("sobre «en marzo»: ¿No era abril?"), "{list}");
+    bench
+        .run("resolve_comment", json!({ "path": "Plan.md", "id": "1" }))
+        .unwrap();
+    let list = bench
+        .run("list_comments", json!({ "path": "Plan.md" }))
+        .unwrap();
+    assert_eq!(list, "Todos los comentarios están resueltos.");
+    assert!(
+        bench
+            .run("resolve_comment", json!({ "path": "Plan.md", "id": "1" }))
+            .is_err()
+    );
+    assert!(
+        bench
+            .run(
+                "add_comment",
+                json!({ "path": "Plan.md", "quote": "no está", "text": "x" })
+            )
+            .is_err()
+    );
+    Ok(())
+}

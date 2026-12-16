@@ -372,8 +372,28 @@ pub fn theme_switch(cx: &App) -> Div {
     group
 }
 
-pub fn settings_button(t: &Theme) -> Stateful<Div> {
-    icon_button("settings", "settings", "Configuración", Some(keys(",")), t)
+/// Con una actualización disponible lleva un punto de color.
+pub fn settings_button(cx: &App) -> Stateful<Div> {
+    let t = theme::of(cx);
+    let fresh = matches!(crate::update::state(cx), crate::update::State::Available(_));
+    let label = if fresh {
+        "Configuración · hay una actualización"
+    } else {
+        "Configuración"
+    };
+    icon_button("settings", "settings", label, Some(keys(",")), t)
+        .relative()
+        .when(fresh, |b| {
+            b.child(
+                div()
+                    .absolute()
+                    .top(px(4.))
+                    .right(px(4.))
+                    .size(px(7.))
+                    .rounded_full()
+                    .bg(t.accent),
+            )
+        })
         .on_click(|_, _, cx| crate::settings::open(cx))
 }
 

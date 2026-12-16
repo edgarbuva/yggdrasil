@@ -5,6 +5,7 @@ mod assets;
 mod budget;
 mod change_scope;
 mod chart;
+mod comments;
 mod diagram;
 mod drawing;
 mod emoji;
@@ -27,6 +28,7 @@ mod theme;
 mod ui;
 use storage::{Scope, Vault};
 use yggdrasil::storage;
+mod update;
 mod vault_menu;
 mod welcome;
 mod workspace;
@@ -629,7 +631,7 @@ impl Render for Home {
                     .justify_end()
                     .p(px(12.))
                     .child(ui::theme_switch(cx))
-                    .child(ui::settings_button(t)),
+                    .child(ui::settings_button(cx)),
             )
             .when_some(self.change.as_ref(), |frame, dialog| {
                 frame.child(self.change_dialog(dialog, cx))
@@ -736,6 +738,7 @@ fn main() {
             })
             .detach();
             welcome::open_if_needed(cx);
+            update::startup(cx);
             cx.activate(true);
         });
 }

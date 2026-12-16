@@ -362,6 +362,19 @@ impl Settings {
                     )
                     .child(choice)
                 },
+                updates_row(cx),
+                {
+                    let on = crate::update::auto(cx);
+                    row(
+                        "Buscar actualizaciones al abrir",
+                        "Como mucho una vez al día. Solo pregunta a GitHub qué versión hay.",
+                        t,
+                    )
+                    .child(
+                        switch("auto-update", "Buscar actualizaciones al abrir", on, t)
+                            .on_click(move |_, _, cx| crate::update::set_auto(!on, cx)),
+                    )
+                },
                 row(
                     "Bienvenida",
                     "Vuelve a configurar la app paso a paso o mira lo nuevo.",
@@ -634,6 +647,52 @@ pub(crate) fn group(t: &Theme, rows: impl IntoIterator<Item = Div>) -> Div {
         .border_color(t.line)
         .px(px(16.))
         .children(rows)
+}
+
+/// Estado de las actualizaciones y lo que se puede hacer con él.
+pub(crate) fn updates_row(cx: &App) -> Div {
+    use crate::update::{self, State};
+    let t = theme::of(cx);
+    let state = update::state(cx);
+    let current = crate::features::VERSION;
+    let detail: SharedString = match &state {
+        State::Idle => format!("Tienes la {current}.").into(),
+        State::Checking => "Buscando…".into(),
+        State::UpToDate => format!("Tienes la última, la {current}.").into(),
+        State::Available(release) => format!(
+            "Hay una nueva, la {}. Tienes la {current}.",
+            release.version
+        )
+        .into(),
+        State::Installing(version) => {
+            format!("Bajando la {version}. La app se cerrará para instalarla.").into()
+        }
+        State::Failed(error) => error.clone().into(),
+    };
+    let actions = div().flex().gap(px(8.));
+    let actions = match state {
+        State::Available(_) => actions
+            .child(
+                ui::button("update-notes", "Ver cambios", ui::Kind::Plain, true, t)
+                    .on_click(|_, _, cx| update::open_page(cx)),
+            )
+            .child(
+                ui::button("update-install", "Instalar", ui::Kind::Primary, true, t)
+                    .on_click(|_, _, cx| update::install(cx)),
+            ),
+        State::Checking | State::Installing(_) => actions.child(ui::button(
+            "update-wait",
+            "Espera…",
+            ui::Kind::Plain,
+            false,
+            t,
+        )),
+        _ => actions.child(
+            ui::button("update-check", "Buscar", ui::Kind::Plain, true, t)
+                .on_click(|_, _, cx| update::check(cx)),
+        ),
+    };
+    row("Actualizaciones", detail, t).child(actions)
 }
 
 pub(crate) fn row(

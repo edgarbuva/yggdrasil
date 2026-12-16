@@ -18,6 +18,7 @@ pub enum Control {
     Glass,
     Performance,
     Ai,
+    Updates,
     /// Solo se explica cómo usarla, paso a paso.
     Tour(&'static [&'static str]),
 }
@@ -97,6 +98,39 @@ pub const ALL: &[Feature] = &[
                 que lea llega a su proveedor.",
         since: "0.1.0",
         control: Control::Ai,
+    },
+    Feature {
+        icon: "down",
+        title: "Actualizaciones desde la app",
+        about: "Yggdrasil avisa cuando hay una versión nueva y la instala con un botón, \
+                comprobando que el paquete llega entero.",
+        since: "1.2.0",
+        control: Control::Updates,
+    },
+    Feature {
+        icon: "quote",
+        title: "Comentarios",
+        about: "Comentarios sobre un trozo de texto, sin cambiar lo escrito. Otras apps no los \
+                muestran.",
+        since: "1.2.0",
+        control: Control::Tour(&[
+            "Pídele a la IA que revise una nota: deja comentarios en vez de reescribirla.",
+            "El trozo comentado se ve resaltado, y los comentarios aparecen al final de la nota.",
+            "Al resolverlos dejan de resaltarse y quedan como historial.",
+        ]),
+    },
+    Feature {
+        icon: "link",
+        title: "Memoria enlazada para la IA",
+        about: "La IA sigue los enlaces [[…]] entre tus notas para recordar con menos lecturas, \
+                y enlaza ella misma lo que aprende.",
+        since: "1.2.0",
+        control: Control::Tour(&[
+            "Activa la IA y elige una bóveda de memoria en Configuración.",
+            "Pídele que recuerde algo: guarda notas breves con un «resumen:» y las enlaza en su \
+             apartado «Relacionado».",
+            "Mira esas conexiones en el mapa de notas ({G}).",
+        ]),
     },
 ];
 

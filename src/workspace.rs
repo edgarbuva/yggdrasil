@@ -672,7 +672,7 @@ impl Render for Workspace {
                     .py(px(7.))
                     .child(ui::theme_switch(cx))
                     .child(div().flex_1())
-                    .child(ui::settings_button(t)),
+                    .child(ui::settings_button(cx)),
             );
         // El contenido conserva su ancho y se desliza; solo cambia el hueco que ocupa.
         let sidebar = div()

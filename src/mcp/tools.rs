@@ -62,6 +62,81 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
         ],
     ),
     (
+        "note_links",
+        Read,
+        "Enlaces [[…]] de una nota: a qué notas lleva, cuáles no existen aún y qué notas la \
+         enlazan, con la frase de cada mención. Úsalo para seguir el hilo sin leer notas enteras.",
+        &[VAULT, PATH],
+    ),
+    (
+        "related_notes",
+        Read,
+        "Notas enlazadas con una nota y, a dos pasos, las que comparten más vecinas, con una \
+         línea de qué trata cada una. La forma barata de reunir contexto antes de leer.",
+        &[
+            VAULT,
+            PATH,
+            (
+                "depth",
+                "«1» solo las enlazadas directamente; por omisión, dos pasos",
+                false,
+            ),
+        ],
+    ),
+    (
+        "read_notes",
+        Read,
+        "Lee hasta 10 notas de una vez.",
+        &[VAULT, ("paths", "Rutas de las notas", true)],
+    ),
+    (
+        "link_notes",
+        Add,
+        "Enlaza una nota con otra: añade [[otra]] al apartado «Relacionado» de la primera. \
+         No duplica un enlace que ya existe.",
+        &[
+            VAULT,
+            ("from", "Nota donde se escribe el enlace", true),
+            ("to", "Nota a la que lleva", true),
+            (
+                "why",
+                "Por qué están relacionadas, en pocas palabras",
+                false,
+            ),
+        ],
+    ),
+    (
+        "add_comment",
+        Add,
+        "Comenta un trozo de una nota sin cambiar su texto. La persona lo ve resaltado.",
+        &[
+            VAULT,
+            PATH,
+            (
+                "quote",
+                "Texto exacto comentado, de una línea, que aparece una sola vez",
+                true,
+            ),
+            ("text", "El comentario", true),
+        ],
+    ),
+    (
+        "list_comments",
+        Read,
+        "Comentarios de una nota, con su número, autor, fecha y el texto comentado.",
+        &[
+            VAULT,
+            PATH,
+            ("all", "«sí» para incluir también los resueltos", false),
+        ],
+    ),
+    (
+        "resolve_comment",
+        Add,
+        "Da por resuelto un comentario: deja de resaltarse y queda en el historial.",
+        &[VAULT, PATH, ("id", "Número del comentario", true)],
+    ),
+    (
         "create_note",
         Add,
         "Crea una nota, y las carpetas que falten. Falla si ya existe.",
@@ -149,12 +224,15 @@ pub fn all() -> Vec<Value> {
         .map(|(name, kind, about, fields)| {
             let mut properties = Map::new();
             for (field, about, _) in *fields {
-                let form = if *field == "memory" {
-                    "boolean"
-                } else {
-                    "string"
+                let shape = match *field {
+                    "memory" => json!({ "type": "boolean", "description": about }),
+                    "paths" => json!({
+                        "type": "array",
+                        "items": { "type": "string" },
+                        "description": about,
+                    }),
+                    _ => json!({ "type": "string", "description": about }),
                 };
-                let shape = json!({ "type": form, "description": about });
                 properties.insert((*field).into(), shape);
             }
             let required: Vec<_> = fields.iter().filter(|f| f.2).map(|f| f.0).collect();
