@@ -45,6 +45,9 @@ pub struct Settings {
     /// Resultado de lo último que se pidió, y si salió bien.
     notice: Option<(bool, String)>,
     busy: bool,
+    /// Nombre con el que se firman los comentarios hechos desde la app.
+    author: Entity<crate::input::TextInput>,
+    _author_edits: Subscription,
 }
 
 struct Loaded {
@@ -109,7 +112,28 @@ pub fn open(cx: &mut App) {
                     }
                 })
                 .detach();
+                let author = cx.new(|cx| {
+                    let saved = storage::setting(crate::comments::AUTHOR)
+                        .and_then(|value| value.as_str().map(str::to_owned))
+                        .unwrap_or_default();
+                    let mut field = crate::input::with_name(cx, saved);
+                    field.placeholder = crate::comments::me().into();
+                    field.bare = true;
+                    field
+                });
+                let author_edits =
+                    cx.subscribe(&author, |_, field, _: &crate::input::Edited, cx| {
+                        let name = field.read(cx).content.trim().to_owned();
+                        let saved = storage::data().and_then(|data| {
+                            storage::revise(&data, crate::comments::AUTHOR, |_| json!(name))
+                        });
+                        if let Err(error) = saved {
+                            eprintln!("No se pudo guardar tu nombre. {error}");
+                        }
+                    });
                 let mut view = Settings {
+                    author,
+                    _author_edits: author_edits,
                     page: Page::General,
                     access: Access::default(),
                     vaults: vec![],
@@ -362,6 +386,34 @@ impl Settings {
                     )
                     .child(choice)
                 },
+                {
+                    let on = crate::input::raw_default();
+                    row(
+                        "Abrir las notas en Markdown puro",
+                        "El archivo tal cual, con colores, en vez del editor por bloques.",
+                        t,
+                    )
+                    .child(
+                        switch("raw", "Abrir las notas en Markdown puro", on, t)
+                            .on_click(move |_, _, cx| crate::input::set_raw_default(!on, cx)),
+                    )
+                },
+                row(
+                    "Tu nombre",
+                    "Firma los comentarios que haces. Vacío, usa el del sistema.",
+                    t,
+                )
+                .child(
+                    div()
+                        .w(px(200.))
+                        .px(px(10.))
+                        .py(px(5.))
+                        .rounded_md()
+                        .border_1()
+                        .border_color(t.line_strong)
+                        .overflow_hidden()
+                        .child(self.author.clone()),
+                ),
                 updates_row(cx),
                 {
                     let on = crate::update::auto(cx);

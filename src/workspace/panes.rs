@@ -166,6 +166,13 @@ impl Panes {
     pub fn tabs_mut(&mut self) -> impl Iterator<Item = &mut Tab> {
         self.items.values_mut().flat_map(|pane| &mut pane.tabs)
     }
+    /// Panel que contiene la pestaña `tab`.
+    pub fn pane_of(&self, tab: usize) -> Option<usize> {
+        self.items
+            .iter()
+            .find(|(_, pane)| pane.tabs.iter().any(|t| t.id == tab))
+            .map(|(id, _)| *id)
+    }
     pub fn current(&mut self) -> &mut Tab {
         let pane = self.items.get_mut(&self.active).unwrap();
         &mut pane.tabs[pane.current]

@@ -24,6 +24,7 @@ mod raster;
 mod scene;
 mod scope;
 mod settings;
+mod sketch;
 mod theme;
 mod ui;
 use storage::{Scope, Vault};

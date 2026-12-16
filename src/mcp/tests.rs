@@ -488,6 +488,18 @@ fn comments_mark_text_list_and_resolve() -> io::Result<()> {
         .unwrap();
     assert!(list.contains("1. IA · "), "{list}");
     assert!(list.contains("sobre «en marzo»: ¿No era abril?"), "{list}");
+    let replied = bench
+        .run(
+            "add_comment",
+            json!({ "path": "Plan.md", "reply_to": "1", "text": "Era marzo" }),
+        )
+        .unwrap();
+    assert!(replied.ends_with("Comentario 2."), "{replied}");
+    let list = bench
+        .run("list_comments", json!({ "path": "Plan.md" }))
+        .unwrap();
+    assert!(list.contains("2. IA · "), "{list}");
+    assert!(list.contains("en respuesta a 1: Era marzo"), "{list}");
     bench
         .run("resolve_comment", json!({ "path": "Plan.md", "id": "1" }))
         .unwrap();
