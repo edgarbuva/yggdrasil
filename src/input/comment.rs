@@ -111,6 +111,19 @@ impl TextInput {
         }
     }
 
+    pub(super) fn delete_comment(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if let Ok(text) = comments::delete(&self.content, id) {
+            self.swap(text, window, cx);
+        }
+    }
+
+    fn purge_comments(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let text = comments::purge(&self.content);
+        if text != *self.content {
+            self.swap(text, window, cx);
+        }
+    }
+
     pub(super) fn open_reply(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
         let field = cx.new(|cx| {
             let mut field = super::with_name(cx, String::new());
@@ -198,11 +211,27 @@ impl TextInput {
                     .child(format!("{} · {}{answers}", comment.author, comment.date)),
             )
             .child(div().text_color(t.text).child(comment.text))
-            .child(div().flex().justify_end().child(
-                ui::button("resolve-here", "Resolver", ui::Kind::Plain, true, t).on_click(
-                    cx.listener(move |input, _, window, cx| input.resolve_comment(&id, window, cx)),
-                ),
-            ))
+            .child({
+                let gone = id.clone();
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_end()
+                    .gap(px(4.))
+                    .child(
+                        ui::icon_button("delete-here", "trash", "Borrar el comentario", None, t)
+                            .on_click(cx.listener(move |input, _, window, cx| {
+                                input.delete_comment(&gone, window, cx)
+                            })),
+                    )
+                    .child(
+                        ui::button("resolve-here", "Cerrar", ui::Kind::Plain, true, t).on_click(
+                            cx.listener(move |input, _, window, cx| {
+                                input.resolve_comment(&id, window, cx)
+                            }),
+                        ),
+                    )
+            })
     }
 
     /// Lista de los comentarios de la nota, en lugar del bloque con sus datos.
@@ -329,12 +358,29 @@ impl TextInput {
                                         input.open_reply(to.clone(), window, cx)
                                     })),
                             )
-                            .child(
-                                action(("resolve", n), "Resolver", t)
+                            .child({
+                                let to = id.clone();
+                                action(("resolve", n), "Cerrar", t)
                                     .on_mouse_down(MouseButton::Left, stop)
                                     .on_click(cx.listener(move |input, _, window, cx| {
-                                        input.resolve_comment(&id, window, cx)
-                                    })),
+                                        input.resolve_comment(&to, window, cx)
+                                    }))
+                            })
+                            .child(
+                                ui::icon_button(
+                                    ("delete", n),
+                                    "trash",
+                                    "Borrar el comentario",
+                                    None,
+                                    t,
+                                )
+                                .size(px(22.))
+                                .on_mouse_down(MouseButton::Left, stop)
+                                .on_click(cx.listener(
+                                    move |input, _, window, cx| {
+                                        input.delete_comment(&id, window, cx)
+                                    },
+                                )),
                             ),
                     )
                 }
@@ -348,12 +394,27 @@ impl TextInput {
             );
         }
         if solved > 0 {
-            list = list.child(
-                div()
-                    .text_color(t.faint)
-                    .text_size(px(11.5))
-                    .child(format!("{solved} resuelto(s)")),
-            );
+            let count = match solved {
+                1 => "1 comentario cerrado".to_owned(),
+                n => format!("{n} comentarios cerrados"),
+            };
+            list =
+                list.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(6.))
+                        .text_color(t.faint)
+                        .text_size(px(11.5))
+                        .child(count)
+                        .child(
+                            action("purge", "Borrarlos", t)
+                                .on_mouse_down(MouseButton::Left, stop)
+                                .on_click(cx.listener(|input, _, window, cx| {
+                                    input.purge_comments(window, cx)
+                                })),
+                        ),
+                );
         }
         list
     }

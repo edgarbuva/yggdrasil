@@ -173,18 +173,44 @@ pub fn fold(text: &str) -> String {
         .collect()
 }
 
+/// Opciones del catálogo para lo escrito tras «/», de la que más se parece a la que menos.
+/// Vale el principio del nombre o de una de sus palabras («cod», «titu»), un sinónimo
+/// («foto») o una abreviatura con las letras en orden desde la primera («t1», «lnum»).
 fn hits(query: &str) -> Vec<usize> {
     let query = fold(query.trim());
-    (0..CATALOG.len())
-        .filter(|i| {
-            let (_, _, label, words) = CATALOG[*i];
-            fold(label)
-                .split(' ')
-                .chain(words.split(' '))
-                .any(|w| w.starts_with(&query))
-                || fold(label).starts_with(&query)
+    let mut found: Vec<(u8, usize)> = (0..CATALOG.len())
+        .filter_map(|i| {
+            let (_, _, label, words) = CATALOG[i];
+            let label = fold(label);
+            let rank = if label.starts_with(&query) {
+                0
+            } else if label.split(' ').any(|w| w.starts_with(&query)) {
+                1
+            } else if words.split(' ').any(|w| w.starts_with(&query)) {
+                2
+            } else if abbreviates(&query, &label)
+                || words.split(' ').any(|w| abbreviates(&query, w))
+            {
+                3
+            } else {
+                return None;
+            };
+            Some((rank, i))
         })
-        .collect()
+        .collect();
+    found.sort();
+    found.into_iter().map(|(_, i)| i).collect()
+}
+
+/// Si las letras de `query` salen en orden en `name`, empezando por la primera.
+fn abbreviates(query: &str, name: &str) -> bool {
+    let mut letters = name.chars().filter(|c| !c.is_whitespace());
+    let mut wanted = query.chars().filter(|c| !c.is_whitespace());
+    match (wanted.next(), letters.next()) {
+        (Some(a), Some(b)) if a == b => {}
+        _ => return false,
+    }
+    wanted.all(|c| letters.any(|l| l == c))
 }
 
 pub struct BlockDrag {
@@ -1587,6 +1613,14 @@ mod tests {
         assert_eq!(labels("titulo 2"), ["Título 2"]);
         assert_eq!(labels("foto"), ["Imagen"]);
         assert_eq!(labels("cod"), ["Código"]);
+        assert_eq!(labels("codi"), ["Código"]);
         assert!(labels("zzz").is_empty());
+        // Abreviaturas: la primera letra y las demás en orden.
+        assert_eq!(labels("t1"), ["Título 1"]);
+        assert_eq!(labels("t3"), ["Título 3"]);
+        assert_eq!(labels("lnum")[0], "Lista numerada");
+        // Lo que empieza igual va antes que lo que solo se parece.
+        assert_eq!(labels("ta")[0], "Tareas");
+        assert_eq!(labels("titu")[0], "Título 1");
     }
 }

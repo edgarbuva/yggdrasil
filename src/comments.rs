@@ -296,6 +296,39 @@ pub fn resolve(text: &str, id: &str) -> Result<String, Error> {
     Ok(write(&unmarked, &all))
 }
 
+/// Borra un comentario con sus respuestas y quita su marca del texto. Si es una respuesta,
+/// solo se va ella.
+pub fn delete(text: &str, id: &str) -> Result<String, Error> {
+    let all = read(text);
+    if !all.iter().any(|c| c.id == id) {
+        return Err(Error::Unknown);
+    }
+    let kept: Vec<Comment> = all
+        .into_iter()
+        .filter(|c| c.id != id && c.reply_to.as_deref() != Some(id))
+        .collect();
+    Ok(write(&unmark(text, id), &kept))
+}
+
+/// Borra los comentarios cerrados, con sus respuestas.
+pub fn purge(text: &str) -> String {
+    let all = read(text);
+    let closed: Vec<&str> = all
+        .iter()
+        .filter(|c| c.resolved && c.reply_to.is_none())
+        .map(|c| c.id.as_str())
+        .collect();
+    let kept: Vec<Comment> = all
+        .iter()
+        .filter(|c| {
+            let root = c.reply_to.as_deref().unwrap_or(&c.id);
+            !closed.contains(&root)
+        })
+        .cloned()
+        .collect();
+    write(text, &kept)
+}
+
 fn unmark(text: &str, id: &str) -> String {
     let tag = open_tag(id);
     let Some(start) = text.find(&tag) else {
@@ -356,6 +389,30 @@ pub fn today() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn deleting_a_comment_takes_its_mark_and_replies() {
+        let (text, _) = add("Lanzamos en marzo.\n", "en marzo", "¿Abril?", "Ana", "1").unwrap();
+        let (text, _) = reply(&text, "1", "Sí", "IA", "2").unwrap();
+        let (text, _) = add(&text, "Lanzamos", "Bien", "IA", "3").unwrap();
+        let text = delete(&text, "1").unwrap();
+        assert!(!text.contains("data-comment=\"1\""));
+        let left: Vec<String> = read(&text).into_iter().map(|c| c.id).collect();
+        assert_eq!(left, ["3"]);
+        let text = delete(&text, "3").unwrap();
+        assert_eq!(text, "Lanzamos en marzo.\n");
+        assert!(delete(&text, "3").is_err());
+    }
+
+    #[test]
+    fn purging_drops_only_closed_threads() {
+        let (text, _) = add("Uno dos.\n", "Uno", "a", "Ana", "1").unwrap();
+        let (text, _) = reply(&text, "1", "b", "IA", "2").unwrap();
+        let (text, _) = add(&text, "dos", "c", "IA", "3").unwrap();
+        let text = resolve(&text, "1").unwrap();
+        let left: Vec<String> = read(&purge(&text)).into_iter().map(|c| c.id).collect();
+        assert_eq!(left, ["3"]);
+    }
 
     #[test]
     fn notes_from_1_2_0_are_still_read_and_move_to_the_new_names() {

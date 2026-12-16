@@ -2,6 +2,13 @@
 
 Cada apartado encabeza la página de su versión en GitHub. El proyecto sigue el [versionado semántico](https://semver.org/lang/es/).
 
+## [1.3.1] - 2026-12-16
+
+- Las tablas ya no se salen de su sitio: el texto largo se parte dentro de su columna.
+- Markdown puro: la vista previa con formato aparece al lado dentro de la misma pestaña, en vez de abrir otro panel. El botón «Vista previa» la muestra u oculta, y en Configuración › General se elige si sale sola al pasar a Markdown puro.
+- Comentarios: «Resolver» pasa a llamarse «Cerrar», y una papelera borra el comentario con sus respuestas. «Borrarlos», bajo la lista, quita los que ya estaban cerrados.
+- Menú + y «/»: se busca por el principio de cualquier palabra, por sinónimos o por abreviaturas como «/t1» (Título 1) o «/lnum» (Lista numerada). Intro elige la opción que más se parece.
+
 ## [1.3.0] - 2026-12-16
 
 - Enlazar una nota desde la barra de formato: selecciona un texto, pulsa «Enlazar nota» y elige la nota (o créala). El texto seleccionado queda como texto del enlace, `[[Nota|texto]]`.

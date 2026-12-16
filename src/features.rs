@@ -19,6 +19,8 @@ pub enum Control {
     Performance,
     Ai,
     Updates,
+    /// Vista previa automática del Markdown puro.
+    Preview,
     /// Solo se explica cómo usarla, paso a paso.
     Tour(&'static [&'static str]),
 }
@@ -116,7 +118,7 @@ pub const ALL: &[Feature] = &[
         control: Control::Tour(&[
             "Pídele a la IA que revise una nota: deja comentarios en vez de reescribirla.",
             "El trozo comentado se ve resaltado, y los comentarios aparecen al final de la nota.",
-            "Al resolverlos dejan de resaltarse y quedan como historial.",
+            "Al cerrarlos dejan de resaltarse y quedan como historial.",
         ]),
     },
     Feature {
@@ -146,24 +148,24 @@ pub const ALL: &[Feature] = &[
     Feature {
         icon: "comment",
         title: "Comentar desde la app",
-        about: "Comenta un trozo de texto, responde y resuelve comentarios sin salir de la nota.",
+        about: "Comenta un trozo de texto, responde, cierra o borra comentarios sin salir de la nota.",
         since: "1.3.0",
         control: Control::Tour(&[
             "Selecciona un trozo y pulsa «Comentar» en la barra de formato.",
-            "Pon el cursor en un trozo resaltado para leer su comentario y resolverlo.",
-            "En la lista del final de la nota, responde o resuelve cada comentario.",
+            "Pon el cursor en un trozo resaltado para leer su comentario, cerrarlo o borrarlo.",
+            "En la lista del final de la nota, responde, cierra o borra cada comentario.",
             "Firma con tu nombre: cámbialo en Configuración › General.",
         ]),
     },
     Feature {
         icon: "code",
-        title: "Markdown puro con vista a un lado",
+        title: "Markdown puro con vista previa",
         about: "Escribe el .md tal cual, con colores de sintaxis, y mira el resultado al lado \
                 mientras escribes.",
         since: "1.3.0",
         control: Control::Tour(&[
             "Pulsa «Markdown puro» (</>) arriba a la derecha de la nota.",
-            "Con «Vista a un lado» la nota con formato se abre a la derecha y cambia al escribir.",
+            "La nota con formato aparece al lado, en la misma pestaña, y cambia al escribir.",
             "Para abrir siempre así, actívalo en Configuración › General.",
         ]),
     },
@@ -177,6 +179,38 @@ pub const ALL: &[Feature] = &[
             "Pulsa + junto a un bloque y elige «Dibujo», o «Insertar dibujo» en la paleta.",
             "Dibuja con el lápiz; elige color y grosor, o borra trazos con la goma.",
             "Pulsa «Listo» o Esc. Para seguir dibujando, pulsa el dibujo.",
+        ]),
+    },
+    Feature {
+        icon: "split-right",
+        title: "Vista previa dentro del Markdown puro",
+        about: "Al pasar a Markdown puro, la nota con formato aparece al lado en la misma \
+                pestaña. Elige si sale sola o solo cuando pulsas «Vista previa».",
+        since: "1.3.1",
+        control: Control::Preview,
+    },
+    Feature {
+        icon: "trash",
+        title: "Cerrar o borrar comentarios",
+        about: "«Cerrar» deja de resaltar el comentario y lo guarda como historial; la papelera \
+                lo borra con sus respuestas.",
+        since: "1.3.1",
+        control: Control::Tour(&[
+            "Pon el cursor en un trozo resaltado o ve a la lista del final de la nota.",
+            "Pulsa «Cerrar» para archivarlo, o la papelera para borrarlo.",
+            "Bajo la lista, «Borrarlos» quita también los que ya estaban cerrados.",
+        ]),
+    },
+    Feature {
+        icon: "search",
+        title: "Insertar escribiendo tras «/»",
+        about: "Escribe «/» y unas letras para elegir qué insertar: «/codi», «/tabla» o \
+                abreviaturas como «/t1» para el título 1.",
+        since: "1.3.1",
+        control: Control::Tour(&[
+            "En una línea vacía escribe «/», o pulsa + junto a un bloque.",
+            "Escribe el principio del nombre o una abreviatura, como «t2» o «lnum».",
+            "Pulsa Intro para la primera opción, o elige otra con las flechas.",
         ]),
     },
 ];
