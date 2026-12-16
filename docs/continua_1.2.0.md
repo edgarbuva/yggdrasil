@@ -1,0 +1,81 @@
+# Continuar la 1.2.0
+
+Rama `version-1.2.0`, creada desde `develop`. Este archivo dice qué está hecho, qué falta y en qué orden seguir. Se actualiza en cada commit de la rama.
+
+Pedido original:
+
+1. Actualizar el servidor MCP con todas las herramientas, funciones y ajustes nuevos, y optimizarlo para que la IA use Yggdrasil como banco de memoria y aproveche los enlaces entre notas.
+2. Sistema de actualización: detectar versiones nuevas y actualizar desde la app.
+3. Dibujar a mano alzada en las notas.
+4. Comentarios.
+
+Recordatorio del proyecto: cada función que el usuario vea entra en `src/features.rs` (`since: "1.2.0"`) y en `CHANGELOG.md`. Ver [`CLAUDE.md`](../CLAUDE.md).
+
+## Estado
+
+| Parte | Estado |
+| --- | --- |
+| 1. MCP para memoria con enlaces | En curso |
+| 2. Actualizador | Pendiente |
+| 3. Comentarios | Pendiente |
+| 4. Dibujo a mano alzada | Pendiente |
+
+## 1. MCP como banco de memoria
+
+El servidor está en `src/mcp.rs` (despacho y lógica) y `src/mcp/tools.rs` (lo que ve la IA). Los enlaces `[[…]]` se leen con `src/links.rs` (`Graph`, `Names`, `find`).
+
+Herramientas nuevas:
+
+- `note_links`: enlaces de una nota (salientes, rotos y entrantes, con un extracto de cada mención). Sirve para seguir el hilo sin leer notas enteras.
+- `related_notes`: notas a uno o dos saltos de una nota, ordenadas por cuántos caminos llevan a ellas. Es la forma barata de juntar contexto.
+- `read_notes`: varias notas en una sola llamada, para ahorrar idas y vueltas.
+- `link_notes`: añade un enlace de una nota a otra (en su apartado «Relacionado») con el nombre más corto que resuelve.
+- Instrucciones del servidor: cómo usar la memoria con notas pequeñas y enlazadas, y la sintaxis de las funciones nuevas (efectos de texto).
+
+Ideas para más adelante, en orden de utilidad:
+
+1. **Resumen de cada nota en sus propiedades** (`resumen:` en el frontmatter), que `list_notes` y `related_notes` devuelvan sin leer el cuerpo. Con miles de notas es la mayor ganancia: la IA decide qué leer con una línea por nota.
+2. **Etiquetas y tipos de nota** (`tipo: persona | proyecto | decisión | hecho`) con búsqueda por tipo. Ayuda a ordenar la memoria.
+3. **Fecha de vigencia** (`revisar: 2027-01-01`) y una herramienta que liste lo vencido, para que la memoria no se quede vieja.
+4. **Búsqueda por significado**: el índice SQLite de `src/memory` ya trocea las notas; faltaría exponerlo por MCP con su ranking.
+5. **Notas huérfanas**: una herramienta que liste las notas sin enlaces entrantes, para que la IA las conecte o las fusione.
+6. **Ver en el mapa lo que tocó la IA**: resaltar en el mapa de notas lo creado o cambiado en la última sesión.
+7. **Ajustes por MCP**: leer y cambiar tema, ancho, transparencia o rendimiento. Necesita que la app vea cambios de `settings.json` hechos desde fuera; hoy solo los lee al arrancar.
+
+## 2. Actualizador
+
+Los releases de GitHub publican paquetes por sistema y `SHA256SUMS.txt`.
+
+- Consultar `https://api.github.com/repos/edgarbuva/yggdrasil/releases/latest` al arrancar (como mucho una vez al día) y desde Configuración › General con «Buscar actualizaciones». Comparar con `features::newer`.
+- Avisar en la app cuando hay versión nueva, con sus notas.
+- Instalar:
+  - **Windows:** bajar `…-windows-x64-setup.exe`, comprobar su SHA-256 y lanzarlo con `/SILENT`. La app se cierra y el instalador la reemplaza.
+  - **macOS:** bajar el `.dmg`, comprobarlo, montarlo, reemplazar el `.app` y reiniciar. La firma es ad-hoc, así que puede que Gatekeeper pida permiso. Si da problemas, solo abrir la descarga.
+  - **Linux:** con `.tar.gz`, reemplazar el binario; con `.deb`, abrir la descarga (necesita administrador).
+- Ajuste «Buscar actualizaciones al abrir» en Configuración y su entrada en la bienvenida.
+
+## 3. Comentarios
+
+Comentarios sobre un trozo de texto, sin estropear el Markdown en otras apps.
+
+- **Formato propuesto:** el trozo marcado se guarda con `<mark data-comment="c1">texto</mark>` y los comentarios van al final de la nota en un bloque HTML que otras apps no muestran:
+  `<!-- yggdrasil:comments {"c1": {"autor": "…", "fecha": "…", "texto": "…", "resuelto": false}} -->`.
+  La alternativa es un archivo aparte (`.nota.comments.json`), pero se pierde al mover la nota con otra app.
+- **Vista:** el trozo se resalta; al pasar el puntero o pulsarlo se abre el comentario en el margen. Un panel lateral lista los de la nota, con «Resolver».
+- **IA:** herramientas `add_comment`, `list_comments` y `resolve_comment` para revisar notas.
+- **Partes del editor que tocar:** el lector de marcas (`src/input/visual.rs`, como los efectos), el pintado (`src/input/markdown.rs`) y la barra de formato (`src/input/chrome.rs`).
+
+## 4. Dibujo a mano alzada
+
+- **Formato propuesto:** un bloque de código ` ```dibujo ` con los trazos en JSON compacto (puntos en coordenadas relativas, color y grosor). Otras apps muestran un bloque de código; Yggdrasil lo pinta. Al exportar a HTML o PDF se convierte en SVG.
+- **Base existente:** `src/scene.rs` y `src/drawing.rs` ya pintan escenas (gráficas y diagramas) con GPUI. Habría que añadir trazos libres (`PathBuilder`) a `Shape`.
+- **Edición:** al pulsar el bloque se abre el lienzo con lápiz, goma, color y grosor. Captura con `on_mouse_down`, `on_mouse_move` y `on_mouse_up`, y suavizado de trazos (Catmull-Rom o media móvil).
+- **Comando:** «Insertar dibujo» en la paleta y en el menú de bloque.
+
+## Comprobar antes de entregar
+
+```bash
+cargo fmt --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+```
