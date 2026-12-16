@@ -232,6 +232,49 @@ impl Workspace {
             if let (Some(editor), Some(id)) = (&tab.editor, tab.path().and_then(|p| self.id(p))) {
                 editor.update(cx, |field, cx| field.relate(&graph.names, &id, cx));
             }
+            if let Some((map, _)) = &tab.map {
+                map.update(cx, |map, cx| map.set_graph(graph, cx));
+            }
+        }
+    }
+
+    /// Abre el mapa de nodos en el panel `pane`: en la pestaña actual si está vacía, si no
+    /// en una nueva.
+    pub(super) fn open_map(&mut self, pane: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let center = self.panes.items[&pane]
+            .tab()
+            .path()
+            .and_then(|path| self.id(path));
+        let current = self.panes.items[&pane].tab();
+        if current.note.is_some() || current.loading.is_some() || current.map.is_some() {
+            self.panes.add(pane);
+        }
+        let map = cx.new(mapping::NoteMap::new);
+        let root = self.vault.path.clone();
+        let events = cx.subscribe_in(&map, window, move |view, _, event, window, cx| {
+            let mapping::MapEvent::Open(id) = event;
+            view.open_in_tab(links::path(&root, id), window, cx);
+        });
+        map.update(cx, |map, cx| {
+            map.set_center(center, cx);
+            if let Some(graph) = &self.links.graph {
+                map.set_graph(graph, cx);
+            }
+        });
+        let pane = self.panes.items.get_mut(&pane).unwrap();
+        let index = pane.current;
+        pane.tabs[index].map = Some((map, events));
+        window.focus(&self.focus, cx);
+        cx.notify();
+    }
+
+    /// Cuenta a los mapas abiertos qué nota se acaba de abrir.
+    pub(super) fn center_maps(&self, path: &Path, cx: &mut Context<Self>) {
+        let Some(id) = self.id(path) else { return };
+        for tab in self.panes.tabs() {
+            if let Some((map, _)) = &tab.map {
+                map.update(cx, |map, cx| map.set_center(Some(id.clone()), cx));
+            }
         }
     }
 

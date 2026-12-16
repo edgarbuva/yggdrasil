@@ -19,7 +19,7 @@ Las funciones 2 a 5 van juntas en `tablas`, no en una rama cada una. La PR #7 va
 | 3 | Exportar a Word, HTML y PDF | Hecha |
 | 4 | Gráficos a partir de tablas | Hecha |
 | 5 | Diagramas Mermaid | Hecha |
-| 6 | Mapa de nodos | Por hacer, la última |
+| 6 | Mapa de nodos | Hecha, en la rama `mapa` |
 | 7 | Compilar, abrir y probar todo en la app | Por hacer |
 
 ## Empezar en otro equipo
@@ -108,12 +108,18 @@ Pedido aparte, en la rama `tablas`. Código en `src/workspace/selection.rs`, con
 
 ## Función 6: mapa de nodos
 
-Rama `mapa`, que sale de `tablas`. Es la última. Los datos ya existen en `links::Graph`, y para dibujar sirven `scene::Scene` y `drawing::view`.
+Hecha en la rama `mapa`, que sale de `develop`. Se abre con ⌘G, desde la paleta («Mapa de notas») o desde una pestaña vacía, y vive en su propia pestaña.
 
-1. Vista en su propia pestaña: notas como nodos y enlaces como líneas.
-2. Colocación por fuerzas en segundo plano, con rejilla para no comparar todos con todos. Se detiene al estabilizarse: sin movimiento, no debe gastar procesador.
-3. Arrastrar, acercar, buscar, filtrar por carpeta y abrir con un clic. Modo local, con los vecinos de la nota abierta.
-4. Mide con 10 000 notas y 50 000 enlaces. Con enlaces, la app ocupaba 39 MB.
+- **Código:**
+  - `src/map.rs`: el modelo (notas, enlaces sin dirección, carpetas, vecinas, subconjuntos y búsqueda) y la colocación por fuerzas. La repulsión solo mira las celdas vecinas de una rejilla y se reparte entre núcleos. La energía baja hasta que se detiene.
+  - `src/raster.rs`: dibuja enlaces y notas en una imagen propia (líneas de Wu, círculos suavizados).
+  - `src/workspace/mapping.rs`: la vista. Arrastrar el fondo, rueda para acercar, arrastrar notas, clic para abrir en otra pestaña, buscar, filtrar por carpeta y «Solo vecinos» de la última nota abierta. Al señalar una nota, un velo apaga el resto y se repintan ella y sus vecinas.
+  - `src/budget.rs`: Configuración › General › Rendimiento. **Ahorro** (por omisión) dibuja la imagen a 1× y escribe hasta 150 nombres; **Rápido** la dibuja a la resolución de la pantalla y escribe hasta 400.
+  - `links::Graph::edges` e `ids`. La vista no retiene el grafo (un `Weak`): si lo hiciera, cada tecla que cambia un enlace lo copiaría entero.
+- **Memoria:** la primera versión dibujaba los enlaces con `PathBuilder`, y GPUI reparte cada trazo en mosaicos en el CPU: con 10 000 notas y 49 000 enlaces ocupaba 900 MB en reposo y más de 1,3 GB al señalar una nota. Dibujando en una imagen, la app ocupa **69 MB** en reposo, al señalar, al acercar y al desplazar, y 68 MB en modo Rápido (`footprint`, macOS, release). Vacía ocupa 34 MB.
+- **Tiempo:** con 10 000 notas y 49 000 enlaces, el modelo tarda 5 ms y la colocación unos 13 ms por paso: unos 4 s en segundo plano hasta quedarse quieta (`cargo test --release map::tests::measure -- --ignored --nocapture`).
+- **Probado en la app (macOS):** bóveda de 15 notas y de 10 000; señalar, arrastrar, acercar, desplazar, buscar sin tildes, filtrar por carpeta, «Solo vecinos», abrir con un clic y cambiar el modo de rendimiento.
+- **Sin probar:** Windows y Linux; el tema claro en el mapa.
 
 ## Fase nueva: actualizarse desde la app
 

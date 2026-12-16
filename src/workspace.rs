@@ -7,6 +7,7 @@ pub(crate) mod header;
 use yggdrasil::memory::{Change, confirmed};
 mod lookup;
 mod maintenance;
+mod mapping;
 mod memory_scope;
 mod note_drag;
 pub(crate) mod outside;

@@ -2,6 +2,7 @@
 
 mod access;
 mod assets;
+mod budget;
 mod change_scope;
 mod chart;
 mod diagram;
@@ -11,11 +12,13 @@ mod export;
 mod history;
 mod input;
 mod links;
+mod map;
 mod mcp;
 mod merge;
 mod motion;
 mod picker;
 mod pictures;
+mod raster;
 mod scene;
 mod scope;
 mod settings;
@@ -705,6 +708,7 @@ fn main() {
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(|cx: &mut App| {
             theme::init(cx);
+            budget::init(cx);
             motion::sync(cx);
             input::bind(cx);
             cx.on_action(quit);
