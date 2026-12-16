@@ -132,6 +132,17 @@ pub const ALL: &[Feature] = &[
             "Mira esas conexiones en el mapa de notas ({G}).",
         ]),
     },
+    Feature {
+        icon: "note",
+        title: "Enlazar una nota desde la barra",
+        about: "Convierte el texto seleccionado en un enlace a otra nota sin escribir [[.",
+        since: "1.3.0",
+        control: Control::Tour(&[
+            "Selecciona el texto que quieras enlazar: aparece la barra de formato.",
+            "Pulsa «Enlazar nota», junto al enlace web, y busca la nota.",
+            "Elige una o crea otra: el texto seleccionado queda como texto del enlace.",
+        ]),
+    },
 ];
 
 /// Qué enseñar al abrir la app.

@@ -1,5 +1,5 @@
 use super::{
-    chrome::{BlockDrag, Menu},
+    chrome::{BlockDrag, Find, Menu},
     effects,
     table::{self, Align},
     typing,
@@ -86,6 +86,8 @@ pub(super) struct Body {
     /// Salto de línea recién escrito dentro de un párrafo.
     pub(super) soft: Option<usize>,
     pub(super) link: Option<Entity<TextInput>>,
+    /// Buscador para enlazar la selección a una nota.
+    pub(super) find: Option<Find>,
     pub(super) around: Around,
     /// Dónde se dibujó cada celda de tabla en este cuadro y qué texto muestra: un clic
     /// en cualquier punto de la celda entra en ella.
@@ -1295,6 +1297,7 @@ impl TextInput {
             carry: None,
             soft: None,
             link: None,
+            find: None,
             around: Around::default(),
             cells: Rc::default(),
         });
@@ -2288,7 +2291,10 @@ impl TextInput {
             }
         });
         self.body.as_mut().unwrap().pieces = pieces;
-        let linking = self.body.as_ref().unwrap().link.is_some();
+        let linking = {
+            let body = self.body.as_ref().unwrap();
+            body.link.is_some() || body.find.is_some()
+        };
         let bar = if (focused || linking) && !self.is_selecting && !self.selected_range.is_empty() {
             anchor.zip(self.format_bar(t, cx)).map(|(at, bar)| {
                 div()

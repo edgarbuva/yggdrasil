@@ -2,6 +2,10 @@
 
 Cada apartado encabeza la página de su versión en GitHub. El proyecto sigue el [versionado semántico](https://semver.org/lang/es/).
 
+## [1.3.0] - sin publicar
+
+- Enlazar una nota desde la barra de formato: selecciona un texto, pulsa «Enlazar nota» y elige la nota (o créala). El texto seleccionado queda como texto del enlace, `[[Nota|texto]]`.
+
 ## [1.2.0] - 2026-12-16
 
 - Comentarios: la IA puede comentar un trozo de texto sin cambiarlo. Se resalta en la nota y los comentarios se leen al final. Crearlos desde la app llega en la 1.3.0. Se guardan como `<mark data-comment>` y un comentario HTML, que otras apps no muestran, y no salen al exportar. La IA los deja, los lista y los resuelve (`add_comment`, `list_comments`, `resolve_comment`).

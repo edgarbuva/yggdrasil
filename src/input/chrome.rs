@@ -34,6 +34,13 @@ pub enum Menu {
     Table(usize),
 }
 
+/// Buscador de la barra de formato que enlaza la selección a una nota.
+pub(super) struct Find {
+    pub field: Entity<TextInput>,
+    pub selected: usize,
+    _edits: Subscription,
+}
+
 /// Lo que ofrece el buscador de notas.
 #[derive(Clone, PartialEq, Debug)]
 pub(super) enum Pick {
@@ -218,7 +225,9 @@ impl TextInput {
 
     pub(super) fn close_menus(&mut self, cx: &mut Context<Self>) {
         if let Some(body) = &mut self.body
-            && (body.menu.take().is_some() | body.link.take().is_some())
+            && (body.menu.take().is_some()
+                | body.link.take().is_some()
+                | body.find.take().is_some())
         {
             cx.notify();
         }
@@ -573,7 +582,6 @@ impl TextInput {
 
     /// Notas que coinciden con lo escrito tras `[[`, o `None` si el buscador sobra.
     pub(super) fn note_picks(&self) -> Option<Vec<Pick>> {
-        const SHOWN: usize = 8;
         let body = self.body.as_ref()?;
         let Menu::Note { start, .. } = body.menu.as_ref()? else {
             return None;
@@ -586,7 +594,19 @@ impl TextInput {
         {
             return None;
         }
-        let names = body.around.names.as_ref()?;
+        let picks = self.picks(query);
+        (!picks.is_empty()).then_some(picks)
+    }
+
+    /// Notas que coinciden con `query` y, si no existe, la opción de crearla.
+    fn picks(&self, query: &str) -> Vec<Pick> {
+        const SHOWN: usize = 8;
+        let Some(body) = self.body.as_ref() else {
+            return vec![];
+        };
+        let Some(names) = body.around.names.as_ref() else {
+            return vec![];
+        };
         let mut picks: Vec<_> = names
             .search(query, &body.around.from, SHOWN)
             .into_iter()
@@ -597,7 +617,20 @@ impl TextInput {
         if note_name(new).is_ok() && names.resolve(new, &body.around.from).is_none() {
             picks.push(Pick::Create(new.to_owned()));
         }
-        (!picks.is_empty()).then_some(picks)
+        picks
+    }
+
+    /// Destino del enlace a `pick`, con el nombre más corto que lo resuelve.
+    fn target(&self, pick: &Pick) -> Option<String> {
+        let body = self.body.as_ref()?;
+        match pick {
+            Pick::Note(id) => body
+                .around
+                .names
+                .as_ref()
+                .and_then(|names| names.shortest(id, &body.around.from)),
+            Pick::Create(name) => Some(name.trim_end_matches(".md").to_owned()),
+        }
     }
 
     pub(super) fn note_key(
@@ -625,28 +658,109 @@ impl TextInput {
 
     /// Cambia lo escrito desde `[[` por el enlace y deja el cursor detrás.
     fn link_note(&mut self, pick: Pick, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(target) = self.target(&pick) else {
+            return;
+        };
         let body = self.body.as_mut().unwrap();
         let Some(Menu::Note { start, .. }) = body.menu.take() else {
             return;
         };
         let target = match &pick {
-            Pick::Note(id) => {
-                let names = body.around.names.as_ref();
-                match names.and_then(|names| names.shortest(id, &body.around.from)) {
-                    // La barra del principio es para la aplicación, no para quien lee.
-                    Some(target) if target.starts_with('/') => {
-                        format!("{target}|{}", links::name(id))
-                    }
-                    Some(target) => target,
-                    None => return,
-                }
-            }
-            Pick::Create(name) => name.trim_end_matches(".md").to_owned(),
+            // La barra del principio es para la aplicación, no para quien lee.
+            Pick::Note(id) if target.starts_with('/') => format!("{target}|{}", links::name(id)),
+            _ => target,
         };
         window.focus(&self.focus_handle, cx);
         let query = start..self.cursor_offset();
         let link = format!("[[{target}]]");
         let edit = typing::insert(&self.content, &self.list(), &query, &link);
+        self.commit(edit, window, cx);
+        if matches!(pick, Pick::Create(_)) {
+            cx.emit(NoteLink {
+                target,
+                open: false,
+            });
+        }
+    }
+
+    /// Abre en la barra el buscador para enlazar la selección a una nota.
+    pub(super) fn open_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let [(_, part)] = &self.parts()[..] else {
+            return;
+        };
+        let query = shown(&self.content[part.clone()]);
+        let field = cx.new(|cx| {
+            let mut field = super::with_name(cx, query);
+            field.placeholder = "Busca una nota".into();
+            field.bare = true;
+            field
+        });
+        let edits = cx.subscribe(&field, |input, _, _: &Edited, cx| {
+            if let Some(find) = input.body.as_mut().and_then(|b| b.find.as_mut()) {
+                find.selected = 0;
+            }
+            cx.notify();
+        });
+        let focus = field.read(cx).focus_handle.clone();
+        window.focus(&focus, cx);
+        let body = self.body.as_mut().unwrap();
+        body.link = None;
+        body.find = Some(Find {
+            field,
+            selected: 0,
+            _edits: edits,
+        });
+        cx.notify();
+    }
+
+    /// Lo que ofrece el buscador de la barra para lo que lleva escrito.
+    pub(super) fn find_picks(&self, cx: &App) -> Vec<Pick> {
+        let Some(find) = self.body.as_ref().and_then(|b| b.find.as_ref()) else {
+            return vec![];
+        };
+        let query = find.field.read(cx).content.to_string();
+        self.picks(&query)
+    }
+
+    fn find_key(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let picks = self.find_picks(cx);
+        let Some(find) = self.body.as_mut().and_then(|b| b.find.as_mut()) else {
+            return false;
+        };
+        let count = picks.len().max(1);
+        let at = find.selected.min(count - 1);
+        match key {
+            "up" => find.selected = (at + count - 1) % count,
+            "down" => find.selected = (at + 1) % count,
+            "enter" | "tab" => {
+                if let Some(pick) = picks.get(at) {
+                    self.link_selection(pick.clone(), window, cx);
+                }
+            }
+            "escape" => {
+                // La selección se queda como estaba.
+                self.body.as_mut().unwrap().find = None;
+                window.focus(&self.focus_handle, cx);
+            }
+            _ => return false,
+        }
+        cx.notify();
+        true
+    }
+
+    /// Convierte la selección en un enlace a `pick` que muestra el texto seleccionado.
+    fn link_selection(&mut self, pick: Pick, window: &mut Window, cx: &mut Context<Self>) {
+        let [(_, part)] = &self.parts()[..] else {
+            return;
+        };
+        let part = part.clone();
+        let Some(target) = self.target(&pick) else {
+            return;
+        };
+        self.body.as_mut().unwrap().find = None;
+        window.focus(&self.focus_handle, cx);
+        let link = selection_link(&target, &self.content[part.clone()]);
+        let edit = typing::insert(&self.content, &self.list(), &part, &link);
         self.commit(edit, window, cx);
         if matches!(pick, Pick::Create(_)) {
             cx.emit(NoteLink {
@@ -1238,6 +1352,84 @@ impl TextInput {
                     ui::icon_button("link-save", "check", "Guardar enlace", Some("↩".into()), t)
                         .on_click(cx.listener(|input, _, window, cx| input.save_link(window, cx))),
                 )
+        } else if let Some(find) = &body.find {
+            let picks = self.find_picks(cx);
+            let selected = find.selected.min(picks.len().saturating_sub(1));
+            let names = body.around.names.as_ref();
+            let mut list = div().flex().flex_col().gap(px(1.)).pt(px(4.));
+            for (n, pick) in picks.iter().enumerate() {
+                let (icon, label, folder) = match pick {
+                    Pick::Note(id) => (
+                        header::badge(names.and_then(|names| names.icon(id)), 16., t.muted),
+                        links::name(id).to_owned(),
+                        links::folder(id).replace('/', " / "),
+                    ),
+                    Pick::Create(name) => (
+                        ui::icon("note-plus", 16., t.muted).into_any_element(),
+                        format!("Crear «{name}»"),
+                        String::new(),
+                    ),
+                };
+                let pick = pick.clone();
+                list = list.child(
+                    div()
+                        .id(("find-note", n))
+                        .role(Role::MenuItem)
+                        .aria_label(label.clone())
+                        .flex()
+                        .items_center()
+                        .gap(px(9.))
+                        .h(px(30.))
+                        .px(px(9.))
+                        .rounded_md()
+                        .text_color(t.text)
+                        .cursor_pointer()
+                        .when(n == selected, |d| d.bg(t.active))
+                        .child(motion::hover(t.hover, 6.))
+                        .child(icon)
+                        .child(div().flex_1().min_w_0().truncate().child(label))
+                        .child(
+                            div()
+                                .max_w(px(130.))
+                                .truncate()
+                                .text_xs()
+                                .text_color(t.faint)
+                                .child(folder),
+                        )
+                        .on_click(cx.listener(move |input, _, window, cx| {
+                            input.link_selection(pick.clone(), window, cx);
+                        })),
+                );
+            }
+            bar.w(px(330.))
+                .flex_col()
+                .items_stretch()
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_mouse_down_out(cx.listener(|input, _, _, cx| input.close_menus(cx)))
+                .on_key_down(cx.listener(|input, event: &KeyDownEvent, window, cx| {
+                    if input.find_key(event.keystroke.key.as_str(), window, cx) {
+                        cx.stop_propagation();
+                        window.prevent_default();
+                    }
+                }))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .child(ui::icon("note", 16., t.muted).ml(px(6.)))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .px(px(6.))
+                                .py(px(5.))
+                                .overflow_hidden()
+                                .child(find.field.clone()),
+                        ),
+                )
+                .when(!picks.is_empty(), |bar| {
+                    bar.child(div().h(px(1.)).bg(t.line)).child(list)
+                })
         } else {
             let marks = [
                 (Mark::Bold, "bold", "Negrita", keys("B")),
@@ -1279,15 +1471,51 @@ impl TextInput {
                         .when(linked, |d| d.bg(t.active))
                         .on_click(cx.listener(|input, _, window, cx| input.open_link(window, cx))),
                 )
+                .child(
+                    ui::icon_button("Enlazar nota", "note", "Enlazar nota", None, t)
+                        .on_click(cx.listener(|input, _, window, cx| input.open_find(window, cx))),
+                )
             })
         };
         Some(self.floating(motion::enter("format-bar-in", bar)))
     }
 }
 
+/// El texto seleccionado tal como puede ir dentro de un enlace `[[…|texto]]`.
+fn shown(text: &str) -> String {
+    let text: String = text
+        .chars()
+        .map(|c| if c == '\n' { ' ' } else { c })
+        .filter(|c| !matches!(c, '[' | ']' | '|'))
+        .collect();
+    text.trim().to_owned()
+}
+
+/// Enlace a `target` que muestra `selected`. Si el texto es justo el nombre de la nota,
+/// sobra repetirlo.
+fn selection_link(target: &str, selected: &str) -> String {
+    let text = shown(selected);
+    let name = links::name(target);
+    if text.is_empty() || !target.starts_with('/') && text == name {
+        format!("[[{target}]]")
+    } else {
+        format!("[[{target}|{text}]]")
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{CATALOG, hits};
+    use super::{CATALOG, hits, selection_link};
+
+    #[test]
+    fn linking_a_selection_keeps_its_text() {
+        assert_eq!(selection_link("Ana", "mi amiga"), "[[Ana|mi amiga]]");
+        assert_eq!(selection_link("Ana", "Ana"), "[[Ana]]");
+        assert_eq!(selection_link("Ana", "ana"), "[[Ana|ana]]");
+        assert_eq!(selection_link("gente/Ana", "Ana"), "[[gente/Ana]]");
+        assert_eq!(selection_link("/Ana", "Ana"), "[[/Ana|Ana]]");
+        assert_eq!(selection_link("Ana", "la [nota] | x"), "[[Ana|la nota  x]]");
+    }
 
     #[test]
     fn insert_search_ignores_accents_and_finds_synonyms() {

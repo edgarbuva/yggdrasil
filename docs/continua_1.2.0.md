@@ -40,7 +40,7 @@ Se publicó con el MCP para memoria, el actualizador y los comentarios que hace 
 | 2. Actualizador | Hecho en `src/update.rs`: busca al abrir (una vez al día, se puede apagar) y desde Configuración › General; punto de aviso en el botón de Configuración; baja el paquete con `curl`, comprueba su SHA-256 e instala. Probado: consulta real a GitHub, y descarga y suma del `.dmg` de la 1.1.1 (`cargo test -- --ignored downloads_and_verifies`). **Sin probar: el paso de instalar** (script de macOS, Inno Setup en Windows, reemplazo en Linux); se prueba de verdad al publicar la 1.2.0 desde una 1.2.0 instalada con una versión inventada más alta, o con la 1.2.1 |
 | 3. Comentarios | Hecho en parte. **Hecho:** formato y lógica (`src/comments.rs`), herramientas MCP `add_comment`, `list_comments` y `resolve_comment`, resaltado del trozo en el editor (etiquetas ocultas, como los efectos), tarjeta «Comentarios» en lugar del bloque de datos (se ve en crudo al entrar en él), y fuera del contador de palabras y de lo exportado. **Falta:** crear, responder y resolver comentarios desde la app (ver abajo) |
 | 4. Dibujo a mano alzada | Pendiente: no dio tiempo. El diseño está abajo |
-| 5. Enlazar nota desde la barra | Pendiente. El diseño está abajo |
+| 5. Enlazar nota desde la barra | Hecho en la 1.3.0: botón «Enlazar nota» en la barra de formato (`open_find` en `src/input/chrome.rs`). Abre un buscador en la propia barra, con la selección como búsqueda; ↑↓ y ↩ eligen, Esc cierra sin tocar el texto. Escribe `[[Nota\|texto]]`, o `[[Nota]]` si el texto ya es el nombre |
 | 6. Markdown puro con vista lateral | Pendiente. El diseño está abajo |
 
 ## 1. MCP como banco de memoria
