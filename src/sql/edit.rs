@@ -252,8 +252,7 @@ pub fn relate_across(
 }
 
 /// El `CREATE TABLE` de una tabla, con 4 espacios de sangría y sus FK en línea.
-// Fuera de las pruebas aún no la llama nadie: el MCP (tarea 7) la usa.
-#[cfg_attr(not(test), allow(dead_code))]
+#[cfg(test)]
 pub fn render_table(table: &Table, relations: &[Relation]) -> String {
     render_table_with(table, relations, "\n")
 }
