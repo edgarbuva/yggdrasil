@@ -268,6 +268,33 @@ impl Panes {
         self.after_removal(id, index);
     }
 
+    /// Enseña la primera pestaña que cumpla `matches`, en el panel que esté.
+    pub fn reveal(&mut self, matches: impl Fn(&Tab) -> bool) -> bool {
+        let mut ids: Vec<usize> = self.items.keys().copied().collect();
+        ids.sort();
+        for id in ids {
+            let pane = self.items.get_mut(&id).unwrap();
+            if let Some(index) = pane.tabs.iter().position(&matches) {
+                pane.activate(index);
+                self.active = id;
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Cierra las pestañas del panel menos la de id `keep` (o todas, sin ella).
+    pub fn close_except(&mut self, id: usize, keep: Option<usize>) {
+        let pane = self.items.get_mut(&id).unwrap();
+        pane.tabs.retain(|tab| Some(tab.id) == keep);
+        pane.current = 0;
+        if pane.tabs.is_empty() {
+            self.after_removal(id, 0);
+        } else {
+            pane.activate(0);
+        }
+    }
+
     fn after_removal(&mut self, id: usize, index: usize) {
         let pane = self.items.get_mut(&id).unwrap();
         if !pane.tabs.is_empty() {
@@ -311,6 +338,40 @@ mod tests {
         assert_ne!(panes.current().id, selected);
         assert!(panes.current().note.is_none());
         assert_eq!(panes.items.len(), 1);
+    }
+
+    #[test]
+    fn closing_others_keeps_one_tab_and_closing_all_leaves_an_empty_one() {
+        let mut panes = Panes::default();
+        panes.add(0);
+        panes.add(0);
+        let kept = panes.items[&0].tabs[1].id;
+        panes.close_except(0, Some(kept));
+        assert_eq!(panes.items[&0].tabs.len(), 1);
+        assert_eq!(panes.current().id, kept);
+        panes.close_except(0, None);
+        assert_eq!(panes.items[&0].tabs.len(), 1);
+        assert_ne!(panes.current().id, kept);
+        // En un panel de varios, cerrar todo quita el panel.
+        panes.split(0, Direction::Right);
+        let right = panes.active;
+        panes.add(right);
+        panes.close_except(right, None);
+        assert_eq!(panes.items.len(), 1);
+        assert_eq!(panes.active, 0);
+    }
+
+    #[test]
+    fn reveal_shows_the_tab_that_matches_in_any_panel() {
+        let mut panes = Panes::default();
+        panes.current().read_id = 7;
+        panes.add(0);
+        panes.split(0, Direction::Right);
+        assert!(panes.reveal(|tab| tab.read_id == 7));
+        assert_eq!(panes.active, 0);
+        assert_eq!(panes.items[&0].current, 0);
+        assert!(!panes.reveal(|tab| tab.read_id == 8));
+        assert_eq!(panes.active, 0);
     }
 
     #[test]

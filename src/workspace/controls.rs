@@ -480,6 +480,7 @@ impl Workspace {
                 .as_ref()
                 .and_then(|editor| header::icon_of(&editor.read(cx).content));
             let group = SharedString::from(format!("tab-{}", item.id));
+            let tab_id = item.id;
             strip = strip.child(
                 div()
                     .id(("tab", item.id))
@@ -510,6 +511,14 @@ impl Workspace {
                             v.navigate(Navigation::Close(id, index), window, cx);
                         }
                     }))
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(move |v, e: &MouseDownEvent, _, cx| {
+                            v.tab_menu = Some((id, tab_id, e.position));
+                            cx.stop_propagation();
+                            cx.notify();
+                        }),
+                    )
                     .flex_none()
                     .h(px(30.))
                     .flex()
@@ -563,7 +572,51 @@ impl Workspace {
                 cx.stop_propagation();
                 cx.notify();
             }));
-        strip.child(if top { ui::drag_region(rest) } else { rest })
+        strip
+            .child(if top { ui::drag_region(rest) } else { rest })
+            .children(self.tab_menu(id, cx))
+    }
+
+    /// Clic derecho en una pestaña: cerrarla, cerrar las demás o cerrarlas todas.
+    fn tab_menu(&self, pane: usize, cx: &Context<Self>) -> Option<impl IntoElement + use<>> {
+        let (owner, tab, pos) = self.tab_menu?;
+        if owner != pane {
+            return None;
+        }
+        let tabs = &self.panes.items.get(&pane)?.tabs;
+        let index = tabs.iter().position(|t| t.id == tab)?;
+        let t = theme::of(cx);
+        let option = |name: &'static str, action: fn(usize, usize, usize) -> Navigation| {
+            ui::menu_item(name, "close", name, t).on_click(cx.listener(move |v, _, w, cx| {
+                v.tab_menu = None;
+                v.navigate(action(pane, index, tab), w, cx);
+                cx.notify();
+            }))
+        };
+        let alone = tabs.len() == 1;
+        let menu = ui::menu(t)
+            .w(px(230.))
+            .child(option("Cerrar", |pane, index, _| {
+                Navigation::Close(pane, index)
+            }))
+            .when(!alone, |d| {
+                d.child(option("Cerrar las demás", |pane, _, tab| {
+                    Navigation::CloseMany(pane, Some(tab))
+                }))
+            })
+            .child(option("Cerrar todas", |pane, _, _| {
+                Navigation::CloseMany(pane, None)
+            }))
+            .on_mouse_down_out(cx.listener(|v, _, _, cx| {
+                v.tab_menu = None;
+                cx.notify();
+            }));
+        Some(deferred(
+            anchored()
+                .position(pos)
+                .snap_to_window_with_margin(px(6.))
+                .child(motion::enter("tab-menu", menu)),
+        ))
     }
 
     /// Silueta de la nota mientras llega, con el nombre de lo que se pidió.

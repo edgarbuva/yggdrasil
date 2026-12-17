@@ -13,6 +13,8 @@ fn delay(elapsed: Duration) -> Duration {
 
 pub(super) enum Navigation {
     Close(usize, usize),
+    /// Cierra las pestañas de un panel menos una (por su id), o todas.
+    CloseMany(usize, Option<usize>),
     Open(PathBuf),
     Exit,
     Fragment(Box<yggdrasil::memory::Reference>),
@@ -337,6 +339,19 @@ impl Workspace {
                     .path()
                     .map(Path::to_owned);
             }
+            Navigation::CloseMany(id, keep) => {
+                let closing = |t: &&panes::Tab| Some(t.id) != *keep;
+                let tabs = &self.panes.items[id].tabs;
+                return tabs.iter().filter(closing).find_map(|tab| {
+                    let path = tab.path()?;
+                    ((tab.dirty(cx) || self.editing.saving.contains(path))
+                        && !self.panes.tabs().any(|other| {
+                            other.path() == Some(path)
+                                && !tabs.iter().filter(closing).any(|t| t.id == other.id)
+                        }))
+                    .then(|| path.to_owned())
+                });
+            }
             Navigation::Close(id, index) => &self.panes.items[id].tabs[*index],
             Navigation::Open(_) => self.panes.items[&self.panes.active].tab(),
         };
@@ -431,6 +446,7 @@ impl Workspace {
     ) {
         match action {
             Navigation::Close(id, index) => self.panes.close(id, index),
+            Navigation::CloseMany(id, keep) => self.panes.close_except(id, keep),
             Navigation::Open(path) => self.select(path, window, cx),
             Navigation::Fragment(r) => self.resolve_fragment(*r, window, cx),
             Navigation::Switch(root, entries) => self.replace_session(*root, entries, window, cx),

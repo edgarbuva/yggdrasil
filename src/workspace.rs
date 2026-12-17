@@ -369,6 +369,8 @@ pub(super) struct Workspace {
     panes: Panes,
     focus: FocusHandle,
     menu: Option<usize>,
+    /// Menú de una pestaña: panel, id de la pestaña y dónde se pulsó.
+    tab_menu: Option<(usize, usize, Point<Pixels>)>,
     draft: Option<controls::Draft>,
     dress: Option<header::Dress>,
     covers: Pictures,
@@ -405,6 +407,7 @@ impl Workspace {
             panes: Panes::default(),
             branches: HashMap::new(),
             menu: None,
+            tab_menu: None,
             draft: None,
             palette: None,
             links: Default::default(),

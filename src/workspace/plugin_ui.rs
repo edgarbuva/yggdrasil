@@ -346,6 +346,17 @@ impl Workspace {
             .and_then(|p| p.manifest.as_ref().ok())
             .and_then(|m| m.contributes.views.iter().find(|v| v.id == view))
             .map_or_else(|| view.clone(), |v| v.title.clone());
+        // La misma vista con los mismos datos ya abierta: se enseña esa pestaña.
+        let open = |tab: &super::panes::Tab| {
+            tab.plugin
+                .as_ref()
+                .is_some_and(|p| p.plugin == plugin && p.view == view && p.args == args)
+        };
+        if self.panes.reveal(open) {
+            window.focus(&self.focus, cx);
+            cx.notify();
+            return;
+        }
         let active = self.panes.active;
         let current = self.panes.items[&active].tab();
         if current.shown().is_some()

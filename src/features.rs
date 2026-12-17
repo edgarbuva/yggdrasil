@@ -283,6 +283,17 @@ pub const ALL: &[Feature] = &[
         control: Control::Ai,
     },
     Feature {
+        icon: "close",
+        title: "Cerrar varias pestañas",
+        about: "Con clic derecho en una pestaña la cierras, cierras las demás del panel o las \
+                cierras todas. Lo que falte por guardar se guarda antes.",
+        since: "1.4.0",
+        control: Control::Tour(&[
+            "Haz clic derecho en una pestaña.",
+            "Elige «Cerrar», «Cerrar las demás» o «Cerrar todas».",
+        ]),
+    },
+    Feature {
         icon: "spark",
         title: "Plugins de la comunidad",
         about: "Programas aparte que añaden secciones, vistas, botones y órdenes. Solo se \

@@ -83,6 +83,11 @@ impl Workspace {
                     self.panes.items[id].tabs[*index].id == tab.id
                         && Rc::strong_count(&board.server) == 1
                 }
+                Navigation::CloseMany(id, keep) => {
+                    *keep != Some(tab.id)
+                        && self.panes.items[id].tabs.iter().any(|t| t.id == tab.id)
+                        && Rc::strong_count(&board.server) == 1
+                }
                 Navigation::Open(path) => {
                     self.panes.items[&self.panes.active].tab().id == tab.id
                         && path != &board.path
