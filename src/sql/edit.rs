@@ -72,6 +72,8 @@ pub enum SqlError {
     NoColumn(String),
     #[error("Ya existe «{0}».")]
     Exists(String),
+    #[error("La tabla «{0}» la da un plugin: cámbiala en su archivo.")]
+    FromPlugin(String),
 }
 
 /// Aplica un cambio y devuelve el texto nuevo.

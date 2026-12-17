@@ -716,6 +716,7 @@ fn main() {
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(|cx: &mut App| {
             theme::init(cx);
+            plugins::registry::Registry::load(cx);
             budget::init(cx);
             motion::sync(cx);
             input::bind(cx);

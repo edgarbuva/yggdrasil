@@ -1108,6 +1108,7 @@ impl Workspace {
                         .child(option("copy", "Copiar ruta relativa", Action::Relative))
                         .child(option("copy", "Copiar ruta completa", Action::Absolute))
                         .child(option("reveal", "Mostrar en la carpeta", Action::Reveal))
+                        .children(self.plugin_note_items(&m.path, cx))
                         .child(ui::separator(t))
                         .when(!is_canvas(&m.path), |d| {
                             d.child(option("vault", "Mover a otra bóveda…", Action::MoveVault))

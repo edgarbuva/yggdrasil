@@ -918,7 +918,8 @@ impl Workspace {
                     .aria_selected(diagram)
                     .when(diagram, |d| d.bg(t.active))
                     .on_click(cx.listener(move |v, _, w, cx| v.show_schema(id, true, w, cx))),
-                );
+                )
+                .children(self.plugin_tools(crate::plugins::manifest::Place::Sql, id, cx));
             return bar.child(trail).child(state.flex_none()).child(modes);
         }
         let modes = div()
@@ -939,7 +940,8 @@ impl Workspace {
                         .when(previewing, |d| d.bg(t.active))
                         .on_click(cx.listener(move |v, _, w, cx| v.toggle_preview(id, w, cx))),
                 )
-            });
+            })
+            .children(self.plugin_tools(crate::plugins::manifest::Place::Note, id, cx));
         bar.child(trail)
             .child(div().flex_none().child(count))
             .child(state.flex_none())
@@ -990,6 +992,7 @@ impl Workspace {
         if tab.schema.is_some() {
             return;
         }
+        let file = tab.path().map(|p| crate::mcp::inside(&self.vault.path, p));
         let map = cx.new(schema_map::SchemaMap::new);
         let target = editor.clone();
         let events = cx.subscribe_in(
@@ -1007,6 +1010,11 @@ impl Workspace {
                 }
                 schema_map::SchemaEvent::Step(forward) => {
                     target.update(cx, |field, cx| field.step_back(*forward, window, cx))
+                }
+                schema_map::SchemaEvent::Plugin { plugin, id, value } => {
+                    let mut value = value.clone();
+                    value["path"] = file.clone().into();
+                    view.run_plugin_command(plugin.clone(), id.clone(), value, window, cx)
                 }
                 // Solo lo emite el diagrama de la bóveda.
                 schema_map::SchemaEvent::FileEdit(..) => {}

@@ -33,6 +33,8 @@ pub(super) struct Tab {
     pub schema: Option<(Entity<schema_map::SchemaMap>, Subscription)>,
     /// La pestaña enseña el diagrama de todas las tablas de la bóveda.
     pub tables: Option<sql_files::VaultTables>,
+    /// La pestaña enseña una vista de un plugin.
+    pub plugin: Option<super::plugin_ui::PluginTab>,
 }
 
 impl Tab {
@@ -75,6 +77,7 @@ impl Tab {
                 self.map = None;
                 self.schema = None;
                 self.tables = None;
+                self.plugin = None;
                 self.board = None;
                 #[cfg(any(windows, target_os = "macos"))]
                 {

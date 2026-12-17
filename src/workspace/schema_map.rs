@@ -26,6 +26,12 @@ pub(crate) enum SchemaEvent {
     Step(bool),
     /// En el diagrama de la bóveda: un cambio para el archivo que define la tabla.
     FileEdit(SchemaEdit),
+    /// Una entrada de un plugin en el menú de una tabla o de una columna.
+    Plugin {
+        plugin: String,
+        id: String,
+        value: serde_json::Value,
+    },
 }
 
 const CARD_W: f32 = 260.;

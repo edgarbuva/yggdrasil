@@ -311,6 +311,50 @@ impl SchemaMap {
                     }),
                 ),
             )
+            .children(self.plugin_items(
+                crate::plugins::manifest::Target::Table,
+                serde_json::json!({ "table": table }),
+                t,
+                cx,
+            ))
+    }
+
+    /// Entradas que los plugins añaden a este menú. Al pulsarlas, el diagrama avisa a
+    /// la app con `value` (la tabla o la columna).
+    fn plugin_items(
+        &self,
+        target: crate::plugins::manifest::Target,
+        value: serde_json::Value,
+        t: &Theme,
+        cx: &Context<Self>,
+    ) -> Vec<Stateful<Div>> {
+        let items = cx
+            .try_global::<crate::plugins::registry::Registry>()
+            .map(|r| r.context(target))
+            .unwrap_or_default();
+        items
+            .into_iter()
+            .enumerate()
+            .map(|(n, (plugin, item))| {
+                let value = value.clone();
+                let id = item.id.clone();
+                ui::menu_item(
+                    SharedString::from(format!("schema-plugin-{n}")),
+                    "spark",
+                    item.label,
+                    t,
+                )
+                .on_click(cx.listener(move |v, _, _, cx| {
+                    v.popover = None;
+                    cx.emit(SchemaEvent::Plugin {
+                        plugin: plugin.clone(),
+                        id: id.clone(),
+                        value: value.clone(),
+                    });
+                    cx.notify();
+                }))
+            })
+            .collect()
     }
 
     fn form(
@@ -391,6 +435,12 @@ impl SchemaMap {
                 "Admite nulos",
                 form.nullable,
                 false,
+            ))
+            .children(self.plugin_items(
+                crate::plugins::manifest::Target::Column,
+                serde_json::json!({ "table": form.table, "column": form.original }),
+                t,
+                cx,
             ));
         self.form(
             "Columna",

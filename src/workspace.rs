@@ -17,6 +17,7 @@ mod note_drag;
 pub(crate) mod outside;
 pub(crate) mod palette;
 mod panes;
+mod plugin_ui;
 mod privacy;
 mod schema_map;
 mod selection;
@@ -54,7 +55,8 @@ fn list(dir: &Path) -> io::Result<Vec<Entry>> {
         let note = path
             .extension()
             .is_some_and(|ext| ext == "md" || ext == "ycanvas")
-            || crate::sql::is_sql(&path);
+            || crate::sql::is_sql(&path)
+            || crate::plugins::registry::claimed(&path);
         if kind.is_dir() || (kind.is_file() && note) {
             entries.push(Entry {
                 path,
@@ -379,6 +381,7 @@ pub(super) struct Workspace {
     collapsed: bool,
     motion: Motion,
     sql: sql_files::SqlScan,
+    plugins: plugin_ui::PluginState,
 }
 
 impl Workspace {
@@ -411,6 +414,7 @@ impl Workspace {
             collapsed,
             motion: Motion::new(collapsed),
             sql: Default::default(),
+            plugins: Default::default(),
         }
     }
     /// Hay un diálogo u operación que debe terminar antes de empezar otra cosa.
@@ -526,6 +530,9 @@ impl Workspace {
         if is_canvas(&path) {
             return self.open_canvas(path, window, cx);
         }
+        if self.open_claimed(&path, window, cx) {
+            return;
+        }
         let epoch = self.explorer.epoch;
         let tab = self.panes.current();
         tab.read_id += 1;
@@ -599,6 +606,7 @@ impl Render for Workspace {
         self.sync_surfaces();
         self.load_badges(cx);
         self.load_backlinks(cx);
+        self.plugin_upkeep(window, cx);
         if self.motion.tick(cx.reduce_motion()) {
             window.request_animation_frame();
         }
@@ -685,7 +693,8 @@ impl Render for Workspace {
                                 .child("Aún no hay notas. Crea la primera con el botón de arriba."),
                         )
                     })
-                    .child(self.tree(&self.entries, cx)),
+                    .child(self.tree(&self.entries, cx))
+                    .children(self.plugin_sections(cx)),
             )
             .child(
                 div()

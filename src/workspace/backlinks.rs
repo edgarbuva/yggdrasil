@@ -250,6 +250,7 @@ impl Workspace {
             || current.loading.is_some()
             || current.map.is_some()
             || current.tables.is_some()
+            || current.plugin.is_some()
         {
             self.panes.add(pane);
         }

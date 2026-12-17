@@ -30,6 +30,10 @@ pub enum ToPlugin {
         id: String,
         context: Value,
     },
+    /// Tablas y relaciones de estos archivos, con el formato de `read_schema` del MCP.
+    SchemaRead {
+        files: Vec<String>,
+    },
     Shutdown,
 }
 
@@ -74,6 +78,7 @@ impl ToPlugin {
             ToPlugin::ViewRender { .. } => "view/render",
             ToPlugin::Event { .. } => "event",
             ToPlugin::CommandRun { .. } => "command/run",
+            ToPlugin::SchemaRead { .. } => "schema/read",
             ToPlugin::Shutdown => "shutdown",
         }
     }
@@ -96,6 +101,7 @@ impl ToPlugin {
                 json!({ "target": target, "id": id, "value": value })
             }
             ToPlugin::CommandRun { id, context } => json!({ "id": id, "context": context }),
+            ToPlugin::SchemaRead { files } => json!({ "files": files }),
             ToPlugin::Shutdown => json!({}),
         }
     }

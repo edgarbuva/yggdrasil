@@ -54,20 +54,50 @@ impl SchemaMap {
     pub(crate) fn reload(&mut self, overrides: BTreeMap<PathBuf, String>, cx: &mut Context<Self>) {
         let Some(v) = &mut self.vault else { return };
         let root = v.root.clone();
+        // Los plugins que sacan tablas de otros archivos (p. ej. migraciones de Laravel).
+        let sources = cx
+            .try_global::<crate::plugins::registry::Registry>()
+            .map(|r| r.schema_sources())
+            .unwrap_or_default();
         let job = cx.background_executor().spawn(async move {
             let mut texts: BTreeMap<PathBuf, String> = vault::scan(&root).into_iter().collect();
             texts.extend(overrides);
-            let files = texts
+            let files: Vec<_> = texts
                 .iter()
                 .map(|(path, text)| (path.clone(), sql::parse(text)))
                 .collect();
             let stored = fs::read_to_string(root.join(vault::POSITIONS))
                 .map(|text| vault::read_positions(&text))
                 .unwrap_or_default();
-            (texts, vault::merge(files), stored)
+            let claimed: Vec<(String, Vec<PathBuf>)> = sources
+                .into_iter()
+                .map(|(plugin, extensions)| (plugin, vault::find(&root, &extensions)))
+                .filter(|(_, found)| !found.is_empty())
+                .collect();
+            (texts, files, stored, claimed, root)
         });
         v.loading = Some(cx.spawn(async move |this, cx| {
-            let (texts, merged, stored) = job.await;
+            let (texts, mut files, stored, claimed, root) = job.await;
+            for (plugin, found) in claimed {
+                let paths = found.iter().map(|p| vault::slashes(p)).collect();
+                let Ok(task) = this.update(cx, |_, cx| {
+                    cx.try_global::<crate::plugins::registry::Registry>()
+                        .map(|r| {
+                            let msg =
+                                crate::plugins::protocol::ToPlugin::SchemaRead { files: paths };
+                            r.send(&plugin, msg, root.clone(), cx)
+                        })
+                }) else {
+                    return;
+                };
+                // Un plugin que falla no impide ver el resto de tablas.
+                if let Some(task) = task
+                    && let Ok((value, _)) = task.await
+                {
+                    files.extend(vault::from_plugin(&value, &found[0]));
+                }
+            }
+            let merged = vault::merge(files);
             this.update(cx, |view, cx| {
                 if let Some(v) = &mut view.vault {
                     v.texts = Arc::new(texts);

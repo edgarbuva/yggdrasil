@@ -86,6 +86,95 @@ pub fn scan(root: &Path) -> Vec<(PathBuf, String)> {
     out
 }
 
+/// Rutas relativas de los archivos con alguna de estas extensiones (sin distinguir
+/// mayúsculas), para los plugins que sacan tablas de ellos. Salta lo oculto.
+pub fn find(root: &Path, extensions: &[String]) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let mut pending = vec![root.to_owned()];
+    while let Some(dir) = pending.pop() {
+        for item in fs::read_dir(&dir).into_iter().flatten().flatten() {
+            if item.file_name().as_encoded_bytes().starts_with(b".") {
+                continue;
+            }
+            let Ok(kind) = item.file_type() else { continue };
+            let path = item.path();
+            let wanted = path
+                .extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| extensions.iter().any(|x| x.eq_ignore_ascii_case(e)));
+            if kind.is_dir() {
+                pending.push(path);
+            } else if kind.is_file()
+                && wanted
+                && let Ok(relative) = path.strip_prefix(root)
+            {
+                out.push(relative.to_owned());
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+/// Las tablas que entrega un plugin, con el formato de `read_schema` del MCP y el
+/// archivo de cada una en `file`. Sin `file`, la tabla cuenta como de `fallback`.
+pub fn from_plugin(value: &serde_json::Value, fallback: &Path) -> Vec<(PathBuf, Schema)> {
+    let mut files: BTreeMap<PathBuf, Schema> = BTreeMap::new();
+    let text = |v: &serde_json::Value| v.as_str().unwrap_or_default().to_owned();
+    for table in value["tables"].as_array().into_iter().flatten() {
+        let file = table["file"]
+            .as_str()
+            .map_or_else(|| fallback.to_owned(), PathBuf::from);
+        let columns = table["columns"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|c| super::Column {
+                name: text(&c["name"]),
+                ty: text(&c["type"]),
+                primary: c["primary"].as_bool().unwrap_or(false),
+                nullable: c["nullable"].as_bool().unwrap_or(true),
+                unique: false,
+                default: None,
+            })
+            .collect();
+        files.entry(file).or_default().tables.push(super::Table {
+            name: text(&table["name"]),
+            columns,
+            span: 0..0,
+        });
+    }
+    let split = |v: &serde_json::Value| {
+        let (t, c) = v.as_str()?.split_once('.')?;
+        Some((t.to_owned(), c.to_owned()))
+    };
+    let relations: Vec<_> = value["relations"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|r| {
+            Some(super::Relation {
+                from: split(&r["from"])?,
+                to: split(&r["to"])?,
+                span: None,
+            })
+        })
+        .collect();
+    let mut out: Vec<_> = files.into_iter().collect();
+    match out.first_mut() {
+        Some((_, schema)) => schema.relations = relations,
+        None if !relations.is_empty() => out.push((
+            fallback.to_owned(),
+            Schema {
+                tables: Vec::new(),
+                relations,
+            },
+        )),
+        None => {}
+    }
+    out
+}
+
 /// El esquema unido y, por cada tabla, el archivo (relativo) que la define.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Merged {
@@ -115,7 +204,7 @@ impl Merged {
     }
 }
 
-fn slashes(path: &Path) -> String {
+pub fn slashes(path: &Path) -> String {
     path.components()
         .map(|c| c.as_os_str().to_string_lossy())
         .collect::<Vec<_>>()
@@ -262,6 +351,11 @@ pub fn changes(
 ) -> Result<Vec<(PathBuf, String)>, SqlError> {
     let missing = || SqlError::NoTable(table_of(edit).unwrap_or_default().to_owned());
     let path = target(m, edit).ok_or_else(missing)?;
+    if !super::is_sql(&path) {
+        return Err(SqlError::FromPlugin(
+            table_of(edit).unwrap_or_default().to_owned(),
+        ));
+    }
     let text = texts.get(&path).ok_or_else(missing)?;
     let mut out = vec![(path.clone(), apply_in(text, edit, m)?)];
     if let SchemaEdit::RenameTable { from, to } = edit {
@@ -449,5 +543,39 @@ mod tests {
         assert_eq!(&new[..posts.len()], posts, "el resto del archivo no cambia");
         let missing = SchemaEdit::DropTable { name: "x".into() };
         assert_eq!(target(&m, &missing), None);
+    }
+
+    #[test]
+    fn tables_from_plugins_are_drawn_but_not_edited() {
+        let value = serde_json::json!({
+            "tables": [
+                { "name": "users", "file": "database/migrations/users.php",
+                  "columns": [{ "name": "id", "type": "bigint", "primary": true, "nullable": false }] },
+                { "name": "posts", "file": "database/migrations/posts.php",
+                  "columns": [{ "name": "user_id", "type": "bigint" }] }
+            ],
+            "relations": [{ "from": "posts.user_id", "to": "users.id" }]
+        });
+        let files = from_plugin(&value, Path::new("x.php"));
+        assert_eq!(files.len(), 2);
+        let m = merge(files);
+        assert_eq!(m.schema.relations.len(), 1);
+        assert_eq!(
+            m.owner("users"),
+            Some(Path::new("database/migrations/users.php"))
+        );
+        assert!(m.schema.tables[1].columns[0].primary);
+        let texts = BTreeMap::new();
+        let edit = SchemaEdit::DropTable {
+            name: "users".into(),
+        };
+        let error = changes(&m, &texts, &edit).unwrap_err().to_string();
+        assert!(error.contains("plugin"), "{error}");
+        let root = tempfile::tempdir().unwrap();
+        fs::create_dir(root.path().join("db")).unwrap();
+        fs::write(root.path().join("db/a.php"), "<?php").unwrap();
+        fs::write(root.path().join("db/b.md"), "").unwrap();
+        let found = find(root.path(), &["PHP".to_owned()]);
+        assert_eq!(found, vec![PathBuf::from("db/a.php")]);
     }
 }

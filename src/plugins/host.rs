@@ -51,7 +51,6 @@ pub enum HostError {
 type Launch = Box<dyn FnMut() -> io::Result<Box<dyn Transport>> + Send>;
 
 pub struct Host {
-    id: String,
     permissions: Vec<Permission>,
     transport: Option<Box<dyn Transport>>,
     /// Vuelve a lanzar el proceso tras una caída; las pruebas no lo tienen.
@@ -68,7 +67,6 @@ pub struct Host {
 impl Host {
     pub fn with_transport(manifest: &Manifest, transport: Box<dyn Transport>) -> Self {
         Self {
-            id: manifest.id.clone(),
             permissions: manifest.permissions.clone(),
             transport: Some(transport),
             launch: None,
@@ -80,14 +78,12 @@ impl Host {
         }
     }
 
+    #[cfg(test)]
     pub fn set_timeout(&mut self, timeout: Duration) {
         self.timeout = timeout;
     }
 
-    pub fn id(&self) -> &str {
-        &self.id
-    }
-
+    #[cfg(test)]
     pub fn crashes(&self) -> u32 {
         self.crashes
     }
@@ -246,6 +242,14 @@ impl Host {
                 Ok(Value::Null)
             }
         }
+    }
+}
+
+impl Drop for Host {
+    /// Avisa al plugin de que se cierra, sin esperar respuesta; luego el proceso se mata.
+    fn drop(&mut self) {
+        let line = protocol::encode_request(self.next, &ToPlugin::Shutdown);
+        let _ = self.send(&line);
     }
 }
 

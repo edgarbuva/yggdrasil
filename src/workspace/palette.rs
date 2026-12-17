@@ -94,6 +94,8 @@ enum Hit {
     Note(usize, Option<String>),
     Command(usize),
     Create(String),
+    /// Orden de un plugin: plugin, id, etiqueta y atajo.
+    Plugin(String, String, String, Option<String>),
 }
 
 pub(super) struct Palette {
@@ -344,6 +346,23 @@ impl Workspace {
                     .hits
                     .retain(|hit| !matches!(hit, Hit::Command(i) if Some(*i) == schema));
             }
+            // Las órdenes de los plugins, con el mismo criterio que las propias.
+            let needle: String = query.trim().chars().map(fold).collect();
+            let commands = cx
+                .try_global::<crate::plugins::registry::Registry>()
+                .map(|r| r.commands())
+                .unwrap_or_default();
+            for (plugin, command) in commands {
+                let label: String = command.label.chars().map(fold).collect();
+                if needle.is_empty()
+                    || label.starts_with(&needle)
+                    || label.split(' ').any(|word| word.starts_with(&needle))
+                {
+                    palette
+                        .hits
+                        .push(Hit::Plugin(plugin, command.id, command.label, command.keys));
+                }
+            }
             // Hasta leer la bóveda no se sabe si la nota ya existe.
             if palette.docs.is_none() {
                 palette.hits.retain(|hit| !matches!(hit, Hit::Create(_)));
@@ -412,6 +431,12 @@ impl Workspace {
                 let name = name.clone();
                 self.close_palette(window, cx);
                 self.create_named(name, window, cx);
+            }
+            Some(Hit::Plugin(plugin, id, _, _)) => {
+                let (plugin, id) = (plugin.clone(), id.clone());
+                self.close_palette(window, cx);
+                let context = self.plugin_context();
+                self.run_plugin_command(plugin, id, context, window, cx);
             }
             None => {}
         }
@@ -506,6 +531,9 @@ impl Workspace {
                     String::new(),
                     None,
                 ),
+                Hit::Plugin(plugin, _, label, keys) => {
+                    ("spark", label.clone(), plugin.clone(), keys.clone())
+                }
             };
             let hover = t.hover;
             list = list.child(

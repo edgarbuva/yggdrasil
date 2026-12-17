@@ -188,6 +188,7 @@ impl Workspace {
                         if view.panes.current().shown().is_some()
                             || view.panes.current().map.is_some()
                             || view.panes.current().tables.is_some()
+                            || view.panes.current().plugin.is_some()
                         {
                             view.panes.add(pane);
                         }
@@ -469,6 +470,7 @@ impl Workspace {
                 Some(path) => note_drag::name(path),
                 None if item.map.is_some() => "Mapa de notas".into(),
                 None if item.tables.is_some() => "Diagrama SQL".into(),
+                None if let Some(plugin) = &item.plugin => plugin.title.clone(),
                 None => "Nueva pestaña".into(),
             };
             let failed = item.path().is_some_and(|path| self.editing.failed(path));
@@ -721,6 +723,9 @@ impl Workspace {
         }
         if let Some((path, _)) = &tab.note {
             return panel.child(self.document(tab, path, cx).child(veil));
+        }
+        if let Some(view) = self.plugin_tab_view(tab, cx) {
+            return panel.child(view.child(veil));
         }
         if let Some(tables) = &tab.tables {
             return panel.child(

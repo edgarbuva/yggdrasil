@@ -97,7 +97,11 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let current = self.panes.items[&pane].tab();
-        if current.shown().is_some() || current.map.is_some() || current.tables.is_some() {
+        if current.shown().is_some()
+            || current.map.is_some()
+            || current.tables.is_some()
+            || current.plugin.is_some()
+        {
             self.panes.add(pane);
         }
         let root = self.vault.path.clone();
@@ -114,6 +118,9 @@ impl Workspace {
                 }
                 schema_map::SchemaEvent::Step(forward) => {
                     view.step_tables(id, *forward, window, cx)
+                }
+                schema_map::SchemaEvent::Plugin { plugin, id, value } => {
+                    view.run_plugin_command(plugin.clone(), id.clone(), value.clone(), window, cx)
                 }
                 schema_map::SchemaEvent::Edit(_) => {}
             },

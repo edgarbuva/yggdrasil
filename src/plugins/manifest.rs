@@ -10,6 +10,8 @@ use std::path::{Component, Path};
 /// Lo más que se lee de un `plugin.json`.
 const MAX_MANIFEST: u64 = 1024 * 1024;
 
+// Nombre, versión, autor y descripción se enseñan en Configuración › Plugins (tarea 13).
+#[allow(dead_code)]
 #[derive(Clone, Debug, Deserialize)]
 pub struct Manifest {
     pub id: String,
@@ -58,6 +60,13 @@ pub struct Contributes {
     pub commands: Vec<CommandSpec>,
     pub context: Vec<ContextItem>,
     pub settings: Vec<SettingSpec>,
+    /// Archivos de los que el plugin saca tablas para el diagrama (p. ej. migraciones).
+    pub schema: Vec<SchemaSource>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct SchemaSource {
+    pub extensions: Vec<String>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -137,6 +146,7 @@ pub enum SettingKind {
     Choice(Vec<String>),
 }
 
+#[allow(dead_code)]
 #[derive(Clone, Debug, Deserialize)]
 pub struct SettingSpec {
     pub id: String,
