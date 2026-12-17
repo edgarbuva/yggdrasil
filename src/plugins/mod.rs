@@ -6,7 +6,9 @@
 pub mod host;
 pub mod manifest;
 pub mod protocol;
+pub mod ui;
 pub mod version;
+pub mod view;
 
 /// Versión de la API de plugins que habla esta Yggdrasil.
 pub const API_VERSION: u32 = 1;
