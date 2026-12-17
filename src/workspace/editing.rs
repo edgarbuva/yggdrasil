@@ -1103,7 +1103,31 @@ impl Workspace {
                         d.child(div().flex_1().min_w_0().h_full().child(schema.clone()))
                     })
                     .when(tab.schema.is_none(), |d| {
-                        d.child(self.note_column(tab, path, cx))
+                        // La barra vertical solo se ve con el cursor encima del borde derecho.
+                        d.child(
+                            div()
+                                .relative()
+                                .flex()
+                                .flex_1()
+                                .min_w_0()
+                                .h_full()
+                                .child(self.note_column(tab, path, cx))
+                                .child(
+                                    div()
+                                        .absolute()
+                                        .top(px(4.))
+                                        .bottom(px(4.))
+                                        .right(px(2.))
+                                        .w(px(10.))
+                                        .child(crate::scrollbar::bar(
+                                            ("note-scrollbar", id),
+                                            &tab.scroll,
+                                            crate::scrollbar::Axis::Vertical,
+                                            true,
+                                            t,
+                                        )),
+                                ),
+                        )
                     })
                     .children(tab.preview.clone().filter(|_| tab.schema.is_none()).map(
                         |preview| {

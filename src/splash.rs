@@ -118,7 +118,7 @@ pub fn view(cx: &App, calm: bool) -> impl IntoElement {
     let t = theme::of(cx);
     // El fondo es siempre opaco: con ventanas translúcidas taparía menos de lo debido.
     let base = Hsla { a: 1., ..t.canvas };
-    let (ink, muted) = (t.text, t.muted);
+    let ink = t.text;
     let duration = if calm { CALM } else { TOTAL };
     div()
         .id("splash")
@@ -164,12 +164,6 @@ pub fn view(cx: &App, calm: bool) -> impl IntoElement {
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(ink)
                                     .child("Yggdrasil"),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(13.))
-                                    .text_color(muted)
-                                    .child("Notas que crecen contigo"),
                             ),
                     ),
             )

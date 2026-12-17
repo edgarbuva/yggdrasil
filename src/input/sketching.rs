@@ -284,6 +284,7 @@ impl TextInput {
     pub(super) fn sketch_view(
         &self,
         at: usize,
+        key: u64,
         made: Rc<Result<Sketch, String>>,
         t: &'static Theme,
         cx: &mut Context<Self>,
@@ -302,8 +303,9 @@ impl TextInput {
             .cursor_pointer()
             .when(empty, |d| d.border_1().border_color(t.line))
             .hover(|s| s.bg(t.hover))
-            .child(drawing::view(
+            .child(drawing::still(
                 tall,
+                key,
                 move |w, h| match made.as_ref() {
                     Ok(drawing) => placed(drawing, None, w, h),
                     Err(_) => crate::scene::Scene::default(),

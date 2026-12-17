@@ -104,8 +104,6 @@ pub(super) struct Body {
     cells: Rc<RefCell<Vec<Drawn>>>,
     /// Desplazamiento a lo ancho de cada tabla, por su número de bloque.
     table_scrolls: RefCell<HashMap<usize, ScrollHandle>>,
-    /// Barra de una tabla que se arrastra: tabla, x del ratón y desplazamiento al empezar.
-    table_drag: Rc<Cell<Option<(usize, Pixels, Pixels)>>>,
     /// Bloque de código recién copiado, por dónde empieza: su botón muestra una marca.
     pub(super) copied: Option<usize>,
     /// Alto de la cabecera de cada tabla en el último cuadro, por su número de bloque.
@@ -126,7 +124,9 @@ pub(super) struct Spot {
 
 /// Lo que hay debajo de la tabla: el margen de los «+» y, si la hay, la barra a lo ancho.
 const TABLE_FOOT: f32 = 16.;
-const TABLE_BAR: f32 = 10.;
+/// Grosor de la barra a lo ancho; con el hueco de encima ocupa `TABLE_BAR`.
+const TABLE_THUMB: f32 = 10.;
+const TABLE_BAR: f32 = 4. + TABLE_THUMB;
 /// Hueco entre la barra flotante y el borde de abajo de la vista.
 const TABLE_BAR_GAP: f32 = 10.;
 
@@ -147,7 +147,7 @@ impl Spot {
     pub fn floating_bar(&self, head: Pixels) -> Option<Pixels> {
         let height = self.height?;
         let below = self.top + height - px(TABLE_FOOT);
-        let at = self.view.bottom() - px(TABLE_BAR_GAP) - px(6.);
+        let at = self.view.bottom() - px(TABLE_BAR_GAP) - px(TABLE_THUMB);
         // Solo con la tabla a la vista y su propia barra fuera de ella.
         (below > self.view.bottom() && at > self.top + head * 2. && self.top < self.view.bottom())
             .then(|| at - self.top)
@@ -1334,7 +1334,6 @@ impl TextInput {
             around: Around::default(),
             cells: Rc::default(),
             table_scrolls: RefCell::default(),
-            table_drag: Rc::default(),
             copied: None,
             table_heads: Rc::default(),
         });
@@ -2121,14 +2120,18 @@ impl TextInput {
                 .inside
                 .clone()
                 .filter(|_| block.code && self.language(block).as_deref() == Some("mermaid"))
-                .map(|inside| (inside.start, crate::diagram::cached(&self.content[inside])));
+                .map(|inside| {
+                    let source = &self.content[inside.clone()];
+                    let key = crate::drawing::key(&[source]);
+                    (inside.start, crate::diagram::cached(source), key)
+                });
             let drawn = mermaid
                 .as_ref()
-                .filter(|(_, made)| made.is_ok() && !active)
-                .map(|(at, made)| (*at, made.clone()));
+                .filter(|(_, made, _)| made.is_ok() && !active)
+                .map(|(at, made, key)| (*at, made.clone(), *key));
             let failed = mermaid
                 .as_ref()
-                .and_then(|(_, made)| made.as_ref().as_ref().err().cloned());
+                .and_then(|(_, made, _)| made.as_ref().as_ref().err().cloned());
             // Un bloque ```sketch se ve pintado; al pulsarlo se abre su lienzo.
             let sketching = self
                 .body
@@ -2142,8 +2145,14 @@ impl TextInput {
                 .inside
                 .clone()
                 .filter(|_| !sketching && !active && self.is_sketch(block))
-                .map(|inside| crate::sketch::cached(&self.content[inside]))
-                .filter(|made| made.is_ok());
+                .map(|inside| {
+                    let source = &self.content[inside];
+                    (
+                        crate::drawing::key(&[source]),
+                        crate::sketch::cached(source),
+                    )
+                })
+                .filter(|(_, made)| made.is_ok());
             if block.code && drawn.is_none() && sketched.is_none() && !sketching {
                 row = row
                     .relative()
@@ -2180,12 +2189,12 @@ impl TextInput {
             });
             if sketching {
                 row = row.child(self.sketch_editor(t, cx));
-            } else if let Some(made) = sketched {
-                row = row.child(self.sketch_view(start, made, t, cx));
+            } else if let Some((key, made)) = sketched {
+                row = row.child(self.sketch_view(start, key, made, t, cx));
             } else if let Some((kind, next)) = chart {
                 row = row.child(self.chart_view(kind, next, start, cx));
-            } else if let Some((at, made)) = drawn {
-                row = row.child(self.diagram_view(made, at, cx));
+            } else if let Some((at, made, key)) = drawn {
+                row = row.child(self.diagram_view(made, at, key, cx));
             } else if !source
                 && !active
                 && self.content[block.range.clone()]
@@ -2639,10 +2648,10 @@ impl TextInput {
             .text_size(px(14.5))
             .children(lines.into_iter().rev());
         let bar = self
-            .table_bar(i, &scroll, false, t, cx)
+            .table_bar(i, &scroll, false, t)
             .map(|bar| bar.when(floating.is_some(), |d| d.invisible()));
         let float = floating.and_then(|at| {
-            let bar = self.table_bar(i, &scroll, true, t, cx)?;
+            let bar = self.table_bar(i, &scroll, true, t)?;
             Some(
                 div()
                     .absolute()
@@ -2715,7 +2724,7 @@ impl TextInput {
             )
     }
 
-    /// Barra fina bajo una tabla más ancha que su sitio: dice que hay más a la derecha y se
+    /// Barra bajo una tabla más ancha que su sitio: dice que hay más a la derecha y se
     /// arrastra para verlo.
     fn table_bar(
         &self,
@@ -2723,66 +2732,30 @@ impl TextInput {
         scroll: &ScrollHandle,
         floating: bool,
         t: &'static Theme,
-        cx: &mut Context<Self>,
     ) -> Option<gpui::Div> {
         let view = scroll.bounds().size.width;
         let max = scroll.max_offset().x;
         if max < px(1.) || view <= px(0.) {
             return None;
         }
-        let thumb = (view * (view / (view + max))).max(px(32.)).min(view);
-        let room = (view - thumb).max(px(1.));
-        let left = room * ((-scroll.offset().x) / max).clamp(0., 1.);
-        let drag = self.body.as_ref()?.table_drag.clone();
-        let (start, moving, done, out) = (drag.clone(), drag.clone(), drag.clone(), drag);
-        let (handle, follow) = (scroll.clone(), scroll.clone());
+        let id: &'static str = if floating {
+            "table-bar-float"
+        } else {
+            "table-bar"
+        };
         Some(
             div()
                 .relative()
                 .mt(px(4.))
-                .h(px(6.))
+                .h(px(TABLE_THUMB))
                 .w_full()
-                .rounded_full()
-                .bg(t.line.opacity(0.5))
-                .child(
-                    div()
-                        .id((
-                            if floating {
-                                "table-thumb-float"
-                            } else {
-                                "table-thumb"
-                            },
-                            i,
-                        ))
-                        .absolute()
-                        .top_0()
-                        .left(left)
-                        .w(thumb)
-                        .h_full()
-                        .rounded_full()
-                        .bg(t.faint)
-                        .hover(|s| s.bg(t.muted))
-                        .cursor(CursorStyle::PointingHand)
-                        .on_mouse_down(MouseButton::Left, move |event, window, cx| {
-                            window.prevent_default();
-                            cx.stop_propagation();
-                            start.set(Some((i, event.position.x, handle.offset().x)));
-                        }),
-                )
-                .on_mouse_move(cx.listener(move |_, event: &MouseMoveEvent, _, cx| {
-                    let Some((table, x, from)) = moving.get() else {
-                        return;
-                    };
-                    if table != i || event.pressed_button != Some(MouseButton::Left) {
-                        return;
-                    }
-                    let moved = (event.position.x - x) * (max / room);
-                    let to = (from - moved).max(-max).min(px(0.));
-                    follow.set_offset(point(to, follow.offset().y));
-                    cx.notify();
-                }))
-                .on_mouse_up(MouseButton::Left, move |_, _, _| done.set(None))
-                .on_mouse_up_out(MouseButton::Left, move |_, _, _| out.set(None)),
+                .child(crate::scrollbar::bar(
+                    (id, i),
+                    scroll,
+                    crate::scrollbar::Axis::Horizontal,
+                    false,
+                    t,
+                )),
         )
     }
 
@@ -2873,6 +2846,7 @@ impl TextInput {
         &self,
         made: std::rc::Rc<Result<crate::scene::Scene, String>>,
         at: usize,
+        key: u64,
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
         let Ok(natural) = made.as_ref() else {
@@ -2885,8 +2859,9 @@ impl TextInput {
             .w_full()
             .py(px(8.))
             .cursor_pointer()
-            .child(crate::drawing::view(
+            .child(crate::drawing::still(
                 height,
+                key,
                 move |w, h| {
                     let Ok(natural) = made.as_ref() else {
                         return crate::scene::Scene::default();
@@ -2926,14 +2901,19 @@ impl TextInput {
                     .collect()
             })
             .collect();
+        let kind_name = format!("{kind:?}");
+        let mut parts: Vec<&str> = vec![&kind_name];
+        parts.extend(rows.iter().flatten().map(String::as_str));
+        let key = crate::drawing::key(&parts);
         let data = crate::chart::data(&rows);
         div()
             .id(("chart", start))
             .w_full()
             .py(px(8.))
             .cursor_pointer()
-            .child(crate::drawing::view(
+            .child(crate::drawing::still(
                 CHART,
+                key,
                 move |w, h| crate::chart::scene(kind, &data, w, h),
                 cx,
             ))
@@ -3416,7 +3396,10 @@ pub fn local(base: &Path, dest: &str) -> Option<PathBuf> {
 
 #[cfg(test)]
 mod tests {
-    use super::{super::table, Around, Marker, Spot, blocks, code_text, continuation, rich};
+    use super::{
+        super::table, Around, Marker, Spot, TABLE_BAR, TABLE_BAR_GAP, TABLE_FOOT, TABLE_THUMB,
+        blocks, code_text, continuation, rich,
+    };
     use gpui::{Bounds, point, px, size};
 
     /// Vista de 600 de alto que empieza en y = 100.
@@ -3437,7 +3420,10 @@ mod tests {
         assert_eq!(spot(-150., 2000.).head_shift(head, true), px(250.));
         // Casi pasada: la cabecera no se sale de la tabla.
         let ending = spot(-1000., 1100.);
-        assert_eq!(ending.head_shift(head, true), px(1100. - 16. - 10. - 68.));
+        assert_eq!(
+            ending.head_shift(head, true),
+            px(1100. - TABLE_FOOT - TABLE_BAR - 68.)
+        );
         // Sin medir aún, quieta.
         let unknown = Spot {
             height: None,
@@ -3452,7 +3438,7 @@ mod tests {
         // Su barra cae debajo de la vista: flota pegada al borde de abajo.
         assert_eq!(
             spot(200., 2000.).floating_bar(head),
-            Some(px(700. - 10. - 6. - 200.))
+            Some(px(700. - TABLE_BAR_GAP - TABLE_THUMB - 200.))
         );
         // Se ve el final de la tabla: la barra se queda en su sitio.
         assert_eq!(spot(200., 300.).floating_bar(head), None);

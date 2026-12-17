@@ -25,6 +25,7 @@ mod plugins;
 mod raster;
 mod scene;
 mod scope;
+mod scrollbar;
 mod settings;
 mod sketch;
 mod splash;
@@ -644,23 +645,13 @@ impl Render for Home {
                                             .mb(px(36.))
                                             .child(logo())
                                             .child(
-                                                div()
-                                                    .flex()
-                                                    .flex_col()
-                                                    .gap(px(2.))
-                                                    .child(
-                                                        div()
-                                                            .text_size(px(32.))
-                                                            .line_height(px(38.))
-                                                            .font_weight(FontWeight::SEMIBOLD)
-                                                            .child("Yggdrasil"),
-                                                    )
-                                                    .child(
-                                                        div()
-                                                            .text_size(px(14.))
-                                                            .text_color(t.muted)
-                                                            .child("Notas que crecen contigo"),
-                                                    ),
+                                                div().flex().flex_col().gap(px(2.)).child(
+                                                    div()
+                                                        .text_size(px(32.))
+                                                        .line_height(px(38.))
+                                                        .font_weight(FontWeight::SEMIBOLD)
+                                                        .child("Yggdrasil"),
+                                                ),
                                             ),
                                     )
                                     .child(content),

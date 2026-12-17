@@ -14,6 +14,8 @@ Cada apartado encabeza la página de su versión en GitHub. El proyecto sigue el
 - La pantalla de arranque pierde la onda para quedarse con el cristal que se ensambla.
 - Servidor MCP: `create_canvas` crea un tablero con elementos y flechas ya colocados, `read_canvas` lo lee y `list_notes` muestra los tableros.
 - «Convertir en» de un bloque de código ofrece «Dibujo», así un dibujo que se pasó a código vuelve a ser dibujo sin perder los trazos; elegir «Código» en un dibujo quita solo la etiqueta, no el contenido.
+- Dibujos, diagramas y gráficos se pintan una vez en una imagen y se reutiliza al desplazar la nota: el scroll ya no se traba con dibujos grandes.
+- La barra a lo ancho de las tablas es más gruesa y ya no se traba al arrastrarla aunque el cursor se salga de ella; pulsar en su pista la lleva ahí. La nota tiene una barra vertical que aparece al pasar el cursor por el borde derecho.
 
 ## [1.4.0] - 2026-12-16
 

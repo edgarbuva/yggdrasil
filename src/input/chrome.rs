@@ -1190,8 +1190,10 @@ impl TextInput {
                         })),
                 );
             }
-            if current == Kind::Code {
-                let drawing = self.is_sketch(block);
+            let drawing = self.is_sketch(block);
+            let drawable = current == Kind::Code
+                || crate::sketch::parse(&self.content[block.content(&self.content)]).is_ok();
+            if drawable {
                 menu = menu.child(
                     ui::menu_item("turn-sketch", "pencil", "Dibujo", t)
                         .h(px(28.))
@@ -1201,11 +1203,18 @@ impl TextInput {
                             window.focus(&input.focus_handle, cx);
                             let block = input.list().get(i).cloned();
                             let edit = block.and_then(|b| {
-                                (!input.is_sketch(&b))
-                                    .then(|| {
-                                        input.fence_language(&b, Some(crate::sketch::LANGUAGE))
-                                    })
-                                    .flatten()
+                                if input.is_sketch(&b) {
+                                    None
+                                } else if visual::kind(&b) == Kind::Code {
+                                    input.fence_language(&b, Some(crate::sketch::LANGUAGE))
+                                } else {
+                                    Some(visual::convert_as(
+                                        &input.content,
+                                        i,
+                                        Kind::Code,
+                                        crate::sketch::LANGUAGE,
+                                    ))
+                                }
                             });
                             if let Some(edit) = edit {
                                 input.commit(edit, window, cx);

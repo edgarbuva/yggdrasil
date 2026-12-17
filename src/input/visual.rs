@@ -1230,6 +1230,11 @@ fn wrap(plain: &str, kind: Kind, eol: &str) -> String {
 
 /// Convierte el bloque `i` en otro tipo. `caret` es la posición dentro de su contenido.
 pub(super) fn convert(text: &str, i: usize, to: Kind) -> Edit {
+    convert_as(text, i, to, "")
+}
+
+/// Como `convert`; si el destino es código, la valla lleva ese lenguaje.
+pub(super) fn convert_as(text: &str, i: usize, to: Kind, language: &str) -> Edit {
     let list = blocks(text);
     let eol = eol(text);
     let from = kind(&list[i]);
@@ -1242,6 +1247,12 @@ pub(super) fn convert(text: &str, i: usize, to: Kind) -> Edit {
         ""
     };
     let mut raw = wrap(&body, to, eol);
+    if to == Kind::Code
+        && !language.is_empty()
+        && let Some(at) = raw.find(['\r', '\n'])
+    {
+        raw.insert_str(at, language);
+    }
     let lead = match to {
         Kind::Heading(level) => level + 1,
         Kind::Bullet | Kind::Quote => 2,
@@ -1359,6 +1370,17 @@ pub(super) fn shift(text: &str, i: usize, inward: bool, caret: usize) -> Option<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn text_that_holds_a_drawing_becomes_a_sketch_fence() {
+        let drawing = crate::sketch::write(&crate::sketch::Sketch::default());
+        let text = format!("Antes\n\n{drawing}\n\nDespués");
+        let edit = convert_as(&text, 2, Kind::Code, crate::sketch::LANGUAGE);
+        assert_eq!(
+            edit.text,
+            format!("Antes\n\n```sketch\n{drawing}\n```\n\nDespués")
+        );
+    }
 
     fn all(text: &str) -> Vec<Span> {
         spans(text, 0..text.len())

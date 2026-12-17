@@ -157,7 +157,11 @@ pub fn draw(model: &Model, pos: &[Point], view: View, ink: &Ink, px: &mut Vec<u8
         let size = radius(model.degree[n], view.zoom) * view.scale;
         canvas.dot(spot(p), size, [r, g, b, 255]);
     }
-    // De premultiplicado RGBA a BGRA sin premultiplicar.
+    unpremultiply(px);
+}
+
+/// De RGBA premultiplicado a BGRA sin premultiplicar, el orden que espera GPUI.
+pub fn unpremultiply(px: &mut [u8]) {
     let (pixels, _) = px.as_chunks_mut::<4>();
     for pixel in pixels {
         let a = pixel[3];
