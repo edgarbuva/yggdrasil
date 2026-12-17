@@ -225,13 +225,9 @@ fn canvas_summary(text: &str) -> io::Result<String> {
     let mut rows = Vec::new();
     for (id, o) in objects {
         let kind = o["type"].as_str().unwrap_or("?");
-        let short = &id[..id.len().min(8)];
+        let short = brief(id);
         if let (Some(a), Some(b)) = (o["start"].as_str(), o["end"].as_str()) {
-            rows.push(format!(
-                "{kind} {short}: {} → {}",
-                &a[..a.len().min(8)],
-                &b[..b.len().min(8)]
-            ));
+            rows.push(format!("{kind} {short}: {} → {}", brief(a), brief(b)));
         } else if o["data"].is_string() {
             rows.push(format!("{kind} {short}: archivo adjunto"));
         } else if let Some(text) = o["text"].as_str() {
@@ -923,3 +919,8 @@ impl Session {
 
 #[cfg(test)]
 mod tests;
+
+/// Los primeros caracteres de un identificador, sin cortar uno por la mitad.
+fn brief(id: &str) -> String {
+    id.chars().take(8).collect()
+}

@@ -706,3 +706,15 @@ fn a_canvas_is_never_overwritten_and_rejects_bad_input() -> io::Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn read_canvas_survives_non_ascii_ids() -> io::Result<()> {
+    let mut b = setup()?;
+    fs::write(
+        b.root.join("Raro.ycanvas"),
+        r#"{"version":1,"objects":{"ñññññññññ":{"type":"Nota","text":"x"},"é":{"type":"Flecha","start":"ááááááááá","end":"ö"}}}"#,
+    )?;
+    let read = b.run("read_canvas", json!({ "path": "Raro" })).unwrap();
+    assert!(read.contains("Nota"), "{read}");
+    Ok(())
+}
