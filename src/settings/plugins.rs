@@ -574,11 +574,11 @@ impl Settings {
     }
 }
 
-#[cfg(test)]
+// Solo en Unix: en Windows no hay permisos 0600 que comprobar.
+#[cfg(all(test, unix))]
 mod tests {
     use super::save_setting;
 
-    #[cfg(unix)]
     #[test]
     fn plugin_settings_are_only_for_their_owner() {
         use std::os::unix::fs::PermissionsExt;
