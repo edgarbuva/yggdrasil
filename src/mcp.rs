@@ -76,7 +76,7 @@ fn arg<'a>(args: &'a Value, key: &str) -> io::Result<&'a str> {
 }
 
 /// Las partes de una ruta de la bóveda. Nada de subir, ni carpetas ocultas, ni discos.
-fn split(path: &str) -> io::Result<Vec<&str>> {
+pub(crate) fn split(path: &str) -> io::Result<Vec<&str>> {
     let parts: Vec<_> = path.split(['/', '\\']).filter(|p| !p.is_empty()).collect();
     if let Some(bad) = parts
         .iter()
@@ -89,12 +89,12 @@ fn split(path: &str) -> io::Result<Vec<&str>> {
     Ok(parts)
 }
 
-fn join(root: &Path, parts: &[&str]) -> PathBuf {
+pub(crate) fn join(root: &Path, parts: &[&str]) -> PathBuf {
     parts.iter().fold(root.to_owned(), |dir, p| dir.join(p))
 }
 
 /// Carpeta existente, sin atravesar enlaces.
-fn directory(root: &Path, parts: &[&str]) -> io::Result<PathBuf> {
+pub(crate) fn directory(root: &Path, parts: &[&str]) -> io::Result<PathBuf> {
     let dir = join(root, parts);
     check_directory(root, &dir)?;
     Ok(dir)
@@ -156,7 +156,7 @@ fn schema_json(schema: &sql::Schema) -> Value {
     json!({ "tables": tables, "relations": relations })
 }
 
-fn inside(root: &Path, path: &Path) -> String {
+pub(crate) fn inside(root: &Path, path: &Path) -> String {
     path.strip_prefix(root)
         .unwrap_or(path)
         .iter()
@@ -172,7 +172,7 @@ fn label(path: &Path) -> String {
         .into_owned()
 }
 
-fn read_note(path: &Path) -> io::Result<String> {
+pub(crate) fn read_note(path: &Path) -> io::Result<String> {
     match fs::symlink_metadata(path) {
         Ok(meta) if !meta.is_file() => fail("Esa ruta no es una nota."),
         Ok(meta) if meta.len() > MAX_NOTE as u64 => fail("La nota es demasiado grande."),

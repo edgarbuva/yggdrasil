@@ -3,7 +3,9 @@
 // Las piezas llegan antes que los huecos de la app que las usan (tarea 12).
 #![allow(dead_code)]
 
+pub mod host;
 pub mod manifest;
+pub mod protocol;
 pub mod version;
 
 /// Versión de la API de plugins que habla esta Yggdrasil.
