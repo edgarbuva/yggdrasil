@@ -718,3 +718,129 @@ fn read_canvas_survives_non_ascii_ids() -> io::Result<()> {
     assert!(read.contains("Nota"), "{read}");
     Ok(())
 }
+
+#[test]
+fn the_daily_note_is_created_with_its_template_and_grows() -> io::Result<()> {
+    let mut b = setup()?;
+    fs::create_dir(b.root.join("Plantillas"))?;
+    fs::write(
+        b.root.join("Plantillas/Día.md"),
+        "# {{titulo}}\n\n## Tareas\n",
+    )?;
+    storage::revise(&b.session.data, crate::journal::DAILY_TEMPLATE, |_| {
+        json!("día")
+    })?;
+    let read = b
+        .run(
+            "daily_note",
+            json!({ "date": "2026-12-17", "create": false }),
+        )
+        .unwrap();
+    assert!(read.contains("\"exists\":false"));
+    assert!(!b.root.join("Diario").exists());
+    let made = b
+        .run("daily_note", json!({ "date": "2026-12-17" }))
+        .unwrap();
+    let made: Value = serde_json::from_str(&made)?;
+    assert_eq!(made["path"], "Diario/2026-12-17.md");
+    assert_eq!(made["created"], true);
+    assert_eq!(made["content"], "# 2026-12-17\n\n## Tareas\n");
+    b.run(
+        "daily_note",
+        json!({ "date": "2026-12-17", "append": "- revisar", "under": "Tareas" }),
+    )
+    .unwrap();
+    b.run(
+        "daily_note",
+        json!({ "date": "2026-12-17", "append": "Fin." }),
+    )
+    .unwrap();
+    assert_eq!(
+        fs::read_to_string(b.root.join("Diario/2026-12-17.md"))?,
+        "# 2026-12-17\n\n## Tareas\n\n- revisar\n\nFin.\n"
+    );
+    assert!(b.run("daily_note", json!({ "date": "17/12" })).is_err());
+    Ok(())
+}
+
+#[test]
+fn notes_can_start_from_a_template_or_be_unique() -> io::Result<()> {
+    let mut b = setup()?;
+    fs::create_dir(b.root.join("Plantillas"))?;
+    fs::write(
+        b.root.join("Plantillas/Reunión.md"),
+        "# {{titulo}}\n\nAsisten:",
+    )?;
+    let list = b.run("list_templates", json!({})).unwrap();
+    assert!(list.contains("\"name\":\"Reunión\""));
+    b.run(
+        "create_note",
+        json!({ "path": "Equipo/Lunes", "template": "reunión", "content": "Ana" }),
+    )
+    .unwrap();
+    assert_eq!(
+        fs::read_to_string(b.root.join("Equipo/Lunes.md"))?,
+        "# Lunes\n\nAsisten:\n\nAna"
+    );
+    assert!(
+        b.run("create_note", json!({ "path": "x", "template": "Otra" }))
+            .is_err()
+    );
+    let made = b
+        .run("create_note", json!({ "unique": true, "content": "idea" }))
+        .unwrap();
+    let name = made
+        .split('«')
+        .nth(1)
+        .unwrap()
+        .split('»')
+        .next()
+        .unwrap()
+        .to_owned();
+    assert_eq!(name.len(), "202612170905.md".len());
+    assert_eq!(fs::read_to_string(b.root.join(&name))?, "idea");
+    assert!(
+        b.run("create_note", json!({ "unique": true, "path": "a" }))
+            .is_err()
+    );
+    assert!(b.run("create_note", json!({})).is_err());
+    Ok(())
+}
+
+#[test]
+fn outlines_sections_random_notes_and_bookmarks() -> io::Result<()> {
+    let mut b = setup()?;
+    fs::write(
+        b.root.join("Larga.md"),
+        "---\nicon: 📘\n---\n# Inicio\n\nuno\n\n## Ñandú\n\ndos\n\n# Final\n",
+    )?;
+    let outline: Value =
+        serde_json::from_str(&b.run("read_outline", json!({ "path": "Larga" })).unwrap())?;
+    assert_eq!(
+        outline["headings"][1],
+        json!({ "level": 2, "line": 8, "title": "Ñandú" })
+    );
+    let part = b
+        .run("read_note", json!({ "path": "Larga", "section": "ñandu" }))
+        .unwrap();
+    assert_eq!(part, "## Ñandú\n\ndos");
+    let random: Value = serde_json::from_str(&b.run("random_note", json!({})).unwrap())?;
+    assert_eq!(random["path"], "Larga.md");
+    b.run(
+        "add_bookmark",
+        json!({ "path": "Larga", "heading": "Final" }),
+    )
+    .unwrap();
+    b.run("add_bookmark", json!({ "query": "receta" })).unwrap();
+    assert!(
+        b.run("add_bookmark", json!({ "path": "Larga", "heading": "No" }))
+            .is_err()
+    );
+    assert!(
+        b.run("add_bookmark", json!({ "heading": "Final" }))
+            .is_err()
+    );
+    let marks = b.run("list_bookmarks", json!({})).unwrap();
+    assert!(marks.contains("Larga › Final") && marks.contains("Buscar «receta»"));
+    Ok(())
+}

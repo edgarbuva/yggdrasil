@@ -75,7 +75,7 @@ Reglas para toda herramienta nueva:
 | Nivel | Qué | Estado |
 | --- | --- | --- |
 | 0 | Arreglos que abren la rama | Hecho, falta probar en la app |
-| 1 | Muy fácil: piezas sueltas sobre lo que ya hay | Pendiente |
+| 1 | Muy fácil: piezas sueltas sobre lo que ya hay | Hecho, falta probar en la app y medir la RAM |
 | 2 | Fácil: tocan el editor o la barra lateral | Pendiente |
 | 3 | Medio: necesitan el índice o guardar estado nuevo | Pendiente |
 | 4 | Difícil: formatos, motores y vistas nuevas | Pendiente |
@@ -92,6 +92,8 @@ Reglas para toda herramienta nueva:
 ## Nivel 1: muy fácil
 
 Órdenes y paneles pequeños que reutilizan lo que ya existe.
+
+**Hecho** (sin probar aún en la app): `src/journal.rs` (diario, notas únicas y plantillas, compartido con el MCP), `src/bookmarks.rs` (marcadores en la carpeta de datos), `src/workspace/kit.rs` (órdenes, modo foco, esquema y marcadores en la interfaz) y `src/mcp/kit.rs` (herramientas). Atajos: Ctrl/⌘ + Mayús + D, M, O y B. Ajustes en Configuración › Escritura › Diario y plantillas. Notas de memoria: el esquema guarda los títulos de la última nota por su texto y solo se calcula con el panel abierto; los marcadores se leen una vez por bóveda; elegir nota al azar lee solo nombres, en segundo plano.
 
 1. **Nota aleatoria.** Orden de la paleta que abre una nota cualquiera de la bóveda.
    - **MCP:** `random_note { vault, folder?, tag? }` devuelve la ruta y el título de una nota al azar, para que la IA proponga repasar algo olvidado. Solo lee.

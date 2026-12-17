@@ -24,6 +24,7 @@ use std::{
 };
 
 mod graph;
+mod kit;
 mod review;
 mod tools;
 
@@ -495,8 +496,17 @@ impl Session {
                 let path = self.note(&vault, args, "path")?;
                 let text = read_note(&path)?;
                 self.known.insert(path, text.clone());
-                Ok(text)
+                match args["section"].as_str().filter(|s| !s.trim().is_empty()) {
+                    Some(name) => kit::section(&text, name),
+                    None => Ok(text),
+                }
             }
+            "read_outline" => self.read_outline(args),
+            "daily_note" => self.daily_note(args),
+            "list_templates" => self.list_templates(args),
+            "random_note" => self.random_note(args),
+            "list_bookmarks" => self.list_bookmarks(args),
+            "add_bookmark" => self.add_bookmark(args),
             "read_schema" => {
                 let vault = self.vault(args, false)?;
                 let path = sql_file(self.note(&vault, args, "path")?)?;
@@ -669,22 +679,13 @@ impl Session {
         if text.len() > MAX_NOTE {
             return fail("El texto es demasiado grande para una nota.");
         }
-        let (dirs, name) = place(arg(args, "path")?)?;
+        let (path, text) = self.new_note(&vault, args, text)?;
         let text = self.dress(&vault, text, args)?;
-        let path = ensure(&vault.root, &dirs)?.join(name);
-        let mut change = self.change(&vault, &path, Action::Create);
-        change.after = Some(text.clone());
-        let (id, _) = change
-            .run(&self.data, |_| outside::restore(&vault.root, &path, &text))
-            .map_err(|e| match e.kind() {
-                io::ErrorKind::AlreadyExists => {
-                    io::Error::other("Ya existe una nota ahí. Léela y edítala.")
-                }
-                _ => e,
-            })?;
-        let name = inside(&vault.root, &path);
-        self.known.insert(path, text);
-        Ok(format!("Creada «{name}». Cambio {id}."))
+        let id = self.create_at(&vault, &path, text)?;
+        Ok(format!(
+            "Creada «{}». Cambio {id}.",
+            inside(&vault.root, &path)
+        ))
     }
 
     /// Crea un tablero `.ycanvas`, vacío o con notas, formas y flechas ya colocadas.

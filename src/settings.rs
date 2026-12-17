@@ -60,6 +60,8 @@ pub struct Settings {
     /// Nombre con el que se firman los comentarios hechos desde la app.
     author: Entity<crate::input::TextInput>,
     _author_edits: Subscription,
+    /// Carpetas y formato de las notas diarias, únicas y de plantilla.
+    journal: Vec<(&'static str, Entity<crate::input::TextInput>, Subscription)>,
     plugins: plugins::PluginsPage,
 }
 
@@ -120,9 +122,11 @@ pub fn open(cx: &mut App) {
                             eprintln!("No se pudo guardar tu nombre. {error}");
                         }
                     });
+                let journal = journal_fields(cx);
                 let mut view = Settings {
                     author,
                     _author_edits: author_edits,
+                    journal,
                     page: Page::Appearance,
                     focus: focus.clone(),
                     access: Access::default(),
@@ -382,6 +386,45 @@ impl Settings {
                         )
                     },
                 ],
+            ))
+            .child(title("Diario y plantillas", t))
+            .child(group(
+                t,
+                self.journal.iter().map(|(key, field, _)| {
+                    let (name, about) = match *key {
+                        crate::journal::DAILY_FOLDER => (
+                            "Carpeta del diario",
+                            "Donde nace la nota de cada día. Mayús+D abre la de hoy.",
+                        ),
+                        crate::journal::DAILY_FORMAT => (
+                            "Nombre de cada día",
+                            "%Y año, %m mes, %d día. Con «/» se reparte en carpetas: %Y/%m-%d.",
+                        ),
+                        crate::journal::DAILY_TEMPLATE => (
+                            "Plantilla del diario",
+                            "Nombre de la plantilla con la que nace cada día. Vacío, ninguna.",
+                        ),
+                        crate::journal::TEMPLATES => (
+                            "Carpeta de plantillas",
+                            "Sus notas son los modelos. Admiten {{titulo}}, {{fecha}} y {{hora}}.",
+                        ),
+                        _ => (
+                            "Carpeta de notas únicas",
+                            "Donde nacen las notas con fecha y hora por nombre. Vacío, la raíz.",
+                        ),
+                    };
+                    row(name, about, t).child(
+                        div()
+                            .w(px(200.))
+                            .px(px(12.))
+                            .py(px(6.))
+                            .rounded_full()
+                            .border_1()
+                            .border_color(t.line_strong)
+                            .overflow_hidden()
+                            .child(field.clone()),
+                    )
+                }),
             ))
             .child(title("Comentarios", t))
             .child(group(
@@ -1103,4 +1146,41 @@ impl Render for Settings {
             .child(side)
             .child(main)
     }
+}
+
+/// Un campo por ajuste del diario y las plantillas, que se guarda al escribir.
+fn journal_fields(
+    cx: &mut Context<Settings>,
+) -> Vec<(&'static str, Entity<crate::input::TextInput>, Subscription)> {
+    use crate::journal::{
+        DAILY_FOLDER, DAILY_FORMAT, DAILY_TEMPLATE, Kit, TEMPLATES, UNIQUE_FOLDER,
+    };
+    let kit = Kit::current();
+    let defaults = Kit::default();
+    [
+        (DAILY_FOLDER, kit.daily_folder, defaults.daily_folder),
+        (DAILY_FORMAT, kit.daily_format, defaults.daily_format),
+        (DAILY_TEMPLATE, kit.daily_template, "Ninguna".into()),
+        (TEMPLATES, kit.templates, defaults.templates),
+        (UNIQUE_FOLDER, kit.unique_folder, "La raíz".into()),
+    ]
+    .into_iter()
+    .map(|(key, value, hint)| {
+        let field = cx.new(|cx| {
+            let mut field = crate::input::with_name(cx, value);
+            field.placeholder = hint.into();
+            field.bare = true;
+            field
+        });
+        let edits = cx.subscribe(&field, move |_, field, _: &crate::input::Edited, cx| {
+            let value = field.read(cx).content.trim().to_owned();
+            let saved =
+                storage::data().and_then(|data| storage::revise(&data, key, |_| json!(value)));
+            if let Err(error) = saved {
+                eprintln!("No se pudo guardar el ajuste. {error}");
+            }
+        });
+        (key, field, edits)
+    })
+    .collect()
 }

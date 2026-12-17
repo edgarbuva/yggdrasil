@@ -24,10 +24,26 @@ pub(super) enum Command {
     Memory,
     Sketch,
     Export(crate::export::Format),
+    Today,
+    Unique,
+    FromTemplate,
+    Random,
+    Focus,
+    Outline,
+    Bookmark,
 }
 
-const COMMANDS: [(Command, &str, &str, &str); 16] = [
+const COMMANDS: [(Command, &str, &str, &str); 23] = [
     (Command::NewNote, "note-plus", "Nueva nota", "N"),
+    (Command::Today, "calendar", "Nota de hoy", "Mayús+D"),
+    (Command::Unique, "stamp", "Nueva nota única", ""),
+    (
+        Command::FromTemplate,
+        "note-plus",
+        "Nueva nota desde plantilla",
+        "",
+    ),
+    (Command::Random, "shuffle", "Abrir una nota al azar", ""),
     (
         Command::NewFolder,
         "folder-plus",
@@ -57,6 +73,14 @@ const COMMANDS: [(Command, &str, &str, &str); 16] = [
         "",
     ),
     (Command::Memory, "tree", "Consultar memorias", "Mayús+F"),
+    (Command::Outline, "outline", "Esquema de la nota", "Mayús+O"),
+    (
+        Command::Bookmark,
+        "bookmark",
+        "Añadir a marcadores",
+        "Mayús+B",
+    ),
+    (Command::Focus, "focus", "Modo foco", "Mayús+M"),
     (Command::Sketch, "pencil", "Insertar dibujo", ""),
     (
         Command::Export(crate::export::Format::Pdf),
@@ -94,6 +118,8 @@ enum Hit {
     Note(usize, Option<String>),
     Command(usize),
     Create(String),
+    /// Una plantilla con la que crear una nota.
+    Template(usize),
     /// Orden de un plugin: plugin, id, etiqueta y atajo.
     Plugin(String, String, String, Option<String>),
 }
@@ -105,6 +131,8 @@ pub(super) struct Palette {
     hits: Vec<Hit>,
     selected: usize,
     scroll: ScrollHandle,
+    /// Eligiendo plantilla: la carpeta donde nacerá la nota y las plantillas que hay.
+    templates: Option<(PathBuf, Vec<crate::journal::Template>)>,
     _edits: Subscription,
 }
 
@@ -316,6 +344,7 @@ impl Workspace {
             hits: search(&[], query),
             selected: 0,
             scroll: ScrollHandle::new(),
+            templates: None,
             _edits: edits,
         });
         cx.notify();
@@ -334,7 +363,74 @@ impl Workspace {
         .detach();
     }
 
+    /// La paleta en modo plantilla: elegir una y la nota nace en `dir` con su texto.
+    pub(super) fn choose_template(
+        &mut self,
+        dir: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.blocked() {
+            return;
+        }
+        if self.palette.is_some() {
+            self.close_palette(window, cx);
+        }
+        self.menu = None;
+        self.explorer.dismiss();
+        let templates =
+            crate::journal::templates(&self.vault.path, &crate::journal::Kit::current());
+        let field = cx.new(|cx| {
+            let mut field = input::new(cx);
+            field.placeholder = "Elige una plantilla".into();
+            field.bare = true;
+            field
+        });
+        let edits = cx.subscribe(&field, |view, _, _: &input::Edited, cx| {
+            view.refresh_palette(cx)
+        });
+        let previous = window.focused(cx);
+        window.focus(&field.read(cx).focus_handle(cx), cx);
+        self.palette = Some(Palette {
+            field,
+            previous,
+            docs: None,
+            hits: Vec::new(),
+            selected: 0,
+            scroll: ScrollHandle::new(),
+            templates: Some((dir, templates)),
+            _edits: edits,
+        });
+        self.refresh_palette(cx);
+    }
+
     fn refresh_palette(&mut self, cx: &mut Context<Self>) {
+        if let Some(palette) = &mut self.palette
+            && let Some((_, templates)) = &palette.templates
+        {
+            let query: Vec<char> = palette
+                .field
+                .read(cx)
+                .content
+                .trim()
+                .chars()
+                .map(fold)
+                .collect();
+            let mut found: Vec<_> = templates
+                .iter()
+                .enumerate()
+                .filter_map(|(i, t)| {
+                    let name: Vec<char> = t.name.chars().map(fold).collect();
+                    Some((score(&query, &name)?, i))
+                })
+                .collect();
+            found.sort_by_key(|(points, i)| (std::cmp::Reverse(*points), *i));
+            palette.hits = found.into_iter().map(|(_, i)| Hit::Template(i)).collect();
+            palette.selected = 0;
+            palette.scroll.scroll_to_item(0);
+            cx.notify();
+            return;
+        }
         let has_sql = self.palette.is_some() && self.vault_has_sql(cx);
         if let Some(palette) = &mut self.palette {
             let query = palette.field.read(cx).content.clone();
@@ -427,6 +523,14 @@ impl Workspace {
                 self.close_palette(window, cx);
                 self.run(command, window, cx);
             }
+            Some(Hit::Template(i)) => {
+                let Some((dir, templates)) = &palette.templates else {
+                    return;
+                };
+                let (dir, template) = (dir.clone(), templates[*i].path.clone());
+                self.close_palette(window, cx);
+                self.create_from(dir, template, window, cx);
+            }
             Some(Hit::Create(name)) => {
                 let name = name.clone();
                 self.close_palette(window, cx);
@@ -487,6 +591,13 @@ impl Workspace {
             Command::Vaults => self.manage(window, cx),
             Command::Settings => crate::settings::open(cx),
             Command::Export(format) => self.export_current(format, cx),
+            Command::Today => self.open_today(window, cx),
+            Command::Unique => self.new_unique(window, cx),
+            Command::FromTemplate => self.choose_template(root, window, cx),
+            Command::Random => self.open_random(window, cx),
+            Command::Focus => self.toggle_focus(window, cx),
+            Command::Outline => self.toggle_outline(cx),
+            Command::Bookmark => self.bookmark_current(cx),
         }
         cx.notify();
     }
@@ -525,6 +636,16 @@ impl Workspace {
                         (!key.is_empty()).then(|| ui::keys(key)),
                     )
                 }
+                Hit::Template(i) => (
+                    "note-plus",
+                    palette
+                        .templates
+                        .as_ref()
+                        .map(|(_, all)| all[*i].name.clone())
+                        .unwrap_or_default(),
+                    "Plantilla".to_owned(),
+                    None,
+                ),
                 Hit::Create(name) => (
                     "note-plus",
                     format!("Crear la nota «{name}»"),
@@ -599,7 +720,17 @@ impl Workspace {
             )
             .map(|d| {
                 if palette.hits.is_empty() {
-                    let text = if palette.docs.is_none() {
+                    let text = if let Some((_, all)) = &palette.templates {
+                        if all.is_empty() {
+                            let kit = crate::journal::Kit::current();
+                            format!(
+                                "No hay plantillas. Crea la carpeta «{}» y pon dentro las notas que quieras usar como modelo.",
+                                kit.templates
+                            )
+                        } else {
+                            format!("Ninguna plantilla se llama «{query}».")
+                        }
+                    } else if palette.docs.is_none() {
                         "Leyendo las notas…".to_owned()
                     } else {
                         format!("Nada coincide con «{query}».")

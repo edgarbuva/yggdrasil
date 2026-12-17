@@ -7106,6 +7106,7 @@ dependencies = [
  "gpui_platform",
  "if-addrs",
  "image",
+ "jiff",
  "krilla",
  "objc2 0.6.5",
  "pulldown-cmark",

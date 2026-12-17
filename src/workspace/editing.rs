@@ -968,6 +968,35 @@ impl Workspace {
                         .on_click(cx.listener(move |v, _, w, cx| v.toggle_preview(id, w, cx))),
                 )
             })
+            .child(
+                ui::icon_button(
+                    ("outline", id),
+                    "outline",
+                    "Esquema de la nota",
+                    Some(ui::keys("Mayús+O")),
+                    t,
+                )
+                .aria_selected(self.kit.outline)
+                .when(self.kit.outline, |d| d.bg(t.active))
+                .on_click(cx.listener(|v, _, _, cx| v.toggle_outline(cx))),
+            )
+            .child({
+                let marked = self.is_marked(path);
+                ui::icon_button(
+                    ("bookmark", id),
+                    "bookmark",
+                    if marked {
+                        "Quitar de marcadores"
+                    } else {
+                        "Añadir a marcadores"
+                    },
+                    Some(ui::keys("Mayús+B")),
+                    t,
+                )
+                .aria_selected(marked)
+                .when(marked, |d| d.bg(t.active))
+                .on_click(cx.listener(|v, _, _, cx| v.bookmark_current(cx)))
+            })
             .children(self.plugin_tools(crate::plugins::manifest::Place::Note, id, cx));
         bar.child(trail)
             .child(div().flex_none().child(count))
@@ -1152,31 +1181,40 @@ impl Workspace {
                                 ),
                         )
                     })
-                    .children(tab.preview.clone().filter(|_| tab.schema.is_none()).map(
-                        |preview| {
-                            div()
-                                .id(("preview", id))
-                                .flex_1()
-                                .min_w_0()
-                                .h_full()
-                                .overflow_y_scroll()
-                                .track_scroll(&tab.preview_scroll)
-                                .border_l_1()
-                                .border_color(t.line)
-                                .child(
-                                    div()
-                                        .w_full()
-                                        .flex()
-                                        .flex_col()
-                                        .items_center()
-                                        .pt(px(24.))
-                                        .pb(px(120.))
-                                        .child(
-                                            div().w_full().max_w(theme::column(cx)).child(preview),
-                                        ),
-                                )
-                        },
-                    )),
+                    .children(
+                        tab.preview
+                            .clone()
+                            .filter(|_| tab.schema.is_none())
+                            .map(|preview| {
+                                div()
+                                    .id(("preview", id))
+                                    .flex_1()
+                                    .min_w_0()
+                                    .h_full()
+                                    .overflow_y_scroll()
+                                    .track_scroll(&tab.preview_scroll)
+                                    .border_l_1()
+                                    .border_color(t.line)
+                                    .child(
+                                        div()
+                                            .w_full()
+                                            .flex()
+                                            .flex_col()
+                                            .items_center()
+                                            .pt(px(24.))
+                                            .pb(px(120.))
+                                            .child(
+                                                div()
+                                                    .w_full()
+                                                    .max_w(theme::column(cx))
+                                                    .child(preview),
+                                            ),
+                                    )
+                            }),
+                    )
+                    .when(tab.schema.is_none(), |d| {
+                        d.children(self.outline_panel(tab, cx))
+                    }),
             )
     }
 

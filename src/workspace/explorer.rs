@@ -45,6 +45,7 @@ pub(super) struct Form {
 enum Action {
     Tab,
     NewNote,
+    FromTemplate,
     NewCanvas,
     NewFolder,
     Relative,
@@ -318,6 +319,10 @@ impl Workspace {
         if matches!(action, Action::Tab) {
             self.panes.add(self.panes.active);
             self.select(path, w, cx);
+            return;
+        }
+        if matches!(action, Action::FromTemplate) {
+            self.choose_template(path, w, cx);
             return;
         }
         if matches!(action, Action::NewCanvas) {
@@ -1095,6 +1100,11 @@ impl Workspace {
                 "context",
                 if m.folder {
                     menu.child(option("note-plus", "Nueva nota aquí", Action::NewNote))
+                        .child(option(
+                            "note-plus",
+                            "Nueva nota desde plantilla",
+                            Action::FromTemplate,
+                        ))
                         .child(option("pencil", "Nuevo canvas aquí", Action::NewCanvas))
                         .child(option(
                             "folder-plus",

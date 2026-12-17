@@ -79,6 +79,8 @@ actions!(
 pub struct TextInput {
     focus_handle: FocusHandle,
     pub content: SharedString,
+    /// Modo foco: el renglón activo se mantiene en el centro de la vista.
+    pub typewriter: bool,
     pub placeholder: SharedString,
     selected_range: Range<usize>,
     selection_reversed: bool,
@@ -316,6 +318,11 @@ impl TextInput {
 
     /// Sustituye todo el texto como un solo paso que se puede deshacer. Lo usan
     /// las vistas que cambian el archivo sin teclear en él, como el diagrama SQL.
+    /// Dónde está el cursor, en bytes del texto.
+    pub fn caret(&self) -> usize {
+        self.cursor_offset()
+    }
+
     pub fn replace_all(&mut self, text: String, window: &Window, cx: &mut Context<Self>) {
         if self.content.as_ref() == text {
             return;
@@ -1238,6 +1245,7 @@ pub fn with_name(cx: &mut Context<TextInput>, name: String) -> TextInput {
         focus_handle: cx.focus_handle(),
         content: name.into(),
         placeholder: "Nombre de la bóveda".into(),
+        typewriter: false,
 
         selection_reversed: false,
         marked_range: None,

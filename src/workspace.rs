@@ -8,6 +8,7 @@ mod editing;
 pub(crate) mod explorer;
 mod exporting;
 pub(crate) mod header;
+pub(crate) mod kit;
 use yggdrasil::memory::{Change, confirmed};
 mod lookup;
 mod maintenance;
@@ -384,6 +385,7 @@ pub(super) struct Workspace {
     motion: Motion,
     sql: sql_files::SqlScan,
     plugins: plugin_ui::PluginState,
+    kit: kit::Kit,
 }
 
 impl Workspace {
@@ -418,6 +420,7 @@ impl Workspace {
             motion: Motion::new(collapsed),
             sql: Default::default(),
             plugins: Default::default(),
+            kit: Default::default(),
         }
     }
     /// Hay un diálogo u operación que debe terminar antes de empezar otra cosa.
@@ -657,6 +660,7 @@ impl Render for Workspace {
             window.request_animation_frame();
         }
         self.covers.sweep();
+        self.marks();
         for pane in self.panes.items.values() {
             for (i, tab) in pane.tabs.iter().enumerate() {
                 if i != pane.current
@@ -740,6 +744,7 @@ impl Render for Workspace {
                                 .child("Aún no hay notas. Crea la primera con el botón de arriba."),
                         )
                     })
+                    .children(self.bookmark_section(cx))
                     .child(self.tree(&self.entries, cx))
                     .children(self.plugin_sections(cx)),
             )
@@ -792,7 +797,17 @@ impl Render for Workspace {
                     .min_h_0()
                     .relative()
                     .when(shown > 0., |d| d.child(sidebar))
-                    .child(self.layout(&self.panes.layout, true, true, true, cx))
+                    .map(|d| match self.kit.focus {
+                        // En modo foco solo se ve el panel en el que se escribe.
+                        Some(_) => d.child(self.layout(
+                            &panes::Layout::Leaf(self.panes.active),
+                            true,
+                            true,
+                            true,
+                            cx,
+                        )),
+                        None => d.child(self.layout(&self.panes.layout, true, true, true, cx)),
+                    })
                     .child(ui::sheen(t, 140.)),
             )
             .child(self.explorer_overlay(cx))

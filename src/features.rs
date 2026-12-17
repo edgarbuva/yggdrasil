@@ -382,6 +382,89 @@ pub const ALL: &[Feature] = &[
             "Abre la vista previa y desplázate por cualquiera de los dos lados.",
         ]),
     },
+    Feature {
+        icon: "calendar",
+        title: "Nota de hoy",
+        about: "Una nota por día, creada sola con la plantilla que elijas, en la carpeta del \
+                diario. La IA también puede escribir en ella.",
+        since: "1.6.0",
+        control: Control::Tour(&[
+            "Pulsa Ctrl/⌘ + Mayús + D, o busca «Nota de hoy» en la paleta.",
+            "La carpeta, el nombre de cada día y la plantilla se cambian en Configuración › \
+             Escritura.",
+        ]),
+    },
+    Feature {
+        icon: "note-plus",
+        title: "Plantillas de nota",
+        about: "Las notas de la carpeta Plantillas sirven de modelo: la nota nueva empieza con \
+                su texto, y {{titulo}}, {{fecha}} y {{hora}} se rellenan solos.",
+        since: "1.6.0",
+        control: Control::Tour(&[
+            "Crea la carpeta «Plantillas» y escribe dentro una nota modelo.",
+            "Busca «Nueva nota desde plantilla» en la paleta, o usa el menú de una carpeta.",
+        ]),
+    },
+    Feature {
+        icon: "stamp",
+        title: "Notas únicas",
+        about: "Una nota que se titula sola con la fecha y la hora, para apuntar una idea sin \
+                pararse a pensar el nombre.",
+        since: "1.6.0",
+        control: Control::Tour(&["Busca «Nueva nota única» en la paleta y empieza a escribir."]),
+    },
+    Feature {
+        icon: "shuffle",
+        title: "Nota al azar",
+        about: "Abre una nota cualquiera de la bóveda para volver a lo que escribiste hace \
+                tiempo.",
+        since: "1.6.0",
+        control: Control::Tour(&["Busca «Abrir una nota al azar» en la paleta."]),
+    },
+    Feature {
+        icon: "focus",
+        title: "Modo foco",
+        about: "Solo la nota: sin barra lateral ni pestañas, y con el renglón que escribes \
+                siempre en el centro, como en una máquina de escribir.",
+        since: "1.6.0",
+        control: Control::Tour(&[
+            "Pulsa Ctrl/⌘ + Mayús + M, o busca «Modo foco» en la paleta.",
+            "Esc, o el mismo atajo, devuelve todo a su sitio.",
+        ]),
+    },
+    Feature {
+        icon: "outline",
+        title: "Esquema de la nota",
+        about: "Un panel con los títulos de la nota, sangrados por nivel. Marca dónde estás y \
+                lleva a cada título con un clic.",
+        since: "1.6.0",
+        control: Control::Tour(&[
+            "Pulsa el botón de esquema arriba a la derecha de la nota, o Ctrl/⌘ + Mayús + O.",
+        ]),
+    },
+    Feature {
+        icon: "bookmark",
+        title: "Marcadores",
+        about: "Las notas que quieres tener a mano, arriba en la barra lateral. Se guardan \
+                fuera de la bóveda.",
+        since: "1.6.0",
+        control: Control::Tour(&[
+            "Pulsa el marcador arriba a la derecha de la nota, o Ctrl/⌘ + Mayús + B.",
+            "Para quitarlo, pasa el cursor por él en la barra lateral y pulsa la ×.",
+        ]),
+    },
+    Feature {
+        icon: "spark",
+        title: "Diario y plantillas desde la IA",
+        about: "El servidor MCP escribe en la nota del día (daily_note), crea notas con tus \
+                plantillas o con fecha y hora (create_note), lee una nota por secciones \
+                (read_outline) y consulta tus marcadores.",
+        since: "1.6.0",
+        control: Control::Tour(&[
+            "Conecta tu asistente de IA desde Configuración › Inteligencia artificial.",
+            "Pídele, por ejemplo, que apunte en tu diario de hoy lo que habéis hecho.",
+        ]),
+    },
 ];
 
 /// Qué enseñar al abrir la app.

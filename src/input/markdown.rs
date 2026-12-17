@@ -2461,7 +2461,22 @@ impl TextInput {
                                     .corner_radii(Corners::all(px(1.))),
                             );
                         }
-                        if state.reveal {
+                        if state.reveal && input.typewriter {
+                            // Modo foco: el renglón que se escribe queda en el centro.
+                            let viewport = state.scroll.bounds();
+                            let mut offset = state.scroll.offset();
+                            let middle = viewport.top() + viewport.size.height / 2.;
+                            let shift = pos.y + line / 2. - middle;
+                            let lowest = -state.scroll.max_offset().y;
+                            let goal = (offset.y - shift).min(px(0.)).max(lowest);
+                            if (goal - offset.y).abs() > px(0.5) {
+                                offset.y = goal;
+                                state.scroll.set_offset(offset);
+                                window.refresh();
+                            }
+                            entity
+                                .update(cx, |input, _| input.body.as_mut().unwrap().reveal = false);
+                        } else if state.reveal {
                             let viewport = state.scroll.bounds();
                             let mut offset = state.scroll.offset();
                             let margin = px(24.);

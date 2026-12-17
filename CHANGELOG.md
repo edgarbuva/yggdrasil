@@ -7,6 +7,13 @@ Cada apartado encabeza la página de su versión en GitHub. El proyecto sigue el
 - Al dividir la ventana, los paneles ya no se ven blanquecinos con las ventanas translúcidas: la línea que los separa ocupa solo 1 px.
 - Markdown puro con la vista previa al lado: al desplazar uno, el otro le sigue en la misma proporción, así siempre se ve lo que se edita.
 - Menos memoria: al cerrar notas, la vista previa o una bóveda, y al pasar a otro programa, Yggdrasil suelta las imágenes y lecturas guardadas que ya no se ven y devuelve al sistema la memoria libre.
+- Nota de hoy (Ctrl/⌘ + Mayús + D): una nota por día en la carpeta del diario, creada con su plantilla. La carpeta, el nombre de cada día y la plantilla se eligen en Configuración › Escritura.
+- Plantillas de nota: las notas de la carpeta Plantillas sirven de modelo, con {{titulo}}, {{fecha}} y {{hora}}. Desde la paleta o el menú de una carpeta.
+- Notas únicas, tituladas con la fecha y la hora, y una orden para abrir una nota al azar.
+- Modo foco (Ctrl/⌘ + Mayús + M): solo la nota, sin barra lateral ni pestañas, con el renglón que se escribe en el centro.
+- Esquema de la nota (Ctrl/⌘ + Mayús + O): un panel con sus títulos que lleva a cada uno.
+- Marcadores (Ctrl/⌘ + Mayús + B): notas, títulos y búsquedas a mano en la barra lateral, guardados fuera de la bóveda.
+- Servidor MCP: daily_note, list_templates, random_note, read_outline, list_bookmarks y add_bookmark; create_note acepta template y unique, y read_note lee una sola sección.
 
 ## [1.5.0] - 2026-12-17
 

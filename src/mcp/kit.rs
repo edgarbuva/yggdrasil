@@ -1,0 +1,355 @@
+//! Herramientas de escritura diaria: la nota de hoy, las plantillas, una nota al azar, el
+//! esquema de una nota y los marcadores. Usan los mismos ajustes que la app, así que la
+//! nota de hoy que crea la IA es la que abre la persona con su atajo.
+use super::{MAX_NOTE, Session, Vault, directory, ensure, fail, inside, read_note, split};
+use crate::{
+    bookmarks,
+    history::Action,
+    journal::{self, Kit},
+    workspace::{children, kit::headings, outside, palette::fold},
+};
+use serde_json::{Value, json};
+use std::{
+    io,
+    path::{Path, PathBuf},
+};
+
+/// Notas de más que esto no se cuentan para elegir una al azar.
+const MAX_RANDOM: usize = 50_000;
+
+/// Partes de `path` desde la raíz, para crear sus carpetas comprobando cada tramo.
+fn parts(root: &Path, path: &Path) -> io::Result<Vec<String>> {
+    let inner = path
+        .strip_prefix(root)
+        .map_err(|_| io::Error::other("La nota quedaría fuera de la bóveda."))?;
+    Ok(inner
+        .parent()
+        .into_iter()
+        .flat_map(Path::components)
+        .map(|part| part.as_os_str().to_string_lossy().into_owned())
+        .collect())
+}
+
+/// El trozo de `text` que va desde el título `name` hasta el siguiente de su nivel o mayor.
+pub(super) fn section(text: &str, name: &str) -> io::Result<String> {
+    let wanted: String = name
+        .trim()
+        .trim_start_matches('#')
+        .trim()
+        .chars()
+        .map(fold)
+        .collect();
+    let found = headings(text);
+    let Some(at) = found
+        .iter()
+        .position(|h| h.text.chars().map(fold).collect::<String>() == wanted)
+    else {
+        let names: Vec<_> = found.iter().map(|h| h.text.as_str()).collect();
+        return fail(format!(
+            "No hay un título «{name}». Títulos de la nota: {}.",
+            if names.is_empty() {
+                "ninguno".into()
+            } else {
+                names.join(", ")
+            }
+        ));
+    };
+    let start = found[at].range.start;
+    let end = found[at + 1..]
+        .iter()
+        .find(|h| h.level <= found[at].level)
+        .map_or(text.len(), |h| h.range.start);
+    Ok(text[start..end].trim_end().to_owned())
+}
+
+/// `text` con `add` al final de la sección `under`, o al final de la nota. Si la sección no
+/// existe, se crea al final como título de nivel 2.
+fn append(text: &str, add: &str, under: Option<&str>) -> String {
+    let add = add.trim_end_matches(['\n', '\r']);
+    let breaks = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let add = add.replace("\r\n", "\n").replace('\n', breaks);
+    let at_end = |text: &str, block: &str| {
+        let trimmed = text.trim_end_matches(['\n', '\r']);
+        if trimmed.is_empty() {
+            format!("{block}{breaks}")
+        } else {
+            format!("{trimmed}{breaks}{breaks}{block}{breaks}")
+        }
+    };
+    let Some(under) = under.map(str::trim).filter(|u| !u.is_empty()) else {
+        return at_end(text, &add);
+    };
+    let wanted: String = under
+        .trim_start_matches('#')
+        .trim()
+        .chars()
+        .map(fold)
+        .collect();
+    let found = headings(text);
+    let Some(at) = found
+        .iter()
+        .position(|h| h.text.chars().map(fold).collect::<String>() == wanted)
+    else {
+        return at_end(text, &format!("## {under}{breaks}{breaks}{add}"));
+    };
+    let end = found[at + 1..]
+        .iter()
+        .find(|h| h.level <= found[at].level)
+        .map_or(text.len(), |h| h.range.start);
+    let (before, after) = text.split_at(end);
+    let before = before.trim_end_matches(['\n', '\r']);
+    if after.is_empty() {
+        format!("{before}{breaks}{breaks}{add}{breaks}")
+    } else {
+        format!("{before}{breaks}{breaks}{add}{breaks}{breaks}{after}")
+    }
+}
+
+fn mark_json(mark: &bookmarks::Mark) -> Value {
+    json!({
+        "label": mark.label(),
+        "path": (!mark.path.is_empty()).then_some(&mark.path),
+        "heading": mark.heading,
+        "query": mark.query,
+    })
+}
+
+impl Session {
+    /// Crea una nota nueva en `path` (que no debe existir) con `text`, y apunta el cambio.
+    pub(super) fn create_at(
+        &mut self,
+        vault: &Vault,
+        path: &Path,
+        text: String,
+    ) -> io::Result<String> {
+        if text.len() > MAX_NOTE {
+            return fail("El texto es demasiado grande para una nota.");
+        }
+        let dirs = parts(&vault.root, path)?;
+        let dirs: Vec<&str> = dirs.iter().map(String::as_str).collect();
+        ensure(&vault.root, &dirs)?;
+        let mut change = self.change(vault, path, Action::Create);
+        change.after = Some(text.clone());
+        let (id, _) = change
+            .run(&self.data, |_| outside::restore(&vault.root, path, &text))
+            .map_err(|e| match e.kind() {
+                io::ErrorKind::AlreadyExists => {
+                    io::Error::other("Ya existe una nota ahí. Léela y edítala.")
+                }
+                _ => e,
+            })?;
+        self.known.insert(path.to_owned(), text);
+        Ok(id.to_string())
+    }
+
+    /// La nota de un día: la lee, la crea con su plantilla si falta, o le añade texto.
+    pub(super) fn daily_note(&mut self, args: &Value) -> io::Result<String> {
+        let adding = args["append"].as_str().filter(|a| !a.trim().is_empty());
+        let vault = self.vault(args, adding.is_some())?;
+        let kit = Kit::load(&self.data);
+        let now = jiff::Zoned::now();
+        let day = match args["date"].as_str().filter(|d| !d.trim().is_empty()) {
+            Some(written) => journal::date(written)?,
+            None => now.date(),
+        };
+        let path = journal::daily_path(&vault.root, &kit, day)?;
+        let name = inside(&vault.root, &path);
+        let mut created = None;
+        if !path.exists() {
+            if adding.is_none() && args["create"].as_bool() == Some(false) {
+                return Ok(json!({ "path": name, "exists": false }).to_string());
+            }
+            // Leer sin permiso de escritura no crea nada.
+            let vault = self.vault(args, true)?;
+            let title = path.file_stem().unwrap_or_default().to_string_lossy();
+            let text = journal::daily_text(&vault.root, &kit, &title, &now)?;
+            created = Some(self.create_at(&vault, &path, text)?);
+        }
+        let text = read_note(&path)?;
+        self.known.insert(path.clone(), text.clone());
+        let Some(add) = adding else {
+            return Ok(json!({
+                "path": name,
+                "created": created.is_some(),
+                "change": created,
+                "content": text,
+            })
+            .to_string());
+        };
+        let new = append(&text, add, args["under"].as_str());
+        let saved = self.save(&vault, &path, &text, new)?;
+        Ok(match created {
+            Some(id) => format!("Creada la nota del día (cambio {id}). {saved}"),
+            None => saved,
+        })
+    }
+
+    pub(super) fn list_templates(&self, args: &Value) -> io::Result<String> {
+        let vault = self.vault(args, false)?;
+        let kit = Kit::load(&self.data);
+        let found: Vec<_> = journal::templates(&vault.root, &kit)
+            .into_iter()
+            .map(|t| json!({ "name": t.name, "path": inside(&vault.root, &t.path) }))
+            .collect();
+        Ok(json!({
+            "folder": kit.templates,
+            "templates": found,
+            "variables": ["{{titulo}}", "{{fecha}}", "{{hora}}", "{{fecha:%d/%m/%Y}}"],
+        })
+        .to_string())
+    }
+
+    /// Ruta y texto de inicio de una nota nueva, según `unique` y `template`.
+    pub(super) fn new_note(
+        &self,
+        vault: &Vault,
+        args: &Value,
+        content: String,
+    ) -> io::Result<(PathBuf, String)> {
+        let kit = Kit::load(&self.data);
+        let now = jiff::Zoned::now();
+        let unique = args["unique"].as_bool() == Some(true) || args["unique"] == "true";
+        let path = match (unique, args["path"].as_str()) {
+            (true, Some(_)) => {
+                return fail("Con unique la app elige el nombre: no des path.");
+            }
+            (true, None) => journal::unique_path(&vault.root, &kit, &now)?,
+            (false, Some(path)) => {
+                let (dirs, name) = super::place(path)?;
+                super::join(&vault.root, &dirs).join(name)
+            }
+            (false, None) => return fail("Falta la ruta de la nota, o pide unique."),
+        };
+        let Some(name) = args["template"].as_str().filter(|t| !t.trim().is_empty()) else {
+            return Ok((path, content));
+        };
+        let template = journal::template(&vault.root, &kit, name)?;
+        let title = path.file_stem().unwrap_or_default().to_string_lossy();
+        let start = journal::starting_text(Some(&template.path), &title, &now)?;
+        let text = match (start.is_empty(), content.is_empty()) {
+            (_, true) => start,
+            (true, false) => content,
+            (false, false) => format!("{}\n\n{content}", start.trim_end()),
+        };
+        Ok((path, text))
+    }
+
+    pub(super) fn random_note(&self, args: &Value) -> io::Result<String> {
+        let vault = self.vault(args, false)?;
+        let folder = args["folder"].as_str().unwrap_or_default();
+        let mut pending = vec![directory(&vault.root, &split(folder)?)?];
+        let mut notes = Vec::new();
+        while let Some(dir) = pending.pop() {
+            for (path, is_folder) in children(&dir)? {
+                if is_folder {
+                    pending.push(path);
+                } else if path.extension().is_some_and(|x| x == "md") {
+                    notes.push(path);
+                }
+                if notes.len() == MAX_RANDOM {
+                    pending.clear();
+                    break;
+                }
+            }
+        }
+        if notes.is_empty() {
+            return fail("No hay notas ahí.");
+        }
+        let at = (uuid::Uuid::new_v4().as_u128() % notes.len() as u128) as usize;
+        let path = &notes[at];
+        Ok(json!({
+            "path": inside(&vault.root, path),
+            "title": path.file_stem().unwrap_or_default().to_string_lossy(),
+        })
+        .to_string())
+    }
+
+    pub(super) fn read_outline(&mut self, args: &Value) -> io::Result<String> {
+        let vault = self.vault(args, false)?;
+        let path = self.note(&vault, args, "path")?;
+        let text = read_note(&path)?;
+        let rows: Vec<_> = headings(&text)
+            .into_iter()
+            .map(|h| {
+                let line = text[..h.range.start].matches('\n').count() + 1;
+                json!({ "level": h.level, "line": line, "title": h.text })
+            })
+            .collect();
+        self.known.insert(path, text);
+        Ok(json!({ "headings": rows }).to_string())
+    }
+
+    pub(super) fn list_bookmarks(&self, args: &Value) -> io::Result<String> {
+        let vault = self.vault(args, false)?;
+        let marks: Vec<_> = bookmarks::load(&self.data, &vault.root)
+            .iter()
+            .map(mark_json)
+            .collect();
+        Ok(json!({ "bookmarks": marks }).to_string())
+    }
+
+    pub(super) fn add_bookmark(&self, args: &Value) -> io::Result<String> {
+        let vault = self.vault(args, true)?;
+        let text = |key: &str| {
+            args[key]
+                .as_str()
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+                .map(str::to_owned)
+        };
+        let mut mark = bookmarks::Mark {
+            heading: text("heading"),
+            query: text("query"),
+            ..bookmarks::Mark::default()
+        };
+        if args["path"].as_str().is_some_and(|p| !p.trim().is_empty()) {
+            let path = self.note(&vault, args, "path")?;
+            let body = read_note(&path)?;
+            if let Some(heading) = &mark.heading {
+                section(&body, heading)?;
+            }
+            mark.path = inside(&vault.root, &path);
+        } else if mark.heading.is_some() {
+            return fail("Un título necesita la nota en la que está.");
+        }
+        let marks = bookmarks::add(&self.data, &vault.root, mark.clone())?;
+        Ok(format!(
+            "Marcador «{}» guardado. Hay {} en «{}».",
+            mark.label(),
+            marks.len(),
+            vault.name
+        ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{append, section};
+
+    #[test]
+    fn appending_finds_the_section_or_makes_one() {
+        let text = "# Lunes\n\n## Tareas\n\n- uno\n\n## Notas\n\nalgo\n";
+        assert_eq!(
+            append(text, "- dos", Some("tareas")),
+            "# Lunes\n\n## Tareas\n\n- uno\n\n- dos\n\n## Notas\n\nalgo\n"
+        );
+        assert_eq!(
+            append(text, "otra", Some("Ideas")),
+            "# Lunes\n\n## Tareas\n\n- uno\n\n## Notas\n\nalgo\n\n## Ideas\n\notra\n"
+        );
+        assert_eq!(append("", "hola", None), "hola\n");
+        assert_eq!(append("a\r\n", "b\nc", None), "a\r\n\r\nb\r\nc\r\n");
+    }
+
+    #[test]
+    fn a_section_runs_until_the_next_heading_of_its_level() {
+        let text = "# A\n\nuno\n\n## B\n\ndos\n\n### C\n\ntres\n\n## D\n\ncuatro\n";
+        assert_eq!(section(text, "b").unwrap(), "## B\n\ndos\n\n### C\n\ntres");
+        assert!(
+            section(text, "Z")
+                .unwrap_err()
+                .to_string()
+                .contains("A, B, C, D")
+        );
+    }
+}

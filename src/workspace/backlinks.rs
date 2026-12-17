@@ -372,7 +372,7 @@ impl Workspace {
         .detach();
     }
 
-    fn open_at(
+    pub(super) fn open_at(
         &mut self,
         path: PathBuf,
         title: Option<String>,

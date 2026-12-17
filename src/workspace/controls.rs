@@ -24,7 +24,9 @@ impl Render for DragTab {
 pub(super) struct Draft {
     pane: usize,
     dir: PathBuf,
-    name: Entity<input::TextInput>,
+    /// Plantilla con la que nace la nota.
+    pub template: Option<PathBuf>,
+    pub name: Entity<input::TextInput>,
     pub saving: bool,
     folder: bool,
     board: bool,
@@ -48,10 +50,18 @@ pub(crate) fn file_name(name: &str, ext: &str) -> io::Result<String> {
 }
 pub(super) fn create_note(root: &Path, name: &str) -> io::Result<PathBuf> {
     let path = root.join(note_name(name)?);
-    let _mutation = yggdrasil::memory::note_mutation();
-    fs::File::create_new(&path)?;
-    confirmed(Change::Saved(path.clone()));
+    write_new(&path, "")?;
     Ok(path)
+}
+
+/// Crea la nota `path` con `text`, sin pisar una que ya exista.
+pub(super) fn write_new(path: &Path, text: &str) -> io::Result<()> {
+    use std::io::Write;
+    let _mutation = yggdrasil::memory::note_mutation();
+    let mut file = fs::File::create_new(path)?;
+    file.write_all(text.as_bytes())?;
+    confirmed(Change::Saved(path.to_owned()));
+    Ok(())
 }
 
 impl Workspace {
@@ -119,6 +129,7 @@ impl Workspace {
         self.draft = Some(Draft {
             pane,
             dir,
+            template: None,
             folder,
             board: false,
             name,
@@ -149,6 +160,7 @@ impl Workspace {
         let pane = draft.pane;
         let folder = draft.folder;
         let board = draft.board;
+        let template = draft.template.clone();
         let name = draft.name.read(cx).content.clone();
         let root = self.vault.path.clone();
         let dir = draft.dir.clone();
@@ -159,20 +171,27 @@ impl Workspace {
         let task = cx.background_executor().spawn(async move {
             explorer::check_directory(&root, &dir)?;
             if folder {
-                storage::create(&dir, name.trim()).map(|_| dir.join(name.trim()))
+                storage::create(&dir, name.trim()).map(|_| (dir.join(name.trim()), String::new()))
             } else if board {
                 let path = dir.join(canvases::filename(&name)?);
                 yggdrasil::canvas_server::create(&path).map_err(io::Error::other)?;
-                Ok(path)
+                Ok((path, String::new()))
+            } else if let Some(template) = template {
+                let path = dir.join(note_name(&name)?);
+                let title = path.file_stem().unwrap_or_default().to_string_lossy();
+                let text =
+                    crate::journal::starting_text(Some(&template), &title, &jiff::Zoned::now())?;
+                write_new(&path, &text)?;
+                Ok((path, text))
             } else {
-                create_note(&dir, &name)
+                create_note(&dir, &name).map(|path| (path, String::new()))
             }
         });
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
             this.update_in(cx, |view, window, cx| {
                 match result {
-                    Ok(path) => {
+                    Ok((path, text)) => {
                         view.draft = None;
                         match view.visible_entries(Some(&target)) {
                             Some(entries) => explorer::insert_entry(entries, &path, folder),
@@ -195,11 +214,11 @@ impl Workspace {
                         if board {
                             return view.open_canvas(path, window, cx);
                         }
-                        view.learn(&path, "", cx);
+                        view.learn(&path, &text, cx);
                         let tab = view.panes.current();
                         tab.read_id += 1;
                         let target = tab.id;
-                        view.install(target, path, Ok(String::new()), true, window, cx);
+                        view.install(target, path, Ok(text), true, window, cx);
                     }
                     Err(error) => {
                         if let Some(draft) = view.draft.as_mut() {
@@ -263,6 +282,9 @@ impl Workspace {
                 cx.notify();
             }
             "escape" if self.draft.is_some() => self.cancel(window, cx),
+            "escape" if self.kit.focus.is_some() && !self.blocked() => {
+                self.toggle_focus(window, cx)
+            }
             "enter"
                 if self
                     .draft
@@ -290,6 +312,10 @@ impl Workspace {
                     ("t", false) => self.run(Command::NewTab, window, cx),
                     ("g", false) => self.run(Command::Map, window, cx),
                     ("g", true) => self.run(Command::Schema, window, cx),
+                    ("d", true) => self.run(Command::Today, window, cx),
+                    ("m", true) => self.run(Command::Focus, window, cx),
+                    ("o", true) => self.run(Command::Outline, window, cx),
+                    ("b", true) => self.run(Command::Bookmark, window, cx),
                     ("\\", false) => self.run(Command::Sidebar, window, cx),
                     ("f", true) => self.open_lookup(window, cx),
                     ("k" | "p", false) => self.open_palette(window, cx),
@@ -330,7 +356,7 @@ impl Workspace {
     }
 
     /// El teclado sigue a la pestaña visible, nunca a una que quedó oculta.
-    fn focus_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn focus_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let focus = match &self.panes.current().editor {
             Some(editor) => editor.read(cx).focus_handle(cx),
             None => self.focus.clone(),
@@ -681,7 +707,8 @@ impl Workspace {
         let tab = pane.tab();
         // Los botones de la ventana quedan libres al ritmo al que se retira la barra.
         let free = 1. - self.motion.side();
-        let corner = corner && free > 0.;
+        let focus = self.kit.focus.is_some();
+        let corner = corner && free > 0. && !focus;
         let soft = t.accent_soft;
         let bar = div()
             .flex()
@@ -706,35 +733,39 @@ impl Workspace {
                     .on_click(cx.listener(|v, _, w, cx| v.run(Command::Sidebar, w, cx))),
                 )
             })
-            .child(self.tab_strip(id, top, cx))
-            .child(
-                ui::icon_button("plus", "plus", "Nueva pestaña", Some(ui::keys("T")), t).on_click(
-                    cx.listener(move |v, _, w, cx| {
-                        v.panes.active = id;
-                        v.run(Command::NewTab, w, cx);
-                    }),
-                ),
-            )
-            .child(
-                div()
-                    .child(
-                        ui::icon_button("split", "split-right", "Dividir el panel", None, t)
-                            .on_click(cx.listener(move |v, _, _, cx| {
-                                v.panes.active = id;
-                                v.menu = Some(id);
-                                cx.notify();
-                            })),
-                    )
-                    .when(self.menu == Some(id), |d| {
-                        d.child(deferred(
-                            anchored()
-                                .anchor(Anchor::TopRight)
-                                .offset(point(px(28.), px(4.)))
-                                .snap_to_window_with_margin(px(6.))
-                                .child(motion::enter("split-menu", self.split_menu(id, cx))),
-                        ))
-                    }),
-            )
+            .when(focus, |d| d.child(self.focus_strip(cx)))
+            .when(!focus, |d| d.child(self.tab_strip(id, top, cx)))
+            .when(!focus, |d| {
+                d.child(
+                    ui::icon_button("plus", "plus", "Nueva pestaña", Some(ui::keys("T")), t)
+                        .on_click(cx.listener(move |v, _, w, cx| {
+                            v.panes.active = id;
+                            v.run(Command::NewTab, w, cx);
+                        })),
+                )
+            })
+            .when(!focus, |d| {
+                d.child(
+                    div()
+                        .child(
+                            ui::icon_button("split", "split-right", "Dividir el panel", None, t)
+                                .on_click(cx.listener(move |v, _, _, cx| {
+                                    v.panes.active = id;
+                                    v.menu = Some(id);
+                                    cx.notify();
+                                })),
+                        )
+                        .when(self.menu == Some(id), |d| {
+                            d.child(deferred(
+                                anchored()
+                                    .anchor(Anchor::TopRight)
+                                    .offset(point(px(28.), px(4.)))
+                                    .snap_to_window_with_margin(px(6.))
+                                    .child(motion::enter("split-menu", self.split_menu(id, cx))),
+                            ))
+                        }),
+                )
+            })
             .when(cfg!(windows) && edge, |d| {
                 d.pr_0().child(ui::controls_room())
             });

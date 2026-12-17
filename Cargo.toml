@@ -24,6 +24,8 @@ uuid = { version = "1", features = ["v4", "serde"] }
 same-file = "1"
 gethostname = "1.1"
 serde_json = "1"
+# Fechas en la hora local para las notas diarias. Ya llega con GPUI.
+jiff = "0.2"
 tempfile = "3"
 # La misma que usa GPUI, que ya elige los formatos.
 image = { optional = true, version = "0.25", default-features = false }

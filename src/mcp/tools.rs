@@ -49,8 +49,68 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
     (
         "read_note",
         Read,
-        "Texto completo de una nota, en Markdown.",
+        "Texto completo de una nota, en Markdown. Con section, solo esa sección: desde su título \
+         hasta el siguiente de su nivel. Pide antes read_outline en notas largas.",
+        &[
+            VAULT,
+            PATH,
+            ("section", "Título de la sección que leer, sin «#»", false),
+        ],
+    ),
+    (
+        "read_outline",
+        Read,
+        "Títulos de una nota con su nivel y su línea, sin el texto. Sirve para leer solo la \
+         sección que hace falta.",
         &[VAULT, PATH],
+    ),
+    (
+        "daily_note",
+        Add,
+        "La nota diaria de la persona (la misma que abre con Mayús+D). Sin append, devuelve su \
+         ruta y su texto, y la crea con su plantilla si falta. Con append, añade el texto al \
+         final, o al final de la sección under. Úsala para llevar un diario de lo que se hace.",
+        &[
+            VAULT,
+            ("date", "Día en formato AAAA-MM-DD. Vacío, hoy", false),
+            ("append", "Texto en Markdown que añadir", false),
+            (
+                "under",
+                "Título de la sección donde añadirlo. Si no existe, se crea",
+                false,
+            ),
+            ("create", "false para no crearla si aún no existe", false),
+        ],
+    ),
+    (
+        "list_templates",
+        Read,
+        "Plantillas de la bóveda y las variables que rellenan. Úsalas con create_note en lugar \
+         de inventar una estructura.",
+        &[VAULT],
+    ),
+    (
+        "random_note",
+        Read,
+        "Una nota cualquiera de la bóveda o de una carpeta, para proponer repasar algo olvidado.",
+        &[VAULT, ("folder", "Solo en esta carpeta", false)],
+    ),
+    (
+        "list_bookmarks",
+        Read,
+        "Marcadores de la persona: las notas, títulos y búsquedas que quiere tener a mano.",
+        &[VAULT],
+    ),
+    (
+        "add_bookmark",
+        Add,
+        "Guarda un marcador: una nota, un título de una nota o una búsqueda. No los borra.",
+        &[
+            VAULT,
+            ("path", "Nota que marcar", false),
+            ("heading", "Título de esa nota", false),
+            ("query", "Búsqueda que guardar, en lugar de una nota", false),
+        ],
     ),
     (
         "search_notes",
@@ -141,11 +201,24 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
     (
         "create_note",
         Add,
-        "Crea una nota, y las carpetas que falten. Falla si ya existe.",
+        "Crea una nota, y las carpetas que falten. Falla si ya existe. Con template nace con \
+         esa plantilla (y content se añade detrás). Con unique y sin path, la app le pone por \
+         nombre la fecha y la hora, en la carpeta de notas únicas. Una presentación es una nota \
+         con «---» entre diapositivas.",
         &[
             VAULT,
-            PATH,
+            (
+                "path",
+                "Ruta de la nota desde la raíz, p. ej. «Proyectos/Web.md». No con unique",
+                false,
+            ),
             ("content", "Texto en Markdown, sin repetir el título", false),
+            (
+                "template",
+                "Nombre de una plantilla de list_templates",
+                false,
+            ),
+            ("unique", "true para una nota única con fecha y hora", false),
             ICON,
             COVER,
         ],
@@ -275,7 +348,9 @@ pub fn all() -> Vec<Value> {
             let mut properties = Map::new();
             for (field, about, _) in *fields {
                 let shape = match *field {
-                    "memory" => json!({ "type": "boolean", "description": about }),
+                    "memory" | "unique" | "create" => {
+                        json!({ "type": "boolean", "description": about })
+                    }
                     "edits" | "items" | "links" => json!({
                         "type": "array",
                         "items": { "type": "object" },

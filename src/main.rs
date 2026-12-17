@@ -2,6 +2,7 @@
 
 mod access;
 mod assets;
+mod bookmarks;
 mod budget;
 mod change_scope;
 mod chart;
@@ -13,6 +14,7 @@ mod export;
 mod features;
 mod history;
 mod input;
+mod journal;
 mod links;
 mod map;
 mod mcp;

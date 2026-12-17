@@ -96,6 +96,27 @@ Al final de cada nota aparece **Enlazada desde**, con las notas que la mencionan
 
 Cuando renombras o mueves una nota desde Yggdrasil, los enlaces que llevan a ella se corrigen solos. Si la renombra otro programa o un asistente de IA, sus enlaces quedan apagados.
 
+## Diario, plantillas y notas únicas
+
+- **Nota de hoy** (⌘⇧D): abre la nota del día, `Diario/AAAA-MM-DD.md`, y la crea si aún no existe. En Configuración › Escritura eliges la carpeta, el nombre de cada día (`%Y` año, `%m` mes, `%d` día; con «/» se reparte en carpetas, como `%Y/%m-%d`) y la plantilla con la que nace.
+- **Plantillas**: cada nota de la carpeta `Plantillas` es un modelo. «Nueva nota desde plantilla», en la paleta o en el menú de una carpeta, pide el nombre y crea la nota con ese texto. Estas variables se rellenan solas:
+
+| En la plantilla | Queda |
+| --- | --- |
+| `{{titulo}}` | El nombre de la nota |
+| `{{fecha}}` | La fecha, `2026-12-17` |
+| `{{hora}}` | La hora, `09:05` |
+| `{{fecha:%d/%m/%Y}}` | La fecha con el formato que pongas |
+
+- **Nota única**: se titula con la fecha y la hora (`202612170905`) y nace en la carpeta de notas únicas, para apuntar una idea sin pensar el nombre.
+- **Nota al azar**: «Abrir una nota al azar» en la paleta, para volver a lo que escribiste hace tiempo.
+
+## Escribir con calma
+
+- **Modo foco** (⌘⇧M): esconde la barra lateral, las pestañas y los demás paneles, y deja el renglón que escribes en el centro. Esc lo deshace.
+- **Esquema** (⌘⇧O, o su botón arriba a la derecha): los títulos de la nota en un panel al lado. Marca dónde está el cursor y lleva a cada título con un clic.
+- **Marcadores** (⌘⇧B, o su botón): la nota queda arriba en la barra lateral. Para quitarla, pasa el cursor por ella y pulsa la ×. Se guardan en la carpeta de datos, no en la bóveda.
+
 ## Diagramas
 
 Un bloque de código ```` ```mermaid ```` se ve dibujado. Al pulsarlo aparece su código para cambiarlo, y al salir se vuelve a dibujar.
@@ -140,6 +161,10 @@ En Linux y Windows usa Ctrl en lugar de ⌘.
 | --- | --- |
 | Buscar notas, texto y órdenes | ⌘K o ⌘P |
 | Consultar memorias | ⌘⇧F |
+| Nota de hoy | ⌘⇧D |
+| Modo foco | ⌘⇧M |
+| Esquema de la nota | ⌘⇧O |
+| Añadir o quitar de marcadores | ⌘⇧B |
 | Nueva nota / nueva carpeta | ⌘N / ⌘⇧N |
 | Configuración | ⌘, |
 | Nueva pestaña / cerrar pestaña | ⌘T / ⌘W |
