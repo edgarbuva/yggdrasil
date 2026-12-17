@@ -288,11 +288,6 @@ impl Settings {
                 let list: Vec<_> = m.permissions.iter().map(permission).collect();
                 format!("Pide permiso para {}.", list.join(", "))
             };
-            let asks = if m.description.is_empty() {
-                asks
-            } else {
-                format!("{} {asks}", m.description)
-            };
             let by = if m.author.is_empty() {
                 String::new()
             } else {
@@ -301,28 +296,38 @@ impl Settings {
             page = page.child(
                 group(
                     t,
-                    [
-                        row(format!("Instalar «{}» {}{by}", m.name, m.version), asks, t)
-                            .child(
-                                ui::button("plugin-cancel", "Cancelar", ui::Kind::Plain, true, t)
-                                    .on_click(cx.listener(|view, _, _, cx| {
-                                        view.plugins.pending = None;
-                                        cx.notify();
-                                    })),
-                            )
-                            .child(
-                                ui::button(
-                                    "plugin-install",
-                                    "Instalar",
-                                    ui::Kind::Primary,
-                                    !self.busy,
-                                    t,
-                                )
-                                .on_click(
-                                    cx.listener(|view, _, w, cx| view.install_pending(w, cx)),
-                                ),
-                            ),
-                    ],
+                    [row(
+                        format!("Instalar «{}» {}{by}", m.name, m.version),
+                        m.description.clone(),
+                        t,
+                    )
+                    .child(
+                        ui::button("plugin-cancel", "Cancelar", ui::Kind::Plain, true, t).on_click(
+                            cx.listener(|view, _, _, cx| {
+                                view.plugins.pending = None;
+                                cx.notify();
+                            }),
+                        ),
+                    )
+                    .child(
+                        ui::button(
+                            "plugin-install",
+                            "Instalar",
+                            ui::Kind::Primary,
+                            !self.busy,
+                            t,
+                        )
+                        .on_click(cx.listener(|view, _, w, cx| view.install_pending(w, cx))),
+                    )],
+                )
+                // Los permisos van en su propia línea, sin recortar: es lo que hay que leer
+                // antes de instalar.
+                .child(
+                    div()
+                        .pb(px(6.))
+                        .text_size(px(12.5))
+                        .text_color(t.text)
+                        .child(asks),
                 )
                 .child(
                     div()

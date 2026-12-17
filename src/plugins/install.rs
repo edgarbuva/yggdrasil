@@ -207,14 +207,29 @@ fn system() -> &'static str {
 
 /// Lee el catálogo de la comunidad. Solo se pide al abrir la página de plugins.
 pub fn catalog() -> io::Result<Vec<Entry>> {
+    let out = crate::update::curl()
+        .args(["--write-out", "\n%{http_code}", CATALOG])
+        .output()
+        .map_err(|e| io::Error::other(format!("No se pudo usar curl. {e}")))?;
+    read_catalog(&String::from_utf8_lossy(&out.stdout))
+}
+
+/// La salida de curl: el cuerpo y, en la última línea, el código HTTP. Un catálogo que
+/// aún no existe (404) es un catálogo vacío, no un fallo de la conexión.
+fn read_catalog(out: &str) -> io::Result<Vec<Entry>> {
     #[derive(Deserialize)]
     struct Catalog {
         plugins: Vec<Entry>,
     }
-    let text = crate::update::fetch(CATALOG)?;
-    let catalog: Catalog = serde_json::from_str(&text)
-        .map_err(|e| io::Error::other(format!("El catálogo no es válido. {e}")))?;
-    Ok(catalog.plugins)
+    let (body, code) = out.rsplit_once('\n').unwrap_or(("", out));
+    match code.trim() {
+        "404" => Ok(Vec::new()),
+        "200" => serde_json::from_str::<Catalog>(body)
+            .map(|c| c.plugins)
+            .map_err(|e| io::Error::other(format!("El catálogo no es válido. {e}"))),
+        "000" => Err(io::Error::other("No hay conexión. Revisa la red.")),
+        code => Err(io::Error::other(format!("GitHub respondió {code}."))),
+    }
 }
 
 /// Baja el paquete del catálogo para este sistema, comprueba su suma y lo abre.
@@ -270,6 +285,16 @@ pub fn set_enabled(id: &str, on: bool, cx: &mut gpui::App) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_missing_catalog_is_an_empty_catalog() {
+        // curl escribe el cuerpo y, en la última línea, el código HTTP.
+        assert!(read_catalog("404: Not Found\n404").unwrap().is_empty());
+        let one = r#"{"plugins":[{"id":"x","name":"X","version":"1.0.0","yggdrasil":">=1.4.0","api":"^1","packages":{}}]}"#;
+        assert_eq!(read_catalog(&format!("{one}\n200")).unwrap()[0].id, "x");
+        assert!(read_catalog("\n000").is_err());
+        assert!(read_catalog("<html>\n500").is_err());
+    }
     use serde_json::json;
 
     fn plugin(dir: &Path, id: &str, version: &str, api: &str) {
