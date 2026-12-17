@@ -118,6 +118,19 @@ pub fn stage_archive(file: &Path) -> Result<Staged, Incompatible> {
             )));
         }
     }
+    // Un enlace dentro del paquete haría que lo que viene detrás se escribiera fuera de
+    // la carpeta temporal, aunque ninguna ruta tenga «..».
+    let detail = Command::new("tar")
+        .arg("-tvzf")
+        .arg(file)
+        .output()
+        .map_err(|e| invalid(format!("No se pudo usar tar. {e}")))?;
+    let text = String::from_utf8_lossy(&detail.stdout);
+    if !detail.status.success() || text.lines().any(|line| line.starts_with(['l', 'h'])) {
+        return Err(invalid(
+            "El paquete trae un enlace a otro archivo: no se instala.",
+        ));
+    }
     let temp = tempfile::tempdir().map_err(io_error)?;
     let opened = Command::new("tar")
         .arg("-xzf")
@@ -350,6 +363,27 @@ mod tests {
         let error = from_archive_in(&archive, plugins.path()).unwrap_err();
         assert!(error.to_string().contains(".."), "{error}");
         assert_eq!(fs::read_dir(plugins.path()).unwrap().count(), 0);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn archives_with_links_are_rejected_before_opening() {
+        let work = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let pack = work.path().join("paquete");
+        plugin(&pack, "enlace", "1.0.0", "^1");
+        std::os::unix::fs::symlink(outside.path(), pack.join("a")).unwrap();
+        let archive = work.path().join("enlace.tar.gz");
+        let made = Command::new("tar")
+            .current_dir(&pack)
+            .args(["-czf"])
+            .arg(&archive)
+            .args(["plugin.json", "bin", "a"])
+            .status()
+            .unwrap();
+        assert!(made.success());
+        let error = stage_archive(&archive).err().expect("debe rechazarse");
+        assert!(error.to_string().contains("enlace"), "{error}");
     }
 
     #[test]
