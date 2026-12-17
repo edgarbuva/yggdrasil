@@ -244,6 +244,44 @@ pub const ALL: &[Feature] = &[
             "También sirven Mayús + rueda y el desplazamiento lateral del touchpad.",
         ]),
     },
+    Feature {
+        icon: "code",
+        title: "Archivos SQL",
+        about: "Los archivos .sql, .ddl, .pgsql, .psql y .mysql de la bóveda salen en la barra \
+                lateral y se abren en un editor de código con colores.",
+        since: "1.4.0",
+        control: Control::Tour(&[
+            "Pon un archivo .sql en la bóveda: aparece en la barra lateral con el icono de su \
+             lenguaje.",
+            "Ábrelo y edítalo como código; se guarda solo, como una nota.",
+            "Pulsa Ctrl/⌘ + Mayús + G para verlo como diagrama de tablas.",
+        ]),
+    },
+    Feature {
+        icon: "table",
+        title: "Diagrama de tablas",
+        about: "Las tablas y relaciones de los archivos SQL, dibujadas como tarjetas. Lo que \
+                cambies en el diagrama se escribe en el SQL, y Ctrl/⌘ + Z lo deshace.",
+        since: "1.4.0",
+        control: Control::Tour(&[
+            "Abre «Diagrama SQL» desde la paleta: junta las tablas de todos los archivos SQL \
+             de la bóveda.",
+            "Filtra por carpeta, por lenguaje (SQL, PostgreSQL, MySQL) o busca una tabla.",
+            "Arrastra una tarjeta para moverla y arrastra de una columna a otra para \
+             relacionarlas.",
+            "El botón «…» de una tarjeta la renombra, le añade columnas o la borra; doble clic \
+             en una columna cambia su nombre, su tipo, la clave y si admite nulos.",
+            "«+ Tabla» crea una tabla nueva en su propio archivo.",
+        ]),
+    },
+    Feature {
+        icon: "spark",
+        title: "La IA edita SQL",
+        about: "El asistente conectado lee el esquema de un archivo SQL y lo cambia: tablas, \
+                columnas y relaciones. Si un cambio falla, no se guarda ninguno.",
+        since: "1.4.0",
+        control: Control::Ai,
+    },
 ];
 
 /// Qué enseñar al abrir la app.

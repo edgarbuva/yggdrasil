@@ -7,6 +7,9 @@ Cada apartado encabeza la página de su versión en GitHub. El proyecto sigue el
 - Bloques de código: un botón junto al nombre del lenguaje copia el bloque entero, sin las vallas. Al pulsarlo se vuelve una marca un momento.
 - Actualizaciones: Yggdrasil busca versiones nuevas al abrir y cada tres horas mientras sigue abierta. Al encontrar una sale un aviso abajo a la derecha; al pulsarlo se baja, se comprueba, la app se cierra para instalarla y vuelve a abrirse sola. En Windows ahora también se reabre al terminar el instalador.
 - Tablas largas y anchas: la cabecera se queda arriba de la vista mientras se recorre la tabla, y la barra para desplazarla a lo ancho flota pegada al borde de abajo, sin tener que bajar hasta el final.
+- Archivos SQL: los `.sql`, `.ddl`, `.pgsql`, `.psql` y `.mysql` salen en la barra lateral con el icono de su lenguaje y se editan como código, con colores.
+- Diagrama de tablas: Ctrl/⌘ + Mayús + G dibuja las tablas y relaciones de todos los archivos SQL de la bóveda, con filtros por carpeta, lenguaje y nombre. Desde el diagrama se mueven, crean, renombran y borran tablas, se cambian columnas y se crean relaciones arrastrando; cada cambio se escribe en su archivo y Ctrl/⌘ + Z lo deshace.
+- La IA edita SQL: el servidor MCP tiene `read_schema` y `edit_schema` para leer y cambiar el esquema de un archivo SQL, todo o nada, y los archivos SQL se crean, leen y editan como las notas.
 
 ## [1.3.2] - 2026-12-16
 
