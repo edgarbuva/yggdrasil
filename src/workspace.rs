@@ -536,12 +536,55 @@ impl Workspace {
         if self.open_claimed(&path, window, cx) {
             return;
         }
+        self.read_into(None, path, window, cx);
+    }
+
+    /// Clic con la rueda en una nota: si no hay ninguna abierta se abre como con un clic
+    /// normal; si ya se está leyendo otra, entra en una pestaña nueva sin quitarle el foco.
+    fn open_behind(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        let reading = self
+            .panes
+            .tabs()
+            .any(|t| t.shown().is_some() || t.board.is_some() || t.plugin.is_some());
+        if !reading || is_canvas(&path) {
+            self.clear_selection(cx);
+            return self.navigate(Navigation::Open(path), window, cx);
+        }
+        // Ya abierta en alguna pestaña: no se duplica.
+        let open = self
+            .panes
+            .tabs()
+            .any(|t| t.shown() == Some(path.as_path()) || t.path() == Some(path.as_path()));
+        if open {
+            return;
+        }
+        let pane = self.panes.active;
+        let tab = self.panes.add_behind(pane);
+        self.read_into(Some(tab), path, window, cx);
+    }
+
+    /// Lee una nota en una pestaña. Sin `into`, es la actual y se le da el foco.
+    fn read_into(
+        &mut self,
+        into: Option<usize>,
+        path: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let epoch = self.explorer.epoch;
-        let tab = self.panes.current();
+        let tab = match into {
+            Some(id) => match self.panes.tabs_mut().find(|t| t.id == id) {
+                Some(tab) => tab,
+                None => return,
+            },
+            None => self.panes.current(),
+        };
         tab.read_id += 1;
         let id = tab.read_id;
         let target = tab.id;
-        window.focus(&self.focus, cx);
+        if into.is_none() {
+            window.focus(&self.focus, cx);
+        }
         tab.error = None;
         // El clic se ve al momento, aunque la nota tarde en llegar.
         tab.loading = Some(panes::Loading {
@@ -673,7 +716,8 @@ impl Render for Workspace {
             .flex_col()
             .bg(t.side)
             .border_r_1()
-            .border_color(t.line)
+            .border_color(t.line_strong)
+            .child(ui::sheen(t, 220.))
             .child(self.vault_header(cx))
             .child(self.tree_header(cx))
             .child(
@@ -746,8 +790,10 @@ impl Render for Workspace {
                     .flex()
                     .flex_1()
                     .min_h_0()
+                    .relative()
                     .when(shown > 0., |d| d.child(sidebar))
-                    .child(self.layout(&self.panes.layout, true, true, true, cx)),
+                    .child(self.layout(&self.panes.layout, true, true, true, cx))
+                    .child(ui::sheen(t, 140.)),
             )
             .child(self.explorer_overlay(cx))
             .when_some(self.lookup.as_ref(), |d, l| {
@@ -760,7 +806,7 @@ impl Render for Workspace {
                 d.child(self.dialog(draft, cx))
             })
             .when_some(self.prompt.as_ref(), |d, p| {
-                d.child(self.scope_dialog(p, cx))
+                d.child(ui::layer(self.scope_dialog(p, cx)))
             })
             .when(self.editing.leaving.is_some(), |d| {
                 d.child(div().absolute().inset_0().occlude())
@@ -773,6 +819,7 @@ impl Render for Workspace {
             .when_some(self.editing.canvas_warning.as_ref(), |d, (names, _)| {
                 d.child(self.canvas_warning(names, cx))
             })
+            .children(crate::overlay::render(window, cx))
             .when(cfg!(windows), |d| d.child(ui::window_controls(window, t)))
     }
 }

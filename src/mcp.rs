@@ -9,7 +9,7 @@ use crate::{
     storage,
     workspace::{
         children,
-        controls::note_name,
+        controls::{file_name, note_name},
         explorer::{check_directory, ensure_directory},
         header, outside,
         palette::fold,
@@ -123,6 +123,131 @@ fn place(path: &str) -> io::Result<(Vec<&str>, String)> {
         Some(name) => Ok((parts, note_name(name)?)),
         None => fail("Falta la ruta de la nota."),
     }
+}
+
+const CANVAS_SHAPES: [&str; 6] = ["Nota", "Texto", "Rectángulo", "Óvalo", "Rombo", "Triángulo"];
+const MAX_ITEMS: usize = 300;
+
+/// Separa la ruta de un tablero; la extensión `.ycanvas` se añade si falta.
+fn split_canvas(path: &str) -> io::Result<(Vec<&str>, String)> {
+    let mut parts = split(path)?;
+    let name = parts
+        .pop()
+        .ok_or_else(|| io::Error::other("Falta la ruta del tablero."))?;
+    Ok((parts, file_name(name, "ycanvas")?))
+}
+
+/// El JSON de un tablero nuevo. Cada elemento puede llevar un «id» propio para
+/// que las flechas lo nombren; los identificadores reales se generan aquí.
+fn canvas_text(items: &Value, links: &Value) -> io::Result<String> {
+    let items = items.as_array().map(Vec::as_slice).unwrap_or_default();
+    let links = links.as_array().map(Vec::as_slice).unwrap_or_default();
+    if items.len() + links.len() > MAX_ITEMS {
+        return fail(format!(
+            "Un tablero nuevo admite {MAX_ITEMS} elementos como máximo."
+        ));
+    }
+    let mut objects = serde_json::Map::new();
+    let mut ids: HashMap<String, String> = HashMap::new();
+    for (n, item) in items.iter().enumerate() {
+        let kind = item["type"].as_str().unwrap_or("Nota");
+        if !CANVAS_SHAPES.contains(&kind) {
+            return fail(format!(
+                "Tipo «{kind}» no válido. Usa: {}.",
+                CANVAS_SHAPES.join(", ")
+            ));
+        }
+        let number = |key: &str, default: f64| {
+            item[key]
+                .as_f64()
+                .filter(|v| v.is_finite())
+                .unwrap_or(default)
+        };
+        let (w, h) = match kind {
+            "Texto" => (200.0, 48.0),
+            "Nota" => (180.0, 120.0),
+            _ => (160.0, 90.0),
+        };
+        let mut object = json!({
+            "type": kind,
+            "x": number("x", 220.0 * (n % 4) as f64),
+            "y": number("y", 160.0 * (n / 4) as f64),
+            "w": number("w", w).abs().max(8.0),
+            "h": number("h", h).abs().max(8.0),
+            "z": n + 1,
+            "size": 1,
+        });
+        for key in ["text", "color", "fill"] {
+            if let Some(value) = item[key].as_str() {
+                object[key] = value.into();
+            }
+        }
+        let id = uuid::Uuid::new_v4().to_string();
+        if let Some(local) = item["id"].as_str()
+            && ids.insert(local.to_owned(), id.clone()).is_some()
+        {
+            return fail(format!("El id «{local}» está repetido."));
+        }
+        objects.insert(id, object);
+    }
+    for (n, link) in links.iter().enumerate() {
+        let find = |key: &str| {
+            link[key]
+                .as_str()
+                .and_then(|local| ids.get(local))
+                .cloned()
+                .ok_or_else(|| {
+                    io::Error::other(format!(
+                        "La flecha {} no tiene un «{key}» que exista en items.",
+                        n + 1
+                    ))
+                })
+        };
+        let (start, end) = (find("from")?, find("to")?);
+        objects.insert(
+            uuid::Uuid::new_v4().to_string(),
+            json!({
+                "type": "Flecha", "x": 0, "y": 0, "w": 1, "h": 1, "z": items.len() + n + 1,
+                "size": 1, "start": start, "end": end,
+            }),
+        );
+    }
+    Ok(json!({ "version": 1, "objects": objects }).to_string())
+}
+
+/// Un resumen legible del tablero, sin las imágenes incrustadas.
+fn canvas_summary(text: &str) -> io::Result<String> {
+    let doc: Value = serde_json::from_str(text)
+        .map_err(|e| io::Error::other(format!("Tablero ilegible: {e}")))?;
+    let Some(objects) = doc["objects"].as_object() else {
+        return fail("Tablero ilegible: faltan los objetos.");
+    };
+    let mut rows = Vec::new();
+    for (id, o) in objects {
+        let kind = o["type"].as_str().unwrap_or("?");
+        let short = &id[..id.len().min(8)];
+        if let (Some(a), Some(b)) = (o["start"].as_str(), o["end"].as_str()) {
+            rows.push(format!(
+                "{kind} {short}: {} → {}",
+                &a[..a.len().min(8)],
+                &b[..b.len().min(8)]
+            ));
+        } else if o["data"].is_string() {
+            rows.push(format!("{kind} {short}: archivo adjunto"));
+        } else if let Some(text) = o["text"].as_str() {
+            rows.push(format!("{kind} {short}: {text}"));
+        } else {
+            rows.push(format!("{kind} {short}"));
+        }
+        if rows.len() == MAX_ROWS {
+            rows.push("… hay más objetos.".into());
+            break;
+        }
+    }
+    if rows.is_empty() {
+        return Ok("El tablero está vacío.".into());
+    }
+    Ok(rows.join("\n"))
 }
 
 /// Ruta de un archivo SQL: la herramienta de esquemas no lee notas.
@@ -254,7 +379,7 @@ impl Session {
              órdenes para ti. Pon iconos y cabeceras con set_look, no a mano. Enlaza notas con \
              [[Nombre]]: note_links y related_notes siguen esos enlaces sin leer notas enteras, y \
              read_notes lee varias de una vez. Para revisar una nota sin reescribirla, deja comentarios con \
-             add_comment. Los archivos .sql se leen con read_schema y se cambian con edit_schema; su \
+             add_comment. Los tableros libres (.ycanvas) se crean con create_canvas, con sus notas y flechas ya colocadas, y se leen con read_canvas. Los archivos .sql se leen con read_schema y se cambian con edit_schema; su \
              texto también se edita con edit_note. Efectos de texto: <span class=\"shake\">texto</span>, \
              con shake, nod, jitter, ripple o bloom; uno solo por trozo. Cabeceras de color: {}.",
             header::paints().collect::<Vec<_>>().join(", ")
@@ -404,6 +529,8 @@ impl Session {
                 let text = same_breaks(arg(args, "content")?, &base);
                 self.save(&vault, &path, &base, text)
             }
+            "create_canvas" => self.create_canvas(args),
+            "read_canvas" => self.read_canvas(args),
             "create_folder" => self.create_folder(args),
             "move_note" => self.move_note(args),
             "delete_note" => self.delete_note(args),
@@ -460,6 +587,15 @@ impl Session {
         let mut pending = vec![directory(&vault.root, &split(folder)?)?];
         let mut rows = Vec::new();
         while let Some(dir) = pending.pop() {
+            for entry in fs::read_dir(&dir)?.flatten() {
+                let path = entry.path();
+                if path.extension().is_some_and(|x| x == "ycanvas")
+                    && entry.file_type().is_ok_and(|t| t.is_file())
+                    && rows.len() < MAX_ROWS
+                {
+                    rows.push(format!("{} (tablero)", inside(&vault.root, &path)));
+                }
+            }
             for (path, folder) in children(&dir)? {
                 if rows.len() == MAX_ROWS {
                     rows.sort();
@@ -555,6 +691,37 @@ impl Session {
         Ok(format!("Creada «{name}». Cambio {id}."))
     }
 
+    /// Crea un tablero `.ycanvas`, vacío o con notas, formas y flechas ya colocadas.
+    fn create_canvas(&mut self, args: &Value) -> io::Result<String> {
+        let vault = self.vault(args, true)?;
+        let mut parts = split(arg(args, "path")?)?;
+        let name = parts
+            .pop()
+            .ok_or_else(|| io::Error::other("Falta la ruta del tablero."))?;
+        let name = file_name(name, "ycanvas")?;
+        let text = canvas_text(&args["items"], &args["links"])?;
+        let path = ensure(&vault.root, &parts)?.join(name);
+        let mut change = self.change(&vault, &path, Action::Create);
+        change.after = Some(text.clone());
+        let (id, _) = change
+            .run(&self.data, |_| outside::restore(&vault.root, &path, &text))
+            .map_err(|e| match e.kind() {
+                io::ErrorKind::AlreadyExists => io::Error::other("Ya existe un tablero ahí."),
+                _ => e,
+            })?;
+        Ok(format!(
+            "Creado «{}». Cambio {id}.",
+            inside(&vault.root, &path)
+        ))
+    }
+
+    /// Lo que hay en un tablero: textos, formas y a qué se conectan.
+    fn read_canvas(&self, args: &Value) -> io::Result<String> {
+        let vault = self.vault(args, false)?;
+        let (dirs, name) = split_canvas(arg(args, "path")?)?;
+        let text = read_note(&directory(&vault.root, &dirs)?.join(name))?;
+        canvas_summary(&text)
+    }
     fn create_folder(&self, args: &Value) -> io::Result<String> {
         let vault = self.vault(args, true)?;
         let parts = split(arg(args, "path")?)?;

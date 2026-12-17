@@ -211,6 +211,18 @@ impl Panes {
         self.active = id;
     }
 
+    /// Una pestaña nueva al final del panel que no pasa a ser la actual. Devuelve su id.
+    pub fn add_behind(&mut self, id: usize) -> usize {
+        let pane = self.items.get_mut(&id).unwrap();
+        let tab = self.next;
+        pane.tabs.push(Tab {
+            id: tab,
+            ..Default::default()
+        });
+        self.next += 1;
+        tab
+    }
+
     pub fn split(&mut self, id: usize, direction: Direction) {
         self.layout.split(id, self.next, direction);
         self.active = self.next;

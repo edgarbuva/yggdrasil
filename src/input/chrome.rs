@@ -1160,15 +1160,7 @@ impl TextInput {
             .on_mouse_down_out(cx.listener(|input, _, _, cx| input.close_menus(cx)));
         let hint = |text: String| div().flex_none().text_xs().text_color(t.faint).child(text);
         if current != Kind::Other {
-            menu = menu.child(
-                div()
-                    .px(px(9.))
-                    .pt(px(4.))
-                    .pb(px(3.))
-                    .text_xs()
-                    .text_color(t.muted)
-                    .child("Convertir en"),
-            );
+            menu = menu.child(ui::menu_label("Convertir en", t));
             for (n, (what, icon, label, _)) in CATALOG.iter().enumerate() {
                 let Insert::Block(kind) = *what else { continue };
                 if kind == Kind::Other {

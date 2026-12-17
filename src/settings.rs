@@ -1,10 +1,10 @@
-//! Ventana de configuración: apariencia, conexión con IA e historial de lo que hizo.
+//! Configuración: un panel sobre la ventana, con la app, las conexiones de IA y su historial.
 use crate::features::Welcome;
 use crate::{
     access::{self, Access, Level},
     budget,
     history::{self, Change},
-    picker, storage,
+    motion, picker, storage,
     theme::{self, Theme},
     ui,
 };
@@ -25,23 +25,31 @@ actions!(yggdrasil, [OpenSettings]);
 
 #[derive(Clone, Copy, PartialEq)]
 enum Page {
-    General,
+    Appearance,
+    Writing,
+    Storage,
     Ai,
     History,
     Plugins,
+    About,
 }
 
-const PAGES: [(Page, &str, &str); 4] = [
-    (Page::General, "settings", "General"),
-    (Page::Ai, "spark", "Inteligencia artificial"),
-    (Page::History, "clock", "Historial"),
-    (Page::Plugins, "spark", "Plugins"),
+/// Página, icono, nombre y el grupo de la barra lateral al que pertenece.
+const PAGES: [(Page, &str, &str, &str); 7] = [
+    (Page::Appearance, "sun", "Apariencia", "App"),
+    (Page::Writing, "pencil", "Escritura", "App"),
+    (Page::Storage, "vault", "Bóvedas y rendimiento", "App"),
+    (Page::Ai, "spark", "Inteligencia artificial", "Conexiones"),
+    (Page::Plugins, "code", "Plugins", "Conexiones"),
+    (Page::History, "clock", "Historial", "Conexiones"),
+    (Page::About, "down", "Actualizaciones y ayuda", "Yggdrasil"),
 ];
 
 mod plugins;
 
 pub struct Settings {
     page: Page,
+    focus: FocusHandle,
     access: Access,
     vaults: Vec<PathBuf>,
     changes: Vec<Change>,
@@ -79,37 +87,13 @@ pub fn folder() -> Option<PathBuf> {
         .filter(|path| path.is_dir())
 }
 
-/// Abre la configuración, o trae al frente la que ya estaba abierta.
+/// Abre la configuración sobre la ventana activa, o la deja como estaba si ya está abierta.
 pub fn open(cx: &mut App) {
-    // Puede llegar a mitad de una actualización de la ventana activa.
-    cx.defer(|cx| {
-        let opened = cx
-            .windows()
-            .iter()
-            .find_map(|window| window.downcast::<Settings>());
-        if let Some(handle) = opened {
-            handle
-                .update(cx, |_, window, _| window.activate_window())
-                .ok();
-            return;
-        }
-        let bounds = Bounds::centered(None, size(px(820.), px(620.)), cx);
-        let options = WindowOptions {
-            #[cfg(target_os = "linux")]
-            window_decorations: Some(WindowDecorations::Client),
-            titlebar: Some(ui::titlebar("Configuración · Yggdrasil".into())),
-            app_owns_titlebar_drag: cfg!(target_os = "macos"),
-            app_id: Some(crate::APP_ID.into()),
-            window_min_size: Some(size(px(640.), px(440.))),
-            window_bounds: Some(WindowBounds::Windowed(bounds)),
-            window_background: theme::background(cx),
-            ..Default::default()
-        };
-        let opening = cx.open_window(options, |window, cx| {
-            window
-                .observe_window_appearance(|_, cx| theme::sync(cx))
-                .detach();
-            cx.new(|cx| {
+    crate::overlay::open(
+        "settings",
+        |window, cx| {
+            let focus = cx.focus_handle();
+            let view = cx.new(|cx| {
                 // Al volver a la ventana se ve lo que la IA hizo mientras tanto.
                 cx.observe_window_activation(window, |view: &mut Settings, window, cx| {
                     if window.is_window_active() {
@@ -139,7 +123,8 @@ pub fn open(cx: &mut App) {
                 let mut view = Settings {
                     author,
                     _author_edits: author_edits,
-                    page: Page::General,
+                    page: Page::Appearance,
+                    focus: focus.clone(),
                     access: Access::default(),
                     vaults: vec![],
                     changes: vec![],
@@ -150,15 +135,11 @@ pub fn open(cx: &mut App) {
                 };
                 view.reload(cx);
                 view
-            })
-        });
-        cx.spawn(async move |_| {
-            if let Err(error) = opening.await {
-                eprintln!("No se pudo abrir la configuración. {error}");
-            }
-        })
-        .detach();
-    });
+            });
+            (view.into(), focus)
+        },
+        cx,
+    );
 }
 
 /// Lo que otro programa necesita para arrancar el servidor.
@@ -333,28 +314,12 @@ impl Settings {
         .detach();
     }
 
-    fn general(&self, cx: &Context<Self>) -> Div {
+    fn appearance(&self, cx: &Context<Self>) -> Div {
         let t = theme::of(cx);
-        let folder = match &self.folder {
-            Some(path) => ui::short_path(path),
-            None => "Junto a la última bóveda".into(),
-        };
-        page("General").child(group(
+        page("Apariencia", "Cómo se ven las notas y las ventanas.", t).child(group(
             t,
             [
                 row("Tema", "Claro, oscuro o el del sistema.", t).child(ui::theme_switch(cx)),
-                {
-                    let on = theme::wide(cx);
-                    row(
-                        "Contenido a todo el ancho",
-                        "La nota ocupa toda la ventana en vez de una columna de lectura.",
-                        t,
-                    )
-                    .child(
-                        switch("wide", "Contenido a todo el ancho", on, t)
-                            .on_click(move |_, _, cx| theme::set_wide(!on, cx)),
-                    )
-                },
                 {
                     let on = theme::glass(cx);
                     row(
@@ -368,56 +333,60 @@ impl Settings {
                     )
                 },
                 {
-                    let current = budget::mode(cx);
-                    let mut choice = div()
-                        .flex()
-                        .flex_none()
-                        .gap(px(2.))
-                        .p(px(2.))
-                        .rounded_lg()
-                        .bg(t.hover);
-                    for (mode, text) in [
-                        (budget::Mode::Saver, "Ahorro"),
-                        (budget::Mode::Fast, "Rápido"),
-                    ] {
-                        choice = choice.child(
-                            segment(text, mode == current, t)
-                                .on_click(move |_, _, cx| budget::set(mode, cx)),
-                        );
-                    }
+                    let on = theme::wide(cx);
                     row(
-                        "Rendimiento",
-                        "Ahorro gasta menos memoria; Rápido, más nitidez.",
-                        t,
-                    )
-                    .child(choice)
-                },
-                {
-                    let on = crate::input::raw_default();
-                    row(
-                        "Abrir las notas en Markdown puro",
-                        "El archivo tal cual, con colores, en vez del editor por bloques.",
+                        "Contenido a todo el ancho",
+                        "La nota ocupa toda la ventana en vez de una columna de lectura.",
                         t,
                     )
                     .child(
-                        switch("raw", "Abrir las notas en Markdown puro", on, t)
-                            .on_click(move |_, _, cx| crate::input::set_raw_default(!on, cx)),
+                        switch("wide", "Contenido a todo el ancho", on, t)
+                            .on_click(move |_, _, cx| theme::set_wide(!on, cx)),
                     )
                 },
-                {
-                    let on = crate::input::preview_default();
-                    row(
-                        "Vista previa automática",
-                        "Al pasar a Markdown puro, la nota con formato aparece al lado. Si no, \
-                         se abre con su botón.",
-                        t,
-                    )
-                    .child(
-                        switch("preview", "Vista previa automática", on, t)
-                            .on_click(move |_, _, cx| crate::input::set_preview_default(!on, cx)),
-                    )
-                },
-                row(
+            ],
+        ))
+    }
+
+    fn writing(&self, cx: &Context<Self>) -> Div {
+        let t = theme::of(cx);
+        page("Escritura", "Cómo se abren las notas y quién las firma.", t)
+            .child(title("Notas", t))
+            .child(group(
+                t,
+                [
+                    {
+                        let on = crate::input::raw_default();
+                        row(
+                            "Abrir las notas en Markdown puro",
+                            "El archivo tal cual, con colores, en vez del editor por bloques.",
+                            t,
+                        )
+                        .child(
+                            switch("raw", "Abrir las notas en Markdown puro", on, t)
+                                .on_click(move |_, _, cx| crate::input::set_raw_default(!on, cx)),
+                        )
+                    },
+                    {
+                        let on = crate::input::preview_default();
+                        row(
+                            "Vista previa automática",
+                            "Al pasar a Markdown puro, la nota con formato aparece al lado. Si \
+                             no, se abre con su botón.",
+                            t,
+                        )
+                        .child(
+                            switch("preview", "Vista previa automática", on, t).on_click(
+                                move |_, _, cx| crate::input::set_preview_default(!on, cx),
+                            ),
+                        )
+                    },
+                ],
+            ))
+            .child(title("Comentarios", t))
+            .child(group(
+                t,
+                [row(
                     "Tu nombre",
                     "Firma los comentarios que haces. Vacío, usa el del sistema.",
                     t,
@@ -425,84 +394,142 @@ impl Settings {
                 .child(
                     div()
                         .w(px(200.))
-                        .px(px(10.))
-                        .py(px(5.))
-                        .rounded_md()
+                        .px(px(12.))
+                        .py(px(6.))
+                        .rounded_full()
                         .border_1()
                         .border_color(t.line_strong)
                         .overflow_hidden()
                         .child(self.author.clone()),
+                )],
+            ))
+    }
+
+    fn storage(&self, cx: &Context<Self>) -> Div {
+        let t = theme::of(cx);
+        let folder = match &self.folder {
+            Some(path) => ui::short_path(path),
+            None => "Junto a la última bóveda".into(),
+        };
+        let current = budget::mode(cx);
+        let mut choice = div()
+            .flex()
+            .flex_none()
+            .gap(px(2.))
+            .p(px(2.))
+            .rounded_full()
+            .bg(t.hover);
+        for (mode, text) in [
+            (budget::Mode::Saver, "Ahorro"),
+            (budget::Mode::Fast, "Rápido"),
+        ] {
+            choice = choice.child(
+                segment(text, mode == current, t).on_click(move |_, _, cx| budget::set(mode, cx)),
+            );
+        }
+        page(
+            "Bóvedas y rendimiento",
+            "Dónde viven tus notas y cuánto gasta la app.",
+            t,
+        )
+        .child(title("Bóvedas", t))
+        .child(group(
+            t,
+            [row("Carpeta para bóvedas nuevas", folder, t).child(
+                ui::button("pick-folder", "Elegir…", ui::Kind::Plain, true, t).on_click(
+                    cx.listener(|view, _, _, cx| {
+                        view.pick(cx, |view, path, cx| {
+                            view.run(cx, move || {
+                                storage::revise(&storage::data()?, FOLDER, |_| json!(path))?;
+                                Ok(None)
+                            })
+                        })
+                    }),
                 ),
+            )],
+        ))
+        .child(title("Rendimiento", t))
+        .child(group(
+            t,
+            [row(
+                "Rendimiento",
+                "Ahorro gasta menos memoria; Rápido, más nitidez.",
+                t,
+            )
+            .child(choice)],
+        ))
+    }
+
+    fn about(&self, cx: &Context<Self>) -> Div {
+        let t = theme::of(cx);
+        let on = crate::update::auto(cx);
+        page(
+            "Actualizaciones y ayuda",
+            "La versión que tienes y cómo repasar la app.",
+            t,
+        )
+        .child(title("Versión", t))
+        .child(group(
+            t,
+            [
                 updates_row(cx),
-                {
-                    let on = crate::update::auto(cx);
-                    row(
-                        "Buscar actualizaciones",
-                        "Al abrir y cada tres horas. Solo pregunta a GitHub qué versión hay.",
-                        t,
-                    )
-                    .child(
-                        switch("auto-update", "Buscar actualizaciones", on, t)
-                            .on_click(move |_, _, cx| crate::update::set_auto(!on, cx)),
-                    )
-                },
                 row(
-                    "Bienvenida",
-                    "Vuelve a configurar la app paso a paso o mira lo nuevo.",
+                    "Buscar actualizaciones",
+                    "Al abrir y cada tres horas. Solo pregunta a GitHub qué versión hay.",
                     t,
                 )
                 .child(
-                    div()
-                        .flex()
-                        .gap(px(8.))
-                        .child(
-                            ui::button("news", "Novedades", ui::Kind::Plain, true, t)
-                                .on_click(|_, _, cx| crate::welcome::open(Welcome::latest(), cx)),
-                        )
-                        .child(
-                            ui::button("setup", "Configurar", ui::Kind::Plain, true, t)
-                                .on_click(|_, _, cx| crate::welcome::open(Welcome::Setup, cx)),
-                        ),
-                ),
-                row("Carpeta para bóvedas nuevas", folder, t).child(
-                    ui::button("pick-folder", "Elegir…", ui::Kind::Plain, true, t).on_click(
-                        cx.listener(|view, _, _, cx| {
-                            view.pick(cx, |view, path, cx| {
-                                view.run(cx, move || {
-                                    storage::revise(&storage::data()?, FOLDER, |_| json!(path))?;
-                                    Ok(None)
-                                })
-                            })
-                        }),
-                    ),
+                    switch("auto-update", "Buscar actualizaciones", on, t)
+                        .on_click(move |_, _, cx| crate::update::set_auto(!on, cx)),
                 ),
             ],
+        ))
+        .child(title("Ayuda", t))
+        .child(group(
+            t,
+            [row(
+                "Bienvenida",
+                "Vuelve a configurar la app paso a paso o mira lo nuevo.",
+                t,
+            )
+            .child(
+                div()
+                    .flex()
+                    .gap(px(8.))
+                    .child(
+                        ui::button("news", "Novedades", ui::Kind::Plain, true, t)
+                            .on_click(|_, _, cx| crate::welcome::open(Welcome::latest(), cx)),
+                    )
+                    .child(
+                        ui::button("setup", "Configurar", ui::Kind::Plain, true, t)
+                            .on_click(|_, _, cx| crate::welcome::open(Welcome::Setup, cx)),
+                    ),
+            )],
         ))
     }
 
     fn ai(&self, cx: &Context<Self>) -> Div {
         let t = theme::of(cx);
         let on = self.access.enabled;
-        let page = page("Inteligencia artificial")
-            .child(div().text_color(t.muted).line_height(px(20.)).child(
-                "Un asistente como Claude puede crear y rellenar notas en las bóvedas que \
-                     elijas. Lo que lea llega a su proveedor.",
-            ))
-            .child(group(
+        let page = page(
+            "Inteligencia artificial",
+            "Un asistente como Claude puede crear y rellenar notas en las bóvedas que elijas. \
+             Lo que lea llega a su proveedor.",
+            t,
+        )
+        .child(group(
+            t,
+            [row(
+                "Permitir que una IA se conecte",
+                "Apágalo y se corta al momento.",
                 t,
-                [row(
-                    "Permitir que una IA se conecte",
-                    "Apágalo y se corta al momento.",
-                    t,
-                )
-                .child(
-                    switch("enabled", "Permitir que una IA se conecte", on, t).on_click(
-                        cx.listener(move |view, _, _, cx| {
-                            view.permit(cx, move |access| access.enabled = !on)
-                        }),
-                    ),
-                )],
-            ));
+            )
+            .child(
+                switch("enabled", "Permitir que una IA se conecte", on, t).on_click(cx.listener(
+                    move |view, _, _, cx| view.permit(cx, move |access| access.enabled = !on),
+                )),
+            )],
+        ));
         if !on {
             return page;
         }
@@ -646,10 +673,12 @@ impl Settings {
 
     fn history(&self, cx: &Context<Self>) -> Div {
         let t = theme::of(cx);
-        let page = page("Historial").child(div().text_color(t.muted).line_height(px(20.)).child(
+        let page = page(
+            "Historial",
             "Lo que hizo la IA en los últimos 90 días. Revertir conserva lo que se escribió \
-                 después.",
-        ));
+             después.",
+            t,
+        );
         if self.changes.is_empty() {
             return page.child(
                 div()
@@ -688,21 +717,33 @@ impl Settings {
     }
 }
 
-fn page(name: &'static str) -> Div {
-    div()
-        .flex()
-        .flex_col()
-        .gap(px(14.))
-        .child(ui::heading(name).text_size(px(21.)))
+/// Cabecera de página: título grande y una línea que dice para qué sirve.
+fn page(name: &'static str, lead: &'static str, t: &Theme) -> Div {
+    div().flex().flex_col().gap(px(12.)).child(
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(4.))
+            .pb(px(4.))
+            .child(ui::heading(name).text_size(px(24.)).line_height(px(30.)))
+            .child(
+                div()
+                    .text_size(px(13.))
+                    .line_height(px(19.))
+                    .text_color(t.muted)
+                    .child(lead),
+            ),
+    )
 }
 
+/// Título de un grupo de ajustes dentro de una página.
 fn title(text: &'static str, t: &Theme) -> Div {
     div()
         .mt(px(10.))
-        .text_size(px(12.5))
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(t.muted)
-        .child(text)
+        .text_size(px(11.5))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(t.faint)
+        .child(text.to_uppercase())
 }
 
 pub(crate) fn group(t: &Theme, rows: impl IntoIterator<Item = Div>) -> Div {
@@ -713,9 +754,10 @@ pub(crate) fn group(t: &Theme, rows: impl IntoIterator<Item = Div>) -> Div {
     div()
         .flex()
         .flex_col()
-        .rounded_xl()
+        .rounded(px(18.))
         .border_1()
         .border_color(t.line)
+        .bg(t.hover.opacity(0.5))
         .px(px(16.))
         .children(rows)
 }
@@ -775,8 +817,8 @@ pub(crate) fn row(
         .flex()
         .items_center()
         .gap(px(12.))
-        .min_h(px(60.))
-        .py(px(10.))
+        .min_h(px(56.))
+        .py(px(9.))
         .child(
             div()
                 .flex_1()
@@ -787,8 +829,8 @@ pub(crate) fn row(
                 .child(div().truncate().child(name.into()))
                 .child(
                     div()
-                        .truncate()
                         .text_size(px(12.5))
+                        .line_height(px(17.))
                         .text_color(t.muted)
                         .child(detail.into()),
                 ),
@@ -830,11 +872,11 @@ pub(crate) fn segment(text: &'static str, on: bool, t: &Theme) -> Stateful<Div> 
         .role(Role::Button)
         .aria_label(text)
         .aria_selected(on)
-        .h(px(26.))
+        .h(px(28.))
         .px(px(10.))
         .flex()
         .items_center()
-        .rounded_md()
+        .rounded_full()
         .border_1()
         .border_color(transparent_black())
         .text_size(px(12.5))
@@ -851,113 +893,214 @@ pub(crate) fn segment(text: &'static str, on: bool, t: &Theme) -> Stateful<Div> 
         .child(text)
 }
 
+/// Un elemento de la barra lateral: píldora que se enciende con un fundido.
+fn nav_item(
+    id: &'static str,
+    icon: &'static str,
+    name: &'static str,
+    on: bool,
+    compact: bool,
+    t: &Theme,
+) -> Stateful<Div> {
+    let ink = if on { t.accent_text } else { t.text };
+    let mut item = div()
+        .id(id)
+        .role(Role::Button)
+        .aria_label(name)
+        .aria_selected(on)
+        .relative()
+        .flex()
+        .items_center()
+        .gap(px(10.))
+        .h(px(36.))
+        .rounded_full()
+        .cursor_pointer()
+        .tab_index(0)
+        .text_color(ink)
+        .when(on, |d| d.font_weight(FontWeight::MEDIUM))
+        .child(motion::hover(t.hover, 18.))
+        .child(motion::glow("selected", t.accent_soft, 18., on))
+        .child(ui::icon(
+            icon,
+            17.,
+            if on { t.accent_text } else { t.muted },
+        ));
+    if compact {
+        item = item
+            .w(px(40.))
+            .justify_center()
+            .tooltip(ui::hint(name, None));
+    } else {
+        item = item.px(px(12.)).child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_size(px(13.5))
+                .child(name),
+        );
+    }
+    item
+}
+
 impl Render for Settings {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = theme::of(cx);
-        let mut nav = div().flex().flex_col().gap(px(2.)).px(px(8.));
-        for (page, icon, name) in PAGES {
-            let on = page == self.page;
+        let view = window.viewport_size();
+        let (width, height) = (
+            (f32::from(view.width) - 48.).clamp(320., 880.),
+            (f32::from(view.height) - 48.).clamp(320., 620.),
+        );
+        // En una ventana estrecha la barra lateral se queda en iconos.
+        let compact = width < 700.;
+        let mut nav = div()
+            .flex()
+            .flex_col()
+            .gap(px(2.))
+            .px(px(if compact { 8. } else { 12. }));
+        let mut group_name = "";
+        for (page, icon, name, group) in PAGES {
+            if group != group_name {
+                group_name = group;
+                nav = nav.child(if compact {
+                    div().mx(px(6.)).my(px(8.)).h(px(1.)).bg(t.line)
+                } else {
+                    div()
+                        .px(px(12.))
+                        .pt(px(14.))
+                        .pb(px(4.))
+                        .text_size(px(11.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(t.faint)
+                        .child(group.to_uppercase())
+                });
+            }
             nav = nav.child(
-                ui::menu_item(name, icon, name, t)
-                    .aria_selected(on)
-                    .when(on, |d| d.bg(t.active))
-                    .on_click(cx.listener(move |view, _, window, cx| {
-                        view.page = page;
-                        view.notice = None;
-                        view.reload(cx);
-                        if page == Page::Plugins {
-                            view.open_plugins(window, cx);
+                nav_item(name, icon, name, page == self.page, compact, t).on_click(cx.listener(
+                    move |view, _, window, cx| {
+                        if view.page != page {
+                            view.page = page;
+                            view.notice = None;
+                            view.reload(cx);
+                            if page == Page::Plugins {
+                                view.open_plugins(window, cx);
+                            }
+                            cx.notify();
                         }
-                        cx.notify();
-                    })),
+                    },
+                )),
             );
         }
         let content = match self.page {
-            Page::General => self.general(cx),
+            Page::Appearance => self.appearance(cx),
+            Page::Writing => self.writing(cx),
+            Page::Storage => self.storage(cx),
             Page::Ai => self.ai(cx),
             Page::History => self.history(cx),
             Page::Plugins => self.plugins_page(cx),
+            Page::About => self.about(cx),
         };
-        let body = div()
-            .flex_1()
-            .min_h_0()
+        let page_key = self.page as usize;
+        let side = div()
+            .flex_none()
+            .w(px(if compact { 56. } else { 232. }))
+            .h_full()
             .flex()
+            .flex_col()
+            .bg(t.side)
+            .border_r_1()
+            .border_color(t.line)
             .child(
                 div()
                     .flex_none()
-                    .w(px(216.))
-                    .h_full()
+                    .h(px(60.))
                     .flex()
-                    .flex_col()
-                    .bg(t.side)
-                    .border_r_1()
-                    .border_color(t.line)
-                    .child(ui::drag_region(div().flex_none().h(px(ui::BAR))))
-                    .child(nav),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .h_full()
-                    .flex()
-                    .flex_col()
-                    .child(ui::drag_region(div().flex_none().h(px(ui::BAR))))
+                    .items_center()
+                    .px(px(if compact { 16. } else { 24. }))
                     .child(
                         div()
-                            .id(("page", self.page as usize))
-                            .flex_1()
-                            .min_h_0()
-                            .overflow_y_scroll()
-                            .px(px(32.))
-                            .pb(px(32.))
-                            .child(div().max_w(px(620.)).child(content)),
-                    )
-                    .when_some(self.notice.clone(), |d, (good, text)| {
-                        d.child(
-                            div()
-                                .flex_none()
-                                .px(px(32.))
-                                .py(px(12.))
-                                .border_t_1()
-                                .border_color(t.line)
-                                .child(if good {
-                                    div()
-                                        .flex()
-                                        .items_center()
-                                        .gap_2()
-                                        .text_size(px(13.))
-                                        .child(ui::icon("check", 16., t.accent_text))
-                                        .child(div().flex_1().min_w_0().child(text))
-                                } else {
-                                    ui::problem(text, t)
-                                }),
-                        )
-                    }),
-            );
-        let frame = div()
-            .size_full()
+                            .text_size(px(15.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .when(compact, |d| d.child(ui::icon("settings", 18., t.muted)))
+                            .when(!compact, |d| d.child("Configuración")),
+                    ),
+            )
+            .child(nav);
+        let main = div()
+            .relative()
+            .flex_1()
+            .min_w_0()
+            .h_full()
             .flex()
             .flex_col()
-            .bg(t.canvas)
-            .text_color(t.text)
+            .child(
+                div()
+                    .id(("page", page_key))
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .px(px(if compact { 20. } else { 36. }))
+                    .pt(px(26.))
+                    .pb(px(32.))
+                    .child(motion::enter(("page-in", page_key), div().child(content))),
+            )
+            .when_some(self.notice.clone(), |d, (good, text)| {
+                d.child(
+                    div()
+                        .flex_none()
+                        .px(px(32.))
+                        .py(px(12.))
+                        .border_t_1()
+                        .border_color(t.line)
+                        .child(if good {
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .text_size(px(13.))
+                                .child(ui::icon("check", 16., t.accent_text))
+                                .child(div().flex_1().min_w_0().child(text))
+                        } else {
+                            ui::problem(text, t)
+                        }),
+                )
+            })
+            .child(
+                div().absolute().top(px(14.)).right(px(14.)).child(
+                    ui::icon_button("settings-close", "close", "Cerrar", Some("Esc".into()), t)
+                        .on_click(|_, _, cx| crate::overlay::close(cx)),
+                ),
+            );
+        let focus = self.focus.clone();
+        ui::float_card(t)
+            .id("settings")
+            .role(Role::Dialog)
+            .aria_label("Configuración")
+            .track_focus(&self.focus)
+            .w(px(width))
+            .h(px(height))
+            .flex()
             .text_size(px(14.))
-            .on_key_down(|event, window, cx| match event.keystroke.key.as_str() {
-                "tab" if event.keystroke.modifiers.shift => window.focus_prev(cx),
-                "tab" => window.focus_next(cx),
-                "escape" => window.remove_window(),
-                "w" if event.keystroke.modifiers.secondary(cx) => window.remove_window(),
-                _ => {}
-            });
-        #[cfg(target_os = "linux")]
-        let frame = frame.child(crate::titlebar(
-            false,
-            window,
-            |_, window, _| window.remove_window(),
-            t,
-        ));
-        frame
-            .child(body)
-            .when(cfg!(windows), |d| d.child(ui::window_controls(window, t)))
+            .on_key_down(move |event, window, cx| {
+                match event.keystroke.key.as_str() {
+                    "escape" => crate::overlay::close(cx),
+                    "w" if event.keystroke.modifiers.secondary(cx) => crate::overlay::close(cx),
+                    "tab" => {
+                        if event.keystroke.modifiers.shift {
+                            window.focus_prev(cx)
+                        } else {
+                            window.focus_next(cx)
+                        }
+                        // Tabular más allá del último control vuelve al panel, no a la nota.
+                        if !focus.contains_focused(window, cx) {
+                            window.focus(&focus, cx);
+                        }
+                    }
+                    _ => {}
+                }
+                cx.stop_propagation();
+            })
+            .child(side)
+            .child(main)
     }
 }

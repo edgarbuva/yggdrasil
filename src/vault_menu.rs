@@ -66,28 +66,44 @@ impl Home {
             .to_string_lossy()
             .into_owned();
         let (hover, ring) = (t.hover, t.accent);
+        let lit = t.accent.opacity(0.5);
         div()
             .id(("open-vault", index))
             .role(Role::Button)
             .aria_label(format!("Abrir {name}"))
             .when(free, |d| d.tab_index(0))
+            .relative()
             .flex_none()
             .flex()
             .items_center()
             .gap(px(14.))
-            .px(px(12.))
-            .py(px(10.))
-            .rounded_lg()
+            .px(px(14.))
+            .py(px(12.))
+            .rounded(px(18.))
+            .overflow_hidden()
             .border_1()
-            .border_color(transparent_black())
+            .border_color(t.line)
+            .bg(t.hover.opacity(0.5))
             .cursor_pointer()
-            .child(motion::hover(hover, 8.))
+            .child(ui::sheen(t, 56.))
+            .child(motion::hover(hover, 18.))
+            .hover(move |s| s.border_color(lit))
             .focus_visible(move |s| s.border_color(ring))
             .when(open.is_some(), |d| d.bg(t.hover))
             .on_click(cx.listener(move |home, _, window, cx| {
                 home.open_vault(target.clone(), window.window_handle(), cx);
             }))
-            .child(ui::icon("vault", 22., t.accent_text))
+            .child(
+                div()
+                    .flex_none()
+                    .size(px(44.))
+                    .rounded(px(14.))
+                    .bg(t.accent_soft)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(ui::icon("vault", 22., t.accent_text)),
+            )
             .child(
                 div()
                     .flex_1()
@@ -110,6 +126,7 @@ impl Home {
                     )
                     .child(scope::badge(vault, t)),
             )
+            .when(index < 9, |d| d.child(ui::kbd((index + 1).to_string(), t)))
             .child(div().child(options).when_some(open, |d, menu| {
                 d.child(
                     deferred(

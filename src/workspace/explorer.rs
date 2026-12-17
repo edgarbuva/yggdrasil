@@ -769,7 +769,9 @@ impl Workspace {
         }
         let owner = w.window_handle().downcast::<Workspace>();
         let options = home_options(cx);
-        let opening = cx.open_window(options, move |window, cx| new_home(window, cx, owner));
+        let opening = cx.open_window(options, move |window, cx| {
+            new_home(window, cx, owner, false)
+        });
         cx.spawn(async move |this, cx| {
             let result = opening.await;
             this.update(cx, |v, cx| {

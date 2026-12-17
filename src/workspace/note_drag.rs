@@ -322,6 +322,14 @@ impl Workspace {
                         }
                     }))
                     .on_mouse_down(MouseButton::Left, |_, w, _| w.prevent_default())
+                    .on_mouse_down(MouseButton::Middle, {
+                        let note = path.clone();
+                        cx.listener(move |v, _, w, cx| {
+                            w.prevent_default();
+                            cx.stop_propagation();
+                            v.open_behind(note.clone(), w, cx);
+                        })
+                    })
                     .on_drag(
                         DragNote {
                             source: path.clone(),
