@@ -159,8 +159,8 @@ impl Workspace {
                     };
                     self.announce(text, cx);
                 }
-                FromPlugin::OpenView { view, args } => {
-                    self.open_plugin_view(plugin.to_owned(), view, args, window, cx)
+                FromPlugin::OpenView { view, args, title } => {
+                    self.open_plugin_view(plugin.to_owned(), view, args, title, window, cx)
                 }
                 _ => {}
             }
@@ -337,6 +337,7 @@ impl Workspace {
         plugin: String,
         view: String,
         args: Value,
+        detail: Option<String>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -346,6 +347,10 @@ impl Workspace {
             .and_then(|p| p.manifest.as_ref().ok())
             .and_then(|m| m.contributes.views.iter().find(|v| v.id == view))
             .map_or_else(|| view.clone(), |v| v.title.clone());
+        let title = match detail.filter(|d| !d.trim().is_empty()) {
+            Some(detail) => format!("{title} · {}", detail.trim()),
+            None => title,
+        };
         // La misma vista con los mismos datos ya abierta: se enseña esa pestaña.
         let open = |tab: &super::panes::Tab| {
             tab.plugin
@@ -392,7 +397,8 @@ impl Workspace {
             return false;
         };
         let relative = crate::mcp::inside(&self.vault.path, path);
-        self.open_plugin_view(plugin, view, json!({ "path": relative }), window, cx);
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
+        self.open_plugin_view(plugin, view, json!({ "path": relative }), name, window, cx);
         true
     }
 

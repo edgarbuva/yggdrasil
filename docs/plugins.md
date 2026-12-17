@@ -162,7 +162,7 @@ llevan `id` esperan respuesta; espérala leyendo stdin antes de seguir.
 | Método | Parámetros | Respuesta |
 |---|---|---|
 | `ui/refresh` | `{"target":"tablas"}` | aviso: vuelve a pedir esa sección o vista |
-| `app/openView` | `{"view":"columnas","args":{…}}` | aviso: abre la vista en una pestaña |
+| `app/openView` | `{"view":"columnas","args":{…},"title":"clientes"}` | aviso: abre la vista en una pestaña. `title` (opcional) se añade al de la vista: «Columnas · clientes». Si ya hay una pestaña con esa vista y esos `args`, se enseña esa |
 | `app/notify` | `{"text":"Hecho","kind":"info"}` (`info` o `error`) | aviso abajo a la derecha |
 | `vault/list` | `{"folder":"bd"}` (vacío: la raíz) | `["bd/tienda.sql","bd/viejo/"]` (las carpetas acaban en `/`) |
 | `vault/read` | `{"path":"bd/tienda.sql"}` | el texto |
@@ -236,7 +236,7 @@ Todos van en `contributes` y todos son opcionales.
   Las `actions` son botones en su cabecera y llegan como `event` con su `id`.
 - **views**: vistas que se abren en una pestaña (con `app/openView` o desde `files`).
 - **files**: la barra lateral lista esos archivos y, al abrirlos, enseña la vista con
-  `args: {"path": …}`.
+  `args: {"path": …}` y el nombre del archivo en la pestaña.
 - **schema**: el diagrama SQL de la bóveda pide `schema/read` con los archivos que tengan esas
   extensiones. Así un plugin de Laravel puede dibujar las tablas de sus migraciones.
 - **toolbar**: botones en la barra de la pestaña; `where` es `note` o `sql`. Llegan como

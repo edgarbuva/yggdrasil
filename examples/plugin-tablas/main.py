@@ -137,7 +137,9 @@ def handle(method, params):
     if method == "event":
         target, item = params.get("target"), params.get("id", "")
         if target == "tablas" and item.startswith("tabla:"):
-            notify("app/openView", {"view": "columnas", "args": {"table": item[6:]}})
+            table = item[6:]
+            # El título distingue las pestañas: «Columnas · clientes».
+            notify("app/openView", {"view": "columnas", "args": {"table": table}, "title": table})
         # Sin árbol en la respuesta, la app vuelve a pedir lo que se ve.
         return None
     if method == "command/run":
