@@ -4,47 +4,29 @@ Plan: [2026-12-16-sql-y-plugins.md](2026-12-16-sql-y-plugins.md). Rama `version-
 
 ## Dónde me quedé (16/12/2026, noche)
 
-Siguiente: **tarea 7** (MCP `read_schema` / `edit_schema`). Las notas de la tarea 6 de abajo ya están hechas.
+Las 15 tareas están hechas y probadas. Falta: subir la rama, actualizar la descripción de la
+PR #31 y crear el repositorio `edgarbuva/yggdrasil-plugins` con su `catalog.json` (sin él, el
+catálogo de Configuración › Plugins sale vacío).
 
 | Tarea | Estado |
 |---|---|
-| 1 Parser de DDL | hecha y revisada |
-| 2 Posiciones en el comentario `-- yggdrasil:layout` | hecha y revisada |
-| 3 Cambios sobre el SQL (`sql::edit::apply`) | hecha |
-| 4 Archivos SQL en la bóveda, editor de código | hecha y probada a mano |
-| 5 Diagrama (ver, mover, Ctrl+Mayús+G, deshacer) | hecha y probada a mano |
-| 6 Edición gráfica | hecha y probada a mano |
-| 6b Diagrama de toda la bóveda | hecha y probada a mano |
-| 7–15 | sin empezar (la 9–12 debe incluir el punto de extensión `schema` para el plugin de Laravel) |
-
-### Tarea 6: lo que falta
-
-Hecho (commit `7e26b3b`): `hit_column`, `hit_relation` y `free_name` con pruebas; botón «+ Tabla»;
-tiradores en cada columna al pasar el puntero, y arrastrar de uno a otra columna crea la relación;
-clic en una línea la elige y Supr/Retroceso la borra; los `SqlError` salen con `announce`.
-
-Falta:
-- Menú `more` de la tarjeta: «Renombrar» (campo con Enter/Escape → `RenameTable`), «Añadir columna»
-  (`AddColumn` con nombre libre) y «Borrar tabla» (pide confirmación → `DropTable`).
-- Doble clic en una columna (`MouseDownEvent::click_count == 2` + `hit_column`) abre el editor:
-  nombre, tipo con sugerencias (`int`, `bigint`, `varchar(255)`, `text`, `boolean`, `date`,
-  `timestamp`, `decimal(10,2)`), PK y nulo; «Guardar» → `AlterColumn`, «Quitar» → `DropColumn`.
-- Ponerlo en `src/workspace/schema_edit.rs` como submódulo de `schema_map.rs`
-  (`#[path = "schema_edit.rs"] mod schema_edit;`) para acceder a sus campos privados.
-- Las teclas de los campos ya llegan a `SchemaMap::key_down`, que ignora lo que no viene del propio
-  diagrama (`focus.is_focused`): el Enter/Escape de los popovers se maneja en el contenedor del popover.
-- Prueba a mano: crear `nueva_tabla` y relacionar `detalle_pedido.cantidad` con ella (segunda imagen).
-  La versión de depuración se lanza con `YGGDRASIL_DATA` apuntando a una carpeta de datos de prueba.
-
-Después, la tarea 6b (diagrama de toda la bóveda, en el plan) y luego la tarea 7 (MCP `read_schema` / `edit_schema`; `sql::edit::render_table` está
-lista para ella) y el resto del plan en orden.
+| 1–6b SQL: parser, posiciones, cambios, archivos, diagrama, edición, bóveda | hechas y probadas a mano |
+| 7 MCP `read_schema` / `edit_schema` | hecha |
+| 8 SQL en la bienvenida y el CHANGELOG | hecha |
+| 9 Manifiesto y versiones | hecha |
+| 10 Protocolo y proceso (JSON-RPC por stdio) | hecha |
+| 11 Componentes de interfaz | hecha |
+| 12 Huecos: secciones, vistas, botones, órdenes, menús, `schema` | hecha y probada a mano con el ejemplo |
+| 13 Configuración › Plugins | hecha y probada a mano (instalar, desactivar, desinstalar) |
+| 14 Guía `docs/plugins.md` y `examples/plugin-tablas` | hecha; prueba ignorada `example_plugin_lists_tables` pasa |
+| 15 Bienvenida, CHANGELOG, revisión final | hecha (autorrevisión, sin subagente) |
 
 ## Forma de trabajo
 
 - El usuario pidió **no usar subagentes**: se sigue con `superpowers:executing-plans` en la sesión.
   Al final, una revisión de toda la rama (sin subagente: autorrevisión, anotada como tal).
 - Antes de cada commit: `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings`,
-  `cargo test --locked` (hoy: 44 + 237 pruebas, todo en verde).
+  `cargo test --locked` (hoy: 54 + 285 pruebas y 3 ignoradas, todo en verde).
 - Las tareas 8 y 15 registran las funciones en `src/features.rs` y `CHANGELOG.md`.
 
 ## Registro (copia de `.superpowers/sdd/…/progress.md`, que git no guarda)
@@ -135,4 +117,48 @@ Task 6b: minor (deferred): editar un SQL en su pestaña con el diagrama de la b�
 Task 6b: minor (deferred): una clave vieja (tras renombrar) queda en .yggdrasil-diagrama.json
 Task 6 + 6b: manual check done (debug .app): diagrama unido con FK entre archivos, filtro PostgreSQL, + Tabla crea nueva_tabla.sql, relación entre archivos escribe el ALTER en tienda.sql, Ctrl+Z la quita, renombrar users→usuarios cambia users.sql y posts.pgsql y conserva la posición, doble clic en email → varchar(255) por sugerencia, dos Ctrl+Z restauran ambos archivos byte a byte, mover tarjeta, Borrar tabla con confirmación
 Task 6b: complete (commits e3866bd..349df7f, tests: cargo test --locked → 54 + 248 passed, fmt/clippy clean)
+Task 7: Ruling: render_table no la necesita el MCP (read_schema devuelve JSON, edit_schema usa apply) — queda #[cfg(test)] en vez de allow(dead_code) — si un plugin la quiere, se quita el cfg
+Task 7: Ruling: la op «move» no se anuncia en la descripción de edit_schema (es la posición del diagrama, no esquema) pero se acepta — coste nulo
+Task 7: complete (commits db92c67..7d800b2, tests: cargo test --locked → 54 + 253 passed, fmt/clippy clean)
+Task 8: complete (commits 7d800b2..3393be3, tests: cargo test --locked features → 3 passed; suite 54 + 253, fmt/clippy clean)
+Task 9: Ruling: los iconos desconocidos se cambian por spark en load(), no en check() (check recibe &Manifest) — coste: quien llame a check sin load ve iconos sin normalizar
+Task 9: Ruling: los ids se comprueban únicos dentro de cada hueco, no entre huecos (un botón y un comando pueden compartir id) — si se quería unicidad global, un plugin podría confundir eventos de dos huecos
+Task 9: Ruling: #![allow(dead_code)] en src/plugins/mod.rs hasta que la tarea 12 use las piezas — se quita en la tarea 12
+Task 9: complete (commits 3393be3..977f60b, tests: cargo test --locked plugins:: → 7 passed; suite 54 + 260, fmt/clippy clean)
+Task 10: Ruling: vault:write no implica vault:read (leer y listar piden vault:read) — un plugin que solo escribe debe pedir los dos; coste: manifiestos algo más largos
+Task 10: Ruling: Host es síncrono; el hilo de fondo por plugin y el canal con la interfaz van en el registro (tarea 12) — el plan los pone en host.rs, pero el registro es quien los usa
+Task 10: Ruling: vault/write usa outside::save (une con cambios ajenos) o outside::restore si el archivo es nuevo, sin apunte en el historial del MCP — si se quiere deshacer lo de un plugin, falta ese apunte
+Task 10: complete (commits 977f60b..4b41fc7, tests: cargo test --locked plugins::host → 6 passed; suite 54 + 266, fmt/clippy clean)
+Task 11: Ruling: view::render recibe también &App (drawing::view lo necesita para los gráficos) — firma distinta a la del plan
+Task 11: Ruling: Field se dibuja como caja de solo lectura (valor o marcador, puntos si es secreto); un formulario envía los valores que trae el árbol — editar texto exige entidades TextInput que viven en la pestaña (tarea 12); coste: los plugins no reciben texto escrito hasta entonces
+Task 11: Ruling: Table usa columnas fijas de 140 px con barra horizontal, no el componente de tablas de las notas (vive dentro del editor Markdown y no se puede reutilizar suelto) — aspecto parecido, no idéntico
+Task 11: nota: la prueba extra forms_send_the_values_of_their_fields se escribió con el código, no antes (no se vio fallar)
+Task 11: complete (commits 4b41fc7..b874c43, tests: cargo test --locked plugins::ui → 4 passed; suite 54 + 271, fmt/clippy clean)
+Task 12: Ruling: cada plugin tiene un Host tras Arc<Mutex<>> y cada petición va en cx.background_executor(), sin hilo propio por plugin — la interfaz nunca espera; coste: peticiones a un mismo plugin van en fila
+Task 12: Ruling: un proceso por plugin y bóveda; cambiar de bóveda cierra el anterior y lanza otro con su initialize
+Task 12: Ruling: punto de extensión schema: contributes.schema [{extensions}] y método schema/read {files} que devuelve el JSON de read_schema con "file" por tabla; esas tablas se dibujan en el diagrama de la bóveda y editarlas da SqlError::FromPlugin — prueba tables_from_plugins_are_drawn_but_not_edited
+Task 12: Ruling: las entradas de contexto «column» van en el editor de columna (doble clic), no en un menú propio: el diagrama no tiene menú por columna
+Task 12: Ruling: los archivos con extensiones reclamadas se listan vía un RwLock global (EXTENSIONS) porque list() no recibe cx
+Task 12: Ruling: #[allow(dead_code)] temporal en Manifest y SettingSpec hasta la página de la tarea 13
+Task 12: nota: la comprobación a mano (sección «Tablas», proceso solo tras desplegar) se hace con el plugin de ejemplo de la tarea 14
+Task 12: complete (commits b874c43..371caaf, tests: cargo test --locked plugins::registry → 4 passed, sql::vault → 7 passed; suite 54 + 276, fmt/clippy clean)
+Task 13: Ruling: from_archive/from_catalog se parten en stage_archive/stage_catalog (abren y comprueban, sin instalar) + from_folder, para enseñar los permisos antes de copiar nada — los nombres del plan no existen como tales
+Task 13: Ruling: todos los ajustes de un plugin (no solo los Secret) van en plugins/<id>/settings.json; al actualizar se conservan settings.json y log.txt
+Task 13: Ruling: los campos Secret empiezan vacíos y no enseñan lo guardado (TextInput no tiene modo contraseña) — coste: no se ve si ya hay una clave guardada
+Task 13: Ruling: instalar activa el plugin (el usuario ya confirmó los permisos)
+Task 13: Ruling: el catálogo marca en gris lo que pide otra API u otra versión de Yggdrasil (usa los campos yggdrasil/api de Entry)
+Task 13: complete (commits 371caaf..c7518ca, tests: cargo test --locked plugins::install → 6 passed; suite 54 + 282, fmt/clippy clean)
+Task 13: Final-like fix (revisión de seguridad automática): settings.json del plugin con 0600 en Unix — plugin_settings_are_only_for_their_owner RED→GREEN
+Task 14: Ruling: en Windows el ejemplo se lanza con run.cmd (Python no se ejecuta solo); en macOS/Linux main.py es ejecutable con shebang
+Task 14: complete (commits 7bb235b..f783bd8, tests: cargo test --locked -- --ignored example_plugin_lists_tables → 1 passed (RED antes: sin plugin.json))
+Task 15: features + CHANGELOG (f783bd8..8274a67); fmt/clippy clean; cargo test --locked → 54 + 283 passed, 3 ignored
+Task 15: prueba a mano (app de depuración, YGGDRASIL_DATA apartado): plugin de ejemplo no arranca hasta desplegar «Tablas»; lista tablas; clic → vista Columnas; desactivar quita la sección y cierra el proceso; desinstalar e instalar desde carpeta funcionan
+Task 15: Ruling: los permisos van en su propia línea en la confirmación (se recortaban tras la descripción) — visto a mano, sin prueba automática (vista GPUI) — coste: ninguno
+Task 15: Ruling: un catálogo 404 es catálogo vacío (el repo edgarbuva/yggdrasil-plugins aún no existe) — a_missing_catalog_is_an_empty_catalog RED→GREEN — coste: si el repo cambia de nombre, el catálogo se verá vacío sin error
+Task 15: fixes (8274a67..8076c91); suite 54 + 284 passed, 3 ignored; fmt/clippy clean
+Final review: self-review (no subagent tool)
+Final: fixed paquete .tar.gz con enlace simbólico/duro escribía fuera de la carpeta temporal al abrirlo (antes de confirmar) — archives_with_links_are_rejected_before_opening RED→GREEN, suite 54 + 285
+Final: minor (deferred): el aviso «Desinstalado «tablas-sql»» enseña el id y no el nombre
+Final: minor (deferred): la cabecera de una sección de plugin no es un botón accesible (VoiceOver no la pulsa)
+RAM: bóveda sin SQL ni plugins, release, phys_footprint — 1.3.2: 39 MB; 1.4.0: 39–40 MB (margen ±5 MB cumplido)
 ```
