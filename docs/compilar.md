@@ -70,6 +70,8 @@ Compila con el [script del proyecto](../scripts/build-windows.sh). El script det
 bash scripts/build-windows.sh --release
 ```
 
+El script copia `WebView2Loader.dll` junto a `yggdrasil.exe`. Distribuye ambos archivos juntos en las compilaciones GNU. El editor integrado usa Microsoft Edge WebView2 Runtime en Windows. El destino MSVC enlaza el cargador de forma estática.
+
 Puedes iniciar la aplicación directamente desde WSL.
 
 ```bash

@@ -1048,3 +1048,19 @@ fn fresh_request_does_not_inherit_a_stale_startup_scan() -> Result<()> {
     assert_eq!(hits(&s, "incorporada").len(), 1);
     Ok(())
 }
+
+#[test]
+fn canvas_and_embedded_attachments_stay_out_of_memory() {
+    let (_dir, vault, engine, session) = setup();
+    fs::write(vault.path.join("Referencia.md"), "testigomarkdown").unwrap();
+    fs::write(vault.path.join("Mapa.ycanvas"), r#"{"version":1,"objects":{"x":{"text":"privadocanvas"},"y":{"text":"privadoadjunto.md","data":"data:text/plain;base64,YQ=="}}}"#).unwrap();
+    engine.refresh(vault.id).wait().unwrap();
+    for rebuild in [false, true] {
+        if rebuild {
+            engine.rebuild(vault.id).wait().unwrap();
+        }
+        assert_eq!(hits(&session, "testigomarkdown").len(), 1);
+        assert!(hits(&session, "privadocanvas").is_empty());
+        assert!(hits(&session, "privadoadjunto").is_empty());
+    }
+}

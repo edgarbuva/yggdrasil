@@ -45,6 +45,7 @@ pub(super) struct Form {
 enum Action {
     Tab,
     NewNote,
+    NewCanvas,
     NewFolder,
     Relative,
     Absolute,
@@ -197,7 +198,9 @@ impl Workspace {
             return;
         }
         self.clear_selection(cx);
-        self.inspect_source(path.clone(), cx);
+        if folder || !is_canvas(&path) {
+            self.inspect_source(path.clone(), cx);
+        }
         self.explorer.context = Some(NoteMenu {
             path,
             pos,
@@ -317,6 +320,10 @@ impl Workspace {
             self.select(path, w, cx);
             return;
         }
+        if matches!(action, Action::NewCanvas) {
+            self.new_canvas(path, w, cx);
+            return;
+        }
         if matches!(action, Action::NewNote | Action::NewFolder) {
             let folder = matches!(action, Action::NewFolder);
             self.start_create(self.panes.active, path, folder, w, cx);
@@ -430,7 +437,12 @@ impl Workspace {
             return;
         };
         let new = if let Some(field) = &form.name {
-            match controls::note_name(&field.read(cx).content) {
+            let content = &field.read(cx).content;
+            match if is_canvas(&form.path) {
+                canvases::filename(content)
+            } else {
+                controls::note_name(content)
+            } {
                 Ok(name) => Some(form.path.with_file_name(name)),
                 Err(e) => {
                     form.error = Some(e.to_string());
@@ -464,6 +476,24 @@ impl Workspace {
             self.explorer.error = Some("Ya hay una nota abierta con ese nombre.".into());
             return;
         }
+        if is_canvas(&path) {
+            if new
+                .as_ref()
+                .is_some_and(|dest| fs::symlink_metadata(dest).is_ok())
+            {
+                self.explorer.error = Some("Ese nombre ya existe. Elige otro.".into());
+                cx.notify();
+                return;
+            }
+            if self
+                .panes
+                .tabs()
+                .any(|t| t.board.as_ref().is_some_and(|b| b.path == path))
+            {
+                self.panes.close_path(&path);
+                self.announce("Sesión de canvas cerrada para modificar el archivo", cx);
+            }
+        }
         let base = self
             .panes
             .tabs()
@@ -483,7 +513,9 @@ impl Workspace {
         let relink = self.relink();
         let job = cx.background_executor().spawn(async move {
             let mut relinked = None;
-            let result = if let Some(dest) = &new {
+            let result = if is_canvas(&path) {
+                canvases::change(&root, &path, new.as_deref()).map(Some)
+            } else if let Some(dest) = &new {
                 registry().and_then(|file| {
                     let moved =
                         yggdrasil::memory::guarded_move(&file, &path, dest, consent, || {
@@ -532,7 +564,7 @@ impl Workspace {
                             }
                         }
                         v.apply_change(&path, new.as_deref());
-                        if new.is_none() {
+                        if new.is_none() && !is_canvas(&path) {
                             v.forget(&path, cx);
                         } else if let Some(done) = relinked {
                             v.relinked(done, w, cx);
@@ -918,6 +950,10 @@ impl Workspace {
                     .child("Notas"),
             )
             .child(
+                ui::icon_button("new-canvas", "pencil", "Nuevo canvas", None, t)
+                    .on_click(cx.listener(|v, _, w, cx| v.new_canvas(v.vault.path.clone(), w, cx))),
+            )
+            .child(
                 ui::icon_button("rules", "tree", "Exclusiones de memoria", None, t)
                     .on_click(cx.listener(|v, _, w, cx| v.open_rules(w, cx))),
             )
@@ -1042,7 +1078,9 @@ impl Workspace {
         }
         let menu = ui::menu(t)
             .w(px(262.))
-            .child(self.source_actions(&m.path, cx))
+            .when(m.folder || !is_canvas(&m.path), |d| {
+                d.child(self.source_actions(&m.path, cx))
+            })
             .child(ui::separator(t))
             .on_mouse_down_out(cx.listener(|v, _, _, cx| {
                 v.explorer.context = None;
@@ -1055,6 +1093,7 @@ impl Workspace {
                 "context",
                 if m.folder {
                     menu.child(option("note-plus", "Nueva nota aquí", Action::NewNote))
+                        .child(option("pencil", "Nuevo canvas aquí", Action::NewCanvas))
                         .child(option(
                             "folder-plus",
                             "Nueva carpeta aquí",
@@ -1070,15 +1109,17 @@ impl Workspace {
                         .child(option("copy", "Copiar ruta completa", Action::Absolute))
                         .child(option("reveal", "Mostrar en la carpeta", Action::Reveal))
                         .child(ui::separator(t))
-                        .child(option("vault", "Mover a otra bóveda…", Action::MoveVault))
-                        .children(crate::export::Format::ALL.map(|format| {
-                            let label = match format {
-                                crate::export::Format::Pdf => "Exportar a PDF…",
-                                crate::export::Format::Word => "Exportar a Word…",
-                                crate::export::Format::Html => "Exportar a HTML…",
-                            };
-                            option("export", label, Action::Export(format))
-                        }))
+                        .when(!is_canvas(&m.path), |d| {
+                            d.child(option("vault", "Mover a otra bóveda…", Action::MoveVault))
+                                .children(crate::export::Format::ALL.map(|format| {
+                                    let label = match format {
+                                        crate::export::Format::Pdf => "Exportar a PDF…",
+                                        crate::export::Format::Word => "Exportar a Word…",
+                                        crate::export::Format::Html => "Exportar a HTML…",
+                                    };
+                                    option("export", label, Action::Export(format))
+                                }))
+                        })
                         .child(ui::separator(t))
                         .child(
                             option("trash", "Enviar a la papelera", Action::Delete)
@@ -1150,7 +1191,13 @@ impl Workspace {
     fn change_dialog(&self, f: &Form, cx: &Context<Self>) -> Div {
         let t = theme::of(cx);
         let rename = f.name.is_some();
-        let (title, label) = if rename {
+        let (title, label) = if is_canvas(&f.path) {
+            if rename {
+                ("Renombrar canvas", "Renombrar")
+            } else {
+                ("¿Enviar el canvas a la papelera?", "Enviar a la papelera")
+            }
+        } else if rename {
             ("Renombrar nota", "Renombrar")
         } else {
             ("¿Enviar la nota a la papelera?", "Enviar a la papelera")

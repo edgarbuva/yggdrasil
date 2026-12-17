@@ -254,6 +254,9 @@ impl Workspace {
                         ui::icon("code", 16., if chosen { t.accent_text } else { t.faint })
                             .into_any_element()
                     }
+                    _ if is_canvas(path) => {
+                        ui::icon("pencil", 16., t.accent_text).into_any_element()
+                    }
                     _ => header::badge(
                         entry.icon.as_ref(),
                         16.,
@@ -353,7 +356,7 @@ impl Workspace {
                 .child(row.on_click(cx.listener(move |v, e: &ClickEvent, w, cx| {
                     if folder {
                         v.toggle(path.clone(), cx)
-                    } else if !v.pick_note(&path, e.modifiers(), cx) {
+                    } else if is_canvas(&path) || !v.pick_note(&path, e.modifiers(), cx) {
                         v.clear_selection(cx);
                         v.navigate(Navigation::Open(path.clone()), w, cx)
                     }

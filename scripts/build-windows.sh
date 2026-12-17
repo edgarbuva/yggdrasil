@@ -32,11 +32,20 @@ export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER="${CARGO_TARGET_X86_64_PC_WINDO
 
 export GPUI_SHADERS_DIR="$PWD/target/$target/gpui-shaders"
 mkdir -p "$GPUI_SHADERS_DIR"
-source_dir=$(cargo metadata --locked --filter-platform "$target" --format-version 1 |
+paths=$(cargo metadata --locked --filter-platform "$target" --format-version 1 |
     python3 -c 'import json, pathlib, sys
-renderer, = (p for p in json.load(sys.stdin)["packages"] if p["name"] == "gpui_renderer_d3d11")
-print(pathlib.Path(renderer["manifest_path"]).parent / "src")')
+packages = {p["name"]: pathlib.Path(p["manifest_path"]).parent for p in json.load(sys.stdin)["packages"]}
+print(packages["gpui_renderer_d3d11"] / "src")
+print(packages["webview2-com-sys"] / "x64" / "WebView2Loader.dll")')
+source_dir=${paths%%$'\n'*}
+loader=${paths#*$'\n'}
 cp "$source_dir/shaders.hlsl" "$GPUI_SHADERS_DIR/"
 "$cc" scripts/compile-shaders.c -ld3dcompiler_47 -o "$GPUI_SHADERS_DIR/compile-shaders.exe"
 (cd "$GPUI_SHADERS_DIR" && ./compile-shaders.exe)
 cargo build --locked --target "$target" "${args[@]}"
+# The GNU target links the WebView2 loader dynamically. MSVC uses the static loader.
+profile=debug
+for arg in "${args[@]}"; do
+    if [[ "$arg" == --release ]]; then profile=release; fi
+done
+cp "$loader" "${CARGO_TARGET_DIR:-target}/$target/$profile/WebView2Loader.dll"

@@ -27,6 +27,7 @@ pub(super) struct Draft {
     name: Entity<input::TextInput>,
     pub saving: bool,
     folder: bool,
+    board: bool,
     error: Option<String>,
 }
 
@@ -75,6 +76,18 @@ impl Workspace {
             self.save(window, cx);
         }
     }
+    pub(super) fn new_canvas(&mut self, dir: PathBuf, w: &mut Window, cx: &mut Context<Self>) {
+        if self.draft.is_none() {
+            self.start_create(self.panes.active, dir, false, w, cx);
+            if let Some(draft) = &mut self.draft {
+                draft.board = true;
+                draft.name.update(cx, |field, _| {
+                    field.placeholder = "Nombre del canvas".into()
+                });
+            }
+        }
+    }
+
     pub(super) fn start_create(
         &mut self,
         pane: usize,
@@ -107,6 +120,7 @@ impl Workspace {
             pane,
             dir,
             folder,
+            board: false,
             name,
             saving: false,
             error: None,
@@ -134,6 +148,7 @@ impl Workspace {
         draft.error = None;
         let pane = draft.pane;
         let folder = draft.folder;
+        let board = draft.board;
         let name = draft.name.read(cx).content.clone();
         let root = self.vault.path.clone();
         let dir = draft.dir.clone();
@@ -145,6 +160,10 @@ impl Workspace {
             explorer::check_directory(&root, &dir)?;
             if folder {
                 storage::create(&dir, name.trim()).map(|_| dir.join(name.trim()))
+            } else if board {
+                let path = dir.join(canvases::filename(&name)?);
+                yggdrasil::canvas_server::create(&path).map_err(io::Error::other)?;
+                Ok(path)
             } else {
                 create_note(&dir, &name)
             }
@@ -164,11 +183,17 @@ impl Workspace {
                             cx.notify();
                             return;
                         }
-                        view.learn(&path, "", cx);
+
                         view.panes.active = pane;
-                        if view.panes.current().note.is_some() {
+                        if view.panes.current().shown().is_some()
+                            || view.panes.current().map.is_some()
+                        {
                             view.panes.add(pane);
                         }
+                        if board {
+                            return view.open_canvas(path, window, cx);
+                        }
+                        view.learn(&path, "", cx);
                         let tab = view.panes.current();
                         tab.read_id += 1;
                         let target = tab.id;
@@ -200,6 +225,17 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let key = &event.keystroke;
+        if self.editing.canvas_warning.is_some() {
+            if key.key == "escape" {
+                self.editing.canvas_warning = None;
+                cx.notify();
+            }
+            if !matches!(key.key.as_str(), "tab" | "enter" | "space") {
+                cx.stop_propagation();
+                window.prevent_default();
+            }
+            return;
+        }
         if self.lookup.is_some() && self.editing.pending.is_none() && self.editing.leaving.is_none()
         {
             if self.lookup_key(key, window, cx) {
@@ -303,7 +339,9 @@ impl Workspace {
     pub(super) fn dialog(&self, draft: &Draft, cx: &Context<Self>) -> Div {
         let t = theme::of(cx);
         let free = !draft.saving;
-        let title = if draft.folder {
+        let title = if draft.board {
+            "Nuevo canvas"
+        } else if draft.folder {
             "Nueva carpeta"
         } else {
             "Nueva nota"
@@ -672,6 +710,12 @@ impl Workspace {
         let veil = motion::glow("veil", t.canvas.opacity(0.28), 0., id != self.panes.active);
         if let Some(loading) = tab.loading().filter(|loading| loading.slow) {
             return panel.child(self.waiting(loading, cx));
+        }
+        if let Some(board) = &tab.board {
+            #[cfg(any(windows, target_os = "macos"))]
+            return panel.child(self.embedded_canvas(tab, board, cx));
+            #[cfg(not(any(windows, target_os = "macos")))]
+            return panel.child(self.canvas_panel(board, true, cx));
         }
         if let Some((path, _)) = &tab.note {
             return panel.child(self.document(tab, path, cx).child(veil));

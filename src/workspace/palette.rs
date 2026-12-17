@@ -193,12 +193,13 @@ fn scan(root: &Path) -> Vec<Doc> {
             let here = meta.as_ref().is_some_and(|meta| !storage::remote(meta));
             // Un SQL sale por su nombre (con la extensión, para buscar «.sql»): no se lee.
             let sql = crate::sql::is_sql(&entry.path);
-            let text = if here && !sql && size <= MAX_NOTE_BYTES.min(budget) {
-                budget -= size;
-                fs::read_to_string(&entry.path).unwrap_or_default()
-            } else {
-                String::new()
-            };
+            let text =
+                if here && !sql && !is_canvas(&entry.path) && size <= MAX_NOTE_BYTES.min(budget) {
+                    budget -= size;
+                    fs::read_to_string(&entry.path).unwrap_or_default()
+                } else {
+                    String::new()
+                };
             let name = if sql {
                 entry.path.file_name()
             } else {
