@@ -1169,14 +1169,45 @@ impl TextInput {
                 menu = menu.child(
                     ui::menu_item(("turn", n), icon, *label, t)
                         .h(px(28.))
-                        .when(kind == current, |d| {
-                            d.child(ui::icon("check", 14., t.accent_text))
-                        })
+                        .when(
+                            kind == current && !(kind == Kind::Code && self.is_sketch(block)),
+                            |d| d.child(ui::icon("check", 14., t.accent_text)),
+                        )
                         .on_click(cx.listener(move |input, _, window, cx| {
                             input.body.as_mut().unwrap().menu = None;
                             window.focus(&input.focus_handle, cx);
-                            if kind != current {
+                            let block = input.list().get(i).cloned();
+                            let plain = block
+                                .filter(|b| kind == Kind::Code && input.is_sketch(b))
+                                .and_then(|b| input.fence_language(&b, None));
+                            if let Some(edit) = plain {
+                                input.commit(edit, window, cx);
+                            } else if kind != current {
                                 let edit = visual::convert(&input.content, i, kind);
+                                input.commit(edit, window, cx);
+                            }
+                            cx.notify();
+                        })),
+                );
+            }
+            if current == Kind::Code {
+                let drawing = self.is_sketch(block);
+                menu = menu.child(
+                    ui::menu_item("turn-sketch", "pencil", "Dibujo", t)
+                        .h(px(28.))
+                        .when(drawing, |d| d.child(ui::icon("check", 14., t.accent_text)))
+                        .on_click(cx.listener(move |input, _, window, cx| {
+                            input.body.as_mut().unwrap().menu = None;
+                            window.focus(&input.focus_handle, cx);
+                            let block = input.list().get(i).cloned();
+                            let edit = block.and_then(|b| {
+                                (!input.is_sketch(&b))
+                                    .then(|| {
+                                        input.fence_language(&b, Some(crate::sketch::LANGUAGE))
+                                    })
+                                    .flatten()
+                            });
+                            if let Some(edit) = edit {
                                 input.commit(edit, window, cx);
                             }
                             cx.notify();

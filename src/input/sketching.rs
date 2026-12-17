@@ -496,3 +496,26 @@ impl TextInput {
         self.insert_sketch(text, at, window, cx);
     }
 }
+
+impl TextInput {
+    /// Cambia el lenguaje de la valla de un bloque de código: con `Some("sketch")` se vuelve un
+    /// dibujo y con `None` vuelve a ser código sin más. El contenido no se toca.
+    pub(super) fn fence_language(&self, block: &Block, language: Option<&str>) -> Option<Edit> {
+        let inside = block.inside.as_ref()?;
+        let head = &self.content[block.range.start..inside.start];
+        let fence: String = head
+            .trim_start()
+            .chars()
+            .take_while(|c| matches!(c, '`' | '~'))
+            .collect();
+        if fence.len() < 3 {
+            return None;
+        }
+        let eol = visual::eol(&self.content);
+        let lead = &head[..head.len() - head.trim_start().len()];
+        let line = format!("{lead}{fence}{}{eol}", language.unwrap_or_default());
+        let mut text = self.content.to_string();
+        text.replace_range(block.range.start..inside.start, &line);
+        Some(Edit::new(text, block.range.start + line.len()))
+    }
+}

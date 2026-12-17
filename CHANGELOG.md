@@ -13,6 +13,7 @@ Cada apartado encabeza la página de su versión en GitHub. El proyecto sigue el
 - Bordes iluminados y fondo de cristal también en la barra lateral y el área de notas, y los paneles flotantes ya no dejan pasar el ratón: el asa de la barra lateral y los efectos de debajo no reaccionan mientras hay un panel encima.
 - La pantalla de arranque pierde la onda para quedarse con el cristal que se ensambla.
 - Servidor MCP: `create_canvas` crea un tablero con elementos y flechas ya colocados, `read_canvas` lo lee y `list_notes` muestra los tableros.
+- «Convertir en» de un bloque de código ofrece «Dibujo», así un dibujo que se pasó a código vuelve a ser dibujo sin perder los trazos; elegir «Código» en un dibujo quita solo la etiqueta, no el contenido.
 
 ## [1.4.0] - 2026-12-16
 
