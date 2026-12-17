@@ -1,0 +1,44 @@
+# Canvas y Freeform para iPadOS 27
+
+Revisión del 16 de diciembre de 2026 para T1 de la SPEC 12. La referencia es la [guía de Freeform para iPadOS 27](https://support.apple.com/guide/ipad/get-started-with-freeform-ipad9c59637d/27/ipados/27). La columna de cobertura describe lo observado al inspeccionar [el cliente web](../canvas-web/app.js). Las pruebas son propuestas para T19. Esta matriz por sí sola no acredita el funcionamiento en hardware físico.
+
+## Matriz de verificación
+
+Ejecutar cada fila en tres configuraciones con el mismo archivo. En escritorio usar ratón y teclado desde la sesión local. En tablet usar lápiz compatible y dos dedos desde el QR. En teléfono usar el dedo y el teclado virtual desde la URL, tanto en vertical como en horizontal. Intercambiar el dispositivo que inicia la edición y comprobar el resultado en los otros dos y tras volver a abrir el archivo. Registrar sistema, navegador, versión y capacidades de entrada. Los números de la columna AC completan el identificador de historia de esa fila.
+
+| Herramienta y referencia | Historia y AC | Cobertura observada | Prueba en cada configuración |
+|---|---|---|---|
+| [Espacio y navegación](https://support.apple.com/guide/ipad/get-started-with-freeform-ipad9c59637d/27/ipados/27) | US-03, 01–02 y 04 | Mano, zoom, encuadre y cuadrícula. Guías de centro durante el arrastre. | Colocar objetos a ambos lados del origen, desplazar, ampliar y encuadrar todo. Desactivar la cuadrícula sin mover los objetos. |
+| [Escenas](https://support.apple.com/guide/ipad/navigate-and-present-scenes-ipad9c7aadac/27/ipados/27) | US-03, 03 | Guardado de encuadres con nombre, navegación, cambio de orden y eliminación. | Guardar dos vistas con zoom diferente, subir la segunda al primer lugar y volver a cada una. |
+| [Instrumentos de dibujo](https://support.apple.com/guide/ipad/draw-or-handwrite-ipadf825a0bd/27/ipados/27) | US-04, 01–02 y 06–07 | Pluma, lápiz, marcador, resaltador, crayón, acuarela, cálamo y estilográfica simulados mediante trazos de navegador. Relleno por objeto. | Dibujar ocho muestras con dos grosores, variar opacidad y color, rellenar un contorno cerrado y superponer otro sin alterar su interior. |
+| [Edición de trazos](https://support.apple.com/guide/ipad/draw-or-handwrite-ipadf825a0bd/27/ipados/27) | US-04, 03–05 | Borrado total o por segmento, lazo, regla angular y corrección de óvalos y rectángulos. | Borrar el centro de una línea, mover dos trazos con lazo, trazar una diagonal con regla y regularizar un círculo. |
+| [Entrada con lápiz](https://support.apple.com/guide/ipad/draw-or-handwrite-ipadf825a0bd/27/ipados/27) | US-05, 01–06 | Presión para eventos de lápiz y modo solo lápiz. El descarte de palma depende del equipo y navegador. | Intercalar dibujo, zoom y cancelación. En tablet variar la presión y apoyar la palma. En teléfono comprobar grosor manual. En escritorio comprobar rueda y cambio de herramienta. |
+| [Figuras](https://support.apple.com/guide/ipad/add-shapes-lines-and-arrows-ipadb96d65cb/27/ipados/27) | US-06, 01 | Catálogo inicial de rectángulo, óvalo, triángulo y rombo. Quedan categorías de Apple sin equivalencia. | Crear cada figura, modificar tamaño, texto, borde y relleno. |
+| [Diagramas](https://support.apple.com/guide/ipad/add-diagrams-ipad06d8aa1d/27/ipados/27) | US-06, 02–04 | Línea, flecha, curva y codo con extremos. Creación de figura desde el extremo libre. | Conectar dos figuras, desplazar y girar una, soltar otro conector en vacío y comprobar si permite crear una figura anclada. |
+| [Texto y notas](https://support.apple.com/guide/ipad/add-text-ipad5a22ec43/27/ipados/27) | US-07, 01–03 | Edición mediante diálogo, familias genéricas, tamaño, énfasis, viñetas y alineación. Falta edición directa de texto enriquecido por rango. | Escribir «Árbol, niño, acción», una lista y dos líneas. Cambiar el color de la nota y verificar lectura con el teclado virtual visible. |
+| [Archivos, enlaces y captura](https://support.apple.com/guide/ipad/add-images-scans-links-and-other-files-ipada82c9eff/27/ipados/27) | US-08, 01 y 03–08 | Adjuntos internos, enlace, adhesivo, vista de PDF y reproducción según soporte local. La captura usa el selector de archivos del dispositivo. No hay corrección automática de perspectiva de un escaneo. | Adjuntar un PDF, una foto, un audio y un archivo sin visor. Retirar los originales. Abrir o descargar desde otro cliente. Rechazar cámara y elegir archivo. Pegar una URL sin internet. |
+| [Imágenes](https://support.apple.com/guide/ipad/add-images-scans-links-and-other-files-ipada82c9eff/27/ipados/27) | US-08, 02 y 09 | Recorte centrado y máscara ovalada. Faltan encuadre libre y selección de otras figuras como máscara. | Importar una imagen con marcas en las cuatro esquinas, recortar, aplicar máscara, retirarla y recuperar el encuadre original. |
+| [Posición y orden](https://support.apple.com/guide/ipad/position-items-on-a-board-ipad0b4f22b0/27/ipados/27) | US-09, 01–04 | Transformaciones por pasos, selección, grupos, bloqueo, alineación, distribución, apilamiento y copia de estilo. Comprobar ambos ejes y la rotación. | Duplicar un grupo de tres figuras, distribuirlo, bloquear una, intentar moverla, desbloquearla y aplicar estilo a la copia. |
+| [Colaboración](https://support.apple.com/guide/ipad/collaborate-in-boards-and-folders-ipadc6d7301e/27/ipados/27) | US-09, 05 y US-12–14 | Sesión LAN por enlace, presencia y seguimiento. Todos editan. Las invitaciones de iCloud quedan fuera del diseño local. | Un usuario mueve una nota mientras otro cambia su color. Deshacer el movimiento, interrumpir la red y reconectar. Comprobar conservación del color y ausencia de duplicados. |
+| [Salida para impresión](https://support.apple.com/guide/ipad/print-a-board-ipad0ab8e9ee/27/ipados/27) | US-15, 01–04 | PNG, PDF, SVG y copia editable son requisitos de Yggdrasil. | Ejecutar la prueba de exportación descrita abajo y comprobar la apertura en otro equipo. |
+
+## Diferencias que requieren decisión de producto
+
+Las siguientes capacidades aparecen en la referencia de Apple. Son propuestas de ampliación pendientes de aceptación y carecen de criterio vigente salvo donde se indica.
+
+| Referencia | Diferencia y alternativa local | Criterio y prueba propuestos |
+|---|---|---|
+| [Reconocimiento manuscrito](https://support.apple.com/guide/ipad/draw-or-handwrite-ipadf825a0bd/27/ipados/27) | Los trazos se conservan como dibujo. Evaluar reconocimiento local opcional con modelo de idioma y licencia revisados. | US-04-AC-08. Al convertir «enero», ofrecer texto editable sin perder los trazos originales. |
+| [Cálculo manuscrito](https://support.apple.com/guide/ipad/draw-or-handwrite-ipadf825a0bd/27/ipados/27) | Falta cálculo. Evaluar un analizador aritmético local tras confirmar la expresión reconocida. | US-04-AC-09. Al confirmar «2 + 3», mostrar 5 y conservar la expresión. |
+| [Eliminación de fondo](https://support.apple.com/guide/ipad/add-images-scans-links-and-other-files-ipada82c9eff/27/ipados/27) | La máscara geométrica permite recortar. La segmentación automática exigiría evaluar coste y peso adicional. | US-08-AC-10. Al aislar un objeto, preservar la imagen original y permitir restaurarla. |
+| [Tablas](https://support.apple.com/guide/ipad/add-tables-ipada5598b90/27/ipados/27) | La primera versión agrupa rectángulos editables como celdas. Queda evaluar una tabla con filas y columnas estructuradas. | US-07-AC-04. Crear dos filas y dos columnas, editar celdas distintas desde dos clientes y reabrir. |
+| [Apple Creator Studio](https://support.apple.com/guide/ipad/generate-and-edit-images-ipadtjz30cx8/27/ipados/27) | No se incluye catálogo premium ni generación de imágenes por suscripción. El usuario puede adjuntar sus propios recursos. | US-08-AC-01 cubre la alternativa. Importar un recurso local sin cuenta ni conexión y verificar su copia portable. |
+
+## Prueba de exportación
+
+Preparar un tablero con un texto en serif y otro en sans serif con negrita, acentos y viñetas, una foto recortada, un audio, un vídeo, un PDF y un archivo sin visor. Añadir una flecha entre figuras situadas fuera del encuadre inicial. Exportar con un cursor remoto visible.
+
+- En PNG y PDF verificar legibilidad, encuadre total y referencias estáticas identificables para audio, vídeo y archivos. Comprobar que no se exporten el cursor ni la cuadrícula.
+- En SVG abrir con un visor independiente, ampliar las figuras y comprobar geometría, textos, fuentes sustitutas y máscara de imagen.
+- En la copia editable comprobar que el texto admite cambios, los medios se reproducen cuando hay códec y los adjuntos descargados conservan los bytes originales. Repetir tras desconectar la red.
+- Simular un fallo al generar la salida y comprobar que el original sigue editable. Documentar las diferencias por dispositivo antes de dar por cubierta cada fila.

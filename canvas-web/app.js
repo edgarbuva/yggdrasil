@@ -1,0 +1,1696 @@
+"use strict";
+const $ = (id) => document.getElementById(id),
+  c = document.querySelector("canvas"),
+  ctx = c.getContext("2d"),
+  uuid = () => {
+    let b = crypto.getRandomValues(new Uint8Array(16));
+    b[6] = (b[6] & 15) | 64;
+    b[8] = (b[8] & 63) | 128;
+    return Array.from(
+      b,
+      (v, i) =>
+        ([4, 6, 8, 10].includes(i) ? "-" : "") +
+        v.toString(16).padStart(2, "0"),
+    ).join("");
+  };
+// LAN browsers expose platform hints, not the user-assigned system name.
+function browserDevice({ userAgent: ua, maxTouchPoints }) {
+  if (/iPad/.test(ua) || (/Macintosh/.test(ua) && maxTouchPoints > 1))
+    return "iPad";
+  if (/iPhone|iPod/.test(ua)) return "iPhone";
+  if (/Android/.test(ua)) {
+    const model = ua.match(/Android [^;()]+;\s*(?:[a-z]{2}[-_][A-Z]{2};\s*)?([^;()]+?)(?: Build\/|[;)])/i)?.[1].trim();
+    if (model && !/^(K|wv|Mobile|Tablet|[a-z]{2}[-_][A-Z]{2})$/i.test(model))
+      return model.slice(0, 36);
+    return /Mobile/.test(ua) ? "Teléfono Android" : "Tablet Android";
+  }
+  if (/Windows/.test(ua)) return "PC Windows";
+  if (/Macintosh/.test(ua)) return "Mac";
+  if (/CrOS/.test(ua)) return "Chromebook";
+  if (/Linux/.test(ua)) return "PC Linux";
+  return "Dispositivo";
+}
+const client = uuid(),
+  token = location.hash.slice(1),
+  historyStack = [],
+  future = [],
+  ops = [],
+  touches = new Map();
+let objects = Object.create(null),
+  rev = -1,
+  peers = {},
+  host = false,
+  deviceName = browserDevice(navigator),
+  alias = "",
+  pointer,
+  view = { x: 0, y: 0, z: 1 },
+  follow = false,
+  tool = "Pluma",
+  selection = [],
+  draft,
+  gesture,
+  pinch,
+  grid = true,
+  guides = true,
+  ruler = false,
+  correct = false,
+  stylus = false,
+  opacity = 1,
+  fill = "",
+  clipboard = [],
+  rejected = false,
+  revoked = false;
+const ink = () =>
+  "hsl(" + (parseInt(client.slice(0, 6), 16) % 360) + " 68% 32%)";
+const scene = (o) => o?.type === "Escena";
+const list = () =>
+  Object.keys(objects)
+    .filter((k) => objects[k] && !scene(objects[k]))
+    .sort((a, b) => objects[a].z - objects[b].z);
+const selected = () =>
+  selection.filter((k) => objects[k] && !objects[k].locked);
+function apply({ key, value }) {
+  if (value === null) delete objects[key];
+  else objects[key] = { ...objects[key], ...value };
+}
+function commit(changes, stack = historyStack, reset = true) {
+  if (rev < 0) return;
+  if (changes.some(([, v]) => v?.data || v?.points)) {
+    const next = { ...objects };
+    for (const [k, v] of changes) {
+      if (v === null) delete next[k];
+      else next[k] = { ...next[k], ...v };
+    }
+    if (new Blob([JSON.stringify(next)]).size > 32 * 1024 * 1024 - 1024) {
+      alert(
+        "El cambio supera los 32 MiB. Elimina adjuntos antes de continuar.",
+      );
+      return;
+    }
+  }
+  // Detach surviving connectors at their current positions. Keep this in the
+  // same undo group as the deletion so restoring a shape restores its links.
+  const removed = new Set(
+    changes.filter(([, v]) => v === null).map(([k]) => k),
+  );
+  if (removed.size)
+    for (const key of list()) {
+      const line = objects[key];
+      if (
+        removed.has(key) ||
+        !lines.includes(line.type) ||
+        (!removed.has(line.start) && !removed.has(line.end))
+      )
+        continue;
+      const [a, b] = endpoints(line);
+      changes.push([
+        key,
+        {
+          x: a.x,
+          y: a.y,
+          w: b.x - a.x,
+          h: b.y - a.y,
+          start: removed.has(line.start) ? null : (line.start ?? null),
+          end: removed.has(line.end) ? null : (line.end ?? null),
+        },
+      ]);
+    }
+  const inv = [];
+  for (const [key, value, , originalText] of changes) {
+    const prev = objects[key];
+    const back = !prev
+      ? null
+      : value === null
+        ? prev
+        : Object.fromEntries(
+            Object.keys(value).map((k) => [k, prev[k] ?? null]),
+          );
+    const op = { key, value, id: uuid(), create: !prev };
+    if (prev && typeof value?.text === "string") {
+      op.base_text = originalText ?? prev.text ?? "";
+      back.text = op.base_text;
+    }
+    inv.unshift([key, back, value === null, value?.text]);
+    ops.push(op);
+    apply(op);
+  }
+  if (inv.length) {
+    wakeSync();
+    stack.push(inv);
+    if (stack.length > 100) stack.shift();
+    if (reset) future.length = 0;
+    status(revoked ? "Sesión cerrada · guarda una copia" : "Pendiente");
+  }
+  draw();
+}
+function reverse(from, to) {
+  let actions = from.pop();
+  if (actions)
+    commit(
+      actions.filter(([k, v, restore]) => objects[k] || restore),
+      to,
+      false,
+    );
+}
+function patch(fn) {
+  commit(selected().map((k, i) => [k, fn(objects[k], i)]));
+}
+function create(o) {
+  let key = uuid();
+  selection = scene(o) ? [] : [key];
+  commit([[key, { z: Date.now(), ...o }]]);
+  return key;
+}
+function status(s) {
+  const label = $("status");
+  if (label.textContent !== s) {
+    label.textContent = s;
+    label.title = s;
+  }
+  label.dataset.state = s.startsWith("Guardado") ? "ok" : "notice";
+  $("undo").disabled = !historyStack.length;
+  $("redo").disabled = !future.length;
+}
+// Keep one request in flight. Never shorten a network or disk retry.
+let syncTimer,
+  syncDue = Infinity,
+  syncing = false,
+  backingOff = false,
+  activeUntil = 0,
+  peerSnapshot = "";
+function scheduleSync(ms) {
+  clearTimeout(syncTimer);
+  syncDue = performance.now() + ms;
+  syncTimer = setTimeout(sync, ms);
+}
+function wakeSync() {
+  if (revoked || backingOff) return;
+  const now = performance.now();
+  activeUntil = now + 900;
+  if (syncing) return;
+  const ms = ops.length ? 0 : 16;
+  if (now + ms < syncDue) scheduleSync(ms);
+}
+async function sync() {
+  syncing = true;
+  let delay = null,
+    count = Math.min(ops.length, 1000);
+  if (ops.some((o) => o.value?.data)) {
+    const index = ops.findIndex((o) => o.value?.data);
+    count = Math.min(count, index || 1);
+  }
+  try {
+    const response = await fetch("/sync", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        client,
+        token,
+        rev,
+        delta: true,
+        ops: ops.slice(0, count),
+        presence: {
+          name: alias || deviceName,
+          color: ink(),
+          pointer,
+          view,
+          width: innerWidth,
+          height: innerHeight,
+          draft: draft?.points?.length < 4000 ? draft : null,
+        },
+      }),
+      signal: AbortSignal.timeout?.(8000),
+    });
+    if (!response.ok) {
+      peers = {};
+      peerSnapshot = "";
+      draw();
+      if (response.status === 403) {
+        revoked = true;
+        status("Sesión cerrada · guarda una copia");
+        return;
+      }
+      if (response.status === 413) {
+        // Remove only rejected local creations subsequently deleted by their author.
+        // The host accepts each batch atomically. Other pending changes stay queued.
+        let discarded = false;
+        for (const entry of ops.slice(0, count)) {
+          if (!entry.create || !entry.value || objects[entry.key]) continue;
+          if (
+            !ops.some((edit) => edit.key === entry.key && edit.value === null)
+          )
+            continue;
+          for (let j = ops.length - 1; j >= 0; j--)
+            if (ops[j].key === entry.key) ops.splice(j, 1);
+          discarded = true;
+        }
+        if (discarded) {
+          status("Reintentando…");
+          return;
+        }
+        rejected = true;
+      }
+      delay = 3000;
+      status(
+        {
+          429: "Sesión llena · reintentando",
+          507: "Error de disco · cambios pendientes",
+          409: "Conflicto de archivo",
+          413: "Sin espacio · ver Menú",
+        }[response.status] || "No se pudo guardar",
+      );
+      return;
+    }
+    let data = await response.json();
+    rejected = false;
+    ops.splice(0, count);
+    if (data.objects) {
+      objects = Object.assign(Object.create(null), data.objects);
+      ops.forEach(apply);
+    } else if (data.delta) {
+      for (const [key, value] of Object.entries(data.delta)) {
+        if (value === null) delete objects[key];
+        else objects[key] = value;
+      }
+      ops.forEach(apply);
+    }
+    const snapshot = JSON.stringify(data.peers || {});
+    const changed = rev !== data.rev || count || snapshot !== peerSnapshot;
+    peerSnapshot = snapshot;
+    if (changed) activeUntil = performance.now() + 900;
+    rev = data.rev;
+    peers = data.peers || {};
+    host = data.host;
+    if (data.deviceName) deviceName = data.deviceName;
+    if (data.title) {
+      $("title").textContent = data.title;
+      document.title = data.title + " · Yggdrasil";
+    }
+    let viewChanged = false;
+    if (follow && !gesture) {
+      const p = Object.values(peers).find((p) => p.host);
+      if (p?.view) {
+        const { x, y } = p.view;
+        const scale = Math.min(innerWidth / p.width, innerHeight / p.height);
+        const z = Math.max(0.03, Math.min(p.view.z * scale, 32));
+        viewChanged = x !== view.x || y !== view.y || z !== view.z;
+        if (viewChanged) view = { x, y, z };
+      }
+    }
+    if (images.size && (data.objects || data.delta)) {
+      const used = new Set();
+      for (const o of Object.values(objects)) if (o.data) used.add(o.data);
+      for (const key of images.keys()) if (!used.has(key)) images.delete(key);
+    }
+    const participants = 1 + Object.keys(peers).length;
+    status(
+      ops.length
+        ? "Pendiente"
+        : participants === 1
+          ? "Guardado"
+          : `Guardado · ${participants} en línea`,
+    );
+    if (changed || viewChanged) draw();
+    retry = 500;
+  } catch {
+    status("Sin conexión · " + ops.length + " pendientes");
+    peers = {};
+    peerSnapshot = "";
+    draw();
+    delay = retry * (1 + Math.random());
+    retry = Math.min(10000, retry * 2);
+  } finally {
+    syncing = false;
+    backingOff = delay !== null;
+    if (!revoked) {
+      const shared = Object.keys(peers).length > 0;
+      const interval = !shared ? 120 : performance.now() < activeUntil ? 16 : 60;
+      scheduleSync(delay ?? (ops.length ? 0 : interval));
+    }
+  }
+}
+let retry = 500;
+window.addEventListener("beforeunload", (e) => {
+  if (ops.length) {
+    e.preventDefault();
+    e.returnValue = true;
+  }
+});
+
+const center = (o) => ({ x: o.x + o.w / 2, y: o.y + o.h / 2 });
+function box(o) {
+  return {
+    x: Math.min(o.x, o.x + o.w),
+    y: Math.min(o.y, o.y + o.h),
+    w: Math.abs(o.w),
+    h: Math.abs(o.h),
+  };
+}
+function bounds(keys) {
+  let x = Infinity,
+    y = x,
+    r = -x,
+    b = r;
+  for (let k of keys) {
+    let o = objects[k];
+    if (!o || ![o.x, o.y, o.w, o.h].every(Number.isFinite)) continue;
+    let p = center(o),
+      a = ((o.angle || 0) * Math.PI) / 180,
+      u = Math.abs(Math.cos(a)),
+      v = Math.abs(Math.sin(a)),
+      w = (Math.abs(o.w) * u + Math.abs(o.h) * v) / 2 + (o.size || 1),
+      h = (Math.abs(o.h) * u + Math.abs(o.w) * v) / 2 + (o.size || 1);
+    x = Math.min(x, p.x - w);
+    y = Math.min(y, p.y - h);
+    r = Math.max(r, p.x + w);
+    b = Math.max(b, p.y + h);
+  }
+  return isFinite(x)
+    ? { x: x - 20, y: y - 20, w: r - x + 40, h: b - y + 40 }
+    : { x: -200, y: -200, w: 400, h: 400 };
+}
+const images = new Map();
+function image(o) {
+  if (!/^data:image\/(jpeg|webp|png|gif);base64,/.test(o.data)) return;
+  if (!images.has(o.data)) {
+    let i = new Image();
+    i.onload = draw;
+    images.set(o.data, i);
+    i.src = o.data;
+  }
+  return images.get(o.data);
+}
+function endpoints(o) {
+  const moving = (k) =>
+    gesture?.moves?.[k] ? { ...objects[k], ...gesture.moves[k] } : objects[k];
+  const start = moving(o.start),
+    end = moving(o.end);
+  const a = start ? center(start) : { x: o.x, y: o.y },
+    b = end ? center(end) : { x: o.x + o.w, y: o.y + o.h };
+  function edge(shape, from, to) {
+    if (!shape) return from;
+    let dx = to.x - from.x,
+      dy = to.y - from.y;
+    if (["Curva", "Angular"].includes(o.type) && dx) dy = 0;
+    const angle = ((shape.angle || 0) * Math.PI) / 180;
+    let u =
+        (dx * Math.cos(angle) + dy * Math.sin(angle)) /
+        (Math.abs(shape.w) || 1),
+      v =
+        (dy * Math.cos(angle) - dx * Math.sin(angle)) /
+        (Math.abs(shape.h) || 1);
+    let t =
+      0.5 /
+      ((shape.type === "Óvalo"
+        ? Math.hypot(u, v)
+        : shape.type === "Rombo"
+          ? Math.abs(u) + Math.abs(v)
+          : Math.max(Math.abs(u), Math.abs(v))) || 1);
+    return { x: from.x + dx * t, y: from.y + dy * t };
+  }
+  return [edge(start, a, b), edge(end, b, a)];
+}
+function render(g, o, Path = Path2D) {
+  if (!o || ![o.x, o.y, o.w, o.h].every(Number.isFinite)) return;
+  g.save();
+  try {
+    let { x, y, w, h } = box(o),
+      p = center(o);
+    g.translate(p.x, p.y);
+    g.rotate(((o.angle || 0) * Math.PI) / 180);
+    g.translate(-p.x, -p.y);
+    g.lineJoin = g.lineCap = "round";
+    g.lineWidth = o.size || 2;
+    g.strokeStyle = o.color;
+    g.globalAlpha = o.opacity ?? 1;
+    let shape = new Path();
+    if (Array.isArray(o.points)) {
+      let pts = o.points;
+      if (o.fill && pts.length > 2) {
+        for (let [i, a] of pts.entries())
+          shape[i ? "lineTo" : "moveTo"](o.x + a[0] * o.w, o.y + a[1] * o.h);
+        shape.closePath();
+        g.fillStyle = o.fill;
+        g.fill(shape);
+      }
+      // A single path for constant-pressure ink avoids dark joins and excess SVG nodes.
+      if (
+        pts.length > 1 &&
+        pts.every((a) => a[2] === pts[0][2]) &&
+        !["Cálamo", "Crayón", "Estilográfica"].includes(o.type)
+      ) {
+        g.lineWidth = Math.max(0.1, o.size * (pts[0][2] || 1));
+        g.beginPath();
+        pts.forEach((a, i) =>
+          g[i ? "lineTo" : "moveTo"](o.x + a[0] * o.w, o.y + a[1] * o.h),
+        );
+        g.stroke();
+        return;
+      }
+      for (let i = 0; i < pts.length; i++) {
+        let a = pts[i],
+          b = pts[i - 1] || a;
+        const direction = Math.atan2((a[1] - b[1]) * o.h, (a[0] - b[0]) * o.w);
+        const factor =
+          o.type === "Cálamo"
+            ? 0.25 + Math.abs(Math.sin(direction - 0.8))
+            : o.type === "Crayón"
+              ? 0.7 + 0.3 * Math.sin(i * 5)
+              : o.type === "Estilográfica"
+                ? 0.45 + Math.abs(Math.sin(direction))
+                : 1;
+        g.lineWidth = Math.max(0.1, o.size * (a[2] || 1) * factor);
+        g.beginPath();
+        g.moveTo(o.x + b[0] * o.w, o.y + b[1] * o.h);
+        g.lineTo(o.x + a[0] * o.w + 0.001, o.y + a[1] * o.h);
+        g.stroke();
+      }
+      return;
+    }
+    if (["Flecha", "Línea", "Curva", "Angular"].includes(o.type)) {
+      let [a, b] = endpoints(o);
+      shape.moveTo(a.x, a.y);
+      let mid = (b.x + a.x) / 2;
+      if (o.type === "Angular") {
+        shape.lineTo(mid, a.y);
+        shape.lineTo(mid, b.y);
+      }
+      if (o.type === "Curva") shape.bezierCurveTo(mid, a.y, mid, b.y, b.x, b.y);
+      else shape.lineTo(b.x, b.y);
+      const arrows = o.arrows || (o.type === "Línea" ? "ninguno" : "fin");
+      function arrow(from, to) {
+        const ang = ["Flecha", "Línea"].includes(o.type)
+          ? Math.atan2(to.y - from.y, to.x - from.x)
+          : to.x < from.x
+            ? Math.PI
+            : 0;
+        for (let t of [-0.55, 0.55]) {
+          shape.moveTo(to.x, to.y);
+          shape.lineTo(
+            to.x - 16 * Math.cos(ang + t),
+            to.y - 16 * Math.sin(ang + t),
+          );
+        }
+      }
+      if (["fin", "ambos"].includes(arrows)) arrow(a, b);
+      if (["inicio", "ambos"].includes(arrows)) arrow(b, a);
+      g.stroke(shape);
+      return;
+    }
+    if (o.type === "Óvalo" || o.mask)
+      shape.ellipse(p.x, p.y, w / 2, h / 2, 0, 0, 2 * Math.PI);
+    else if (o.type === "Rombo" || o.type === "Triángulo") {
+      shape.moveTo(p.x, y);
+      shape.lineTo(x + w, o.type === "Rombo" ? p.y : y + h);
+      shape.lineTo(o.type === "Rombo" ? p.x : x, y + h);
+      shape.lineTo(x, o.type === "Rombo" ? p.y : y + h);
+      shape.closePath();
+    } else shape.rect(x, y, w, h);
+    if (o.fill || o.type === "Nota") {
+      g.fillStyle = o.fill || "#ffeb95";
+      g.fill(shape);
+    }
+    if (o.data) {
+      let i = image(o);
+      if (i) {
+        g.clip(shape);
+        const crop = o.crop || 1;
+        if (i.naturalWidth)
+          g.drawImage(
+            i,
+            x - (w * (crop - 1)) / 2,
+            y - (h * (crop - 1)) / 2,
+            w * crop,
+            h * crop,
+          );
+        return;
+      }
+    }
+    if (!["Texto", "Nota"].includes(o.type)) g.stroke(shape);
+    if (o.text) {
+      let sz = o.fontSize || 20;
+      g.font =
+        (o.italic ? "italic " : "") +
+        (o.bold ? "bold " : "") +
+        sz +
+        "px " +
+        (o.font || "sans-serif");
+      g.textAlign = o.align || "center";
+      g.fillStyle = o.color;
+      g.clip(shape);
+      let lines = String(o.text).split("\n");
+      lines.forEach((l, i) =>
+        g.fillText(
+          l,
+          o.align === "left" ? x + 6 : p.x,
+          p.y + (i - (lines.length - 1) / 2) * sz * 1.2 + sz * 0.35,
+          Math.max(1, w - 10),
+        ),
+      );
+    }
+  } catch {
+    /* Ignorar objetos incompletos sin interrumpir la sincronización. */
+  } finally {
+    g.restore();
+  }
+}
+function draw() {
+  if (
+    ![view.z, view.x, view.y].every(Number.isFinite) ||
+    Math.abs(view.x) > 1e10 ||
+    Math.abs(view.y) > 1e10
+  )
+    view = { x: 0, y: 0, z: 1 };
+  view.z = Math.max(0.03, Math.min(view.z, 32));
+  const { width, height } = c.getBoundingClientRect();
+  if (!width || !height) return;
+  const d = devicePixelRatio || 1;
+  const pixelWidth = Math.round(width * d);
+  const pixelHeight = Math.round(height * d);
+  if (c.width !== pixelWidth) c.width = pixelWidth;
+  if (c.height !== pixelHeight) c.height = pixelHeight;
+  let g = ctx,
+    z = view.z;
+  g.setTransform(c.width / width, 0, 0, c.height / height, 0, 0);
+  g.clearRect(0, 0, width, height);
+  g.translate(width / 2 - view.x * z, height / 2 - view.y * z);
+  g.scale(z, z);
+  if (grid) {
+    let step = 32 * Math.pow(2, -Math.floor(Math.log2(z)));
+    g.fillStyle = "#c5c9d1";
+    for (
+      let x = Math.floor((view.x - width / 2 / z) / step) * step;
+      x < view.x + width / 2 / z;
+      x += step
+    )
+      for (
+        let y = Math.floor((view.y - height / 2 / z) / step) * step;
+        y < view.y + height / 2 / z;
+        y += step
+      ) {
+        g.beginPath();
+        g.arc(x, y, 1 / z, 0, 2 * Math.PI);
+        g.fill();
+      }
+  }
+  for (let k of list()) {
+    let o = objects[k];
+    if (gesture?.moves?.[k]) o = { ...o, ...gesture.moves[k] };
+    render(g, o);
+    if (selection.includes(k) && [o.x, o.y, o.w, o.h].every(Number.isFinite)) {
+      g.strokeStyle = "#1474d0";
+      g.lineWidth = 1.6 / z;
+      g.strokeRect(o.x, o.y, o.w, o.h);
+    }
+  }
+  if (gesture?.mode === "Seleccionar" && !gesture.key && pointer) {
+    g.strokeStyle = "#1474d0";
+    g.lineWidth = 1 / view.z;
+    g.strokeRect(
+      gesture.p.x,
+      gesture.p.y,
+      pointer.x - gesture.p.x,
+      pointer.y - gesture.p.y,
+    );
+  }
+  if (gesture?.guides) {
+    g.save();
+    g.strokeStyle = "#ca6932";
+    g.lineWidth = 1 / view.z;
+    g.setLineDash([5 / view.z, 4 / view.z]);
+    g.beginPath();
+    for (const [axis, value] of Object.entries(gesture.guides)) {
+      if (axis === "x") {
+        g.moveTo(value, view.y - innerHeight / view.z);
+        g.lineTo(value, view.y + innerHeight / view.z);
+      } else {
+        g.moveTo(view.x - innerWidth / view.z, value);
+        g.lineTo(view.x + innerWidth / view.z, value);
+      }
+    }
+    g.stroke();
+    g.restore();
+  }
+  render(g, draft);
+  for (let [id, p] of Object.entries(peers)) {
+    if (id === client) continue;
+    render(g, p.draft);
+    if (
+      p.pointer &&
+      Number.isFinite(p.pointer.x) &&
+      Number.isFinite(p.pointer.y) &&
+      typeof p.name === "string"
+    ) {
+      g.fillStyle = typeof p.color === "string" ? p.color : "#225544";
+      g.font = 14 / z + "px sans-serif";
+      g.fillText("◉ " + p.name, p.pointer.x, p.pointer.y);
+    }
+  }
+  $("fit").textContent = Math.round(z * 100) + "%";
+}
+const lines = ["Flecha", "Línea", "Angular", "Curva"],
+  pens = [
+    "Pluma",
+    "Lápiz",
+    "Marcador",
+    "Resaltador",
+    "Acuarela",
+    "Crayón",
+    "Cálamo",
+    "Estilográfica",
+  ],
+  shapes = ["Rectángulo", "Óvalo", "Triángulo", "Rombo", ...lines];
+function pos(e) {
+  const rect = c.getBoundingClientRect();
+  return {
+    x: view.x + (e.clientX - rect.left - rect.width / 2) / view.z,
+    y: view.y + (e.clientY - rect.top - rect.height / 2) / view.z,
+  };
+}
+function hit(p) {
+  return list()
+    .reverse()
+    .find((k) => {
+      if (lines.includes(objects[k].type)) {
+        let [a, b] = endpoints(objects[k]);
+        const mid = (a.x + b.x) / 2,
+          path = new Path2D();
+        path.moveTo(a.x, a.y);
+        if (objects[k].type === "Angular") {
+          path.lineTo(mid, a.y);
+          path.lineTo(mid, b.y);
+        }
+        if (objects[k].type === "Curva")
+          path.bezierCurveTo(mid, a.y, mid, b.y, b.x, b.y);
+        else path.lineTo(b.x, b.y);
+        ctx.save();
+        ctx.resetTransform();
+        ctx.lineWidth = 14 / view.z + Number(objects[k].size || 1);
+        const found = ctx.isPointInStroke(path, p.x, p.y);
+        ctx.restore();
+        return found;
+      }
+      let o = box(objects[k]),
+        r = 7 / view.z;
+      return (
+        p.x > o.x - r &&
+        p.x < o.x + o.w + r &&
+        p.y > o.y - r &&
+        p.y < o.y + o.h + r
+      );
+    });
+}
+function point(e) {
+  let p = pos(e);
+  return [
+    p.x,
+    p.y,
+    e.pointerType === "pen" ? Math.max(0.1, e.pressure * 2) : 1,
+  ];
+}
+function stroke() {
+  let a = gesture.path,
+    x = Infinity,
+    y = x,
+    r = -x,
+    b = r;
+  for (let [u, v] of a) {
+    x = Math.min(x, u);
+    y = Math.min(y, v);
+    r = Math.max(r, u);
+    b = Math.max(b, v);
+  }
+  let w = r - x || 0.01,
+    h = b - y || 0.01;
+  Object.assign(draft, {
+    x,
+    y,
+    w,
+    h,
+    points: a.map(([u, v, s]) => [(u - x) / w, (v - y) / h, s]),
+  });
+}
+function choose(t) {
+  tool = t;
+  selection = [];
+  for (const b of document.querySelectorAll("[data-tool]")) {
+    const id = b.dataset.tool;
+    const active =
+      id === t ||
+      (id === "Pluma" && pens.includes(t)) ||
+      (id === "Figuras" && shapes.includes(t)) ||
+      (id === "Borrar" && t === "Segmento");
+    b.classList.toggle("active", active);
+    b.setAttribute("aria-pressed", String(active));
+  }
+  $("ink").title = "Herramientas de dibujo · " + t;
+  c.style.cursor =
+    t === "Mano" ? "grab" : t === "Seleccionar" ? "default" : "crosshair";
+  draw();
+}
+function zoom(z, e) {
+  follow = false;
+  let a = e && pos(e);
+  view.z = Math.max(0.03, Math.min(32, z));
+  if (e) {
+    let b = pos(e);
+    view.x += a.x - b.x;
+    view.y += a.y - b.y;
+  }
+  draw();
+}
+function distance() {
+  let [a, b] = touches.values();
+  return Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) || 1;
+}
+c.onpointerdown = (e) => {
+  window.ipc?.postMessage("active");
+  c.setPointerCapture(e.pointerId);
+  if (e.pointerType === "touch") {
+    touches.set(e.pointerId, e);
+    if (touches.size > 1) {
+      if (gesture?.pen) return;
+      gesture = draft = null;
+      pinch = distance();
+      draw();
+      return;
+    }
+  }
+  if (gesture || rev < 0) return;
+  if (Object.keys(peers).length) wakeSync();
+  let p = pos(e),
+    key = hit(p),
+    mode =
+      (stylus && e.pointerType === "touch") || e.button === 1 ? "Mano" : tool;
+  gesture = {
+    id: e.pointerId,
+    mode,
+    p,
+    key,
+    view: { ...view },
+    pen: e.pointerType === "pen",
+    path: [point(e)],
+  };
+  if (mode === "Seleccionar") {
+    if (!e.shiftKey && !selection.includes(key)) selection = [];
+    if (key)
+      selection = [
+        ...new Set([
+          ...selection,
+          key,
+          ...list().filter(
+            (k) =>
+              objects[key].group && objects[key].group === objects[k].group,
+          ),
+        ]),
+      ];
+  } else if (mode === "Segmento") {
+    const o = objects[key];
+    if (o?.points && !o.locked) {
+      let nearest = Infinity,
+        index = 0;
+      o.points.forEach(([x, y], i) => {
+        const d = Math.hypot(o.x + x * o.w - p.x, o.y + y * o.h - p.y);
+        if (d < nearest) {
+          nearest = d;
+          index = i;
+        }
+      });
+      const left = o.points.slice(0, index),
+        right = o.points.slice(index + 1);
+      commit([
+        [key, left.length ? { points: left, fill: null } : null],
+        ...(right.length
+          ? [[uuid(), { ...o, points: right, fill: null }]]
+          : []),
+      ]);
+    }
+  } else if (mode === "Borrar") {
+    if (key && !objects[key].locked) commit([[key, null]]);
+  } else if (mode !== "Mano") {
+    const size = +$("size").value;
+    draft = {
+      type: mode,
+      ...p,
+      w: 0,
+      h: 0,
+      size:
+        size *
+        ({ Marcador: 3, Resaltador: 6, Acuarela: 5, Crayón: 2, Cálamo: 2 }[
+          mode
+        ] || 1),
+      color: $("color").value,
+      opacity:
+        opacity * ({ Resaltador: 0.28, Acuarela: 0.15, Lápiz: 0.6 }[mode] || 1),
+      fill,
+    };
+    if (pens.includes(mode) || mode === "Lazo") stroke();
+    if (lines.includes(mode) && key) draft.start = key;
+  }
+  draw();
+};
+c.onpointermove = (e) => {
+  if (touches.has(e.pointerId)) {
+    let old = touches.get(e.pointerId);
+    touches.set(e.pointerId, e);
+    if (pinch) {
+      let dist = distance();
+      view.x -= (e.clientX - old.clientX) / 2 / view.z;
+      view.y -= (e.clientY - old.clientY) / 2 / view.z;
+      zoom((view.z * dist) / pinch, e);
+      pinch = dist;
+      return;
+    }
+  }
+  pointer = pos(e);
+  if (Object.keys(peers).length) wakeSync();
+  if (!gesture || gesture.id !== e.pointerId) return;
+  let { p, mode } = gesture,
+    dx = pointer.x - p.x,
+    dy = pointer.y - p.y;
+  if (mode === "Mano") {
+    follow = false;
+    view.x -= dx;
+    view.y -= dy;
+  } else if (mode === "Seleccionar" && gesture.key) {
+    gesture.guides = {};
+    const current = objects[gesture.key];
+    if (
+      guides &&
+      current &&
+      !current.locked &&
+      !lines.includes(current.type) &&
+      !e.altKey
+    ) {
+      const base = center(current),
+        excluded = new Set(selection);
+      let sx = 5 / view.z,
+        sy = sx;
+      for (const key of list()) {
+        if (excluded.has(key) || lines.includes(objects[key].type)) continue;
+        const q = center(objects[key]),
+          x = Math.abs(q.x - base.x - dx),
+          y = Math.abs(q.y - base.y - dy);
+        if (x < sx) {
+          gesture.guides.x = q.x;
+          sx = x;
+        }
+        if (y < sy) {
+          gesture.guides.y = q.y;
+          sy = y;
+        }
+      }
+      if ("x" in gesture.guides) dx = gesture.guides.x - base.x;
+      if ("y" in gesture.guides) dy = gesture.guides.y - base.y;
+    }
+    gesture.moves = Object.fromEntries(
+      selected().map((k) => [
+        k,
+        { x: objects[k].x + dx, y: objects[k].y + dy },
+      ]),
+    );
+  } else if (draft) {
+    if (draft.points) {
+      if (ruler && mode !== "Lazo") {
+        const a = gesture.path[0],
+          b = point(e),
+          angle =
+            (Math.round(Math.atan2(b[1] - a[1], b[0] - a[0]) / (Math.PI / 12)) *
+              Math.PI) /
+            12,
+          len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        gesture.path = [
+          a,
+          [a[0] + len * Math.cos(angle), a[1] + len * Math.sin(angle), 1],
+        ];
+      } else {
+        const samples = e.getCoalescedEvents?.();
+        for (const sample of samples?.length ? samples : [e])
+          gesture.path.push(point(sample));
+      }
+      stroke();
+    } else {
+      draft.w = dx;
+      draft.h = dy;
+    }
+  }
+  draw();
+};
+function finish(e, cancel) {
+  touches.delete(e.pointerId);
+  pinch = null;
+  if (!gesture || gesture.id !== e.pointerId) return;
+  if (!cancel && draft?.points && !ruler) {
+    const last = gesture.path.at(-1),
+      end = pos(e);
+    if (last[0] !== end.x || last[1] !== end.y) {
+      gesture.path.push([end.x, end.y, last[2]]);
+      stroke();
+    }
+  }
+  let { moves, mode, p, key } = gesture,
+    o = draft;
+  draft = gesture = null;
+  wakeSync();
+  if (!cancel) {
+    if (o && !o.points) {
+      let q = pos(e);
+      o.w = q.x - p.x;
+      o.h = q.y - p.y;
+    }
+    if (moves) commit(Object.entries(moves).filter(([k]) => objects[k]));
+    if (mode === "Seleccionar" && !key) {
+      let q = pos(e);
+      selection = list().filter((k) => {
+        let a = center(objects[k]);
+        return (a.x - p.x) * (a.x - q.x) <= 0 && (a.y - p.y) * (a.y - q.y) <= 0;
+      });
+    }
+    if (
+      correct &&
+      pens.includes(mode) &&
+      o?.points?.length >= 8 &&
+      o.w > 10 &&
+      o.h > 10
+    ) {
+      const first = o.points[0],
+        last = o.points.at(-1);
+      if (Math.hypot(first[0] - last[0], first[1] - last[1]) < 0.3) {
+        const corners = o.points.filter(
+          ([x, y]) => Math.abs(x - 0.5) > 0.37 && Math.abs(y - 0.5) > 0.37,
+        );
+        o.type =
+          corners.length > o.points.length * 0.1 ? "Rectángulo" : "Óvalo";
+        delete o.points;
+      }
+    }
+    if (mode === "Lazo" && o) {
+      let area = new Path2D();
+      o.points.forEach(([x, y], i) =>
+        area[i ? "lineTo" : "moveTo"](o.x + x * o.w, o.y + y * o.h),
+      );
+      area.closePath();
+      ctx.save();
+      ctx.resetTransform();
+      selection = list().filter((k) => {
+        let a = center(objects[k]);
+        return ctx.isPointInPath(area, a.x, a.y);
+      });
+      ctx.restore();
+      const found = selection;
+      choose("Seleccionar");
+      selection = found;
+      draw();
+      return;
+    }
+    if (o) {
+      if (lines.includes(mode)) {
+        let end = hit(pos(e));
+        if (end && end !== key) o.end = end;
+      }
+      if (!o.points && Math.abs(o.w) + Math.abs(o.h) < 5) {
+        o.w = 160;
+        o.h = 100;
+      }
+      if (["Texto", "Nota"].includes(mode)) {
+        editText(o);
+        return;
+      }
+      const inserted = create(o);
+      if (lines.includes(mode) && o.start && !o.end) {
+        page("Conectar con una figura");
+        for (const type of shapes.filter((s) => !lines.includes(s)))
+          btn(type, () => {
+            if (!objects[inserted]) return;
+            let id = uuid();
+            commit([
+              [
+                id,
+                {
+                  type,
+                  x: o.x + o.w - 70,
+                  y: o.y + o.h - 40,
+                  w: 140,
+                  h: 80,
+                  color: o.color,
+                  size: o.size,
+                  z: Date.now(),
+                },
+              ],
+              [inserted, { end: id }],
+            ]);
+          });
+        btn("Conservar línea", () => {});
+      }
+      if (!o.points) choose("Seleccionar");
+      else selection = [];
+    }
+  }
+  draw();
+}
+c.onpointerup = (e) => finish(e, false);
+c.onpointercancel = (e) => finish(e, true);
+c.onwheel = (e) => {
+  e.preventDefault();
+  zoom(view.z * Math.exp(-e.deltaY * 0.001), e);
+};
+c.ondblclick = (e) => {
+  let k = hit(pos(e));
+  if (tool === "Seleccionar" && k && !objects[k].locked)
+    editText(objects[k], k);
+};
+const menu = $("menu"),
+  panel = $("panel");
+function page(title) {
+  menu.dataset.anchor =
+    title === "Herramientas" || title === "Tabla" ? "center" : "right";
+  panel.replaceChildren();
+  let h = document.createElement("h3");
+  h.textContent = title;
+  panel.append(h);
+  if (!menu.open) menu.showModal();
+}
+function btn(label, action, parent = panel) {
+  let b = document.createElement("button");
+  b.textContent = label;
+  b.onclick = () => {
+    const old = panel.firstChild;
+    action();
+    if (menu.open && panel.firstChild === old) menu.close();
+  };
+  parent.append(b);
+}
+function actions(map, parent) {
+  for (let [l, f] of Object.entries(map)) btn(l, f, parent);
+}
+function editText(o, k) {
+  page("Texto");
+  let t = document.createElement("textarea");
+  t.rows = 5;
+  t.cols = 30;
+  const originalText = String(o.text ?? "");
+  t.value = originalText;
+  panel.append(t);
+  btn("Aceptar", () => {
+    if (k) {
+      if (objects[k] && !objects[k].locked && t.value !== originalText)
+        commit([[k, { text: t.value }, false, originalText]]);
+    } else create({ ...o, text: t.value });
+    choose("Seleccionar");
+  });
+  t.focus();
+}
+function pick(items) {
+  page("Herramientas");
+  for (let t of items) btn(t, () => choose(t));
+}
+function duplicate(keys) {
+  let id = uuid();
+  commit(
+    keys.map((o) => [
+      uuid(),
+      {
+        ...o,
+        x: o.x + 24,
+        y: o.y + 24,
+        z: Date.now(),
+        group: o.group ? id : null,
+      },
+    ]),
+  );
+}
+let styleCopy;
+function pickArrows() {
+  page("Extremos de línea");
+  for (let arrows of ["inicio", "fin", "ambos", "ninguno"])
+    btn(arrows, () => patch(() => ({ arrows })));
+}
+function edit() {
+  page("Editar selección");
+  actions({
+    Texto: () => {
+      let k = selected()[0];
+      if (k) editText(objects[k], k);
+    },
+    Duplicar: () => duplicate(selected().map((k) => objects[k])),
+    Copiar: () => (clipboard = selected().map((k) => objects[k])),
+    Pegar: () => duplicate(clipboard),
+    Eliminar: () => commit(selected().map((k) => [k, null])),
+    Girar: () => patch((o) => ({ angle: (o.angle || 0) + 15 })),
+    Ampliar: () => patch((o) => ({ w: o.w * 1.2, h: o.h * 1.2 })),
+    Reducir: () => patch((o) => ({ w: o.w / 1.2, h: o.h / 1.2 })),
+    Bloquear: () => patch(() => ({ locked: true })),
+    Desbloquear: () =>
+      commit(
+        selection.filter((k) => objects[k]).map((k) => [k, { locked: false }]),
+      ),
+    Agrupar: () => {
+      let group = uuid();
+      patch(() => ({ group }));
+    },
+    Separar: () => patch(() => ({ group: null })),
+    Alinear: () => patch(() => ({ x: bounds(selected()).x + 20 })),
+    Distribuir: () => {
+      let b = bounds(selected());
+      patch((o, i) => ({
+        x:
+          b.x +
+          20 +
+          ((b.w - 40 - o.w) * i) / Math.max(1, selected().length - 1),
+      }));
+    },
+    "Al frente": () => patch(() => ({ z: Date.now() })),
+    "Al fondo": () => patch(() => ({ z: -Date.now() })),
+    Relleno: () => patch(() => ({ fill: $("color").value })),
+    "Sin relleno": () => patch(() => ({ fill: null })),
+    Extremos: () => pickArrows(),
+    Recortar: () =>
+      patch((o) => ({ crop: (o.crop || 1) >= 3 ? 1 : (o.crop || 1) + 0.5 })),
+    Cursiva: () => patch((o) => ({ italic: !o.italic })),
+    Viñetas: () =>
+      patch((o) => ({
+        text: String(o.text || "")
+          .split("\n")
+          .map((l) => (l.startsWith("• ") ? l.slice(2) : "• " + l))
+          .join("\n"),
+      })),
+    "Copiar estilo": () => {
+      let o = objects[selected()[0]];
+      if (o)
+        styleCopy = Object.fromEntries(
+          [
+            "fill",
+            "color",
+            "size",
+            "opacity",
+            "bold",
+            "italic",
+            "font",
+            "fontSize",
+            "align",
+          ].map((k) => [k, o[k] ?? null]),
+        );
+    },
+    "Aplicar estilo": () => {
+      if (styleCopy) patch(() => styleCopy);
+    },
+    Máscara: () => patch((o) => ({ mask: !o.mask })),
+    Negrita: () => patch((o) => ({ bold: !o.bold })),
+    "Alinear texto": () =>
+      patch((o) => ({ align: o.align === "left" ? "center" : "left" })),
+    Tipografía: () =>
+      patch((o) => ({ font: o.font === "serif" ? "sans-serif" : "serif" })),
+    Tamaño: () => patch(() => ({ fontSize: +$("size").value + 10 })),
+  });
+  for (let k of selected()) {
+    let o = objects[k];
+    if (
+      typeof o.data === "string" &&
+      /^data:(audio|video)\/[a-z0-9.-]+;base64,/i.test(o.data)
+    )
+      btn("Reproducir", () => {
+        page(o.text);
+        let media = document.createElement(
+          o.data.startsWith("data:audio/") ? "audio" : "video",
+        );
+        media.controls = true;
+        media.src = o.data;
+        panel.append(media);
+        menu.addEventListener("close", () => media.pause(), { once: true });
+      });
+    if (
+      typeof o.data === "string" &&
+      o.data.startsWith("data:application/pdf;base64,")
+    )
+      btn("Ver PDF", () => {
+        page(o.text);
+        let url = URL.createObjectURL(
+          new Blob(
+            [
+              Uint8Array.from(atob(o.data.split(",")[1]), (ch) =>
+                ch.charCodeAt(0),
+              ),
+            ],
+            { type: "application/pdf" },
+          ),
+        );
+        let preview = document.createElement("iframe");
+        preview.title = "PDF";
+        preview.width = "100%";
+        preview.height = "360";
+        preview.src = url;
+        panel.append(preview);
+        menu.addEventListener("close", () => URL.revokeObjectURL(url), {
+          once: true,
+        });
+      });
+    if (typeof o.data === "string" && /^data:[^,]*;base64,/.test(o.data))
+      btn("Descargar adjunto", () =>
+        save(
+          new Blob(
+            [
+              Uint8Array.from(atob(o.data.split(",")[1]), (ch) =>
+                ch.charCodeAt(0),
+              ),
+            ],
+            { type: "application/octet-stream" },
+          ),
+          o.text,
+        ),
+      );
+  }
+}
+actions(
+  {
+    Seleccionar: () => choose("Seleccionar"),
+    Mano: () => choose("Mano"),
+    Pluma: () => choose("Pluma"),
+    Borrar: () => choose("Borrar"),
+    Figuras: () => {
+      pick(shapes);
+    },
+    Tabla: () => {
+      page("Tabla");
+      const dimension = (title, value) => {
+        let l = document.createElement("label"),
+          n = document.createElement("input");
+        l.textContent = title;
+        n.type = "number";
+        n.min = 1;
+        n.max = 20;
+        n.value = value;
+        l.append(n);
+        panel.append(l);
+        return n;
+      };
+      let rows = dimension("Filas ", 3),
+        cols = dimension("Columnas ", 3);
+      btn("Insertar", () => {
+        if (
+          !rows.checkValidity() ||
+          !cols.checkValidity() ||
+          !+rows.value ||
+          !+cols.value
+        )
+          return;
+        const group = uuid(),
+          cells = [];
+        for (let y = 0; y < +rows.value; y++)
+          for (let x = 0; x < +cols.value; x++)
+            cells.push([
+              uuid(),
+              {
+                type: "Rectángulo",
+                z: Date.now(),
+                x: view.x + 120 * (x - cols.value / 2),
+                y: view.y + 50 * (y - rows.value / 2),
+                w: 120,
+                h: 50,
+                size: 1,
+                color: $("color").value,
+                fill: y ? "#ffffff" : "#e6ecf5",
+                bold: y === 0,
+                group,
+              },
+            ]);
+        commit(cells);
+        choose("Seleccionar");
+      });
+    },
+    Texto: () => choose("Texto"),
+    Nota: () => choose("Nota"),
+    Adjuntar: () => $("file").click(),
+    Editar: edit,
+  },
+  $("tools"),
+);
+const icons = {
+  Seleccionar: "M4 3l16 10-7 1 4 6-3 2-4-7-5 5z",
+  Mano: "M7 13V6a1.5 1.5 0 0 1 3 0v5-7a1.5 1.5 0 0 1 3 0v7-6a1.5 1.5 0 0 1 3 0v7-4a1.5 1.5 0 0 1 3 0v7a7 7 0 0 1-12 5l-4-6c-1-2 1-3 2-2l2 2",
+  Borrar: "M9 20l-6-6L14 3l7 7-10 10H9zm-2-10 7 7m-4 3h11",
+  Adjuntar:
+    "M8 14l8-8c3-3 7 1 4 4l-9 9c-5 5-12-2-7-7l9-9M7 14c-1 2 1 3 2 2l7-7",
+  Editar: "M3 7h5m4 0h9M3 17h11m4 0h3M8 5h4v4H8zM14 15h4v4h-4z",
+
+  Pluma: "M5 22 10.9 5q1.1-3 2.2 0L19 22M8 15q4 2 8 0M12 5v6",
+  Texto:
+    "M2 8V5q0-2 2-2h16q2 0 2 2v3M2 16v3q0 2 2 2h16q2 0 2-2v-3M2 11v2M22 11v2M8 17l4-10 4 10M9 14h6",
+  Figuras: "M9 11q0-2 2-2h9q2 0 2 2v9q0 2-2 2h-9q-2 0-2-2zM9 16a7 7 0 1 1 7-7",
+  Nota: "M3 6q0-3 3-3h12q3 0 3 3v13q0 2-2 2H5q-2 0-2-2zM3 7h18M7 11h10M7 15h7",
+  Tabla:
+    "M2 5q0-2 2-2h16q2 0 2 2v14q0 2-2 2H4q-2 0-2-2zM2 9h20M2 15h20M12 3v18",
+};
+const controls = new Map();
+for (const b of [...$("tools").children]) {
+  const label = b.textContent;
+  b.title = label;
+  b.dataset.tool = label;
+  controls.set(label, b);
+  b.setAttribute("aria-label", label);
+  const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg"),
+    path = document.createElementNS(icon.namespaceURI, "path");
+  icon.setAttribute("viewBox", "0 0 24 24");
+  icon.setAttribute("aria-hidden", "true");
+  path.setAttribute("d", icons[label]);
+  icon.append(path);
+  b.replaceChildren(icon);
+}
+$("tools").replaceChildren(
+  ...["Pluma", "Texto", "Figuras", "Nota", "Tabla", "Adjuntar"].map((k) =>
+    controls.get(k),
+  ),
+);
+$("palette").append(controls.get("Borrar"), controls.get("Editar"));
+
+document
+  .querySelector("footer")
+  .prepend(controls.get("Seleccionar"), controls.get("Mano"));
+$("ink").onclick = () => {
+  pick([...pens, "Lazo", "Segmento"]);
+  menu.dataset.anchor = "ink";
+  btn(ruler ? "Desactivar regla" : "Regla · 15°", () => {
+    ruler = !ruler;
+    choose("Pluma");
+  });
+  btn(correct ? "Sin corrección" : "Corregir figuras", () => {
+    correct = !correct;
+    choose("Pluma");
+  });
+};
+$("color").oninput = () =>
+  document.documentElement.style.setProperty("--pen", $("color").value);
+$("grid").setAttribute("aria-pressed", String(grid));
+$("grid").onclick = () => {
+  grid = !grid;
+  $("grid").setAttribute("aria-pressed", String(grid));
+  draw();
+};
+menu.addEventListener("pointerdown", (e) => {
+  if (e.target !== menu) return;
+  const r = menu.getBoundingClientRect();
+  if (
+    e.clientX < r.left ||
+    e.clientX > r.right ||
+    e.clientY < r.top ||
+    e.clientY > r.bottom
+  )
+    menu.close();
+});
+$("document").onclick = () => {
+  page($("title").textContent);
+  const summary = document.createElement("p");
+  summary.textContent = $("status").textContent;
+  panel.append(summary);
+  btn("Encuadrar todo", () => $("fit").click());
+  btn("Acercar", () => $("zoomIn").click());
+  btn("Alejar", () => $("zoomOut").click());
+  btn("Rehacer", () => $("redo").click());
+  btn("Compartir y exportar", () => $("share").click());
+  menu.dataset.anchor = "left";
+};
+$("color").onchange = () => patch(() => ({ color: $("color").value }));
+$("size").onchange = () => patch(() => ({ size: +$("size").value }));
+$("undo").onclick = () => reverse(historyStack, future);
+$("redo").onclick = () => reverse(future, historyStack);
+$("zoomIn").onclick = () => zoom(view.z * 1.25);
+$("zoomOut").onclick = () => zoom(view.z / 1.25);
+$("fit").onclick = () => {
+  let b = bounds(list());
+  view = { ...center(b), z: 1 };
+  zoom(Math.min(innerWidth / b.w, (innerHeight - 220) / b.h));
+};
+$("file").onchange = (e) => {
+  let f = e.target.files[0];
+  if (!f) return;
+  if (f.size > 20e6) return alert("Archivo demasiado grande");
+  let reader = new FileReader();
+  reader.onload = () =>
+    create({
+      type: "Archivo",
+      data: reader.result,
+      text: f.name,
+      x: view.x - 120,
+      y: view.y - 80,
+      w: 240,
+      h: 160,
+      color: "#225544",
+    });
+  reader.readAsDataURL(f);
+  e.target.value = "";
+};
+$("share").onclick = () => {
+  page("Compartir y exportar");
+  if (host && window.ipc)
+    btn("Compartir en la red local", () => window.ipc.postMessage("share"));
+  const info = document.createElement("p");
+  info.textContent = host
+    ? "Para invitar a otras personas, abre la pestaña del canvas en Yggdrasil y elige «Compartir en la red local»."
+    : "El anfitrión administra el enlace en Yggdrasil.";
+  if (!window.ipc) panel.append(info);
+  for (const ext of ["PNG", "SVG", "PDF"])
+    btn("Exportar " + ext, () => exportFile(ext));
+  btn("Guardar copia editable", downloadBoard);
+};
+function downloadBoard() {
+  save(
+    new Blob([JSON.stringify({ version: 1, objects })], {
+      type: "application/json",
+    }),
+    "canvas.ycanvas",
+  );
+}
+$("options").onclick = () => {
+  page("Canvas");
+  if (rejected) {
+    const note = document.createElement("p");
+    note.textContent =
+      "No se pudieron guardar los cambios. Elimina el último adjunto o descarga el archivo editable antes de descartar los cambios pendientes.";
+    panel.append(note);
+    btn("Descartar pendientes y recargar", () => {
+      if (
+        !rejected ||
+        !confirm("¿Descartar todos los cambios pendientes de esta pestaña?")
+      )
+        return;
+      ops.length = 0;
+      location.reload();
+    });
+  }
+  actions({
+    "Mi nombre": () => {
+      const value = prompt(
+        "Nombre visible (deja en blanco para usar " + deviceName + ")",
+        alias || deviceName,
+      );
+      if (value === null) return;
+      alias = Array.from(value.trim()).slice(0, 36).join("");
+      wakeSync();
+    },
+    [guides ? "Desactivar guías" : "Activar guías"]: () => {
+      guides = !guides;
+    },
+    Cuadrícula: () => $("grid").click(),
+    [stylus ? "Dibujar con dedo" : "Solo lápiz"]: () => (stylus = !stylus),
+    Opacidad: () =>
+      (opacity = Math.max(
+        0.05,
+        Math.min(
+          1,
+          Number(prompt("Opacidad de 1 a 100", opacity * 100)) / 100 || 1,
+        ),
+      )),
+    Adhesivo: () => {
+      page("Adhesivos");
+      for (let text of [
+        "🍃",
+        "⭐",
+        "🎯",
+        "❤️",
+        "✅",
+        "📌",
+        "💡",
+        "👀",
+        "👏",
+        "🔥",
+      ])
+        btn(text, () =>
+          create({
+            type: "Texto",
+            text,
+            x: view.x - 45,
+            y: view.y - 45,
+            w: 90,
+            h: 90,
+            fontSize: 64,
+            color: "#333",
+          }),
+        );
+    },
+    Enlace: () => {
+      let text = prompt("URL");
+      if (text)
+        create({
+          type: "Texto",
+          text,
+          x: view.x - 160,
+          y: view.y - 32,
+          w: 320,
+          h: 64,
+          color: "#165980",
+        });
+    },
+    "Captura o escaneo": () => {
+      let camera = document.createElement("input");
+      camera.type = "file";
+      camera.accept = "image/*";
+      camera.capture = "environment";
+      camera.onchange = $("file").onchange;
+      camera.click();
+    },
+    "Editar selección": edit,
+    "Guardar escena": () => {
+      let text = prompt("Nombre de la escena");
+      if (text) create({ type: "Escena", text, view: { ...view } });
+    },
+    "Archivo editable": downloadBoard,
+  });
+  if (!host)
+    btn(
+      follow ? "Dejar de seguir" : "Seguir al anfitrión",
+      () => (follow = !follow),
+    );
+  for (let ext of ["PNG", "SVG", "PDF"]) btn(ext, () => exportFile(ext));
+  const scenes = Object.entries(objects)
+    .filter(([, v]) => scene(v))
+    .sort((a, b) => a[1].z - b[1].z);
+  if (scenes.length)
+    btn("Ordenar escenas", () => {
+      page("Escenas");
+      scenes.forEach(([k, o], i) => {
+        let label = document.createElement("h3");
+        label.textContent = o.text;
+        panel.append(label);
+        if (i)
+          btn("↑ Subir", () => {
+            const [previous, before] = scenes[i - 1];
+            commit([
+              [previous, { z: o.z }],
+              [k, { z: before.z }],
+            ]);
+          });
+        btn("Eliminar", () => commit([[k, null]]));
+      });
+    });
+  for (let [, o] of scenes)
+    btn("▣ " + o.text, () => {
+      follow = false;
+      view = { ...o.view };
+      draw();
+    });
+};
+function save(data, filename) {
+  let a = document.createElement("a");
+  a.download = filename;
+  a.href = typeof data === "string" ? data : URL.createObjectURL(data);
+  if (a.href.startsWith("blob:")) a.click();
+  if (a.href.startsWith("blob:"))
+    setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+}
+window.addEventListener("keydown", (e) => {
+  if (menu.open || e.target.matches("input,textarea,select")) return;
+  if (e.key === "Delete" || e.key === "Backspace") {
+    e.preventDefault();
+    commit(selected().map((k) => [k, null]));
+  }
+  if (e.key === "Escape") choose("Seleccionar");
+  if (!e.ctrlKey && !e.metaKey) return;
+  if (e.key.toLowerCase() === "z") {
+    e.preventDefault();
+    $(e.shiftKey ? "redo" : "undo").click();
+  }
+  if (e.key === "a") {
+    e.preventDefault();
+    choose("Seleccionar");
+    selection = list();
+    draw();
+  }
+  if (e.key === "c") clipboard = selected().map((k) => objects[k]);
+  if (e.key === "v") duplicate(clipboard);
+});
+window.onresize = draw;
+choose("Pluma");
+sync();
+function exportFile(ext) {
+  const b = bounds(list()),
+    s = Math.min(2, 4096 / Math.max(b.w, b.h)),
+    out = document.createElement("canvas");
+  const w = (out.width = Math.max(1, Math.ceil(s * b.w))),
+    h = (out.height = Math.max(1, Math.ceil(s * b.h))),
+    g = out.getContext("2d");
+  try {
+    g.fillStyle = "#ffffff";
+    g.fillRect(0, 0, w, h);
+    g.scale(s, s);
+    g.translate(-b.x, -b.y);
+    for (let k of list()) {
+      let o = objects[k];
+      if (o.data && image(o) && !image(o).naturalWidth)
+        throw Error("Espera a que se carguen las imágenes");
+      render(g, o);
+    }
+    if (ext === "PNG")
+      out.toBlob((blob) =>
+        blob ? save(blob, "canvas.png") : alert("Error al exportar"),
+      );
+    if (ext === "SVG")
+      save(new Blob([vectorSvg(b)], { type: "image/svg+xml" }), "canvas.svg");
+    if (ext === "PDF") {
+      const jpg = atob(out.toDataURL("image/jpeg", 0.98).split(",")[1]);
+      let pdf = "%PDF-1.4\n",
+        positions = [];
+      function obj(v) {
+        positions.push(pdf.length);
+        pdf += positions.length + " 0 obj\n" + v + "\nendobj\n";
+      }
+      obj("<< /Type /Catalog /Pages 2 0 R >>");
+      obj("<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
+      obj(
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " +
+          w +
+          " " +
+          h +
+          "] /Resources << /XObject << /I 4 0 R >> >> /Contents 5 0 R >>",
+      );
+      obj(
+        "<< /Type /XObject /Subtype /Image /Width " +
+          w +
+          " /Height " +
+          h +
+          " /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length " +
+          jpg.length +
+          " >>\nstream\n" +
+          jpg +
+          "\nendstream",
+      );
+      let body = "q " + w + " 0 0 " + h + " 0 0 cm /I Do Q";
+      obj("<< /Length " + body.length + " >>\nstream\n" + body + "\nendstream");
+      let xref = pdf.length;
+      pdf +=
+        "xref\n0 6\n0000000000 65535 f \n" +
+        positions
+          .map((v) => String(v).padStart(10, "0") + " 00000 n \n")
+          .join("") +
+        "trailer\n<< /Root 1 0 R /Size 6 >>\nstartxref\n" +
+        xref +
+        "\n%%EOF";
+      save(
+        new Blob([Uint8Array.from(pdf, (ch) => ch.charCodeAt(0))], {
+          type: "application/pdf",
+        }),
+        "canvas.pdf",
+      );
+    }
+  } catch (e) {
+    alert("No se pudo exportar. " + e.message);
+  }
+}

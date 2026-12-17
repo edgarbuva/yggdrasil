@@ -27,6 +27,28 @@ Con una nota o con varias, «Mover a otra bóveda…» lista las demás bóvedas
 - Si las notas están excluidas de la memoria en esta bóveda, se pide permiso antes, porque la otra bóveda sí podría consultarlas.
 - Los enlaces que apuntaban a ellas desde esta bóveda dejan de funcionar, y las imágenes que usan no se mueven con ellas.
 
+## Canvas colaborativo
+
+1. Pulsa el lápiz **Nuevo canvas** en el explorador o haz clic derecho en una carpeta y elige **Nuevo canvas aquí**. Escribe el nombre. La bóveda guarda un archivo independiente con extensión `.ycanvas`. Los canvas y sus adjuntos quedan fuera de Memorias.
+2. En Windows y macOS dibuja directamente en la pestaña del canvas. En Linux, o si el motor integrado no está disponible, pulsa **Abrir editor en el navegador**. Mantén la pestaña de Yggdrasil abierta. Puedes trabajar sin internet y sin compartir.
+3. Dibuja con **Pluma** o toca la pluma inferior para elegir un instrumento. El color y el grosor permanecen visibles abajo. Para mover el lienzo usa **Mano**. Con **Seleccionar** y **Editar** puedes modificar objetos. En **Menú** puedes guardar el encuadre como escena, activar la cuadrícula o elegir **Solo lápiz**.
+
+### Invitar desde una tablet o un teléfono
+
+Conecta los dispositivos a la misma red local. Desde el editor integrado abre **Compartir y exportar → Compartir en la red local**. En el panel de Yggdrasil confirma el acceso a la red y escanea el QR con la cámara del dispositivo o usa **Copiar enlace**. Abre la dirección completa en el navegador del invitado. Pulsa **Volver al lienzo** para seguir dibujando sin interrumpir la sesión. Si no conecta, comprueba que la red permita comunicación entre dispositivos y que el cortafuegos del anfitrión permita a Yggdrasil recibir conexiones en esa red privada.
+
+**Usa una red de confianza.** La conexión usa HTTP sin cifrado. Quien tenga el enlace y alcance el equipo puede ver, editar y descargar el contenido de ese canvas, incluidos los adjuntos. El enlace no concede acceso al resto de la bóveda. El cursor del anfitrión muestra el nombre de su equipo. Los navegadores invitados muestran el modelo disponible o el tipo de dispositivo. Los nombres repetidos se numeran. En **Menú → Mi nombre** puedes elegir un alias para esta sesión o dejarlo vacío para restaurar el nombre automático. Estos nombres no se guardan en el archivo. La vista es independiente salvo que active **Seguir al anfitrión**.
+
+Pulsa **Dejar de compartir** para retirar el acceso sin cerrar el editor local. Al volver a compartir se genera otro enlace. Las copias descargadas permanecen en los dispositivos. Cerrar la última pestaña del documento en Yggdrasil, cambiar de bóveda o salir de la aplicación termina la sesión. Renombrar, mover o eliminar el archivo también cierra las pestañas del canvas. Espera a que todos vean **Guardado** antes de hacerlo.
+
+### Recuperar y exportar
+
+Si Yggdrasil avisa que hay cambios pendientes al cerrar, pulsa **Cancelar** para mantener la sesión abierta. Este aviso cubre los fallos de guardado conocidos por el anfitrión. Un dispositivo desconectado puede tener cambios que aún no ha enviado.
+
+Si se interrumpe la conexión, sigue dibujando con la página cargada. Cuando vuelva la misma sesión, el editor reintentará guardar. **Antes de recargar o cerrar la página**, usa **Menú → Archivo editable** para conservar una copia local de los cambios pendientes. El navegador puede descartar una pestaña suspendida. Si el anfitrión cerró la sesión, coloca la copia en una carpeta de la bóveda con otro nombre y ábrela desde el explorador.
+
+El archivo completo admite hasta 32 MiB, incluidos los adjuntos codificados. Si se informa de un conflicto externo, guarda una copia editable antes de volver a abrir el original. PNG y PDF contienen una imagen estática del tablero. SVG conserva elementos vectoriales. Conserva el archivo `.ycanvas` para seguir editando los objetos.
+
 ## Edición por bloques
 
 Escribe sin ver los símbolos de Markdown. Con `+` o `/` añades títulos, listas, tareas, citas, código, separadores e imágenes. Arrastra `⠿` para reordenar o púlsalo para convertir, duplicar o eliminar el bloque. Las tablas también se editan como se ven.

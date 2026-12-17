@@ -189,7 +189,7 @@ fn scan(root: &Path) -> Vec<Doc> {
             let size = meta.as_ref().map_or(u64::MAX, fs::Metadata::len);
             // Esperar a la nube dejaría la búsqueda en blanco: esas notas salen por nombre.
             let here = meta.as_ref().is_some_and(|meta| !storage::remote(meta));
-            let text = if here && size <= MAX_NOTE_BYTES.min(budget) {
+            let text = if here && !is_canvas(&entry.path) && size <= MAX_NOTE_BYTES.min(budget) {
                 budget -= size;
                 fs::read_to_string(&entry.path).unwrap_or_default()
             } else {

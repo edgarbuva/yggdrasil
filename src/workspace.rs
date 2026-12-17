@@ -1,4 +1,8 @@
 mod backlinks;
+mod canvases;
+#[cfg(any(windows, target_os = "macos"))]
+mod embedded;
+use canvases::is_canvas;
 pub(crate) mod controls;
 mod editing;
 pub(crate) mod explorer;
@@ -45,7 +49,12 @@ fn list(dir: &Path) -> io::Result<Vec<Entry>> {
         if item.file_name().as_encoded_bytes().starts_with(b".") {
             continue;
         }
-        if kind.is_dir() || (kind.is_file() && path.extension().is_some_and(|ext| ext == "md")) {
+        if kind.is_dir()
+            || (kind.is_file()
+                && path
+                    .extension()
+                    .is_some_and(|ext| ext == "md" || ext == "ycanvas"))
+        {
             entries.push(Entry {
                 path,
                 folder: kind.is_dir(),
@@ -63,14 +72,19 @@ fn list(dir: &Path) -> io::Result<Vec<Entry>> {
 
 /// Notas y carpetas de una carpeta: ruta y si es carpeta.
 pub(crate) fn children(dir: &Path) -> io::Result<Vec<(PathBuf, bool)>> {
-    let entries = list(dir)?.into_iter();
+    let entries = list(dir)?
+        .into_iter()
+        .filter(|e| e.folder || !is_canvas(&e.path));
     Ok(entries.map(|entry| (entry.path, entry.folder)).collect())
 }
 
 /// Como `list`, con el icono de cada nota. Lee el principio de cada archivo.
 fn browse(dir: &Path) -> io::Result<Vec<Entry>> {
     let mut entries = list(dir)?;
-    for entry in entries.iter_mut().filter(|entry| !entry.folder) {
+    for entry in entries
+        .iter_mut()
+        .filter(|entry| !entry.folder && !is_canvas(&entry.path))
+    {
         entry.icon = header::peek(&entry.path);
     }
     Ok(entries)
@@ -403,6 +417,7 @@ impl Workspace {
             || self.explorer.maintenance.is_some()
             || self.explorer.privacy.dialog.is_some()
             || self.explorer.form.is_some()
+            || self.editing.canvas_warning.is_some()
             || self.editing.pending.is_some()
             || self.editing.leaving.is_some()
             || self.editing.renaming
@@ -505,6 +520,9 @@ impl Workspace {
     }
 
     fn select(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        if is_canvas(&path) {
+            return self.open_canvas(path, window, cx);
+        }
         let epoch = self.explorer.epoch;
         let tab = self.panes.current();
         tab.read_id += 1;
@@ -574,6 +592,8 @@ impl Workspace {
 
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        #[cfg(any(windows, target_os = "macos"))]
+        self.sync_surfaces();
         self.load_badges(cx);
         self.load_backlinks(cx);
         if self.motion.tick(cx.reduce_motion()) {
@@ -734,6 +754,9 @@ impl Render for Workspace {
                 d.child(self.confirmation(&pending.0, cx))
             })
             .children(self.toast(cx))
+            .when_some(self.editing.canvas_warning.as_ref(), |d, (names, _)| {
+                d.child(self.canvas_warning(names, cx))
+            })
             .when(cfg!(windows), |d| d.child(ui::window_controls(window, t)))
     }
 }
