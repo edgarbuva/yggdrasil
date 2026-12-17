@@ -2,7 +2,9 @@
 
 Plan: [2026-12-16-sql-y-plugins.md](2026-12-16-sql-y-plugins.md). Rama `version-1.4.0`, PR #31 (sin fusionar).
 
-## Dónde me quedé (16/12/2026, 15:35)
+## Dónde me quedé (16/12/2026, noche)
+
+Siguiente: **tarea 7** (MCP `read_schema` / `edit_schema`). Las notas de la tarea 6 de abajo ya están hechas.
 
 | Tarea | Estado |
 |---|---|
@@ -11,8 +13,8 @@ Plan: [2026-12-16-sql-y-plugins.md](2026-12-16-sql-y-plugins.md). Rama `version-
 | 3 Cambios sobre el SQL (`sql::edit::apply`) | hecha |
 | 4 Archivos SQL en la bóveda, editor de código | hecha y probada a mano |
 | 5 Diagrama (ver, mover, Ctrl+Mayús+G, deshacer) | hecha y probada a mano |
-| **6 Edición gráfica** | **a medias** (ver abajo) |
-| 6b Diagrama de toda la bóveda (nueva, decidida hoy) | sin empezar |
+| 6 Edición gráfica | hecha y probada a mano |
+| 6b Diagrama de toda la bóveda | hecha y probada a mano |
 | 7–15 | sin empezar (la 9–12 debe incluir el punto de extensión `schema` para el plugin de Laravel) |
 
 ### Tarea 6: lo que falta
@@ -120,4 +122,17 @@ Task 5: Ruling: SQL tabs show a Code/Diagram switch instead of the raw/preview b
 Task 5: minor (deferred): new table placed by auto() may overlap known ones (T2 minor) — visible in the diagram
 Task 5: complete (commits 9fc8efc..534758a, tests: cargo test --locked → 44 + 234 passed; manual: shop example renders like the reference, dragging categorias wrote the layout comment, Ctrl+Z restored the file, Code button returns to the editor)
 Task 6: PARTIAL (commit above): hit_column/hit_relation/free_name + tests, "+ Tabla" button, link handles on hover + drag-to-relate (AddRelation), click line to select + Supr/Retroceso DropRelation, SqlError -> announce. MISSING: card `more` menu (Renombrar / Añadir columna / Borrar tabla con confirmación), double-click column editor (nombre, tipo con sugerencias, PK, nulo, Guardar/Quitar) -> put in src/workspace/schema_edit.rs as #[path] submodule of schema_map; manual check not done.
+Task 6: Ruling: «Añadir columna» añade directamente `columna` (text, nulo) con nombre libre y se edita con doble clic — más corto que un campo y coherente con «+ Tabla» — coste: un paso más para nombrarla
+Task 6: Ruling: la prueba a mano de la tarea 6 se hace junto con la de la 6b, con la app abierta una vez — ahorra un arranque — coste: un fallo de la 6 se ve más tarde
+Task 6: complete (commits 534758a..e3866bd, tests: cargo test --locked → 54 + 241 passed, fmt/clippy clean; manual pending with 6b)
+Task 6b: Ruling: la vista de la bóveda es un modo de SchemaMap (vault_schema.rs como submódulo) en vez de una entidad aparte — reutiliza dibujo, gestos y popovers sin extraer código — coste: SchemaMap crece
+Task 6b: Ruling: con dos tablas del mismo nombre en archivos distintos, los cambios van a la primera — raro y el diagrama no los distingue por nombre — coste: un cambio puede ir al archivo equivocado
+Task 6b: Ruling: renombrar en la bóveda reescribe también las FK de los demás archivos (vault::changes) y todo es un solo paso de deshacer — la regla de RenameTable del plan lo pide — coste: ninguno
+Task 6b: Ruling: crear nueva_tabla.sql no entra en el deshacer de la vista — borrar un archivo con Ctrl+Z sería sorprendente — coste: hay que borrarla a mano
+Task 6b: Ruling: arreglado el minor diferido de T2 (auto pisaba tablas conocidas) porque en la bóveda se veía — prueba new_tables_do_not_cover_known_ones RED→GREEN
+Task 6b: minor (deferred): un popover cerca del borde inferior queda un poco cortado (el tope usa 120 px fijos)
+Task 6b: minor (deferred): editar un SQL en su pestaña con el diagrama de la bóveda abierto no lo refresca hasta el siguiente cambio de fuera o del diagrama
+Task 6b: minor (deferred): una clave vieja (tras renombrar) queda en .yggdrasil-diagrama.json
+Task 6 + 6b: manual check done (debug .app): diagrama unido con FK entre archivos, filtro PostgreSQL, + Tabla crea nueva_tabla.sql, relación entre archivos escribe el ALTER en tienda.sql, Ctrl+Z la quita, renombrar users→usuarios cambia users.sql y posts.pgsql y conserva la posición, doble clic en email → varchar(255) por sugerencia, dos Ctrl+Z restauran ambos archivos byte a byte, mover tarjeta, Borrar tabla con confirmación
+Task 6b: complete (commits e3866bd..349df7f, tests: cargo test --locked → 54 + 248 passed, fmt/clippy clean)
 ```
