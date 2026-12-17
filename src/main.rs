@@ -18,14 +18,17 @@ mod map;
 mod mcp;
 mod merge;
 mod motion;
+mod overlay;
 mod picker;
 mod pictures;
 mod plugins;
 mod raster;
 mod scene;
 mod scope;
+mod scrollbar;
 mod settings;
 mod sketch;
+mod splash;
 mod sql;
 mod theme;
 mod ui;
@@ -43,7 +46,7 @@ use std::path::PathBuf;
 pub const APP_ID: &str = "yggdrasil";
 
 /// Lado del logo en la portada.
-const LOGO: f32 = 56.;
+const LOGO: f32 = 72.;
 
 #[derive(Default)]
 struct Home {
@@ -63,6 +66,10 @@ struct Home {
     created: Option<Vault>,
     error: Option<String>,
     busy: bool,
+    /// La pantalla de arranque, solo en la primera ventana de la sesión.
+    splash: bool,
+    /// Donde cae el foco al abrirse, para que las teclas funcionen sin pulsar antes.
+    focus: Option<FocusHandle>,
 }
 
 impl Home {
@@ -181,6 +188,24 @@ impl Home {
             "escape" if self.name.is_some() && self.rename.is_none() => self.close_form(),
             "enter" if editing && self.rename.is_some() => self.confirm_rename(cx),
             "enter" if editing => self.submit(window.window_handle(), cx),
+            key if key.len() == 1
+                && key.as_bytes()[0].is_ascii_digit()
+                && !editing
+                && self.name.is_none()
+                && self.rename.is_none()
+                && self.change.is_none()
+                && self.menu.is_none()
+                && !self.busy =>
+            {
+                // 1 a 9 abren la bóveda de esa posición.
+                let Some(index) = key.parse::<usize>().ok().and_then(|n| n.checked_sub(1)) else {
+                    return;
+                };
+                let Some(path) = self.vaults.get(index).map(|vault| vault.path.clone()) else {
+                    return;
+                };
+                self.open_vault(path, window.window_handle(), cx);
+            }
             _ => return,
         }
         cx.stop_propagation();
@@ -363,7 +388,7 @@ impl Home {
                     .children(self.vault_error.clone().map(|e| ui::problem(e, t)))
             });
         }
-        let mut list = div().flex().flex_col().gap(px(2.)).mx(px(-12.));
+        let mut list = div().flex().flex_col().gap(px(10.));
         for (index, path) in self.vaults.iter().enumerate() {
             list = list.child(self.vault_row(index, path, cx));
         }
@@ -373,7 +398,7 @@ impl Home {
                     .flex()
                     .items_center()
                     .justify_between()
-                    .child(ui::heading("Bóvedas"))
+                    .child(ui::heading(format!("Tus bóvedas · {}", self.vaults.len())))
                     .child(actions),
             )
             .children(self.vault_error.clone().map(|e| ui::problem(e, t)))
@@ -567,11 +592,14 @@ impl Render for Home {
         let t = theme::of(cx);
         let frame = div()
             .size_full()
+            .relative()
             .flex()
             .flex_col()
             .bg(t.canvas)
             .text_color(t.text)
             .text_size(px(14.))
+            .child(ui::sheen(t, 280.))
+            .when_some(self.focus.clone(), |d, focus| d.track_focus(&focus))
             .on_key_down(cx.listener(Self::key));
         #[cfg(target_os = "linux")]
         let frame = frame.child(titlebar(
@@ -613,14 +641,17 @@ impl Render for Home {
                                         div()
                                             .flex()
                                             .items_center()
-                                            .gap(px(12.))
-                                            .mb(px(44.))
+                                            .gap(px(18.))
+                                            .mb(px(36.))
                                             .child(logo())
                                             .child(
-                                                div()
-                                                    .text_size(px(27.))
-                                                    .font_weight(FontWeight::SEMIBOLD)
-                                                    .child("Yggdrasil"),
+                                                div().flex().flex_col().gap(px(2.)).child(
+                                                    div()
+                                                        .text_size(px(32.))
+                                                        .line_height(px(38.))
+                                                        .font_weight(FontWeight::SEMIBOLD)
+                                                        .child("Yggdrasil"),
+                                                ),
                                             ),
                                     )
                                     .child(content),
@@ -643,6 +674,10 @@ impl Render for Home {
                 frame.child(self.rename_dialog(edit, cx))
             })
             .children(ui::update_notice(cx))
+            .when(self.splash, |frame| {
+                frame.child(splash::view(cx, cx.reduce_motion()))
+            })
+            .children(overlay::render(window, cx))
     }
 }
 
@@ -687,18 +722,42 @@ fn new_home(
     window: &mut Window,
     cx: &mut App,
     owner: Option<WindowHandle<workspace::Workspace>>,
+    splash: bool,
 ) -> Entity<Home> {
     window
         .observe_window_appearance(|_, cx| theme::sync(cx))
         .detach();
-    cx.new(|cx| {
+    let home = cx.new(|cx| {
         let mut home = Home {
             owner,
+            splash,
             ..Default::default()
         };
+        home.focus = Some(cx.focus_handle());
         home.load(cx);
+        if splash {
+            let time = if cx.reduce_motion() {
+                splash::CALM
+            } else {
+                splash::TOTAL
+            };
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(time).await;
+                this.update(cx, |home, cx| {
+                    home.splash = false;
+                    cx.notify();
+                })
+                .ok();
+            })
+            .detach();
+        }
         home
-    })
+    });
+    let focus = home.read(cx).focus.clone();
+    if let Some(focus) = focus {
+        window.focus(&focus, cx);
+    }
+    home
 }
 
 fn main() {
@@ -733,16 +792,26 @@ fn main() {
                 ]),
                 Menu::new("Edición").items(input::menu()),
             ]);
-            let opening = cx.open_window(home_options(cx), |window, cx| new_home(window, cx, None));
+            let opening = cx.open_window(home_options(cx), |window, cx| {
+                new_home(window, cx, None, true)
+            });
             cx.spawn(async move |cx| match opening.await {
-                Ok(_) => (),
+                Ok(_) => {
+                    // La bienvenida espera a que la pantalla de arranque termine.
+                    let time = if cx.update(|cx| cx.reduce_motion()) {
+                        splash::CALM
+                    } else {
+                        splash::TOTAL
+                    };
+                    cx.background_executor().timer(time).await;
+                    cx.update(welcome::open_if_needed);
+                }
                 Err(error) => {
                     eprintln!("Error al abrir Yggdrasil: {error:?}");
                     cx.update(|cx| cx.quit());
                 }
             })
             .detach();
-            welcome::open_if_needed(cx);
             update::startup(cx);
             cx.activate(true);
         });

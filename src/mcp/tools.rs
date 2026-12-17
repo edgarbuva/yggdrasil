@@ -199,6 +199,31 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
         ],
     ),
     (
+        "create_canvas",
+        Add,
+        "Crea un tablero libre (.ycanvas), vacío o con elementos ya colocados. items: lista de \
+         {id, type, text, x, y, w, h, color, fill}; type es Nota, Texto, Rectángulo, Óvalo, Rombo \
+         o Triángulo, y x, y, w, h van en píxeles del tablero (separa los elementos unos 220 en \
+         horizontal y 160 en vertical). links: flechas {from, to} con los id de items. Nunca \
+         pisa un tablero que ya exista.",
+        &[
+            VAULT,
+            (
+                "path",
+                "Ruta del tablero, p. ej. «Ideas/Lluvia.ycanvas»",
+                true,
+            ),
+            ("items", "Elementos iniciales", false),
+            ("links", "Flechas entre elementos", false),
+        ],
+    ),
+    (
+        "read_canvas",
+        Read,
+        "Textos, formas y flechas de un tablero .ycanvas, sin las imágenes adjuntas.",
+        &[VAULT, ("path", "Ruta del tablero", true)],
+    ),
+    (
         "create_folder",
         Add,
         "Crea una carpeta y las que falten por encima.",
@@ -251,7 +276,7 @@ pub fn all() -> Vec<Value> {
             for (field, about, _) in *fields {
                 let shape = match *field {
                     "memory" => json!({ "type": "boolean", "description": about }),
-                    "edits" => json!({
+                    "edits" | "items" | "links" => json!({
                         "type": "array",
                         "items": { "type": "object" },
                         "description": about,

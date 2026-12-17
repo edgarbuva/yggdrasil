@@ -7094,7 +7094,7 @@ dependencies = [
 
 [[package]]
 name = "yggdrasil"
-version = "1.4.0"
+version = "1.5.0"
 dependencies = [
  "axum",
  "dirs 6.0.0",

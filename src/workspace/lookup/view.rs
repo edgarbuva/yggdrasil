@@ -275,17 +275,16 @@ impl Workspace {
             )
             .child(self.selection_bar(l, cx))
             .child(self.lookup_results(l, cx));
-        div()
-            .absolute()
-            .inset_0()
-            .occlude()
-            .bg(t.scrim.opacity(0.6))
-            .flex()
-            .justify_center()
-            .items_start()
-            .pt(px(60.))
-            .pb_4()
-            .px_4()
-            .child(card)
+        ui::layer(
+            div()
+                .bg(t.scrim.opacity(0.6))
+                .flex()
+                .justify_center()
+                .items_start()
+                .pt(px(60.))
+                .pb_4()
+                .px_4()
+                .child(card),
+        )
     }
 }

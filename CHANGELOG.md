@@ -2,6 +2,21 @@
 
 Cada apartado encabeza la página de su versión en GitHub. El proyecto sigue el [versionado semántico](https://semver.org/lang/es/).
 
+## [1.5.0] - 2026-12-17
+
+- Configuración y bienvenida salen como paneles encima de la ventana, no como ventanas aparte: entran con un resorte suave, se cierran con Esc, con la X o pulsando fuera, y devuelven el foco a la nota. Si la ventana es estrecha, la barra lateral se queda en iconos.
+- Configuración ordenada en siete grupos: Apariencia, Escritura, Bóvedas y rendimiento, Inteligencia artificial, Plugins, Historial, y Actualizaciones y ayuda. Cada página explica para qué sirve y reúne los ajustes por tema. «Tu nombre» y la vista previa pasan a Escritura; la carpeta de bóvedas nuevas y el rendimiento, a Bóvedas y rendimiento.
+- Pantalla de arranque: las facetas del logo se ensamblan y aparece el nombre. Con «Reducir movimiento» solo hay un fundido corto.
+- Formas más suaves y menús más compactos: botones en píldora, paneles con esquinas amplias y un brillo suave arriba, filas de menú de 30 px y títulos de grupo en los menús largos. Cambiar de página en Configuración o de paso en la bienvenida se anima.
+- Clic con la rueda del ratón sobre una nota de la barra lateral: se abre en una pestaña nueva sin salir de la que lees; si no hay nada abierto, como un clic normal.
+- Selector de bóvedas rehecho como pantalla principal: cabecera con el logo, tarjetas de cristal y las teclas 1 a 9 para abrir cada bóveda.
+- Bordes iluminados y fondo de cristal también en la barra lateral y el área de notas, y los paneles flotantes ya no dejan pasar el ratón: el asa de la barra lateral y los efectos de debajo no reaccionan mientras hay un panel encima.
+- La pantalla de arranque pierde la onda para quedarse con el cristal que se ensambla.
+- Servidor MCP: `create_canvas` crea un tablero con elementos y flechas ya colocados, `read_canvas` lo lee y `list_notes` muestra los tableros.
+- «Convertir en» de un bloque de código ofrece «Dibujo», así un dibujo que se pasó a código vuelve a ser dibujo sin perder los trazos; elegir «Código» en un dibujo quita solo la etiqueta, no el contenido.
+- Dibujos, diagramas y gráficos se pintan una vez en una imagen y se reutiliza al desplazar la nota: el scroll ya no se traba con dibujos grandes.
+- La barra a lo ancho de las tablas es más gruesa y ya no se traba al arrastrarla aunque el cursor se salga de ella; pulsar en su pista la lleva ahí. La nota tiene una barra vertical que aparece al pasar el cursor por el borde derecho.
+
 ## [1.4.0] - 2026-12-16
 
 - Bloques de código: un botón junto al nombre del lenguaje copia el bloque entero, sin las vallas. Al pulsarlo se vuelve una marca un momento.

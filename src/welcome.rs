@@ -4,7 +4,7 @@ use crate::{
     access::Access,
     budget,
     features::{self, Control, Feature, Welcome as Kind},
-    settings, storage, theme, ui,
+    motion, settings, storage, theme, ui,
 };
 use gpui::{prelude::*, *};
 use serde_json::json;
@@ -18,6 +18,7 @@ pub struct Welcome {
     /// 0 es la portada; luego, una función por paso.
     at: usize,
     ai: bool,
+    focus: FocusHandle,
 }
 
 /// Abre la bienvenida si hay algo que enseñar.
@@ -33,51 +34,25 @@ pub fn open_if_needed(cx: &mut App) {
 pub fn open(kind: Kind, cx: &mut App) {
     // Al abrirla ya cuenta como vista: cerrarla a medias no la vuelve a lanzar.
     storage::remember(cx, SEEN, json!(features::VERSION));
-    cx.defer(move |cx| {
-        if let Some(handle) = cx.windows().iter().find_map(|w| w.downcast::<Welcome>()) {
-            handle
-                .update(cx, |view, window, cx| {
-                    view.restart(kind.clone());
-                    window.activate_window();
-                    cx.notify();
-                })
-                .ok();
-            return;
-        }
-        let bounds = Bounds::centered(None, size(px(620.), px(560.)), cx);
-        let options = WindowOptions {
-            #[cfg(target_os = "linux")]
-            window_decorations: Some(WindowDecorations::Client),
-            titlebar: Some(ui::titlebar("Bienvenida · Yggdrasil".into())),
-            app_owns_titlebar_drag: cfg!(target_os = "macos"),
-            app_id: Some(crate::APP_ID.into()),
-            window_min_size: Some(size(px(520.), px(480.))),
-            window_bounds: Some(WindowBounds::Windowed(bounds)),
-            window_background: theme::background(cx),
-            ..Default::default()
-        };
-        let opening = cx.open_window(options, move |window, cx| {
-            window
-                .observe_window_appearance(|_, cx| theme::sync(cx))
-                .detach();
-            cx.new(|_| {
+    crate::overlay::open(
+        "welcome",
+        move |_, cx| {
+            let focus = cx.focus_handle();
+            let view = cx.new(|_| {
                 let mut view = Welcome {
                     kind: Kind::Setup,
                     steps: vec![],
                     at: 0,
                     ai: false,
+                    focus: focus.clone(),
                 };
                 view.restart(kind);
                 view
-            })
-        });
-        cx.spawn(async move |_| {
-            if let Err(error) = opening.await {
-                eprintln!("No se pudo abrir la bienvenida. {error}");
-            }
-        })
-        .detach();
-    });
+            });
+            (view.into(), focus)
+        },
+        cx,
+    );
 }
 
 impl Welcome {
@@ -88,9 +63,9 @@ impl Welcome {
         self.ai = storage::data().is_ok_and(|data| Access::load(&data).enabled);
     }
 
-    fn go(&mut self, to: usize, window: &mut Window, cx: &mut Context<Self>) {
+    fn go(&mut self, to: usize, cx: &mut Context<Self>) {
         if to > self.steps.len() {
-            window.remove_window();
+            crate::overlay::close(cx);
             return;
         }
         self.at = to;
@@ -367,59 +342,72 @@ impl Welcome {
 impl Render for Welcome {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = theme::of(cx);
+        let view = window.viewport_size();
+        let (width, height) = (
+            (f32::from(view.width) - 48.).clamp(320., 640.),
+            (f32::from(view.height) - 48.).clamp(320., 580.),
+        );
         let total = self.steps.len();
         let last = self.at == total;
-        let body = if self.at == 0 {
+        let at = self.at;
+        let body = if at == 0 {
             self.cover(t)
         } else {
-            self.step(self.steps[self.at - 1], cx)
+            self.step(self.steps[at - 1], cx)
         };
+        // El punto del paso actual se alarga: se ve dónde vas sin contar.
         let dots = (0..=total).map(|i| {
-            div().size(px(6.)).rounded_full().bg(if i == self.at {
-                t.accent
-            } else {
-                t.line_strong
-            })
+            motion::enter(
+                ("dot", i),
+                div()
+                    .h(px(6.))
+                    .w(px(if i == at { 20. } else { 6. }))
+                    .rounded_full()
+                    .bg(if i == at { t.accent } else { t.line_strong }),
+            )
         });
-        let at = self.at;
         let next = match (at, last) {
             (0, _) => "Empezar",
             (_, true) => "Listo",
             _ => "Siguiente",
         };
-        let frame = div()
-            .size_full()
+        let focus = self.focus.clone();
+        ui::float_card(t)
+            .id("welcome")
+            .role(Role::Dialog)
+            .aria_label("Bienvenida")
+            .track_focus(&self.focus)
+            .w(px(width))
+            .h(px(height))
             .flex()
             .flex_col()
-            .bg(t.canvas)
-            .text_color(t.text)
             .text_size(px(14.))
-            .on_key_down(|event, window, cx| match event.keystroke.key.as_str() {
-                "tab" if event.keystroke.modifiers.shift => window.focus_prev(cx),
-                "tab" => window.focus_next(cx),
-                "escape" => window.remove_window(),
-                _ => {}
-            });
-        #[cfg(target_os = "linux")]
-        let frame = frame.child(crate::titlebar(
-            false,
-            window,
-            |_, window, _| window.remove_window(),
-            t,
-        ));
-        frame
-            .child(ui::drag_region(
-                div().id("welcome-bar").flex_none().h(px(44.)),
-            ))
+            .on_key_down(move |event, window, cx| {
+                match event.keystroke.key.as_str() {
+                    "escape" => crate::overlay::close(cx),
+                    "tab" => {
+                        if event.keystroke.modifiers.shift {
+                            window.focus_prev(cx)
+                        } else {
+                            window.focus_next(cx)
+                        }
+                        if !focus.contains_focused(window, cx) {
+                            window.focus(&focus, cx);
+                        }
+                    }
+                    _ => {}
+                }
+                cx.stop_propagation();
+            })
             .child(
                 div()
                     .id("welcome-body")
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
-                    .px(px(48.))
-                    .pt(px(12.))
-                    .child(body),
+                    .px(px(44.))
+                    .pt(px(40.))
+                    .child(motion::enter(("step", at), body)),
             )
             .child(
                 div()
@@ -431,27 +419,24 @@ impl Render for Welcome {
                     .py(px(18.))
                     .border_t_1()
                     .border_color(t.line)
-                    .child(div().flex().gap(px(6.)).children(dots))
+                    .child(div().flex().items_center().gap(px(6.)).children(dots))
                     .child(div().flex_1())
                     .when(!last, |d| {
                         d.child(
                             ui::button("skip", "Saltar", ui::Kind::Plain, true, t)
-                                .on_click(cx.listener(|_, _, window, _| window.remove_window())),
+                                .on_click(|_, _, cx| crate::overlay::close(cx)),
                         )
                     })
                     .when(at > 0, |d| {
                         d.child(
-                            ui::button("back", "Atrás", ui::Kind::Plain, true, t).on_click(
-                                cx.listener(move |view, _, window, cx| view.go(at - 1, window, cx)),
-                            ),
+                            ui::button("back", "Atrás", ui::Kind::Plain, true, t)
+                                .on_click(cx.listener(move |view, _, _, cx| view.go(at - 1, cx))),
                         )
                     })
                     .child(
-                        ui::button("next", next, ui::Kind::Primary, true, t).on_click(
-                            cx.listener(move |view, _, window, cx| view.go(at + 1, window, cx)),
-                        ),
+                        ui::button("next", next, ui::Kind::Primary, true, t)
+                            .on_click(cx.listener(move |view, _, _, cx| view.go(at + 1, cx))),
                     ),
             )
-            .when(cfg!(windows), |d| d.child(ui::window_controls(window, t)))
     }
 }

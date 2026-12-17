@@ -228,58 +228,59 @@ impl Settings {
 
     pub(super) fn plugins_page(&self, cx: &Context<Self>) -> Div {
         let t = theme::of(cx);
-        let mut page = page("Plugins")
-            .child(div().text_color(t.muted).line_height(px(20.)).child(
-                "Añaden secciones, vistas, botones y órdenes. Solo se ejecutan cuando los usas.",
-            ))
-            .child(
-                div()
-                    .flex()
-                    .gap(px(8.))
-                    .child(
-                        ui::button(
-                            "plugin-folder",
-                            "Instalar desde carpeta…",
-                            ui::Kind::Plain,
-                            !self.busy,
-                            t,
-                        )
-                        .on_click(cx.listener(|view, _, _, cx| {
-                            view.pick(cx, |view, dir, cx| {
-                                view.stage(cx, move || {
-                                    install::stage_folder(&dir).map_err(|e| e.to_string())
-                                })
-                            })
-                        })),
+        let mut page = page(
+            "Plugins",
+            "Añaden secciones, vistas, botones y órdenes. Solo se ejecutan cuando los usas.",
+            t,
+        )
+        .child(
+            div()
+                .flex()
+                .gap(px(8.))
+                .child(
+                    ui::button(
+                        "plugin-folder",
+                        "Instalar desde carpeta…",
+                        ui::Kind::Plain,
+                        !self.busy,
+                        t,
                     )
-                    .child(
-                        ui::button(
-                            "plugin-archive",
-                            "Instalar paquete…",
-                            ui::Kind::Plain,
-                            !self.busy,
-                            t,
-                        )
-                        .on_click(cx.listener(|_, _, _, cx| {
-                            let dialog = picker::package(cx);
-                            cx.spawn(async move |this, cx| {
-                                let result = dialog.await;
-                                this.update(cx, |view, cx| match result {
-                                    Ok(Some(file)) => view.stage(cx, move || {
-                                        install::stage_archive(&file).map_err(|e| e.to_string())
-                                    }),
-                                    Ok(None) => {}
-                                    Err(e) => {
-                                        view.notice = Some((false, e));
-                                        cx.notify();
-                                    }
-                                })
-                                .ok();
+                    .on_click(cx.listener(|view, _, _, cx| {
+                        view.pick(cx, |view, dir, cx| {
+                            view.stage(cx, move || {
+                                install::stage_folder(&dir).map_err(|e| e.to_string())
                             })
-                            .detach();
-                        })),
-                    ),
-            );
+                        })
+                    })),
+                )
+                .child(
+                    ui::button(
+                        "plugin-archive",
+                        "Instalar paquete…",
+                        ui::Kind::Plain,
+                        !self.busy,
+                        t,
+                    )
+                    .on_click(cx.listener(|_, _, _, cx| {
+                        let dialog = picker::package(cx);
+                        cx.spawn(async move |this, cx| {
+                            let result = dialog.await;
+                            this.update(cx, |view, cx| match result {
+                                Ok(Some(file)) => view.stage(cx, move || {
+                                    install::stage_archive(&file).map_err(|e| e.to_string())
+                                }),
+                                Ok(None) => {}
+                                Err(e) => {
+                                    view.notice = Some((false, e));
+                                    cx.notify();
+                                }
+                            })
+                            .ok();
+                        })
+                        .detach();
+                    })),
+                ),
+        );
         if let Some(staged) = &self.plugins.pending {
             let m = &staged.manifest;
             let asks = if m.permissions.is_empty() {

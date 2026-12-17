@@ -1160,15 +1160,7 @@ impl TextInput {
             .on_mouse_down_out(cx.listener(|input, _, _, cx| input.close_menus(cx)));
         let hint = |text: String| div().flex_none().text_xs().text_color(t.faint).child(text);
         if current != Kind::Other {
-            menu = menu.child(
-                div()
-                    .px(px(9.))
-                    .pt(px(4.))
-                    .pb(px(3.))
-                    .text_xs()
-                    .text_color(t.muted)
-                    .child("Convertir en"),
-            );
+            menu = menu.child(ui::menu_label("Convertir en", t));
             for (n, (what, icon, label, _)) in CATALOG.iter().enumerate() {
                 let Insert::Block(kind) = *what else { continue };
                 if kind == Kind::Other {
@@ -1177,14 +1169,54 @@ impl TextInput {
                 menu = menu.child(
                     ui::menu_item(("turn", n), icon, *label, t)
                         .h(px(28.))
-                        .when(kind == current, |d| {
-                            d.child(ui::icon("check", 14., t.accent_text))
-                        })
+                        .when(
+                            kind == current && !(kind == Kind::Code && self.is_sketch(block)),
+                            |d| d.child(ui::icon("check", 14., t.accent_text)),
+                        )
                         .on_click(cx.listener(move |input, _, window, cx| {
                             input.body.as_mut().unwrap().menu = None;
                             window.focus(&input.focus_handle, cx);
-                            if kind != current {
+                            let block = input.list().get(i).cloned();
+                            let plain = block
+                                .filter(|b| kind == Kind::Code && input.is_sketch(b))
+                                .and_then(|b| input.fence_language(&b, None));
+                            if let Some(edit) = plain {
+                                input.commit(edit, window, cx);
+                            } else if kind != current {
                                 let edit = visual::convert(&input.content, i, kind);
+                                input.commit(edit, window, cx);
+                            }
+                            cx.notify();
+                        })),
+                );
+            }
+            let drawing = self.is_sketch(block);
+            let drawable = current == Kind::Code
+                || crate::sketch::parse(&self.content[block.content(&self.content)]).is_ok();
+            if drawable {
+                menu = menu.child(
+                    ui::menu_item("turn-sketch", "pencil", "Dibujo", t)
+                        .h(px(28.))
+                        .when(drawing, |d| d.child(ui::icon("check", 14., t.accent_text)))
+                        .on_click(cx.listener(move |input, _, window, cx| {
+                            input.body.as_mut().unwrap().menu = None;
+                            window.focus(&input.focus_handle, cx);
+                            let block = input.list().get(i).cloned();
+                            let edit = block.and_then(|b| {
+                                if input.is_sketch(&b) {
+                                    None
+                                } else if visual::kind(&b) == Kind::Code {
+                                    input.fence_language(&b, Some(crate::sketch::LANGUAGE))
+                                } else {
+                                    Some(visual::convert_as(
+                                        &input.content,
+                                        i,
+                                        Kind::Code,
+                                        crate::sketch::LANGUAGE,
+                                    ))
+                                }
+                            });
+                            if let Some(edit) = edit {
                                 input.commit(edit, window, cx);
                             }
                             cx.notify();

@@ -222,8 +222,9 @@ pub fn button(
         .justify_center()
         .gap_2()
         .h(px(34.))
-        .px(px(14.))
-        .rounded_lg()
+        .px(px(16.))
+        .rounded_full()
+        .overflow_hidden()
         .border_1()
         .border_color(transparent_black())
         .bg(fill)
@@ -260,9 +261,21 @@ pub fn menu(t: &Theme) -> Div {
     surface(t)
         .occlude()
         .p(px(5.))
-        .rounded_lg()
+        .rounded_xl()
         .text_size(px(13.5))
         .text_color(t.text)
+}
+
+/// Título de un grupo dentro de un menú: separa por tema sin gastar una línea de más.
+pub fn menu_label(text: impl Into<SharedString>, t: &Theme) -> Div {
+    div()
+        .px(px(9.))
+        .pt(px(6.))
+        .pb(px(2.))
+        .text_size(px(11.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(t.faint)
+        .child(text.into())
 }
 
 pub fn menu_item(
@@ -279,13 +292,13 @@ pub fn menu_item(
         .aria_label(label.clone())
         .flex()
         .items_center()
-        .gap(px(10.))
-        .h(px(32.))
+        .gap(px(9.))
+        .h(px(30.))
         .px(px(9.))
-        .rounded_md()
+        .rounded_lg()
         .cursor_pointer()
         .active(move |s| s.bg(active))
-        .child(motion::hover(hover, 6.))
+        .child(motion::hover(hover, 8.))
         .child(icon(name, 16., t.muted))
         .child(div().flex_1().min_w_0().truncate().child(label))
 }
@@ -317,35 +330,77 @@ pub fn problem(text: impl Into<SharedString>, t: &Theme) -> Div {
         .child(div().flex_1().min_w_0().child(text.into()))
 }
 
+/// Capa flotante sobre toda la ventana. Se pinta aparte y por encima de las asas y los
+/// menús de debajo, así que ni su hover ni su cursor de redimensionar llegan al ratón
+/// mientras está abierta. `scrim` es el fondo a pantalla completa, con `.occlude()`.
+pub fn layer(scrim: Div) -> Div {
+    div()
+        .absolute()
+        .inset_0()
+        .child(deferred(scrim.absolute().inset_0().occlude()).with_priority(1))
+}
+
+/// Brillo suave en el borde de arriba: da a un panel el aire de un cristal. `height` es lo
+/// que baja antes de apagarse.
+pub fn sheen(t: &Theme, height: f32) -> Div {
+    // Con el tema claro un velo blanco no se vería: ahí el brillo lleva un toque de savia.
+    let top = if t.text.l < 0.5 {
+        t.accent.opacity(0.1)
+    } else {
+        hsla(0., 0., 1., 0.07)
+    };
+    div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .right_0()
+        .h(px(height))
+        .bg(linear_gradient(
+            180.,
+            linear_color_stop(top, 0.),
+            linear_color_stop(top.opacity(0.), 1.),
+        ))
+}
+
+/// Tarjeta flotante: esquinas amplias, borde nítido y un brillo arriba.
+pub fn float_card(t: &Theme) -> Div {
+    div()
+        .relative()
+        .occlude()
+        .overflow_hidden()
+        .rounded(px(24.))
+        .bg(t.raised)
+        .border_1()
+        .border_color(t.line_strong)
+        .shadow(lift(t, 48.))
+        .text_color(t.text)
+        .child(sheen(t, 96.))
+}
+
 /// Tarjeta modal. Aparece con un gesto breve y bloquea lo que queda detrás.
 pub fn modal(id: &'static str, label: &'static str, card: Div, t: &Theme) -> Div {
-    let card = card
+    let card = float_card(t)
         .id(id)
         .role(Role::Dialog)
         .aria_label(label)
         .w(px(440.))
         .max_w_full()
-        .p(px(22.))
-        .rounded_xl()
-        .bg(t.raised)
-        .border_1()
-        .border_color(t.line)
-        .shadow(lift(t, 42.))
-        .flex()
-        .flex_col()
-        .gap(px(14.))
-        .text_size(px(13.5))
-        .text_color(t.text);
-    div()
-        .absolute()
-        .inset_0()
-        .occlude()
-        .child(motion::glow("scrim", t.scrim, 0., true).entering())
-        .flex()
-        .items_center()
-        .justify_center()
-        .p_4()
-        .child(enter(id, card))
+        .child(
+            card.p(px(24.))
+                .flex()
+                .flex_col()
+                .gap(px(14.))
+                .text_size(px(13.5)),
+        );
+    layer(
+        div()
+            .child(motion::glow("scrim", t.scrim, 0., true).entering())
+            .flex()
+            .items_center()
+            .justify_center()
+            .p_4()
+            .child(motion::pop(id, card)),
+    )
 }
 
 pub fn heading(text: impl Into<SharedString>) -> Div {

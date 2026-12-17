@@ -8,6 +8,13 @@ pub fn ease(t: f32) -> f32 {
     1. - (1. - t.clamp(0., 1.)).powi(4)
 }
 
+/// Resorte: sobrepasa un poco el destino y vuelve. Para lo que aparece con presencia,
+/// como un panel; lo corriente usa `ease`.
+pub fn spring(t: f32) -> f32 {
+    let u = t.clamp(0., 1.) - 1.;
+    1. + 2.1 * u * u * u + 1.1 * u * u
+}
+
 /// Lee la preferencia del sistema; GPUI no lo hace por su cuenta.
 pub fn sync(cx: &mut App) {
     let reduce = reduced();
@@ -249,6 +256,35 @@ pub fn rise<E: IntoElement + Styled + 'static>(
         id,
         Animation::new(Duration::from_millis(millis)).with_easing(ease),
         move |element, p| element.relative().opacity(p).top(px(distance * (1. - p))),
+    )
+}
+
+/// Un panel que se abre: sube con un resorte suave mientras se aclara.
+pub fn pop<E: IntoElement + Styled + 'static>(
+    id: impl Into<ElementId>,
+    element: E,
+) -> AnimationElement<E> {
+    element.with_animation(
+        id,
+        Animation::new(Duration::from_millis(280)).with_easing(spring),
+        |element, p| {
+            element
+                .relative()
+                .opacity((p * 1.6).min(1.))
+                .top(px(18. * (1. - p)))
+        },
+    )
+}
+
+/// Lo contrario de `pop`: se aparta y se apaga deprisa.
+pub fn fall<E: IntoElement + Styled + 'static>(
+    id: impl Into<ElementId>,
+    element: E,
+) -> AnimationElement<E> {
+    element.with_animation(
+        id,
+        Animation::new(Duration::from_millis(160)).with_easing(ease),
+        |element, p| element.relative().opacity(1. - p).top(px(10. * p)),
     )
 }
 

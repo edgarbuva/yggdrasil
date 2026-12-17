@@ -640,3 +640,81 @@ fn edits_field_is_an_array_of_objects() {
     let read = tools.iter().find(|t| t["name"] == "read_schema").unwrap();
     assert_eq!(read["annotations"]["readOnlyHint"], true);
 }
+
+#[test]
+fn creates_and_reads_a_canvas() -> io::Result<()> {
+    let mut b = setup()?;
+    let made = b
+        .run(
+            "create_canvas",
+            json!({
+                "path": "Ideas/Lluvia",
+                "items": [
+                    { "id": "a", "type": "Nota", "text": "Idea", "x": 0, "y": 0 },
+                    { "id": "b", "type": "Óvalo", "text": "Meta" },
+                ],
+                "links": [{ "from": "a", "to": "b" }],
+            }),
+        )
+        .unwrap();
+    assert!(made.contains("Ideas/Lluvia.ycanvas"), "{made}");
+    let file = fs::read_to_string(b.root.join("Ideas").join("Lluvia.ycanvas"))?;
+    let doc: Value = serde_json::from_str(&file).unwrap();
+    assert_eq!(doc["version"], 1);
+    assert_eq!(doc["objects"].as_object().unwrap().len(), 3);
+    let read = b
+        .run("read_canvas", json!({ "path": "Ideas/Lluvia" }))
+        .unwrap();
+    assert!(read.contains("Nota") && read.contains("Idea") && read.contains("Meta"));
+    assert!(read.contains('→'), "{read}");
+    let listed = b.run("list_notes", json!({})).unwrap();
+    assert!(
+        listed.contains("Ideas/Lluvia.ycanvas (tablero)"),
+        "{listed}"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_canvas_is_never_overwritten_and_rejects_bad_input() -> io::Result<()> {
+    let mut b = setup()?;
+    b.run("create_canvas", json!({ "path": "Vacio.ycanvas" }))
+        .unwrap();
+    assert!(
+        b.run("create_canvas", json!({ "path": "Vacio" }))
+            .unwrap_err()
+            .contains("Ya existe")
+    );
+    assert!(
+        b.run(
+            "create_canvas",
+            json!({ "path": "Malo", "items": [{ "type": "Dragón" }] })
+        )
+        .is_err()
+    );
+    assert!(
+        b.run(
+            "create_canvas",
+            json!({ "path": "Malo", "items": [{ "id": "a" }], "links": [{ "from": "a", "to": "z" }] })
+        )
+        .is_err()
+    );
+    assert!(!b.root.join("Malo.ycanvas").exists());
+    assert!(
+        b.run("create_canvas", json!({ "path": "../fuera" }))
+            .is_err()
+    );
+    Ok(())
+}
+
+#[test]
+fn read_canvas_survives_non_ascii_ids() -> io::Result<()> {
+    let mut b = setup()?;
+    fs::write(
+        b.root.join("Raro.ycanvas"),
+        r#"{"version":1,"objects":{"ñññññññññ":{"type":"Nota","text":"x"},"é":{"type":"Flecha","start":"ááááááááá","end":"ö"}}}"#,
+    )?;
+    let read = b.run("read_canvas", json!({ "path": "Raro" })).unwrap();
+    assert!(read.contains("Nota"), "{read}");
+    Ok(())
+}

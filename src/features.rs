@@ -154,7 +154,7 @@ pub const ALL: &[Feature] = &[
             "Selecciona un trozo y pulsa «Comentar» en la barra de formato.",
             "Pon el cursor en un trozo resaltado para leer su comentario, cerrarlo o borrarlo.",
             "En la lista del final de la nota, responde, cierra o borra cada comentario.",
-            "Firma con tu nombre: cámbialo en Configuración › General.",
+            "Firma con tu nombre: cámbialo en Configuración › Escritura.",
         ]),
     },
     Feature {
@@ -166,7 +166,7 @@ pub const ALL: &[Feature] = &[
         control: Control::Tour(&[
             "Pulsa «Markdown puro» (</>) arriba a la derecha de la nota.",
             "La nota con formato aparece al lado, en la misma pestaña, y cambia al escribir.",
-            "Para abrir siempre así, actívalo en Configuración › General.",
+            "Para abrir siempre así, actívalo en Configuración › Escritura.",
         ]),
     },
     Feature {
@@ -319,6 +319,56 @@ pub const ALL: &[Feature] = &[
             "Los botones de su cabecera y lo que haya dentro responden al pulsarlos; algunos \
              abren una vista en una pestaña.",
             "Las órdenes del plugin también están en la paleta.",
+        ]),
+    },
+    Feature {
+        icon: "settings",
+        title: "Configuración y bienvenida como paneles",
+        about: "Configuración y esta bienvenida ya no abren otra ventana: salen encima de la que \
+                tienes, con animación, y al cerrarlas sigues donde estabas. Los ajustes están \
+                agrupados en Apariencia, Escritura, Bóvedas y rendimiento, Inteligencia \
+                artificial, Plugins, Historial y Actualizaciones.",
+        since: "1.5.0",
+        control: Control::Tour(&[
+            "Pulsa el engranaje de abajo a la izquierda, o Ctrl+, (⌘, en Mac).",
+            "Elige un grupo en la barra de la izquierda: Apariencia, Escritura, Bóvedas y \
+             rendimiento…",
+            "Cierra con Esc, con la X o pulsando fuera del panel.",
+        ]),
+    },
+    Feature {
+        icon: "folder",
+        title: "Clic central abre en otra pestaña",
+        about: "Con la rueda del ratón sobre una nota de la barra lateral se abre en una pestaña \
+                nueva sin quitarte de lo que estás leyendo. Si no había nada abierto, se abre \
+                como un clic normal.",
+        since: "1.5.0",
+        control: Control::Tour(&[
+            "Pulsa la rueda del ratón sobre una nota de la barra lateral.",
+            "Se abre en una pestaña nueva, a un lado; tu nota actual sigue a la vista.",
+        ]),
+    },
+    Feature {
+        icon: "layers",
+        title: "Bóvedas con atajos 1–9",
+        about: "El selector de bóvedas es ahora la pantalla principal: tarjetas grandes con su \
+                carpeta y su ámbito, y las teclas 1 a 9 abren la bóveda que corresponda.",
+        since: "1.5.0",
+        control: Control::Tour(&[
+            "Abre una ventana nueva para ver tus bóvedas.",
+            "Pulsa la cifra que aparece a la derecha de la tarjeta para abrirla.",
+        ]),
+    },
+    Feature {
+        icon: "spark",
+        title: "Tableros desde la IA",
+        about: "El servidor MCP crea tableros libres con notas, formas y flechas ya colocadas \
+                (create_canvas) y lee su contenido (read_canvas); los tableros salen en \
+                list_notes.",
+        since: "1.5.0",
+        control: Control::Tour(&[
+            "Conecta tu asistente de IA desde Configuración › Inteligencia artificial.",
+            "Pídele, por ejemplo, un tablero con las ideas de un proyecto y sus relaciones.",
         ]),
     },
 ];

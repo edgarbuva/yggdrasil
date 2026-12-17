@@ -623,17 +623,16 @@ impl Workspace {
                     .child("Intro abrir")
                     .child(format!("{} en pestaña nueva", ui::keys("Intro"))),
             );
-        div()
-            .absolute()
-            .inset_0()
-            .occlude()
-            .bg(t.scrim.opacity(0.6))
-            .flex()
-            .justify_center()
-            .items_start()
-            .pt(px(88.))
-            .px_4()
-            .child(motion::enter("palette", card))
+        ui::layer(
+            div()
+                .bg(t.scrim.opacity(0.6))
+                .flex()
+                .justify_center()
+                .items_start()
+                .pt(px(88.))
+                .px_4()
+                .child(motion::enter("palette", card)),
+        )
     }
 }
 
