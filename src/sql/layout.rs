@@ -102,11 +102,32 @@ pub fn auto(schema: &Schema, known: &Positions) -> Positions {
             continue;
         }
         let (depth, _) = depth_of(i, &refs, &mut memo, &mut Vec::new());
-        let y = next_y.entry(depth).or_insert(0.0);
+        // Una columna con tablas ya colocadas sigue debajo de ellas.
+        let y = next_y
+            .entry(depth)
+            .or_insert_with(|| below(schema, known, depth));
         out.insert(table.name.clone(), (depth as f32 * COLUMN_WIDTH, *y));
-        *y += 28.0 * (table.columns.len() as f32 + 2.0) + 60.0;
+        *y += height(table.columns.len());
     }
     out
+}
+
+/// Alto que ocupa una tabla de `columns` columnas, con su hueco de debajo.
+fn height(columns: usize) -> f32 {
+    28.0 * (columns as f32 + 2.0) + 60.0
+}
+
+/// Primera `y` libre en la columna `depth`: debajo de las tablas conocidas que la tocan.
+fn below(schema: &Schema, known: &Positions, depth: usize) -> f32 {
+    const CARD: f32 = 260.0;
+    let x = depth as f32 * COLUMN_WIDTH;
+    schema
+        .tables
+        .iter()
+        .filter_map(|t| Some((known.get(&t.name)?, t.columns.len())))
+        .filter(|((kx, _), _)| *kx < x + CARD && *kx + CARD > x)
+        .map(|((_, ky), columns)| ky + height(columns))
+        .fold(0.0, f32::max)
 }
 
 /// Profundidad de una tabla: 0 si no apunta a nadie; si no, 1 + la mayor de las
@@ -212,6 +233,19 @@ mod tests {
         let some = auto(&schema, &known);
         assert_eq!(some["pedidos"], (7.0, 9.0));
         assert_eq!(some.len(), schema.tables.len());
+    }
+
+    #[test]
+    fn new_tables_do_not_cover_known_ones() {
+        let schema =
+            parse("CREATE TABLE vieja (id int, a int, b int);\nCREATE TABLE nueva (id int);");
+        let known = Positions::from([("vieja".to_string(), (0.0, 0.0))]);
+        let placed = auto(&schema, &known);
+        assert!(
+            placed["nueva"].1 >= 28.0 * 5.0 + 60.0,
+            "«nueva» empieza debajo de «vieja»: {:?}",
+            placed["nueva"]
+        );
     }
 
     #[test]

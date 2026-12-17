@@ -31,6 +31,8 @@ pub(super) struct Tab {
     pub map: Option<(Entity<mapping::NoteMap>, Subscription)>,
     /// El archivo SQL de la pestaña se ve como diagrama en vez de como código.
     pub schema: Option<(Entity<schema_map::SchemaMap>, Subscription)>,
+    /// La pestaña enseña el diagrama de todas las tablas de la bóveda.
+    pub tables: Option<sql_files::VaultTables>,
 }
 
 impl Tab {
@@ -72,6 +74,7 @@ impl Tab {
             Ok(text) => {
                 self.map = None;
                 self.schema = None;
+                self.tables = None;
                 self.board = None;
                 #[cfg(any(windows, target_os = "macos"))]
                 {

@@ -1008,6 +1008,8 @@ impl Workspace {
                 schema_map::SchemaEvent::Step(forward) => {
                     target.update(cx, |field, cx| field.step_back(*forward, window, cx))
                 }
+                // Solo lo emite el diagrama de la bóveda.
+                schema_map::SchemaEvent::FileEdit(..) => {}
             },
         );
         let text = editor.read(cx).content.clone();

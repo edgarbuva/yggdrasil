@@ -310,6 +310,7 @@ impl Workspace {
                 Listing::Changed(new) => {
                     *entries = new;
                     self.forget_sql();
+                    self.reload_tables(cx);
                     self.survey_links(cx);
                     cx.notify();
                 }

@@ -6,6 +6,7 @@ pub mod edit;
 pub mod layout;
 pub mod parse;
 pub mod route;
+pub mod vault;
 
 pub use parse::parse;
 

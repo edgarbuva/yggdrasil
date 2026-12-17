@@ -429,13 +429,20 @@ impl Workspace {
             }
             Command::Map => self.open_map(pane, window, cx),
             Command::Schema => {
-                let tab = self.panes.current();
-                if tab.is_sql() {
-                    let (id, on) = (tab.id, tab.schema.is_none());
-                    self.show_schema(id, on, window, cx);
-                } else {
-                    self.open_palette_with(".sql", window, cx);
-                }
+                let folder = self
+                    .panes
+                    .current()
+                    .path()
+                    .filter(|p| crate::sql::is_sql(p));
+                let folder = folder.map(|path| {
+                    match path.parent().and_then(|dir| dir.strip_prefix(&root).ok()) {
+                        Some(dir) if !dir.as_os_str().is_empty() => {
+                            crate::sql::vault::Folder::Path(dir.to_owned())
+                        }
+                        _ => crate::sql::vault::Folder::Root,
+                    }
+                });
+                self.open_tables(pane, folder.unwrap_or_default(), window, cx);
             }
             Command::SplitRight => self.split(pane, Direction::Right),
             Command::SplitDown => self.split(pane, Direction::Down),

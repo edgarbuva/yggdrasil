@@ -14,6 +14,9 @@ use std::{cell::Cell, rc::Rc, sync::Arc};
 #[path = "schema_edit.rs"]
 mod schema_edit;
 use schema_edit::{Popover, hit_menu};
+#[path = "vault_schema.rs"]
+mod vault_schema;
+use vault_schema::VaultView;
 
 /// Lo que la vista pide al espacio de trabajo.
 pub(crate) enum SchemaEvent {
@@ -21,6 +24,8 @@ pub(crate) enum SchemaEvent {
     Edit(SchemaEdit),
     /// Deshacer (`false`) o rehacer (`true`) en el editor de la pestaña.
     Step(bool),
+    /// En el diagrama de la bóveda: un cambio para el archivo que define la tabla.
+    FileEdit(SchemaEdit),
 }
 
 const CARD_W: f32 = 260.;
@@ -137,6 +142,8 @@ pub(crate) struct SchemaMap {
     selected: Option<usize>,
     /// Menú o editor abierto junto a una tabla.
     popover: Option<Popover>,
+    /// Diagrama de toda la bóveda en vez de un archivo.
+    vault: Option<VaultView>,
 }
 
 impl EventEmitter<SchemaEvent> for SchemaMap {}
@@ -161,6 +168,7 @@ impl SchemaMap {
             hover: None,
             selected: None,
             popover: None,
+            vault: None,
         }
     }
 
@@ -203,9 +211,27 @@ impl SchemaMap {
         self.schema
             .tables
             .get(index)
-            .and_then(|t| self.positions.get(&t.name))
+            .and_then(|_| self.positions.get(&self.key(index)))
             .copied()
             .unwrap_or_default()
+    }
+
+    /// Clave de la tabla `index` en las posiciones: su nombre, o `<ruta>#<tabla>`
+    /// en el diagrama de la bóveda.
+    fn key(&self, index: usize) -> String {
+        match &self.vault {
+            Some(v) => v.shown.key(index),
+            None => self.schema.tables[index].name.clone(),
+        }
+    }
+
+    /// Pide un cambio: al editor de la pestaña o, en la bóveda, al archivo de su tabla.
+    fn send(&mut self, edit: SchemaEdit, cx: &mut Context<Self>) {
+        if self.vault.is_some() {
+            self.vault_send(edit, cx);
+        } else {
+            cx.emit(SchemaEvent::Edit(edit));
+        }
     }
 
     fn fit(&mut self) {
@@ -340,8 +366,9 @@ impl SchemaMap {
                 *moved = true;
                 let at = (start.0 + dx / zoom, start.1 + dy / zoom);
                 let index = *index;
-                if let Some(t) = self.schema.tables.get(index) {
-                    self.positions.insert(t.name.clone(), at);
+                if index < self.schema.tables.len() {
+                    let key = self.key(index);
+                    self.positions.insert(key, at);
                 }
                 cx.notify();
             }
@@ -371,12 +398,13 @@ impl SchemaMap {
                 && let Some(c) = t.columns.get(row)
                 && !(to == *table && c.name == *column)
             {
-                cx.emit(SchemaEvent::Edit(SchemaEdit::AddRelation {
+                let edit = SchemaEdit::AddRelation {
                     from_table: table.clone(),
                     from_column: column.clone(),
                     to_table: to,
                     to_column: c.name.clone(),
-                }));
+                };
+                self.send(edit, cx);
             }
         }
         if let Drag::Card {
@@ -385,12 +413,16 @@ impl SchemaMap {
             && let Some(t) = self.schema.tables.get(index)
         {
             let (x, y) = self.position(index);
-            // Sin decimales sueltos en el archivo.
-            cx.emit(SchemaEvent::Edit(SchemaEdit::Move {
-                table: t.name.clone(),
-                x: x.round(),
-                y: y.round(),
-            }));
+            if self.vault.is_some() {
+                self.place(index, cx);
+            } else {
+                // Sin decimales sueltos en el archivo.
+                cx.emit(SchemaEvent::Edit(SchemaEdit::Move {
+                    table: t.name.clone(),
+                    x: x.round(),
+                    y: y.round(),
+                }));
+            }
         }
         cx.notify();
     }
@@ -427,10 +459,11 @@ impl SchemaMap {
                 .take()
                 .and_then(|i| self.schema.relations.get(i))
         {
-            cx.emit(SchemaEvent::Edit(SchemaEdit::DropRelation {
+            let edit = SchemaEdit::DropRelation {
                 from_table: r.from.0.clone(),
                 from_column: r.from.1.clone(),
-            }));
+            };
+            self.send(edit, cx);
             cx.stop_propagation();
             return;
         }
@@ -522,6 +555,10 @@ impl SchemaMap {
     }
 
     fn add_table(&mut self, cx: &mut Context<Self>) {
+        if self.vault.is_some() {
+            self.create_table(cx);
+            return;
+        }
         let tables = &self.schema.tables;
         let name = free_name(
             |n| tables.iter().any(|t| t.name.eq_ignore_ascii_case(n)),
@@ -600,7 +637,10 @@ impl SchemaMap {
                     .gap(px(7. * z))
                     .border_b_1()
                     .border_color(t.line)
-                    .child(ui::icon("table", 14. * z, tint(index)))
+                    .child(match self.source(index) {
+                        Some((icon, _)) => ui::icon(icon, 14. * z, tint(index)),
+                        None => ui::icon("table", 14. * z, tint(index)),
+                    })
                     .child(
                         div()
                             .flex_1()
@@ -611,6 +651,17 @@ impl SchemaMap {
                             .text_color(t.text)
                             .child(table.name.clone()),
                     )
+                    .when_some(self.source(index), |d, (_, file)| {
+                        d.child(
+                            div()
+                                .flex_none()
+                                .max_w(px(90. * z))
+                                .truncate()
+                                .text_size(px(10.5 * z))
+                                .text_color(t.faint)
+                                .child(file),
+                        )
+                    })
                     .child(ui::icon("more", 14. * z, t.faint)),
             )
             .children(rows)
@@ -696,6 +747,8 @@ impl Render for SchemaMap {
         }
         let message = if !self.known {
             Some("Leyendo el esquema…")
+        } else if self.schema.tables.is_empty() && self.vault.is_some() {
+            Some("No hay tablas con estos filtros.")
         } else if self.schema.tables.is_empty() {
             Some("No hay tablas en este archivo.")
         } else {
@@ -833,6 +886,7 @@ impl Render for SchemaMap {
                 )
             })
             .child(self.toolbar(cx))
+            .children(self.filters(cx))
             .children(self.popover_view(cx))
     }
 }

@@ -80,6 +80,15 @@ const ICONS: &[(&str, &[u8])] = &[
     ("task", include_bytes!("../assets/icons/task.svg")),
     ("quote", include_bytes!("../assets/icons/quote.svg")),
     ("code", include_bytes!("../assets/icons/code.svg")),
+    ("lang-sql", include_bytes!("../assets/icons/lang-sql.svg")),
+    (
+        "lang-postgres",
+        include_bytes!("../assets/icons/lang-postgres.svg"),
+    ),
+    (
+        "lang-mysql",
+        include_bytes!("../assets/icons/lang-mysql.svg"),
+    ),
     ("comment", include_bytes!("../assets/icons/comment.svg")),
     ("eraser", include_bytes!("../assets/icons/eraser.svg")),
     ("divider", include_bytes!("../assets/icons/divider.svg")),

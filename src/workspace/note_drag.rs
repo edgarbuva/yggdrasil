@@ -251,7 +251,9 @@ impl Workspace {
                     Some(_) if open => ui::icon("folder-open", 16., t.muted).into_any_element(),
                     _ if folder => ui::icon("folder", 16., t.muted).into_any_element(),
                     _ if crate::sql::is_sql(&entry.path) => {
-                        ui::icon("code", 16., if chosen { t.accent_text } else { t.faint })
+                        let icon = crate::sql::vault::Dialect::of(&entry.path)
+                            .map_or("code", crate::sql::vault::Dialect::icon);
+                        ui::icon(icon, 16., if chosen { t.accent_text } else { t.faint })
                             .into_any_element()
                     }
                     _ if is_canvas(path) => {

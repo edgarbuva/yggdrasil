@@ -208,6 +208,49 @@ pub fn apply(text: &str, edit: &SchemaEdit) -> Result<String, SqlError> {
     Ok(out)
 }
 
+/// Cambia, en un archivo que no define la tabla `from`, las claves foráneas que
+/// apuntan a ella. Devuelve el texto tal cual si no hay ninguna.
+pub fn rename_references(text: &str, from: &str, to: &str) -> String {
+    let schema = parse(text);
+    if find(&schema, from).is_some() {
+        return text.to_owned();
+    }
+    let mut next = schema.clone();
+    for r in &mut next.relations {
+        for end in [&mut r.from, &mut r.to] {
+            if same(&end.0, from) {
+                end.0 = to.to_owned();
+            }
+        }
+    }
+    if next == schema {
+        return text.to_owned();
+    }
+    let eol = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    splice(text, diff(&schema, &next, eol))
+}
+
+/// Añade una clave foránea hacia una tabla de otro archivo: solo se comprueba el
+/// origen, que vive en `text`; el destino lo ha comprobado quien llama.
+pub fn relate_across(
+    text: &str,
+    from_table: &str,
+    from_column: &str,
+    to: (&str, &str),
+) -> Result<String, SqlError> {
+    let eol = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let from = column_of(&parse(text), from_table, from_column)?;
+    let line = format!(
+        "{}{eol}",
+        render_alter(&Relation {
+            from,
+            to: (to.0.to_owned(), to.1.to_owned()),
+            span: None
+        })
+    );
+    Ok(insert(text, &line, eol, false))
+}
+
 /// El `CREATE TABLE` de una tabla, con 4 espacios de sangría y sus FK en línea.
 // Fuera de las pruebas aún no la llama nadie: el MCP (tarea 7) la usa.
 #[cfg_attr(not(test), allow(dead_code))]

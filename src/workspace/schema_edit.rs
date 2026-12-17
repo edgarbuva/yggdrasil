@@ -105,7 +105,7 @@ impl SchemaMap {
             |n| t.columns.iter().any(|c| c.name.eq_ignore_ascii_case(n)),
             "columna",
         );
-        cx.emit(SchemaEvent::Edit(SchemaEdit::AddColumn {
+        let edit = SchemaEdit::AddColumn {
             table,
             column: ColumnSpec {
                 name,
@@ -113,7 +113,8 @@ impl SchemaMap {
                 primary: false,
                 nullable: true,
             },
-        }));
+        };
+        self.send(edit, cx);
         self.close(window, cx);
     }
 
@@ -199,17 +200,18 @@ impl SchemaMap {
             Some(Popover::Menu(_)) | None => None,
         };
         if let Some(edit) = edit {
-            cx.emit(SchemaEvent::Edit(edit));
+            self.send(edit, cx);
         }
         self.close(window, cx);
     }
 
     fn drop_column(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(Popover::Column(form)) = &self.popover {
-            cx.emit(SchemaEvent::Edit(SchemaEdit::DropColumn {
+            let edit = SchemaEdit::DropColumn {
                 table: form.table.clone(),
                 name: form.original.clone(),
-            }));
+            };
+            self.send(edit, cx);
         }
         self.close(window, cx);
     }
