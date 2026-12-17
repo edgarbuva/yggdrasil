@@ -40,7 +40,19 @@ fn save_setting(dir: &Path, id: &str, value: serde_json::Value) -> io::Result<()
         .and_then(|text| serde_json::from_str(&text).ok())
         .unwrap_or_default();
     saved.insert(id.to_owned(), value);
-    std::fs::write(file, serde_json::Value::Object(saved).to_string())
+    let text = serde_json::Value::Object(saved).to_string();
+    // Puede guardar claves: en Unix, solo su dueño lo lee.
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+        options.mode(0o600);
+        if file.exists() {
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600))?;
+        }
+    }
+    io::Write::write_all(&mut options.open(&file)?, text.as_bytes())
 }
 
 fn fs_read(file: &Path) -> Option<String> {
@@ -554,5 +566,25 @@ impl Settings {
             });
         }
         rows
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::save_setting;
+
+    #[cfg(unix)]
+    #[test]
+    fn plugin_settings_are_only_for_their_owner() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("settings.json");
+        std::fs::write(&file, "{}").unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).unwrap();
+        save_setting(dir.path(), "clave", "secreto".into()).unwrap();
+        let mode = std::fs::metadata(&file).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+        let saved = std::fs::read_to_string(&file).unwrap();
+        assert_eq!(saved, r#"{"clave":"secreto"}"#);
     }
 }
