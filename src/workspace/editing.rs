@@ -44,6 +44,8 @@ pub(super) struct Editing {
     exit_after_rename: bool,
     pub renaming: bool,
     pub leaving: Option<(PathBuf, Navigation)>,
+    /// Devolver memoria en cuanto se calme lo que se acaba de cerrar.
+    pub trim: Option<Task<()>>,
 }
 
 impl Editing {
@@ -445,11 +447,20 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         match action {
-            Navigation::Close(id, index) => self.panes.close(id, index),
-            Navigation::CloseMany(id, keep) => self.panes.close_except(id, keep),
+            Navigation::Close(id, index) => {
+                self.panes.close(id, index);
+                self.trim_soon(window, cx);
+            }
+            Navigation::CloseMany(id, keep) => {
+                self.panes.close_except(id, keep);
+                self.trim_soon(window, cx);
+            }
             Navigation::Open(path) => self.select(path, window, cx),
             Navigation::Fragment(r) => self.resolve_fragment(*r, window, cx),
-            Navigation::Switch(root, entries) => self.replace_session(*root, entries, window, cx),
+            Navigation::Switch(root, entries) => {
+                self.replace_session(*root, entries, window, cx);
+                self.trim_soon(window, cx);
+            }
             Navigation::Change(path, new, consent) => {
                 self.change_note(path, new, consent, window, cx)
             }
@@ -1044,6 +1055,15 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Suelta memoria un momento después de cerrar algo: si se cierran varias cosas
+    /// seguidas, se hace una sola vez al final.
+    pub(super) fn trim_soon(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.editing.trim = Some(cx.spawn_in(window, async move |_, cx| {
+            cx.background_executor().timer(Duration::from_secs(2)).await;
+            cx.update(|window, _| crate::trim::release(window)).ok();
+        }));
+    }
+
     /// Muestra u oculta la vista previa de la pestaña `id`.
     fn toggle_preview(&mut self, id: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(tab) = self.panes.tabs_mut().find(|tab| tab.id == id) else {
@@ -1051,12 +1071,15 @@ impl Workspace {
         };
         if tab.preview.take().is_none() {
             self.open_preview(id, window, cx);
+        } else {
+            self.trim_soon(window, cx);
         }
         cx.notify();
     }
 
     pub(super) fn document(&self, tab: &Tab, path: &Path, cx: &Context<Self>) -> Div {
         let t = theme::of(cx);
+        tab.sync_scroll();
         let id = tab.id;
         div()
             .relative()

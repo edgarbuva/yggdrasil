@@ -20,6 +20,9 @@ pub(super) struct Tab {
     /// Vista previa con formato junto al Markdown puro, en la misma pestaña.
     pub preview: Option<Entity<input::TextInput>>,
     pub preview_scroll: ScrollHandle,
+    /// Desplazamiento del Markdown y de la vista previa en el último cuadro: el que cambió
+    /// arrastra al otro.
+    pub scrolled: std::cell::Cell<(Pixels, Pixels)>,
     pub read_id: u64,
     pub loading: Option<Loading>,
     /// Notas abiertas en esta pestaña: cada una entra con su propio gesto.
@@ -38,6 +41,30 @@ pub(super) struct Tab {
 }
 
 impl Tab {
+    /// Con la vista previa abierta, los dos lados van a la par: se desplaza el que no se
+    /// movió hasta la misma proporción que el que sí, para ver siempre lo que se edita.
+    pub fn sync_scroll(&self) {
+        if self.preview.is_none() {
+            return;
+        }
+        let (source, preview) = (&self.scroll, &self.preview_scroll);
+        let (most_source, most_preview) = (source.max_offset().y, preview.max_offset().y);
+        if most_source <= px(0.) || most_preview <= px(0.) {
+            return;
+        }
+        let (at_source, at_preview) = (source.offset().y, preview.offset().y);
+        let (was_source, was_preview) = self.scrolled.get();
+        if at_source != was_source {
+            let to = at_source * (most_preview / most_source);
+            preview.set_offset(point(preview.offset().x, to));
+            self.scrolled.set((at_source, to));
+        } else if at_preview != was_preview {
+            let to = at_preview * (most_source / most_preview);
+            source.set_offset(point(source.offset().x, to));
+            self.scrolled.set((to, at_preview));
+        }
+    }
+
     /// Si `field` es el editor o la vista previa de esta pestaña.
     pub fn owns(&self, field: &Entity<input::TextInput>) -> bool {
         self.editor.as_ref() == Some(field) || self.preview.as_ref() == Some(field)

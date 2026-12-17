@@ -420,9 +420,16 @@ impl Workspace {
                 let down = matches!(direction, Direction::Down);
                 frame
                     .when(down, |d| d.flex_col())
-                    .bg(theme::of(cx).line_strong)
-                    .gap(px(1.))
                     .child(self.layout(a, top, corner, edge && down, cx))
+                    // Una línea entre los paneles. Pintar todo el marco con su color y dejar
+                    // un hueco de 1 px la hacía asomar por los paneles translúcidos.
+                    .child(
+                        div()
+                            .flex_none()
+                            .when(down, |d| d.h(px(1.)).w_full())
+                            .when(!down, |d| d.w(px(1.)).h_full())
+                            .bg(theme::of(cx).line_strong),
+                    )
                     .child(match **b {
                         // El panel nuevo se abre paso desde el borde de la división.
                         Layout::Leaf(id) if self.motion.split(id) < 1. => {

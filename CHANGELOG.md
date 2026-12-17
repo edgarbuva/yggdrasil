@@ -2,6 +2,12 @@
 
 Cada apartado encabeza la página de su versión en GitHub. El proyecto sigue el [versionado semántico](https://semver.org/lang/es/).
 
+## [1.6.0] - sin publicar
+
+- Al dividir la ventana, los paneles ya no se ven blanquecinos con las ventanas translúcidas: la línea que los separa ocupa solo 1 px.
+- Markdown puro con la vista previa al lado: al desplazar uno, el otro le sigue en la misma proporción, así siempre se ve lo que se edita.
+- Menos memoria: al cerrar notas, la vista previa o una bóveda, y al pasar a otro programa, Yggdrasil suelta las imágenes y lecturas guardadas que ya no se ven y devuelve al sistema la memoria libre.
+
 ## [1.5.0] - 2026-12-17
 
 - Configuración y bienvenida salen como paneles encima de la ventana, no como ventanas aparte: entran con un resorte suave, se cierran con Esc, con la X o pulsando fuera, y devuelven el foco a la nota. Si la ventana es estrecha, la barra lateral se queda en iconos.

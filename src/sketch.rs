@@ -100,12 +100,19 @@ fn distance(p: (f32, f32), a: (f32, f32), b: (f32, f32)) -> f32 {
 /// Un dibujo leído, o por qué no se entiende.
 pub type Made = std::rc::Rc<Result<Sketch, String>>;
 
+thread_local! {
+    static CACHE: std::cell::RefCell<Vec<(u64, Made)>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Olvida lo leído: se vuelve a leer la próxima vez que se pida.
+pub fn forget() {
+    CACHE.with(|cache| *cache.borrow_mut() = Vec::new());
+}
+
 /// `parse` con memoria: el editor lo pide en cada cuadro.
 pub fn cached(source: &str) -> Made {
-    use std::{cell::RefCell, hash::Hash, hash::Hasher, rc::Rc};
-    thread_local! {
-        static CACHE: RefCell<Vec<(u64, Made)>> = const { RefCell::new(Vec::new()) };
-    }
+    use std::{hash::Hash, hash::Hasher, rc::Rc};
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     source.hash(&mut hasher);
     let key = hasher.finish();

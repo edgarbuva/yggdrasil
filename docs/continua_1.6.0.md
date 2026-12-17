@@ -1,0 +1,268 @@
+# Continuar la 1.6.0
+
+Rama `version-1.6.0`, creada desde `develop` (empezó como `version-1.5.1`). Este archivo dice qué está hecho, qué falta y en qué orden seguir. Se actualiza en cada commit de la rama.
+
+La rama empezó con tres arreglos y suma el plan para cubrir lo que Yggdrasil tiene a medias o no tiene frente a otros editores de notas (Obsidian, Logseq, Capacities, Tana, Notion, Heptabase, Bear, Notesnook, Reflect…). Todo es **local**: nada necesita un servidor ni una cuenta. `Cargo.toml` ya dice 1.6.0 y el CHANGELOG tiene `## [1.6.0] - sin publicar`; al publicar, cambia «sin publicar» por la fecha. Las funciones nuevas llevan `since: "1.6.0"` en `src/features.rs`.
+
+Recordatorio del proyecto: cada función que el usuario vea entra en `src/features.rs` y en `CHANGELOG.md`. Si tiene un ajuste, va también en Configuración (`src/settings.rs`). Cuando toque notas o bóvedas, el servidor MCP (`src/mcp/`) gana la herramienta equivalente. Ver [`CLAUDE.md`](../CLAUDE.md).
+
+El trabajo va **de lo más fácil a lo más difícil de integrar**. Lo fácil sale antes y prepara piezas que lo difícil reutiliza: las plantillas sirven a las notas diarias y a los tipos, las etiquetas y propiedades sirven a Bases y a las consultas.
+
+## Memoria y rendimiento: reglas para cada función
+
+Hoy la app arranca con unos 16–25 MB, sube a unos 30 MB al abrir una bóveda y baja a 19–25 MB al calmarse. Cada función nueva tiene que respetar ese nivel: **lo que se deja de usar se suelta**. Una función no está terminada hasta cumplir estas reglas.
+
+### Presupuesto
+
+| Momento | Tope |
+| --- | --- |
+| Arranque, en el selector de bóvedas | 25 MB |
+| Bóveda abierta, en reposo | 35 MB |
+| Cada nota abierta más | 10 MB |
+| Tras cerrar lo abierto y esperar unos segundos | Volver al nivel de bóveda en reposo (±5 MB) |
+
+**Cómo medirlo:** compilación release, Administrador de tareas (columna Memoria) o el Monitor de actividad. Abrir la función, usarla, cerrarla, esperar 3 s y anotar las tres cifras en la tabla de estado de la función. Una función que no vuelve al nivel de partida tiene una fuga: no se da por terminada.
+
+### Crear solo lo que se ve y destruir lo que se cierra
+
+- Los paneles, vistas y diálogos se crean al abrirse y se destruyen al cerrarse: `Option<Entity<…>>` que pasa a `None`, nunca un panel oculto que sigue vivo.
+- Las suscripciones de algo efímero se guardan en su dueño (`Subscription`) para que caigan con él. `.detach()` solo para lo que vive tanto como la ventana.
+- Las tareas en segundo plano se guardan como `Task` en su dueño: al soltarlo se cancelan. Nada de trabajos huérfanos que siguen leyendo archivos de una nota cerrada.
+- Los temporizadores y sondeos se pausan con la ventana en segundo plano y se paran al cerrar lo que los usa.
+
+### Pintar solo lo que está en pantalla
+
+- Listas y documentos largos: dibujar solo lo cercano a la vista, como ya hace el editor (`near` en `src/input/markdown.rs`). Para listas uniformes (etiquetas, marcadores, resultados), `uniform_list`.
+- Nada caro dentro de `render`: lo que se calcula a partir del texto se guarda por huella (hash) y se reutiliza, como `sketch::cached` y `diagram::cached`.
+- Escenas que no cambian mientras se leen (dibujos, diagramas, gráficos, miniaturas) se pintan una vez en una imagen con `drawing::still`. Nunca se teselan miles de trazos en cada cuadro.
+- Las imágenes se cargan al tamaño en que se ven, no al original (`pictures.rs`), y solo las que están cerca de la vista.
+
+### Cachés con tope y con salida
+
+- Toda caché tiene un tope (número de entradas o bytes) y expulsa lo que lleva más tiempo sin usarse.
+- Toda caché nueva se registra en `trim::release` (`src/trim.rs`) con su `forget`, para vaciarse al cerrar notas, al cambiar de bóveda y al pasar a otro programa.
+- Las imágenes que salen de una caché se sueltan de la gráfica con `window.drop_image`. Si no, se quedan en el atlas de la GPU.
+- Lo que se puede volver a leer del disco no se guarda en memoria «por si acaso».
+
+### Datos grandes en disco, no en memoria
+
+- Lo que abarca toda la bóveda (etiquetas, propiedades, menciones, enlaces sugeridos, consultas, Bases) se pregunta al índice SQLite de la memoria (`src/memory/`). No se lee la bóveda entera en cada apertura.
+- Resultados paginados: se pide lo que cabe en pantalla y se pide más al desplazarse.
+- El audio se graba directo a archivo, sin acumular el sonido en memoria. Los PDFs se leen por páginas.
+- El texto compartido entre vistas se comparte (`SharedString`, `Arc<str>`, `Rc`), sin copiar notas enteras.
+
+### Lo más caro, con cuidado
+
+- Una vista web (visor web, PDF, tableros) cuesta decenas de MB. Se crea al abrir su pestaña y se destruye al cerrarla, nunca se queda oculta. Si hay varias pestañas así, solo la visible mantiene su vista web viva.
+- El trabajo pesado (leer, indexar, rasterizar, cifrar) va al `background_executor` y devuelve solo el resultado.
+- Tras cerrar algo, `trim_soon` (en `src/workspace/editing.rs`) devuelve al sistema la memoria libre. Cada función que cierre cosas lo llama.
+
+## El servidor MCP en cada función
+
+Hoy el MCP (`src/mcp/`) ofrece: `list_vaults`, `create_vault`, `list_notes`, `read_note`, `read_notes`, `search_notes`, `create_note`, `create_folder`, `edit_note`, `replace_note`, `move_note`, `delete_note`, `add_image`, `add_table`, `add_column`, `set_look`, `link_notes`, `related_notes`, `add_comment`, `list_comments`, `read_schema`, `edit_schema`, `create_canvas`, `read_canvas` y `undo_change`. Cada función de este plan dice en su línea **MCP** qué herramienta gana o cambia y cómo responde. Las que no tienen sentido para una IA lo dicen también, con el motivo.
+
+Reglas para toda herramienta nueva:
+
+- **Mismos permisos.** Las que leen respetan los permisos de lectura de la conexión. Las que escriben piden permiso de escritura y quedan en Configuración › Historial, deshacibles con `undo_change`.
+- **Nunca pisan.** Crear algo que ya existe devuelve un error claro con la ruta, como hoy `create_note` y `create_canvas`.
+- **Respetan las exclusiones de la memoria.** Lo excluido de Memorias, y en el futuro lo cifrado, no se lee ni aparece en resultados.
+- **Respuestas cortas y paginadas.** Devuelven lo justo para decidir (rutas, títulos, recuentos) con `limit` y `cursor`. El texto entero solo con `read_note`. Así el servidor tampoco carga más memoria de la necesaria.
+- **Formato abierto.** Lo que escriban queda en el Markdown o en un archivo legible a mano, igual que si lo hiciera la persona desde la app.
+- **Pruebas.** Cada herramienta lleva su prueba en `src/mcp/tests.rs`, con casos de error y de rutas no ASCII.
+
+## Estado
+
+| Nivel | Qué | Estado |
+| --- | --- | --- |
+| 0 | Arreglos que abren la rama | Hecho, falta probar en la app |
+| 1 | Muy fácil: piezas sueltas sobre lo que ya hay | Pendiente |
+| 2 | Fácil: tocan el editor o la barra lateral | Pendiente |
+| 3 | Medio: necesitan el índice o guardar estado nuevo | Pendiente |
+| 4 | Difícil: formatos, motores y vistas nuevas | Pendiente |
+| 5 | Muy difícil: código por sistema o mucho producto | Pendiente |
+| — | Fuera del alcance: necesitan nube o servidor | No se hace |
+
+## Nivel 0: arreglos que abren la rama
+
+- [x] Al dividir la ventana, los paneles ya no se ven blanquecinos con las ventanas translúcidas (`src/workspace/controls.rs`).
+- [x] Markdown puro y vista previa se desplazan a la par (`Tab::sync_scroll` en `src/workspace/panes.rs`).
+- [x] Liberar memoria al cerrar notas, la vista previa o una bóveda, y al pasar a otro programa (`src/trim.rs`).
+- [ ] Probarlo en la app y medir la RAM según el presupuesto de arriba.
+
+## Nivel 1: muy fácil
+
+Órdenes y paneles pequeños que reutilizan lo que ya existe.
+
+1. **Nota aleatoria.** Orden de la paleta que abre una nota cualquiera de la bóveda.
+   - **MCP:** `random_note { vault, folder?, tag? }` devuelve la ruta y el título de una nota al azar, para que la IA proponga repasar algo olvidado. Solo lee.
+2. **Nota única.** Crea una nota titulada con la marca de tiempo (`AAAAMMDDHHmm`) en la carpeta elegida en Configuración › Escritura.
+   - **MCP:** `create_note` acepta `unique: true` sin `path`: la app pone el nombre con la marca de tiempo y la carpeta del ajuste, y devuelve la ruta creada. Útil para que la IA apunte ideas sueltas sin inventar títulos.
+3. **Plantillas de nota.** Una carpeta de plantillas (ajuste en Escritura). «Nueva nota desde plantilla» en la paleta y en el menú de carpeta. Variables `{{fecha}}`, `{{hora}}` y `{{titulo}}`.
+   - **MCP:** `list_templates { vault }` lista nombre y ruta de cada plantilla. `create_note` acepta `template: "Reunión"`: rellena las variables igual que la app y, si además se pasa `content`, lo añade al final. La IA crea notas con la estructura de la persona en lugar de inventar una.
+4. **Notas diarias.** «Nota de hoy» con un atajo: abre o crea `Diario/AAAA-MM-DD.md` con la plantilla elegida. Carpeta y formato en Escritura.
+   - **MCP:** `daily_note { vault, date?, append? }`. Sin `append`, devuelve la ruta y el texto de la nota de ese día (hoy si no se da fecha), creándola con su plantilla si falta. Con `append`, añade el texto al final (o bajo un título dado en `under`) y devuelve la ruta. Es la forma natural de que la IA lleve un diario de lo hablado.
+5. **Modo foco.** Oculta la barra lateral y las pestañas y deja el renglón activo centrado, como una máquina de escribir. Se sale con Esc o con el mismo atajo.
+   - **MCP:** no aplica. Es una forma de mirar la ventana, no un dato de la bóveda.
+6. **Esquema de la nota.** Panel con los títulos de la nota abierta, sangrados por nivel. Al pulsar uno, la nota baja hasta él, y se marca el título que se está viendo. *Memoria:* se calcula de los bloques ya leídos, sin otra lectura.
+   - **MCP:** `read_outline { vault, path }` devuelve los títulos con su nivel y línea. `read_note` acepta `section: "Título"` para leer solo esa sección. La IA navega notas largas sin pedir el texto entero, lo que ahorra contexto y memoria.
+7. **Marcadores.** Guardar notas, títulos y búsquedas en un panel de la barra lateral, guardado en la carpeta de datos.
+   - **MCP:** `list_bookmarks { vault }` para saber qué considera importante la persona, y `add_bookmark { vault, path, heading?, query? }` con permiso de escritura. No se borran marcadores desde la IA.
+
+## Nivel 2: fácil
+
+Tocan el analizador de Markdown, el editor o la barra lateral, sin motores nuevos.
+
+1. **Notas al pie.** Entender `[^1]` y `[^1]: texto`: número volado, texto al pasar el cursor, salto a la definición y vuelta. Insertar con `/`. Exportar a PDF, Word y HTML con notas al pie reales.
+   - **MCP:** `add_footnote { vault, path, after, text }` busca el texto `after` en la nota, pone la marca con el siguiente número libre y escribe la definición al final. Evita que la IA numere mal o duplique marcas. `read_note` ya las devuelve tal cual, en Markdown.
+2. **Etiquetas `#tag`.** Reconocer `#etiqueta` y `#grupo/sub` (no en código ni en enlaces) y la propiedad `tags`. Píldoras en el editor; al pulsarlas, buscar. Vista de etiquetas en árbol con recuento, y etiquetas como nodos en el Mapa de notas, con un filtro para ocultarlas. *Memoria:* el recuento sale del índice, no de releer notas.
+   - **MCP:** `list_tags { vault, prefix? }` devuelve cada etiqueta con su recuento, en árbol. `search_notes` acepta `tag` (con subetiquetas incluidas). `tag_note { vault, path, add?, remove? }` cambia la propiedad `tags` sin tocar el texto. `rename_tag { vault, from, to }` renombra en toda la bóveda (texto y propiedades) y se deshace de una vez con `undo_change`.
+3. **Plegar listas y zoom.** Plegar las sub-viñetas de un elemento con un triángulo al lado, y «entrar» en un elemento para trabajar solo con su rama, con una ruta para volver. El plegado se recuerda por nota en la carpeta de datos, no en el archivo.
+   - **MCP:** no aplica al plegado, que es de la vista. Lo útil para la IA es leer una rama: `read_note` acepta `item: "texto de la viñeta"` y devuelve esa viñeta con sus hijas.
+4. **Vista previa al pasar el cursor.** Sobre un `[[enlace]]` (con Ctrl/⌘ o tras una pausa, según un ajuste), una tarjeta flotante con el principio de la nota ya renderizado; con `#Título`, desde ese título. Es una capa flotante: tapa el ratón de lo que hay debajo. *Memoria:* la tarjeta se destruye al irse el cursor y solo hay una a la vez.
+   - **MCP:** no aplica: es interfaz. Para la IA, lo equivalente es `read_note` con `section` (nivel 1).
+5. **Fusionar y dividir notas.** «Fusionar con…» añade una nota al final de otra y corrige los enlaces que llevaban a la absorbida. «Extraer a una nota nueva» convierte la selección en una nota y deja un enlace en su lugar.
+   - **MCP:** `merge_notes { vault, from, into }` y `extract_note { vault, path, text | section, to }`. Las dos corrigen los enlaces igual que la app, devuelven las notas tocadas y se deshacen de una vez. Así la IA puede reorganizar una bóveda de memoria sin dejar enlaces rotos.
+6. **Diapositivas.** Presentar una nota a pantalla completa, una diapositiva por cada `---`, y avanzar con las flechas.
+   - **MCP:** sin herramienta nueva: la IA prepara una presentación escribiendo una nota con `---` entre diapositivas. La guía del MCP lo explica en su descripción de `create_note`.
+7. **Bloqueo de la app.** Pedir una contraseña al abrir o tras un rato sin usarla (ajuste en Configuración). La contraseña no se guarda: solo su huella, con un derivador lento.
+   - **MCP:** sin herramienta. Mientras la app está bloqueada, el servidor MCP rechaza toda petición con un error que lo explica, para que el bloqueo no se salte desde fuera.
+
+## Nivel 3: medio
+
+Necesitan el índice de la memoria, guardar estado nuevo o reutilizar piezas complejas.
+
+1. **Propiedades.** Editor clave-valor bajo la cabecera de la nota, con tipos (texto, número, fecha, casilla, lista, enlace). Se guardan en el frontmatter YAML y lo que no se entienda se conserva tal cual. Vista de propiedades de la bóveda: claves, cuántas notas y tipo, y renombrar una clave en todas.
+   - **MCP:** `read_note` devuelve las propiedades aparte, ya interpretadas. `set_property { vault, path, key, value | null }` cambia o quita una propiedad, validando el tipo, sin reescribir el resto del frontmatter. `list_properties { vault }` lista claves, tipo y recuento. `search_notes` acepta filtros por propiedad (`status = hecho`, `fecha >= 2026-01-01`).
+2. **Menciones sin enlazar.** Bajo «Enlazada desde», las notas que escriben el nombre de esta sin `[[ ]]`, con un botón «Enlazar» en cada una. Consultando el índice.
+   - **MCP:** `unlinked_mentions { vault, path, limit? }` devuelve nota, línea y fragmento de cada mención. `link_notes` ya existe para convertir una en enlace. Juntas permiten que la IA teja la red de la memoria.
+3. **Enlaces sugeridos.** «Notas parecidas» al final de la nota, calculado con el índice local de la memoria, sin enviar nada fuera.
+   - **MCP:** `related_notes` ya existe. Se amplía con `unlinked_only: true` para devolver solo las parecidas que aún no están enlazadas, y con el motivo (palabras o etiquetas en común).
+4. **Diario continuo.** Una vista que encadena los días del diario para desplazarse por ellos. *Memoria:* cada día se carga al acercarse a la vista y se suelta al alejarse.
+   - **MCP:** `read_journal { vault, from, to }` devuelve los días de ese tramo, paginados. Sirve para «¿qué hice esta semana?» sin abrir nota por nota.
+5. **Espacios de trabajo.** Guardar la disposición de paneles y pestañas con un nombre y cambiar entre ellos desde la paleta. Al cambiar, lo que no está en el espacio nuevo se cierra y se suelta.
+   - **MCP:** no aplica: es estado de la ventana.
+6. **Visor web integrado.** Abrir los enlaces externos en una pestaña con la vista web de los tableros (`src/workspace/embedded.rs`), con un ajuste para seguir usando el navegador. En Linux, navegador externo como los tableros. *Memoria:* la vista web se destruye al cerrar la pestaña.
+   - **MCP:** no aplica. La IA tiene sus propias herramientas web.
+7. **Temas.** Archivos de tema (colores de `Theme`, radios y tipografía, en JSON) en la carpeta de datos, elegibles en Apariencia. GPUI no usa CSS: los temas cambian valores, no reglas libres. Los plugins pueden traer temas.
+   - **MCP:** no aplica a las notas. Si se pide, una herramienta para crear un archivo de tema podría llegar después; no entra en esta rama.
+8. **Instantáneas locales.** Copia de cada nota al editarla, como mucho cada pocos minutos, en la carpeta de datos, con límite de días y de espacio en Configuración › Historial. «Historial de la nota» con la diferencia y un botón para restaurar. Reutilizar `src/history.rs`.
+   - **MCP:** `list_snapshots { vault, path }` devuelve fecha y tamaño de cada copia. `read_snapshot { vault, path, at }` devuelve una versión antigua o su diferencia con la actual. Restaurar queda en la app: la IA puede proponerlo, no hacerlo, para que nunca deshaga trabajo sin que la persona lo vea.
+
+## Nivel 4: difícil
+
+Formatos, motores y vistas nuevas que se apoyan en los niveles anteriores.
+
+1. **Fórmulas matemáticas (LaTeX).** Ver la sección [Fórmulas matemáticas](#fórmulas-matemáticas-latex) más abajo: es la pieza más delicada del nivel y tiene su propio apartado.
+   - **MCP:** `check_formula`, con la respuesta descrita en esa sección.
+2. **Referencias e incrustaciones de bloque.** Un identificador `^id` al final de un párrafo o viñeta. `[[Nota#^id]]` enlaza a ese bloque y `![[Nota#^id]]` lo incrusta, de solo lectura, con un botón para ir al original. Los identificadores se crean al copiar la referencia de un bloque. Al editar el original, la incrustación se actualiza.
+   - **MCP:** `block_ref { vault, path, text }` busca el bloque que contiene `text`, le pone un `^id` si no tiene y devuelve la referencia lista (`[[Nota#^id]]`). `read_note` acepta `block: "^id"`. La IA cita ideas concretas de su memoria en lugar de notas enteras.
+3. **Bases: tabla.** Un archivo `.base` describe una vista: carpeta o etiqueta de origen, columnas (propiedades), filtros y orden. Tabla editable: cambiar una celda cambia la propiedad de esa nota. Formato abierto y documentado. *Memoria:* filas paginadas desde el índice.
+   - **MCP:** `query_base { vault, path | definition, limit?, cursor? }` ejecuta una Base guardada o una definición al vuelo y devuelve filas (ruta y columnas). `create_base { vault, path, definition }` crea el archivo `.base`, sin pisar. Cambiar una celda es `set_property` sobre esa nota.
+4. **Relaciones entre notas.** Una propiedad de tipo enlace (el proyecto de una tarea) que Bases sabe seguir, y columnas que muestran datos de la nota enlazada.
+   - **MCP:** `set_property` acepta enlaces (`[[Proyecto X]]`) y los valida. `query_base` puede seguir relaciones (`proyecto.estado`).
+5. **Consultas vivas.** Un bloque `` ```consulta `` dentro de la nota (por etiqueta, propiedad, carpeta o texto) que lista las notas que cumplen y se actualiza solo. Es una Base en línea: comparte el motor.
+   - **MCP:** sin herramienta propia: la IA escribe el bloque con `edit_note`, y `query_base` con `definition` le deja probar la consulta antes de escribirla.
+6. **Tipos o «supertags».** Una etiqueta como `#persona` declara sus propiedades y su plantilla. Al ponerla en una nota, aparecen sus campos. Cada tipo tiene su vista de Base automática.
+   - **MCP:** `list_types { vault }` devuelve cada tipo con sus campos. `create_note` acepta `type: "persona"` y `properties`, aplica la plantilla del tipo y valida los campos. La IA guarda personas, libros o reuniones con la forma que la persona definió.
+7. **Bases: kanban, tarjetas y calendario.** Kanban por el valor de una propiedad (mover una tarjeta lo cambia), tarjetas con la cabecera de la nota y calendario por una propiedad de fecha.
+   - **MCP:** son vistas de `query_base`; la definición acepta `view: "kanban" | "cards" | "calendar"` y la respuesta agrupa las filas por columna o por día.
+8. **Tableros: JSON Canvas.** Importar y exportar el estándar abierto `.canvas`, para intercambiar con Obsidian. `.ycanvas` se mantiene para colaborar.
+   - **MCP:** `create_canvas` y `read_canvas` aceptan también `.canvas`, con la misma respuesta.
+9. **Tableros: notas, PDFs y webs.** Poner notas de la bóveda como tarjeta que se abre, PDFs y páginas web, además de imágenes.
+   - **MCP:** `create_canvas` acepta tarjetas `note` (ruta), `file` (PDF o imagen de la bóveda) y `link` (dirección web). `read_canvas` las devuelve con su tipo.
+10. **De tablero a nota.** Seleccionar tarjetas de un tablero y crear con ellas una nota resumen, enlazada a cada una.
+    - **MCP:** sin herramienta nueva: `read_canvas` más `create_note` ya lo permiten. La descripción de `read_canvas` lo sugiere.
+11. **Captura rápida.** Un atajo de todo el sistema abre una ventanita para apuntar algo en el diario o en una bandeja de entrada, sin abrir la bóveda. Necesita registrar el atajo en cada sistema. *Memoria:* la ventanita se destruye al guardar.
+    - **MCP:** es `daily_note` con `append` (nivel 1), o `create_note` en la bandeja de entrada.
+
+## Nivel 5: muy difícil
+
+Código distinto por sistema o mucho trabajo de producto.
+
+1. **Importador.** Desde Obsidian (casi todo ya es compatible: revisar adjuntos, `![[incrustaciones]]` y `.obsidian`), Notion (Markdown y CSV exportados), Bear y Evernote (`.enex`), con un informe de lo que no se pudo convertir. *Memoria:* procesar archivo a archivo, sin cargar la exportación entera.
+   - **MCP:** `import { vault, from, source_path }` con permiso de escritura, que devuelve el informe. Nunca pisa notas existentes: las repetidas quedan como `Nota (importada).md`.
+2. **Grabadora de audio.** Grabar desde la nota, guardar en `adjuntos` e insertar un reproductor. Permiso de micrófono en macOS. Grabación directa a archivo.
+   - **MCP:** `list_attachments { vault, path }` devuelve los audios de una nota con su duración. La IA no graba; si su cliente transcribe, puede guardar la transcripción con `edit_note` junto al audio.
+3. **Resumir y preguntar a la bóveda desde la app.** Con el proveedor de IA que la persona ya conectó, apoyándose en el índice de la memoria para mandar solo lo pertinente. Lo que se envía se ve antes de enviarlo.
+   - **MCP:** no aplica en esa dirección: aquí la app es la cliente. Comparte con el MCP la selección de lo pertinente (`related_notes`, búsqueda), para que ambos caminos respondan igual.
+4. **Leer PDFs con subrayados.** Abrir un PDF en una pestaña, subrayar y convertir lo subrayado en notas enlazadas a su página. Necesita un lector de PDF. *Memoria:* solo las páginas visibles en memoria.
+   - **MCP:** `read_highlights { vault, pdf }` devuelve los subrayados con su página y la nota a la que van. Leer el PDF entero queda fuera: es grande y la IA tiene sus propios lectores.
+5. **Notas y carpetas cifradas.** Cifradas en disco con una contraseña y abiertas solo dentro de la app. Lo descifrado nunca se escribe al disco, quedan fuera del índice de la memoria y de la IA, y la clave se borra de la memoria al bloquear.
+   - **MCP:** deliberadamente nada. Las herramientas no las listan, no las leen y no las buscan; intentar abrir una por su ruta devuelve «nota cifrada, solo se abre en la app».
+
+## Fórmulas matemáticas (LaTeX)
+
+**Objetivo:** escribir fórmulas en LaTeX y que se vean como en un documento de LaTeX: misma tipografía, mismos espaciados, misma colocación de índices, fracciones, raíces y matrices. Fidedigno significa que lo que la persona escribe es lo que sale, sin reinterpretaciones, y que lo que no se entiende se dice con claridad en lugar de pintarse mal.
+
+### Sintaxis, compatible con Obsidian y GitHub
+
+- `$…$` dentro del texto y `$$…$$` en bloque, como en Obsidian, Typora y GitHub.
+- Bloque de código `` ```math `` como alternativa (lo usa GitHub y no choca con los `$` de precios).
+- `\$` escribe un signo de dólar. Un `$` seguido de espacio o de cifra (`$5`) no abre fórmula, la regla de Pandoc, para que los precios no se rompan.
+- Lo que se guarda en el archivo es el LaTeX tal cual. Otras apps lo leen igual.
+
+### Qué cubre
+
+- Todo el modo matemático de LaTeX y AMS (`amsmath`, `amssymb`): fracciones, raíces, sumas e integrales con límites, matrices (`pmatrix`, `bmatrix`…), `cases`, `align`, `gather`, `split`, acentos, flechas extensibles, `\operatorname`, `\text`, `\mathbb`, `\mathcal`, `\mathfrak`, `\boldsymbol`, colores (`\color`).
+- Numeración: `\tag{…}` y numeración automática de ecuaciones en bloque, con `\label{…}` y `\eqref{…}` para citarlas dentro de la nota.
+- Macros propias: `\newcommand` y `\DeclareMathOperator` dentro de la nota, y un archivo de macros por bóveda (`.yggdrasil/macros.tex`) que se aplica a todas sus notas. Así cada persona escribe con su notación.
+- Química con `\ce{…}` (`mhchem`) y unidades con `\SI{…}{…}` (`siunitx`), si el motor elegido lo permite; si no, quedan como mejora posterior.
+
+### Motor y tipografía
+
+- **Fidelidad tipográfica:** la composición tiene que usar una fuente matemática OpenType con tabla MATH y su algoritmo, que es el de TeX. Fuente incluida: **New Computer Modern Math** (o Latin Modern Math), con licencia libre (OFL / GFL), la misma familia que usa LaTeX por defecto.
+- **Motor recomendado, a probar primero:** convertir el LaTeX con **MiTeX** a la sintaxis matemática de **Typst** y componerlo con Typst, que implementa el algoritmo de TeX en Rust puro (sin JavaScript ni LaTeX instalado) y produce SVG. Ese SVG se pinta una vez con `resvg` en una imagen, igual que los dibujos (`drawing::still`).
+- **Alternativas a comparar** en la prueba inicial: ReX (Rust, más ligero, menos completo) y KaTeX dentro de un motor JS (muy fiel, pero añade un intérprete). Se elige el que pase la batería de fórmulas de prueba con menos memoria.
+- **Batería de prueba:** un conjunto de unas 100 fórmulas (de libros y de la documentación de AMS) con su imagen de referencia generada por LaTeX real. La prueba compara el resultado por píxeles con un margen. Va en `tests/` y fija la fidelidad: nada entra si empeora un caso.
+
+### En el editor
+
+- Una fórmula se ve compuesta. Al poner el cursor en ella (o pulsarla) aparece su LaTeX para editarlo, con la fórmula compuesta al lado en vivo. Al salir, se vuelve a componer. Es el mismo trato que los diagramas Mermaid.
+- Lo que no se entiende no se pinta a medias: queda el LaTeX en rojo con el error del motor debajo (qué orden, en qué posición), como hoy los diagramas.
+- Insertar con `/` («Fórmula» y «Fórmula en línea»), y un botón en la barra de formato que envuelve la selección en `$…$`.
+- Las fórmulas en línea siguen la línea base del texto y su tamaño de letra, y no cambian la altura del renglón más de lo necesario.
+- En el Markdown puro con vista previa, la vista previa las muestra compuestas.
+
+### Exportar
+
+- **PDF:** la fórmula va como vectores (el SVG del motor), así que se imprime nítida a cualquier tamaño.
+- **Word:** como ecuación nativa de Word (OMML), editable en Word, convertida desde MathML. Si una fórmula no se puede convertir, va como imagen y el informe de la exportación lo dice.
+- **HTML:** como MathML, que los navegadores actuales muestran sin cargar nada de internet, con el LaTeX original guardado como texto alternativo.
+
+### Memoria y rendimiento
+
+- El motor se carga al encontrar la primera fórmula y no antes: una bóveda sin fórmulas no paga nada.
+- Cada fórmula compuesta se guarda como imagen por huella de su texto, tamaño, tema y escala, con `drawing::still`. Desplazarse no vuelve a componer.
+- Las cachés del motor (Typst guarda resultados intermedios) se vacían en `trim::release`, junto con las imágenes, al cerrar notas o pasar a otro programa.
+- La fuente matemática se lee con `memmap` y se comparte entre todas las fórmulas.
+- Componer va al `background_executor`: mientras tanto, la fórmula ocupa su sitio con el LaTeX en gris, sin mover el texto cuando llega la imagen.
+
+### MCP
+
+- `read_note`, `edit_note` y `create_note` ya manejan las fórmulas, porque son texto LaTeX en el Markdown.
+- **`check_formula { latex, display?: bool, vault? }`** compone la fórmula con el mismo motor de la app (y las macros de la bóveda si se da `vault`) y devuelve `ok` o el error exacto con su posición, más el LaTeX normalizado. Así la IA comprueba una fórmula antes de escribirla y nunca deja en la nota algo que la app no sabría pintar.
+- `search_notes` acepta `formulas: true` para buscar dentro de las fórmulas (por ejemplo, las notas que usan `\nabla`).
+- La guía del MCP explica la sintaxis aceptada (`$…$`, `$$…$$`, `` ```math ``) y las macros de la bóveda, para que la IA escriba igual que la persona.
+
+## Fuera del alcance
+
+Necesitan un servidor o una cuenta, y quedan fuera de la rama:
+
+- Sincronización y cifrado en la nube. Hoy basta con poner la bóveda en una carpeta de la nube: Yggdrasil detecta los cambios externos.
+- Coedición en tiempo real con cuentas y permisos de equipo. Lo que sí cabe es colaborar por red local, como ya hacen los tableros.
+- Publicar la bóveda como sitio web con dominio propio, o compartir documentos con un enlace público. Una exportación de la bóveda a una carpeta HTML sí cabría más adelante.
+
+## Para retomar
+
+1. Abrir la rama `version-1.6.0`, comprobar que todo pasa (comandos abajo) y leer la tabla de estado.
+2. Cerrar el nivel 0: probarlo en la app y medir la RAM.
+3. Seguir los niveles en orden. Dentro de cada uno, el orden de la lista.
+4. Cada función, al terminar: cumplir las reglas de memoria y rendimiento (con su medida), `src/features.rs`, `CHANGELOG.md`, la guía (`docs/guia.md`) y, si aplica, el MCP.
+
+## Comprobar
+
+```bash
+cargo fmt --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+```

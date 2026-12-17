@@ -31,6 +31,7 @@ mod sketch;
 mod splash;
 mod sql;
 mod theme;
+mod trim;
 mod ui;
 use storage::{Scope, Vault};
 use yggdrasil::storage;

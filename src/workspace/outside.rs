@@ -239,6 +239,9 @@ impl Workspace {
         cx.observe_window_activation(window, |view, window, cx| {
             if window.is_window_active() {
                 view.survey_links(cx);
+            } else {
+                // Mientras se usa otro programa, la memoria que sobra vuelve al sistema.
+                view.trim_soon(window, cx);
             }
         })
         .detach();

@@ -371,6 +371,17 @@ pub const ALL: &[Feature] = &[
             "Pídele, por ejemplo, un tablero con las ideas de un proyecto y sus relaciones.",
         ]),
     },
+    Feature {
+        icon: "sidebar",
+        title: "Markdown y vista previa a la par",
+        about: "Con el Markdown puro y la vista previa abiertos juntos, desplazar uno mueve el \
+                otro en la misma proporción: siempre ves el resultado de lo que estás editando.",
+        since: "1.6.0",
+        control: Control::Tour(&[
+            "Abre una nota y pulsa el botón de código arriba a la derecha.",
+            "Abre la vista previa y desplázate por cualquiera de los dos lados.",
+        ]),
+    },
 ];
 
 /// Qué enseñar al abrir la app.
