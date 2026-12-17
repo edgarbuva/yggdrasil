@@ -588,4 +588,62 @@ mod tests {
         );
         assert_eq!(sent.lock().unwrap().len(), before);
     }
+
+    /// Lanza el plugin de ejemplo de verdad. Necesita `python3` (o `python` en Windows).
+    /// `cargo test --locked -- --ignored example_plugin_lists_tables`
+    #[test]
+    #[ignore]
+    fn example_plugin_lists_tables() {
+        let data = tempfile::tempdir().unwrap();
+        // Solo corre a mano y sola: nadie más lee el entorno a la vez.
+        unsafe { std::env::set_var("YGGDRASIL_DATA", data.path()) };
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/plugin-tablas");
+        let manifest = crate::plugins::manifest::load(&dir).unwrap();
+        let vault = tempfile::tempdir().unwrap();
+        let root = vault.path().canonicalize().unwrap();
+        fs::create_dir(root.join("bd")).unwrap();
+        fs::write(
+            root.join("bd/tienda.sql"),
+            "CREATE TABLE clientes (\n  id int PRIMARY KEY,\n  nombre text\n);\n\
+             CREATE TABLE IF NOT EXISTS pedidos (id int, cliente_id int REFERENCES clientes(id));\n",
+        )
+        .unwrap();
+        let mut host = Host::spawn(&manifest, &dir).unwrap();
+        host.request(
+            ToPlugin::Initialize {
+                api: super::super::API_VERSION,
+                app: env!("CARGO_PKG_VERSION").into(),
+                vault: "Prueba".into(),
+                permissions: manifest.permissions.clone(),
+                settings: json!({}),
+            },
+            &root,
+        )
+        .unwrap();
+        let tree = host
+            .request(
+                ToPlugin::SidebarChildren {
+                    section: "tablas".into(),
+                    node: None,
+                },
+                &root,
+            )
+            .unwrap();
+        let text = tree.to_string();
+        assert!(
+            text.contains("clientes") && text.contains("pedidos"),
+            "{text}"
+        );
+        let view = host
+            .request(
+                ToPlugin::ViewRender {
+                    view: "columnas".into(),
+                    args: json!({ "table": "clientes" }),
+                },
+                &root,
+            )
+            .unwrap();
+        let text = view.to_string();
+        assert!(text.contains("nombre") && text.contains("text"), "{text}");
+    }
 }
