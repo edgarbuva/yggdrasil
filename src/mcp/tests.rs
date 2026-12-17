@@ -522,3 +522,121 @@ fn comments_mark_text_list_and_resolve() -> io::Result<()> {
     );
     Ok(())
 }
+
+const TIENDA: &str = "CREATE TABLE clientes (\n    id int PRIMARY KEY,\n    nombre text\n);\n\nCREATE TABLE pedidos (\n    id int PRIMARY KEY,\n    cliente_id int REFERENCES clientes(id)\n);\n";
+
+#[test]
+fn reads_the_schema_of_a_sql_file() -> io::Result<()> {
+    let mut b = setup()?;
+    fs::write(b.root.join("tienda.sql"), TIENDA)?;
+    let text = b
+        .run("read_schema", json!({ "path": "tienda.sql" }))
+        .unwrap();
+    let schema: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(schema["tables"][0]["name"], "clientes");
+    assert_eq!(schema["tables"][0]["columns"][0]["name"], "id");
+    assert_eq!(schema["tables"][0]["columns"][0]["type"], "int");
+    assert_eq!(schema["tables"][0]["columns"][0]["primary"], true);
+    assert_eq!(schema["tables"][0]["columns"][1]["nullable"], true);
+    assert_eq!(schema["relations"][0]["from"], "pedidos.cliente_id");
+    assert_eq!(schema["relations"][0]["to"], "clientes.id");
+    assert!(b.run("read_schema", json!({ "path": "nota.md" })).is_err());
+    Ok(())
+}
+
+#[test]
+fn edit_schema_is_all_or_nothing() -> io::Result<()> {
+    let mut b = setup()?;
+    let path = b.root.join("tienda.sql");
+    fs::write(&path, TIENDA)?;
+    let edits = json!([
+        { "op": "add_table", "name": "productos" },
+        { "op": "drop_column", "table": "nadie", "name": "x" },
+    ]);
+    let failed = b.run(
+        "edit_schema",
+        json!({ "path": "tienda.sql", "edits": edits }),
+    );
+    assert!(failed.unwrap_err().contains("nadie"));
+    assert_eq!(fs::read_to_string(&path)?, TIENDA);
+    let edits = json!([
+        { "op": "add_table", "name": "productos" },
+        { "op": "add_column", "table": "productos",
+          "column": { "name": "precio", "type": "decimal(10,2)" } },
+    ]);
+    let done = b
+        .run(
+            "edit_schema",
+            json!({ "path": "tienda.sql", "edits": edits }),
+        )
+        .unwrap();
+    assert!(done.contains("Cambio "), "{done}");
+    let text = fs::read_to_string(&path)?;
+    assert!(text.contains("CREATE TABLE productos"), "{text}");
+    assert!(text.contains("precio decimal(10,2)"), "{text}");
+    assert!(text.starts_with(TIENDA));
+    Ok(())
+}
+
+#[test]
+fn sql_files_are_listed_and_editable() -> io::Result<()> {
+    let mut b = setup()?;
+    b.run(
+        "create_note",
+        json!({ "path": "bd/tienda.sql", "content": TIENDA }),
+    )
+    .unwrap();
+    assert_eq!(fs::read_to_string(b.root.join("bd/tienda.sql"))?, TIENDA);
+    let listed = b.run("list_notes", json!({ "folder": "bd" })).unwrap();
+    assert_eq!(listed, "bd/tienda.sql");
+    let read = b
+        .run("read_note", json!({ "path": "bd/tienda.sql" }))
+        .unwrap();
+    assert_eq!(read, TIENDA);
+    b.run(
+        "edit_note",
+        json!({ "path": "bd/tienda.sql", "old": "nombre text", "new": "nombre varchar(80)" }),
+    )
+    .unwrap();
+    let new = TIENDA.replace("nombre text", "nombre varchar(80)");
+    b.run("read_note", json!({ "path": "bd/tienda.sql" }))
+        .unwrap();
+    b.run(
+        "replace_note",
+        json!({ "path": "bd/tienda.sql", "content": format!("{new}-- fin\n") }),
+    )
+    .unwrap();
+    let text = fs::read_to_string(b.root.join("bd/tienda.sql"))?;
+    assert_eq!(text, format!("{new}-- fin\n"));
+    assert!(!b.root.join("bd/tienda.sql.md").exists());
+    Ok(())
+}
+
+#[test]
+fn undo_reverts_a_schema_edit() -> io::Result<()> {
+    let mut b = setup()?;
+    let path = b.root.join("tienda.sql");
+    fs::write(&path, TIENDA)?;
+    let edits = json!([{ "op": "rename_table", "from": "clientes", "to": "compradores" }]);
+    let done = b
+        .run(
+            "edit_schema",
+            json!({ "path": "tienda.sql", "edits": edits }),
+        )
+        .unwrap();
+    assert!(fs::read_to_string(&path)?.contains("compradores"));
+    b.run("undo_change", json!({ "id": id(&done) })).unwrap();
+    assert_eq!(fs::read_to_string(&path)?, TIENDA);
+    Ok(())
+}
+
+#[test]
+fn edits_field_is_an_array_of_objects() {
+    let tools = tools::all();
+    let edit = tools.iter().find(|t| t["name"] == "edit_schema").unwrap();
+    let edits = &edit["inputSchema"]["properties"]["edits"];
+    assert_eq!(edits["type"], "array");
+    assert_eq!(edits["items"]["type"], "object");
+    let read = tools.iter().find(|t| t["name"] == "read_schema").unwrap();
+    assert_eq!(read["annotations"]["readOnlyHint"], true);
+}

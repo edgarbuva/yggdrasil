@@ -213,6 +213,114 @@ pub const ALL: &[Feature] = &[
             "Pulsa Intro para la primera opción, o elige otra con las flechas.",
         ]),
     },
+    Feature {
+        icon: "copy",
+        title: "Copiar un bloque de código",
+        about: "Un botón en la esquina de cada bloque de código lo copia entero, sin las vallas.",
+        since: "1.4.0",
+        control: Control::Tour(&[
+            "Pasa por un bloque de código: arriba a la derecha, junto a su lenguaje, está el \
+             botón de copiar.",
+            "Púlsalo: el bloque entero queda en el portapapeles y el botón muestra una marca.",
+        ]),
+    },
+    Feature {
+        icon: "down",
+        title: "Aviso de actualización",
+        about: "Busca versiones nuevas al abrir y cada tres horas. Un aviso la ofrece; al \
+                pulsarlo se instala y la app vuelve a abrirse sola.",
+        since: "1.4.0",
+        control: Control::Updates,
+    },
+    Feature {
+        icon: "table",
+        title: "Cabecera y barra fijas en tablas grandes",
+        about: "En una tabla más alta que la ventana, la cabecera se queda arriba y la barra para \
+                moverla a lo ancho flota abajo, siempre a la vista.",
+        since: "1.4.0",
+        control: Control::Tour(&[
+            "Baja por una tabla larga: su cabecera se queda pegada arriba de la nota.",
+            "Si además es ancha, arrastra la barra que flota abajo para ver el resto de columnas.",
+            "También sirven Mayús + rueda y el desplazamiento lateral del touchpad.",
+        ]),
+    },
+    Feature {
+        icon: "code",
+        title: "Archivos SQL",
+        about: "Los archivos .sql, .ddl, .pgsql, .psql y .mysql de la bóveda salen en la barra \
+                lateral y se abren en un editor de código con colores.",
+        since: "1.4.0",
+        control: Control::Tour(&[
+            "Pon un archivo .sql en la bóveda: aparece en la barra lateral con el icono de su \
+             lenguaje.",
+            "Ábrelo y edítalo como código; se guarda solo, como una nota.",
+            "Pulsa Ctrl/⌘ + Mayús + G para verlo como diagrama de tablas.",
+        ]),
+    },
+    Feature {
+        icon: "table",
+        title: "Diagrama de tablas",
+        about: "Las tablas y relaciones de los archivos SQL, dibujadas como tarjetas. Lo que \
+                cambies en el diagrama se escribe en el SQL, y Ctrl/⌘ + Z lo deshace.",
+        since: "1.4.0",
+        control: Control::Tour(&[
+            "Abre «Diagrama SQL» desde la paleta: junta las tablas de todos los archivos SQL \
+             de la bóveda.",
+            "Filtra por carpeta, por lenguaje (SQL, PostgreSQL, MySQL) o busca una tabla.",
+            "Arrastra una tarjeta para moverla y arrastra de una columna a otra para \
+             relacionarlas.",
+            "El botón «…» de una tarjeta la renombra, le añade columnas o la borra; doble clic \
+             en una columna cambia su nombre, su tipo, la clave y si admite nulos.",
+            "«+ Tabla» crea una tabla nueva en su propio archivo.",
+        ]),
+    },
+    Feature {
+        icon: "spark",
+        title: "La IA edita SQL",
+        about: "El asistente conectado lee el esquema de un archivo SQL y lo cambia: tablas, \
+                columnas y relaciones. Si un cambio falla, no se guarda ninguno.",
+        since: "1.4.0",
+        control: Control::Ai,
+    },
+    Feature {
+        icon: "close",
+        title: "Cerrar varias pestañas",
+        about: "Con clic derecho en una pestaña la cierras, cierras las demás del panel o las \
+                cierras todas. Lo que falte por guardar se guarda antes.",
+        since: "1.4.0",
+        control: Control::Tour(&[
+            "Haz clic derecho en una pestaña.",
+            "Elige «Cerrar», «Cerrar las demás» o «Cerrar todas».",
+        ]),
+    },
+    Feature {
+        icon: "spark",
+        title: "Plugins de la comunidad",
+        about: "Programas aparte que añaden secciones, vistas, botones y órdenes. Solo se \
+                ejecutan cuando los usas y se desactivan solos si fallan.",
+        since: "1.4.0",
+        control: Control::Tour(&[
+            "Abre Configuración › Plugins.",
+            "Instala uno desde una carpeta, desde un paquete .tar.gz o desde el catálogo de la \
+             comunidad. Antes de instalarlo verás qué permisos pide.",
+            "Un plugin es un programa que corre con tus permisos: instala solo los de autores \
+             en los que confíes.",
+            "Desde la misma página lo activas, cambias sus ajustes o lo desinstalas.",
+        ]),
+    },
+    Feature {
+        icon: "sidebar",
+        title: "Secciones de plugins en la barra lateral",
+        about: "Los plugins activos pueden añadir secciones bajo «Notas». Empiezan plegadas y \
+                el plugin no arranca hasta que despliegas la suya.",
+        since: "1.4.0",
+        control: Control::Tour(&[
+            "Busca la sección del plugin bajo el árbol de notas y púlsala para desplegarla.",
+            "Los botones de su cabecera y lo que haya dentro responden al pulsarlos; algunos \
+             abren una vista en una pestaña.",
+            "Las órdenes del plugin también están en la paleta.",
+        ]),
+    },
 ];
 
 /// Qué enseñar al abrir la app.

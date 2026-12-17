@@ -27,13 +27,18 @@ pub(super) struct Draft {
     name: Entity<input::TextInput>,
     pub saving: bool,
     folder: bool,
+    board: bool,
     error: Option<String>,
 }
 
 pub(crate) fn note_name(name: &str) -> io::Result<String> {
+    file_name(name, "md")
+}
+/// Nombre de archivo con la extensión dada, que se añade si no se escribió.
+pub(crate) fn file_name(name: &str, ext: &str) -> io::Result<String> {
     let name = name.trim();
-    let base = name.trim_end_matches(".md");
-    let file = format!("{base}.md");
+    let base = name.trim_end_matches(&format!(".{ext}"));
+    let file = format!("{base}.{ext}");
     if !storage::valid(base) || !storage::valid(&file) {
         return Err(io::Error::other(
             "Escribe un nombre válido sin incluir una ruta.",
@@ -71,6 +76,18 @@ impl Workspace {
             self.save(window, cx);
         }
     }
+    pub(super) fn new_canvas(&mut self, dir: PathBuf, w: &mut Window, cx: &mut Context<Self>) {
+        if self.draft.is_none() {
+            self.start_create(self.panes.active, dir, false, w, cx);
+            if let Some(draft) = &mut self.draft {
+                draft.board = true;
+                draft.name.update(cx, |field, _| {
+                    field.placeholder = "Nombre del canvas".into()
+                });
+            }
+        }
+    }
+
     pub(super) fn start_create(
         &mut self,
         pane: usize,
@@ -103,6 +120,7 @@ impl Workspace {
             pane,
             dir,
             folder,
+            board: false,
             name,
             saving: false,
             error: None,
@@ -130,6 +148,7 @@ impl Workspace {
         draft.error = None;
         let pane = draft.pane;
         let folder = draft.folder;
+        let board = draft.board;
         let name = draft.name.read(cx).content.clone();
         let root = self.vault.path.clone();
         let dir = draft.dir.clone();
@@ -141,6 +160,10 @@ impl Workspace {
             explorer::check_directory(&root, &dir)?;
             if folder {
                 storage::create(&dir, name.trim()).map(|_| dir.join(name.trim()))
+            } else if board {
+                let path = dir.join(canvases::filename(&name)?);
+                yggdrasil::canvas_server::create(&path).map_err(io::Error::other)?;
+                Ok(path)
             } else {
                 create_note(&dir, &name)
             }
@@ -160,11 +183,19 @@ impl Workspace {
                             cx.notify();
                             return;
                         }
-                        view.learn(&path, "", cx);
+
                         view.panes.active = pane;
-                        if view.panes.current().note.is_some() {
+                        if view.panes.current().shown().is_some()
+                            || view.panes.current().map.is_some()
+                            || view.panes.current().tables.is_some()
+                            || view.panes.current().plugin.is_some()
+                        {
                             view.panes.add(pane);
                         }
+                        if board {
+                            return view.open_canvas(path, window, cx);
+                        }
+                        view.learn(&path, "", cx);
                         let tab = view.panes.current();
                         tab.read_id += 1;
                         let target = tab.id;
@@ -196,6 +227,17 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let key = &event.keystroke;
+        if self.editing.canvas_warning.is_some() {
+            if key.key == "escape" {
+                self.editing.canvas_warning = None;
+                cx.notify();
+            }
+            if !matches!(key.key.as_str(), "tab" | "enter" | "space") {
+                cx.stop_propagation();
+                window.prevent_default();
+            }
+            return;
+        }
         if self.lookup.is_some() && self.editing.pending.is_none() && self.editing.leaving.is_none()
         {
             if self.lookup_key(key, window, cx) {
@@ -247,6 +289,7 @@ impl Workspace {
                     ("n", true) => self.run(Command::NewFolder, window, cx),
                     ("t", false) => self.run(Command::NewTab, window, cx),
                     ("g", false) => self.run(Command::Map, window, cx),
+                    ("g", true) => self.run(Command::Schema, window, cx),
                     ("\\", false) => self.run(Command::Sidebar, window, cx),
                     ("f", true) => self.open_lookup(window, cx),
                     ("k" | "p", false) => self.open_palette(window, cx),
@@ -298,7 +341,9 @@ impl Workspace {
     pub(super) fn dialog(&self, draft: &Draft, cx: &Context<Self>) -> Div {
         let t = theme::of(cx);
         let free = !draft.saving;
-        let title = if draft.folder {
+        let title = if draft.board {
+            "Nuevo canvas"
+        } else if draft.folder {
             "Nueva carpeta"
         } else {
             "Nueva nota"
@@ -424,6 +469,8 @@ impl Workspace {
             let title = match item.shown() {
                 Some(path) => note_drag::name(path),
                 None if item.map.is_some() => "Mapa de notas".into(),
+                None if item.tables.is_some() => "Diagrama SQL".into(),
+                None if let Some(plugin) = &item.plugin => plugin.title.clone(),
                 None => "Nueva pestaña".into(),
             };
             let failed = item.path().is_some_and(|path| self.editing.failed(path));
@@ -433,6 +480,7 @@ impl Workspace {
                 .as_ref()
                 .and_then(|editor| header::icon_of(&editor.read(cx).content));
             let group = SharedString::from(format!("tab-{}", item.id));
+            let tab_id = item.id;
             strip = strip.child(
                 div()
                     .id(("tab", item.id))
@@ -463,6 +511,14 @@ impl Workspace {
                             v.navigate(Navigation::Close(id, index), window, cx);
                         }
                     }))
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(move |v, e: &MouseDownEvent, _, cx| {
+                            v.tab_menu = Some((id, tab_id, e.position));
+                            cx.stop_propagation();
+                            cx.notify();
+                        }),
+                    )
                     .flex_none()
                     .h(px(30.))
                     .flex()
@@ -516,7 +572,51 @@ impl Workspace {
                 cx.stop_propagation();
                 cx.notify();
             }));
-        strip.child(if top { ui::drag_region(rest) } else { rest })
+        strip
+            .child(if top { ui::drag_region(rest) } else { rest })
+            .children(self.tab_menu(id, cx))
+    }
+
+    /// Clic derecho en una pestaña: cerrarla, cerrar las demás o cerrarlas todas.
+    fn tab_menu(&self, pane: usize, cx: &Context<Self>) -> Option<impl IntoElement + use<>> {
+        let (owner, tab, pos) = self.tab_menu?;
+        if owner != pane {
+            return None;
+        }
+        let tabs = &self.panes.items.get(&pane)?.tabs;
+        let index = tabs.iter().position(|t| t.id == tab)?;
+        let t = theme::of(cx);
+        let option = |name: &'static str, action: fn(usize, usize, usize) -> Navigation| {
+            ui::menu_item(name, "close", name, t).on_click(cx.listener(move |v, _, w, cx| {
+                v.tab_menu = None;
+                v.navigate(action(pane, index, tab), w, cx);
+                cx.notify();
+            }))
+        };
+        let alone = tabs.len() == 1;
+        let menu = ui::menu(t)
+            .w(px(230.))
+            .child(option("Cerrar", |pane, index, _| {
+                Navigation::Close(pane, index)
+            }))
+            .when(!alone, |d| {
+                d.child(option("Cerrar las demás", |pane, _, tab| {
+                    Navigation::CloseMany(pane, Some(tab))
+                }))
+            })
+            .child(option("Cerrar todas", |pane, _, _| {
+                Navigation::CloseMany(pane, None)
+            }))
+            .on_mouse_down_out(cx.listener(|v, _, _, cx| {
+                v.tab_menu = None;
+                cx.notify();
+            }));
+        Some(deferred(
+            anchored()
+                .position(pos)
+                .snap_to_window_with_margin(px(6.))
+                .child(motion::enter("tab-menu", menu)),
+        ))
     }
 
     /// Silueta de la nota mientras llega, con el nombre de lo que se pidió.
@@ -668,8 +768,27 @@ impl Workspace {
         if let Some(loading) = tab.loading().filter(|loading| loading.slow) {
             return panel.child(self.waiting(loading, cx));
         }
+        if let Some(board) = &tab.board {
+            #[cfg(any(windows, target_os = "macos"))]
+            return panel.child(self.embedded_canvas(tab, board, cx));
+            #[cfg(not(any(windows, target_os = "macos")))]
+            return panel.child(self.canvas_panel(board, true, cx));
+        }
         if let Some((path, _)) = &tab.note {
             return panel.child(self.document(tab, path, cx).child(veil));
+        }
+        if let Some(view) = self.plugin_tab_view(tab, cx) {
+            return panel.child(view.child(veil));
+        }
+        if let Some(tables) = &tab.tables {
+            return panel.child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .relative()
+                    .child(tables.map.clone())
+                    .child(veil),
+            );
         }
         if let Some((map, _)) = &tab.map {
             return panel.child(

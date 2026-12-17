@@ -1,0 +1,27 @@
+{
+  "id": "tablas-sql",
+  "name": "Tablas SQL",
+  "version": "0.1.0",
+  "description": "Lista las tablas de los archivos SQL de la bóveda y enseña sus columnas.",
+  "author": "Comunidad de Yggdrasil",
+  "yggdrasil": ">=1.4.0",
+  "api": "^1",
+  "run": {
+    "windows": ["run.cmd"],
+    "macos": ["main.py"],
+    "linux": ["main.py"]
+  },
+  "permissions": ["vault:read"],
+  "contributes": {
+    "sidebar": [
+      {
+        "id": "tablas",
+        "title": "Tablas",
+        "icon": "table",
+        "actions": [{ "id": "recargar", "icon": "restore", "label": "Recargar" }]
+      }
+    ],
+    "views": [{ "id": "columnas", "title": "Columnas" }],
+    "commands": [{ "id": "recargar", "label": "Recargar tablas" }]
+  }
+}

@@ -1,6 +1,6 @@
 [package]
 name = "yggdrasil"
-version = "1.3.2"
+version = "1.4.0"
 edition = "2024"
 rust-version = "1.100"
 description = "Notas Markdown en bóvedas locales, con edición por bloques"
@@ -9,7 +9,7 @@ publish = false
 
 [features]
 default = ["desktop"]
-desktop = ["dep:image", "dep:gpui", "dep:gpui_platform", "dep:unicode-segmentation", "dep:objc2", "dep:krilla", "dep:fontdb", "dep:ttf-parser", "dep:flate2", "dep:resvg"]
+desktop = ["dep:raw-window-handle", "dep:wry", "dep:image", "dep:gpui", "dep:gpui_platform", "dep:unicode-segmentation", "dep:objc2", "dep:krilla", "dep:fontdb", "dep:ttf-parser", "dep:flate2", "dep:resvg"]
 
 [[bin]]
 name = "yggdrasil"
@@ -22,6 +22,7 @@ dirs = "6"
 serde = { version = "1", features = ["derive"] }
 uuid = { version = "1", features = ["v4", "serde"] }
 same-file = "1"
+gethostname = "1.1"
 serde_json = "1"
 tempfile = "3"
 # La misma que usa GPUI, que ya elige los formatos.
@@ -38,6 +39,14 @@ flate2 = { version = "1", optional = true }
 # Pasa los gráficos a imagen para Word. Ya llega con GPUI.
 resvg = { version = "0.49", optional = true, default-features = false, features = ["text", "system-fonts", "memmap-fonts"] }
 thiserror = "2"
+qrcode = { version = "0.14", default-features = false }
+if-addrs = "0.14"
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "json"] }
+tokio = { version = "1", features = ["rt", "net", "time", "sync", "macros"] }
+
+[target.'cfg(any(target_os = "windows", target_os = "macos"))'.dependencies]
+wry = { version = "0.58.2", default-features = false, optional = true }
+raw-window-handle = { version = "0.6", optional = true }
 
 # Pone el icono y los datos de versión en el ejecutable de Windows.
 [build-dependencies]

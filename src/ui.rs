@@ -415,3 +415,71 @@ pub fn short_path(path: &std::path::Path) -> String {
     }
     path.display().to_string()
 }
+
+/// Aviso flotante de actualización. Al pulsarlo se baja la nueva versión; al terminar,
+/// la app se cierra, se instala y vuelve a abrirse sola.
+pub fn update_notice(cx: &App) -> Option<Div> {
+    use crate::update::{self, Shown};
+    let t = theme::of(cx);
+    let shown = update::notice(cx)?;
+    let (title, detail): (SharedString, SharedString) = match &shown {
+        Shown::Available(version) => (
+            format!("Hay una versión nueva: la {version}").into(),
+            "Pulsa para bajarla. La app se reiniciará sola.".into(),
+        ),
+        Shown::Installing(version) => (
+            format!("Bajando la {version}…").into(),
+            "La app se cerrará para instalarla y volverá a abrirse.".into(),
+        ),
+        Shown::Failed(error) => ("No se pudo actualizar".into(), error.clone().into()),
+    };
+    let ready = matches!(shown, Shown::Available(_));
+    let icon_name = if matches!(shown, Shown::Failed(_)) {
+        "alert"
+    } else {
+        "down"
+    };
+    let card = surface(t)
+        .id("update-notice")
+        .occlude()
+        .flex()
+        .items_center()
+        .gap(px(12.))
+        .w(px(340.))
+        .px(px(14.))
+        .py(px(11.))
+        .rounded_lg()
+        .child(icon(icon_name, 17., t.accent_text))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .gap(px(2.))
+                .child(div().font_weight(FontWeight::MEDIUM).child(title))
+                .child(div().text_xs().text_color(t.muted).child(detail)),
+        )
+        .when(ready, |d| {
+            d.cursor_pointer()
+                .child(motion::hover(t.hover, 8.))
+                .on_click(|_, _, cx| update::install(cx))
+        })
+        .when(!matches!(shown, Shown::Installing(_)), |d| {
+            d.child(
+                icon_button("update-dismiss", "close", "Cerrar aviso", None, t).on_click(
+                    |_, _, cx| {
+                        cx.stop_propagation();
+                        update::dismiss(cx);
+                    },
+                ),
+            )
+        });
+    Some(
+        div()
+            .absolute()
+            .bottom(px(24.))
+            .right(px(24.))
+            .child(enter("update-notice", card)),
+    )
+}

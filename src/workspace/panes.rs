@@ -11,7 +11,10 @@ pub(super) struct Loading {
 
 #[derive(Default)]
 pub(super) struct Tab {
+    #[cfg(any(windows, target_os = "macos"))]
+    pub(super) surface: std::rc::Rc<super::embedded::Surface>,
     pub id: usize,
+    pub board: Option<canvases::Board>,
     pub note: Option<(PathBuf, SharedString)>,
     pub editor: Option<Entity<input::TextInput>>,
     /// Vista previa con formato junto al Markdown puro, en la misma pestaña.
@@ -26,12 +29,22 @@ pub(super) struct Tab {
     pub backlinks: backlinks::Backlinks,
     /// La pestaña enseña el mapa de nodos en vez de una nota.
     pub map: Option<(Entity<mapping::NoteMap>, Subscription)>,
+    /// El archivo SQL de la pestaña se ve como diagrama en vez de como código.
+    pub schema: Option<(Entity<schema_map::SchemaMap>, Subscription)>,
+    /// La pestaña enseña el diagrama de todas las tablas de la bóveda.
+    pub tables: Option<sql_files::VaultTables>,
+    /// La pestaña enseña una vista de un plugin.
+    pub plugin: Option<super::plugin_ui::PluginTab>,
 }
 
 impl Tab {
     /// Si `field` es el editor o la vista previa de esta pestaña.
     pub fn owns(&self, field: &Entity<input::TextInput>) -> bool {
         self.editor.as_ref() == Some(field) || self.preview.as_ref() == Some(field)
+    }
+    /// La pestaña tiene abierto un archivo SQL.
+    pub fn is_sql(&self) -> bool {
+        self.path().is_some_and(crate::sql::is_sql)
     }
     pub fn path(&self) -> Option<&Path> {
         self.note.as_ref().map(|(path, _)| path.as_path())
@@ -45,6 +58,7 @@ impl Tab {
     pub fn shown(&self) -> Option<&Path> {
         self.loading()
             .map(|loading| loading.path.as_path())
+            .or_else(|| self.board.as_ref().map(|b| b.path.as_path()))
             .or(self.path())
     }
     pub fn dirty(&self, cx: &App) -> bool {
@@ -61,6 +75,14 @@ impl Tab {
         match result {
             Ok(text) => {
                 self.map = None;
+                self.schema = None;
+                self.tables = None;
+                self.plugin = None;
+                self.board = None;
+                #[cfg(any(windows, target_os = "macos"))]
+                {
+                    self.surface = Default::default();
+                }
                 self.opened += 1;
                 self.note = Some((path, text.into()));
                 self.error = None;
@@ -230,11 +252,10 @@ impl Panes {
             .items
             .iter()
             .flat_map(|(&id, p)| {
-                p.tabs
-                    .iter()
-                    .enumerate()
-                    .rev()
-                    .filter_map(move |(i, t)| (t.path() == Some(path)).then_some((id, i)))
+                p.tabs.iter().enumerate().rev().filter_map(move |(i, t)| {
+                    (t.path() == Some(path) || t.board.as_ref().is_some_and(|b| b.path == path))
+                        .then_some((id, i))
+                })
             })
             .collect();
         for (id, i) in targets {
@@ -245,6 +266,33 @@ impl Panes {
     pub fn close(&mut self, id: usize, index: usize) {
         self.items.get_mut(&id).unwrap().tabs.remove(index);
         self.after_removal(id, index);
+    }
+
+    /// Enseña la primera pestaña que cumpla `matches`, en el panel que esté.
+    pub fn reveal(&mut self, matches: impl Fn(&Tab) -> bool) -> bool {
+        let mut ids: Vec<usize> = self.items.keys().copied().collect();
+        ids.sort();
+        for id in ids {
+            let pane = self.items.get_mut(&id).unwrap();
+            if let Some(index) = pane.tabs.iter().position(&matches) {
+                pane.activate(index);
+                self.active = id;
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Cierra las pestañas del panel menos la de id `keep` (o todas, sin ella).
+    pub fn close_except(&mut self, id: usize, keep: Option<usize>) {
+        let pane = self.items.get_mut(&id).unwrap();
+        pane.tabs.retain(|tab| Some(tab.id) == keep);
+        pane.current = 0;
+        if pane.tabs.is_empty() {
+            self.after_removal(id, 0);
+        } else {
+            pane.activate(0);
+        }
     }
 
     fn after_removal(&mut self, id: usize, index: usize) {
@@ -290,6 +338,40 @@ mod tests {
         assert_ne!(panes.current().id, selected);
         assert!(panes.current().note.is_none());
         assert_eq!(panes.items.len(), 1);
+    }
+
+    #[test]
+    fn closing_others_keeps_one_tab_and_closing_all_leaves_an_empty_one() {
+        let mut panes = Panes::default();
+        panes.add(0);
+        panes.add(0);
+        let kept = panes.items[&0].tabs[1].id;
+        panes.close_except(0, Some(kept));
+        assert_eq!(panes.items[&0].tabs.len(), 1);
+        assert_eq!(panes.current().id, kept);
+        panes.close_except(0, None);
+        assert_eq!(panes.items[&0].tabs.len(), 1);
+        assert_ne!(panes.current().id, kept);
+        // En un panel de varios, cerrar todo quita el panel.
+        panes.split(0, Direction::Right);
+        let right = panes.active;
+        panes.add(right);
+        panes.close_except(right, None);
+        assert_eq!(panes.items.len(), 1);
+        assert_eq!(panes.active, 0);
+    }
+
+    #[test]
+    fn reveal_shows_the_tab_that_matches_in_any_panel() {
+        let mut panes = Panes::default();
+        panes.current().read_id = 7;
+        panes.add(0);
+        panes.split(0, Direction::Right);
+        assert!(panes.reveal(|tab| tab.read_id == 7));
+        assert_eq!(panes.active, 0);
+        assert_eq!(panes.items[&0].current, 0);
+        assert!(!panes.reveal(|tab| tab.read_id == 8));
+        assert_eq!(panes.active, 0);
     }
 
     #[test]

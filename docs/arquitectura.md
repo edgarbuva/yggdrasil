@@ -15,14 +15,17 @@ flowchart TB
     P --> S
     M --> H[(history)]
     S --> V[(Bóvedas<br>archivos .md)]
-    S -- guardado --> X[memory]
+    S -- guardado de Markdown --> X[memory]
+    W --> C[canvas_server]
+    C --> F[Archivos .ycanvas]
+    C --> B[Editor web local y LAN opcional]
     X --> D[(SQLite + FTS5)]
     W -- consultas --> X
 ```
 
 ## Principios
 
-- **El archivo `.md` es la verdad.** Cada gesto del editor es una edición del Markdown. No hay otro formato.
+- **El archivo `.md` es la verdad.** Cada gesto del editor es una edición del Markdown. Los [canvas](canvas-tecnica.md) usan archivos independientes `.ycanvas` y quedan fuera de la memoria.
 - **El índice se puede perder.** SQLite solo guarda datos derivados y se reconstruye desde las notas. Guardar una nota nunca espera al índice.
 - **Los permisos se comprueban al actuar.** La memoria y la conexión con IA consultan el registro vigente, no una copia de la sesión.
 - **Las versiones en conflicto se conservan.** Si otra aplicación cambia la misma nota, se reúnen los textos o se guardan los dos.
@@ -33,6 +36,7 @@ flowchart TB
 | --- | --- |
 | `src/main.rs` | Arranque, portada y ventana de bóvedas |
 | `src/workspace/` | Ventana de una bóveda: paneles, pestañas, explorador, paleta y memorias |
+| `src/canvas_server.rs`, `src/workspace/canvases.rs`, `canvas-web/` | Documentos de canvas, sesiones, panel de GPUI y editor de navegador |
 | `src/input/` | Editor. `visual.rs` y `typing.rs` son funciones puras sobre el texto |
 | `src/links.rs` | Enlaces entre notas: a cuál lleva cada `[[…]]`, quién enlaza con quién y cómo se reescriben |
 | `src/storage/` | Lectura y escritura de notas, registro de bóvedas y papelera |

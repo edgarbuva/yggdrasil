@@ -14,6 +14,7 @@ pub(super) enum Command {
     NewFolder,
     NewTab,
     Map,
+    Schema,
     SplitRight,
     SplitDown,
     Sidebar,
@@ -25,7 +26,7 @@ pub(super) enum Command {
     Export(crate::export::Format),
 }
 
-const COMMANDS: [(Command, &str, &str, &str); 15] = [
+const COMMANDS: [(Command, &str, &str, &str); 16] = [
     (Command::NewNote, "note-plus", "Nueva nota", "N"),
     (
         Command::NewFolder,
@@ -35,6 +36,7 @@ const COMMANDS: [(Command, &str, &str, &str); 15] = [
     ),
     (Command::NewTab, "plus", "Nueva pestaña", "T"),
     (Command::Map, "graph", "Mapa de notas", "G"),
+    (Command::Schema, "table", "Diagrama SQL", "Mayús+G"),
     (
         Command::SplitRight,
         "split-right",
@@ -92,6 +94,8 @@ enum Hit {
     Note(usize, Option<String>),
     Command(usize),
     Create(String),
+    /// Orden de un plugin: plugin, id, etiqueta y atajo.
+    Plugin(String, String, String, Option<String>),
 }
 
 pub(super) struct Palette {
@@ -189,18 +193,21 @@ fn scan(root: &Path) -> Vec<Doc> {
             let size = meta.as_ref().map_or(u64::MAX, fs::Metadata::len);
             // Esperar a la nube dejaría la búsqueda en blanco: esas notas salen por nombre.
             let here = meta.as_ref().is_some_and(|meta| !storage::remote(meta));
-            let text = if here && size <= MAX_NOTE_BYTES.min(budget) {
-                budget -= size;
-                fs::read_to_string(&entry.path).unwrap_or_default()
+            // Un SQL sale por su nombre (con la extensión, para buscar «.sql»): no se lee.
+            let sql = crate::sql::is_sql(&entry.path);
+            let text =
+                if here && !sql && !is_canvas(&entry.path) && size <= MAX_NOTE_BYTES.min(budget) {
+                    budget -= size;
+                    fs::read_to_string(&entry.path).unwrap_or_default()
+                } else {
+                    String::new()
+                };
+            let name = if sql {
+                entry.path.file_name()
             } else {
-                String::new()
+                entry.path.file_stem()
             };
-            let name = entry
-                .path
-                .file_stem()
-                .unwrap_or_default()
-                .to_string_lossy()
-                .into_owned();
+            let name = name.unwrap_or_default().to_string_lossy().into_owned();
             docs.push(Doc {
                 folder: crumbs(root, &entry.path).join(" / "),
                 folded: name.chars().map(fold).collect(),
@@ -269,7 +276,17 @@ fn search(docs: &[Doc], query: &str) -> Vec<Hit> {
 
 impl Workspace {
     pub(super) fn open_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.palette.is_some() {
+        self.open_palette_with("", window, cx);
+    }
+
+    /// Abre la paleta con `query` ya escrito (y seleccionado, para teclear encima).
+    pub(super) fn open_palette_with(
+        &mut self,
+        query: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.palette.is_some() && query.is_empty() {
             self.close_palette(window, cx);
             return;
         }
@@ -278,8 +295,11 @@ impl Workspace {
         }
         self.menu = None;
         self.explorer.dismiss();
+        if self.palette.is_some() {
+            self.close_palette(window, cx);
+        }
         let field = cx.new(|cx| {
-            let mut field = input::new(cx);
+            let mut field = input::with_name(cx, query.to_string());
             field.placeholder = "Busca una nota, un texto o una acción".into();
             field.bare = true;
             field
@@ -293,7 +313,7 @@ impl Workspace {
             field,
             previous,
             docs: None,
-            hits: search(&[], ""),
+            hits: search(&[], query),
             selected: 0,
             scroll: ScrollHandle::new(),
             _edits: edits,
@@ -315,9 +335,34 @@ impl Workspace {
     }
 
     fn refresh_palette(&mut self, cx: &mut Context<Self>) {
+        let has_sql = self.palette.is_some() && self.vault_has_sql(cx);
         if let Some(palette) = &mut self.palette {
             let query = palette.field.read(cx).content.clone();
             palette.hits = search(palette.docs.as_deref().unwrap_or_default(), &query);
+            // El diagrama solo se ofrece en bóvedas con archivos SQL.
+            if !has_sql {
+                let schema = COMMANDS.iter().position(|c| c.0 == Command::Schema);
+                palette
+                    .hits
+                    .retain(|hit| !matches!(hit, Hit::Command(i) if Some(*i) == schema));
+            }
+            // Las órdenes de los plugins, con el mismo criterio que las propias.
+            let needle: String = query.trim().chars().map(fold).collect();
+            let commands = cx
+                .try_global::<crate::plugins::registry::Registry>()
+                .map(|r| r.commands())
+                .unwrap_or_default();
+            for (plugin, command) in commands {
+                let label: String = command.label.chars().map(fold).collect();
+                if needle.is_empty()
+                    || label.starts_with(&needle)
+                    || label.split(' ').any(|word| word.starts_with(&needle))
+                {
+                    palette
+                        .hits
+                        .push(Hit::Plugin(plugin, command.id, command.label, command.keys));
+                }
+            }
             // Hasta leer la bóveda no se sabe si la nota ya existe.
             if palette.docs.is_none() {
                 palette.hits.retain(|hit| !matches!(hit, Hit::Create(_)));
@@ -387,6 +432,12 @@ impl Workspace {
                 self.close_palette(window, cx);
                 self.create_named(name, window, cx);
             }
+            Some(Hit::Plugin(plugin, id, _, _)) => {
+                let (plugin, id) = (plugin.clone(), id.clone());
+                self.close_palette(window, cx);
+                let context = self.plugin_context();
+                self.run_plugin_command(plugin, id, context, window, cx);
+            }
             None => {}
         }
     }
@@ -402,6 +453,22 @@ impl Workspace {
                 window.focus(&self.focus, cx);
             }
             Command::Map => self.open_map(pane, window, cx),
+            Command::Schema => {
+                let folder = self
+                    .panes
+                    .current()
+                    .path()
+                    .filter(|p| crate::sql::is_sql(p));
+                let folder = folder.map(|path| {
+                    match path.parent().and_then(|dir| dir.strip_prefix(&root).ok()) {
+                        Some(dir) if !dir.as_os_str().is_empty() => {
+                            crate::sql::vault::Folder::Path(dir.to_owned())
+                        }
+                        _ => crate::sql::vault::Folder::Root,
+                    }
+                });
+                self.open_tables(pane, folder.unwrap_or_default(), window, cx);
+            }
             Command::SplitRight => self.split(pane, Direction::Right),
             Command::SplitDown => self.split(pane, Direction::Down),
             Command::Sidebar => {
@@ -464,6 +531,9 @@ impl Workspace {
                     String::new(),
                     None,
                 ),
+                Hit::Plugin(plugin, _, label, keys) => {
+                    ("spark", label.clone(), plugin.clone(), keys.clone())
+                }
             };
             let hover = t.hover;
             list = list.child(
