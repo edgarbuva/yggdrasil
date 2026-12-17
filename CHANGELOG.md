@@ -2,6 +2,18 @@
 
 Cada apartado encabeza la página de su versión en GitHub. El proyecto sigue el [versionado semántico](https://semver.org/lang/es/).
 
+## [1.4.0] - 2026-12-16
+
+- Bloques de código: un botón junto al nombre del lenguaje copia el bloque entero, sin las vallas. Al pulsarlo se vuelve una marca un momento.
+- Actualizaciones: Yggdrasil busca versiones nuevas al abrir y cada tres horas mientras sigue abierta. Al encontrar una sale un aviso abajo a la derecha; al pulsarlo se baja, se comprueba, la app se cierra para instalarla y vuelve a abrirse sola. En Windows ahora también se reabre al terminar el instalador.
+- Tablas largas y anchas: la cabecera se queda arriba de la vista mientras se recorre la tabla, y la barra para desplazarla a lo ancho flota pegada al borde de abajo, sin tener que bajar hasta el final.
+- Archivos SQL: los `.sql`, `.ddl`, `.pgsql`, `.psql` y `.mysql` salen en la barra lateral con el icono de su lenguaje y se editan como código, con colores.
+- Diagrama de tablas: Ctrl/⌘ + Mayús + G dibuja las tablas y relaciones de todos los archivos SQL de la bóveda, con filtros por carpeta, lenguaje y nombre. Desde el diagrama se mueven, crean, renombran y borran tablas, se cambian columnas y se crean relaciones arrastrando; cada cambio se escribe en su archivo y Ctrl/⌘ + Z lo deshace.
+- La IA edita SQL: el servidor MCP tiene `read_schema` y `edit_schema` para leer y cambiar el esquema de un archivo SQL, todo o nada, y los archivos SQL se crean, leen y editan como las notas.
+- Menú de las pestañas: con clic derecho, «Cerrar», «Cerrar las demás» y «Cerrar todas»; lo que falte por guardar se guarda antes de cerrar.
+- Plugins de la comunidad: Configuración › Plugins instala plugins desde una carpeta, un paquete `.tar.gz` o el catálogo comunitario (con suma SHA-256), enseña sus permisos antes de instalar, los activa, guarda sus ajustes y los desinstala. Un plugin es un proceso aparte que habla JSON-RPC por stdio; solo arranca cuando se usa y se desactiva tras tres caídas.
+- Secciones de plugins en la barra lateral: bajo «Notas», plegadas hasta que se despliegan. Los plugins también añaden vistas en pestañas, botones en la barra de las notas y los SQL, órdenes en la paleta, entradas en los menús de notas, tablas y columnas, y tablas al diagrama SQL desde otros archivos (como migraciones). Guía para escribirlos en `docs/plugins.md`, con un ejemplo en Python.
+
 ## [1.3.2] - 2026-12-16
 
 - Tablas anchas: la rueda del ratón vuelve a bajar por la nota en vez de mover la tabla de lado. Para verla entera hay una barra fina debajo que se arrastra, y también sirven Mayús + rueda y el desplazamiento horizontal del touchpad.

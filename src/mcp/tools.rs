@@ -14,7 +14,7 @@ use Kind::{Add, Read, Replace};
 const VAULT: Field = ("vault", "Nombre de la bóveda, como lo da list_vaults", true);
 const PATH: Field = (
     "path",
-    "Ruta de la nota desde la raíz, p. ej. «Proyectos/Web.md»",
+    "Ruta de la nota desde la raíz, p. ej. «Proyectos/Web.md». Un archivo SQL lleva su extensión",
     true,
 );
 const ICON: Field = ("icon", "Un solo emoji. Vacío lo quita", false);
@@ -176,6 +176,29 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
         ],
     ),
     (
+        "read_schema",
+        Read,
+        "Tablas, columnas y relaciones de un archivo SQL, en JSON.",
+        &[
+            VAULT,
+            ("path", "Ruta del archivo SQL, p. ej. «bd/tienda.sql»", true),
+        ],
+    ),
+    (
+        "edit_schema",
+        Add,
+        "Cambia el esquema de un archivo SQL. Los cambios se aplican en orden y, si uno falla, \
+         no se guarda ninguno. Cada uno lleva «op»: add_table {name}, drop_table {name}, \
+         rename_table {from,to}, add_column {table,column}, alter_column {table,name,column}, \
+         drop_column {table,name}, add_relation {from_table,from_column,to_table,to_column} o \
+         drop_relation {from_table,from_column}. Una column es {name,type,primary,nullable}.",
+        &[
+            VAULT,
+            ("path", "Ruta del archivo SQL", true),
+            ("edits", "Lista de cambios", true),
+        ],
+    ),
+    (
         "create_folder",
         Add,
         "Crea una carpeta y las que falten por encima.",
@@ -228,6 +251,11 @@ pub fn all() -> Vec<Value> {
             for (field, about, _) in *fields {
                 let shape = match *field {
                     "memory" => json!({ "type": "boolean", "description": about }),
+                    "edits" => json!({
+                        "type": "array",
+                        "items": { "type": "object" },
+                        "description": about,
+                    }),
                     "paths" => json!({
                         "type": "array",
                         "items": { "type": "string" },

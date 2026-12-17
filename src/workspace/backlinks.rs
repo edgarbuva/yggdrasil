@@ -246,7 +246,12 @@ impl Workspace {
             .path()
             .and_then(|path| self.id(path));
         let current = self.panes.items[&pane].tab();
-        if current.note.is_some() || current.loading.is_some() || current.map.is_some() {
+        if current.note.is_some()
+            || current.loading.is_some()
+            || current.map.is_some()
+            || current.tables.is_some()
+            || current.plugin.is_some()
+        {
             self.panes.add(pane);
         }
         let map = cx.new(mapping::NoteMap::new);

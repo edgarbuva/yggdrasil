@@ -37,6 +37,7 @@ const ICONS: &[(&str, &[u8])] = &[
     ("shake", include_bytes!("../assets/icons/shake.svg")),
     ("nod", include_bytes!("../assets/icons/nod.svg")),
     ("jitter", include_bytes!("../assets/icons/jitter.svg")),
+    ("key", include_bytes!("../assets/icons/key.svg")),
     ("ripple", include_bytes!("../assets/icons/ripple.svg")),
     ("bloom", include_bytes!("../assets/icons/bloom.svg")),
     ("maximize", include_bytes!("../assets/icons/maximize.svg")),
@@ -79,6 +80,15 @@ const ICONS: &[(&str, &[u8])] = &[
     ("task", include_bytes!("../assets/icons/task.svg")),
     ("quote", include_bytes!("../assets/icons/quote.svg")),
     ("code", include_bytes!("../assets/icons/code.svg")),
+    ("lang-sql", include_bytes!("../assets/icons/lang-sql.svg")),
+    (
+        "lang-postgres",
+        include_bytes!("../assets/icons/lang-postgres.svg"),
+    ),
+    (
+        "lang-mysql",
+        include_bytes!("../assets/icons/lang-mysql.svg"),
+    ),
     ("comment", include_bytes!("../assets/icons/comment.svg")),
     ("eraser", include_bytes!("../assets/icons/eraser.svg")),
     ("divider", include_bytes!("../assets/icons/divider.svg")),
@@ -108,6 +118,11 @@ const ICONS: &[(&str, &[u8])] = &[
     ),
     ("logo", include_bytes!("../assets/brand/logo-home.png")),
 ];
+
+/// La app tiene un icono con ese nombre.
+pub fn exists(name: &str) -> bool {
+    ICONS.iter().any(|(icon, _)| *icon == name)
+}
 
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {

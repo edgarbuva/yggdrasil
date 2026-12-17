@@ -17,8 +17,11 @@ mod note_drag;
 pub(crate) mod outside;
 pub(crate) mod palette;
 mod panes;
+mod plugin_ui;
 mod privacy;
+mod schema_map;
 mod selection;
+mod sql_files;
 use super::*;
 use crate::pictures::{Look, Pictures, Want};
 use editing::Navigation;
@@ -49,12 +52,12 @@ fn list(dir: &Path) -> io::Result<Vec<Entry>> {
         if item.file_name().as_encoded_bytes().starts_with(b".") {
             continue;
         }
-        if kind.is_dir()
-            || (kind.is_file()
-                && path
-                    .extension()
-                    .is_some_and(|ext| ext == "md" || ext == "ycanvas"))
-        {
+        let note = path
+            .extension()
+            .is_some_and(|ext| ext == "md" || ext == "ycanvas")
+            || crate::sql::is_sql(&path)
+            || crate::plugins::registry::claimed(&path);
+        if kind.is_dir() || (kind.is_file() && note) {
             entries.push(Entry {
                 path,
                 folder: kind.is_dir(),
@@ -366,6 +369,8 @@ pub(super) struct Workspace {
     panes: Panes,
     focus: FocusHandle,
     menu: Option<usize>,
+    /// Menú de una pestaña: panel, id de la pestaña y dónde se pulsó.
+    tab_menu: Option<(usize, usize, Point<Pixels>)>,
     draft: Option<controls::Draft>,
     dress: Option<header::Dress>,
     covers: Pictures,
@@ -377,6 +382,8 @@ pub(super) struct Workspace {
     resizing: bool,
     collapsed: bool,
     motion: Motion,
+    sql: sql_files::SqlScan,
+    plugins: plugin_ui::PluginState,
 }
 
 impl Workspace {
@@ -400,6 +407,7 @@ impl Workspace {
             panes: Panes::default(),
             branches: HashMap::new(),
             menu: None,
+            tab_menu: None,
             draft: None,
             palette: None,
             links: Default::default(),
@@ -408,6 +416,8 @@ impl Workspace {
             resizing: false,
             collapsed,
             motion: Motion::new(collapsed),
+            sql: Default::default(),
+            plugins: Default::default(),
         }
     }
     /// Hay un diálogo u operación que debe terminar antes de empezar otra cosa.
@@ -523,6 +533,9 @@ impl Workspace {
         if is_canvas(&path) {
             return self.open_canvas(path, window, cx);
         }
+        if self.open_claimed(&path, window, cx) {
+            return;
+        }
         let epoch = self.explorer.epoch;
         let tab = self.panes.current();
         tab.read_id += 1;
@@ -596,6 +609,7 @@ impl Render for Workspace {
         self.sync_surfaces();
         self.load_badges(cx);
         self.load_backlinks(cx);
+        self.plugin_upkeep(window, cx);
         if self.motion.tick(cx.reduce_motion()) {
             window.request_animation_frame();
         }
@@ -682,7 +696,8 @@ impl Render for Workspace {
                                 .child("Aún no hay notas. Crea la primera con el botón de arriba."),
                         )
                     })
-                    .child(self.tree(&self.entries, cx)),
+                    .child(self.tree(&self.entries, cx))
+                    .children(self.plugin_sections(cx)),
             )
             .child(
                 div()
@@ -754,6 +769,7 @@ impl Render for Workspace {
                 d.child(self.confirmation(&pending.0, cx))
             })
             .children(self.toast(cx))
+            .children(ui::update_notice(cx))
             .when_some(self.editing.canvas_warning.as_ref(), |d, (names, _)| {
                 d.child(self.canvas_warning(names, cx))
             })
@@ -763,6 +779,20 @@ impl Render for Workspace {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn lists_sql_files_next_to_notes() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        for name in ["n.md", "a.sql", "b.PSQL", "c.sqlite", "d.sql.bak"] {
+            fs::write(dir.path().join(name), "")?;
+        }
+        let names: Vec<String> = list(dir.path())?
+            .into_iter()
+            .map(|e| e.path.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(names, ["a.sql", "b.PSQL", "n.md"]);
+        Ok(())
+    }
     use super::{Path, alphabetical, fs, io, list, panes::Tab};
 
     #[test]

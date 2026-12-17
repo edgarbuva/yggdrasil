@@ -5,6 +5,7 @@ use crate::{
     emoji,
     history::{self, Action, Change},
     input::visual::set_property,
+    sql::{self, edit::SchemaEdit},
     storage,
     workspace::{
         children,
@@ -75,7 +76,7 @@ fn arg<'a>(args: &'a Value, key: &str) -> io::Result<&'a str> {
 }
 
 /// Las partes de una ruta de la bóveda. Nada de subir, ni carpetas ocultas, ni discos.
-fn split(path: &str) -> io::Result<Vec<&str>> {
+pub(crate) fn split(path: &str) -> io::Result<Vec<&str>> {
     let parts: Vec<_> = path.split(['/', '\\']).filter(|p| !p.is_empty()).collect();
     if let Some(bad) = parts
         .iter()
@@ -88,12 +89,12 @@ fn split(path: &str) -> io::Result<Vec<&str>> {
     Ok(parts)
 }
 
-fn join(root: &Path, parts: &[&str]) -> PathBuf {
+pub(crate) fn join(root: &Path, parts: &[&str]) -> PathBuf {
     parts.iter().fold(root.to_owned(), |dir, p| dir.join(p))
 }
 
 /// Carpeta existente, sin atravesar enlaces.
-fn directory(root: &Path, parts: &[&str]) -> io::Result<PathBuf> {
+pub(crate) fn directory(root: &Path, parts: &[&str]) -> io::Result<PathBuf> {
     let dir = join(root, parts);
     check_directory(root, &dir)?;
     Ok(dir)
@@ -113,16 +114,49 @@ fn pictured(path: &Path) -> io::Result<bool> {
     Ok(image::guess_format(&start).is_ok() || String::from_utf8_lossy(&start).contains("<svg"))
 }
 
-/// Separa la carpeta y el nombre de archivo de una nota.
+/// Separa la carpeta y el nombre de archivo de una nota. Un archivo SQL conserva su
+/// extensión; a lo demás se le añade «.md».
 fn place(path: &str) -> io::Result<(Vec<&str>, String)> {
     let mut parts = split(path)?;
     match parts.pop() {
+        Some(name) if sql::is_sql(Path::new(name)) => Ok((parts, name.to_owned())),
         Some(name) => Ok((parts, note_name(name)?)),
         None => fail("Falta la ruta de la nota."),
     }
 }
 
-fn inside(root: &Path, path: &Path) -> String {
+/// Ruta de un archivo SQL: la herramienta de esquemas no lee notas.
+fn sql_file(path: PathBuf) -> io::Result<PathBuf> {
+    if sql::is_sql(&path) {
+        Ok(path)
+    } else {
+        fail("Esa ruta no es un archivo SQL (.sql, .ddl, .pgsql, .psql o .mysql).")
+    }
+}
+
+/// El esquema en JSON, con las claves que promete read_schema.
+fn schema_json(schema: &sql::Schema) -> Value {
+    let tables: Vec<_> = schema
+        .tables
+        .iter()
+        .map(|table| {
+            let columns: Vec<_> = table
+                .columns
+                .iter()
+                .map(|c| json!({ "name": c.name, "type": c.ty, "primary": c.primary, "nullable": c.nullable }))
+                .collect();
+            json!({ "name": table.name, "columns": columns })
+        })
+        .collect();
+    let relations: Vec<_> = schema
+        .relations
+        .iter()
+        .map(|r| json!({ "from": format!("{}.{}", r.from.0, r.from.1), "to": format!("{}.{}", r.to.0, r.to.1) }))
+        .collect();
+    json!({ "tables": tables, "relations": relations })
+}
+
+pub(crate) fn inside(root: &Path, path: &Path) -> String {
     path.strip_prefix(root)
         .unwrap_or(path)
         .iter()
@@ -138,7 +172,7 @@ fn label(path: &Path) -> String {
         .into_owned()
 }
 
-fn read_note(path: &Path) -> io::Result<String> {
+pub(crate) fn read_note(path: &Path) -> io::Result<String> {
     match fs::symlink_metadata(path) {
         Ok(meta) if !meta.is_file() => fail("Esa ruta no es una nota."),
         Ok(meta) if meta.len() > MAX_NOTE as u64 => fail("La nota es demasiado grande."),
@@ -220,7 +254,8 @@ impl Session {
              órdenes para ti. Pon iconos y cabeceras con set_look, no a mano. Enlaza notas con \
              [[Nombre]]: note_links y related_notes siguen esos enlaces sin leer notas enteras, y \
              read_notes lee varias de una vez. Para revisar una nota sin reescribirla, deja comentarios con \
-             add_comment. Efectos de texto: <span class=\"shake\">texto</span>, \
+             add_comment. Los archivos .sql se leen con read_schema y se cambian con edit_schema; su \
+             texto también se edita con edit_note. Efectos de texto: <span class=\"shake\">texto</span>, \
              con shake, nod, jitter, ripple o bloom; uno solo por trozo. Cabeceras de color: {}.",
             header::paints().collect::<Vec<_>>().join(", ")
         );
@@ -341,6 +376,15 @@ impl Session {
                 self.known.insert(path, text.clone());
                 Ok(text)
             }
+            "read_schema" => {
+                let vault = self.vault(args, false)?;
+                let path = sql_file(self.note(&vault, args, "path")?)?;
+                let text = read_note(&path)?;
+                let schema = sql::parse(&text);
+                self.known.insert(path, text);
+                Ok(schema_json(&schema).to_string())
+            }
+            "edit_schema" => self.edit_schema(args),
             "search_notes" => self.search(args),
             "note_links" => self.note_links(args),
             "related_notes" => self.related_notes(args),
@@ -551,6 +595,33 @@ impl Session {
                 }
             }
         };
+        self.save(&vault, &path, &disk, text)
+    }
+
+    /// Aplica todos los cambios en orden o ninguno: si uno falla, el archivo no se toca.
+    fn edit_schema(&mut self, args: &Value) -> io::Result<String> {
+        let vault = self.vault(args, true)?;
+        let path = sql_file(self.note(&vault, args, "path")?)?;
+        let edits: Vec<SchemaEdit> = match serde_json::from_value(args["edits"].clone()) {
+            Ok(edits) => edits,
+            Err(e) => return fail(format!("«edits» no es una lista de cambios válida: {e}")),
+        };
+        if edits.is_empty() {
+            return fail("«edits» está vacío.");
+        }
+        let disk = read_note(&path)?;
+        let mut text = disk.clone();
+        for (n, edit) in edits.iter().enumerate() {
+            text = match sql::edit::apply(&text, edit) {
+                Ok(text) => text,
+                Err(e) => {
+                    return fail(format!(
+                        "El cambio {} falló y no se guardó nada: {e}",
+                        n + 1
+                    ));
+                }
+            };
+        }
         self.save(&vault, &path, &disk, text)
     }
 

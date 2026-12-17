@@ -12,12 +12,12 @@ use std::{
 
 const LATEST: &str = "https://api.github.com/repos/edgarbuva/yggdrasil/releases/latest";
 pub const PAGE: &str = "https://github.com/edgarbuva/yggdrasil/releases/latest";
-/// Preferencia: buscar al abrir la app.
+/// Preferencia: buscar al abrir la app y cada tanto mientras sigue abierta.
 pub const AUTO: &str = "check_updates";
 /// Cuándo se buscó por última vez, en segundos.
 const CHECKED: &str = "update_checked";
-/// Al abrir no se busca más de una vez cada tanto.
-const EVERY: Duration = Duration::from_secs(20 * 60 * 60);
+/// Con la app abierta se vuelve a buscar cada tres horas.
+pub const EVERY: Duration = Duration::from_secs(3 * 60 * 60);
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Release {
@@ -38,6 +38,64 @@ pub enum State {
 
 struct Current(State);
 impl Global for Current {}
+
+/// Lo que pasó con el aviso: qué versión se descartó y si falló la instalación.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Notice {
+    dismissed: Option<String>,
+    error: Option<String>,
+}
+impl Global for Notice {}
+
+/// Lo que dice el aviso flotante de actualización.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Shown {
+    Available(String),
+    Installing(String),
+    Failed(String),
+}
+
+/// El aviso que toca: una versión nueva que nadie descartó, la que se está bajando o el
+/// error de instalarla. Los fallos de una búsqueda en segundo plano no molestan.
+pub fn shown(state: &State, notice: &Notice) -> Option<Shown> {
+    if let Some(error) = &notice.error {
+        return Some(Shown::Failed(error.clone()));
+    }
+    match state {
+        State::Available(release) if notice.dismissed.as_deref() != Some(&release.version) => {
+            Some(Shown::Available(release.version.clone()))
+        }
+        State::Installing(version) => Some(Shown::Installing(version.clone())),
+        _ => None,
+    }
+}
+
+pub fn notice(cx: &App) -> Option<Shown> {
+    let notice = cx.try_global::<Notice>().cloned().unwrap_or_default();
+    shown(&state(cx), &notice)
+}
+
+/// Cierra el aviso: la versión ofrecida no vuelve a avisarse hasta que salga otra.
+pub fn dismiss(cx: &mut App) {
+    let dismissed = match state(cx) {
+        State::Available(release) => Some(release.version),
+        _ => cx.try_global::<Notice>().and_then(|n| n.dismissed.clone()),
+    };
+    cx.set_global(Notice {
+        dismissed,
+        error: None,
+    });
+    cx.refresh_windows();
+}
+
+fn install_failed(error: String, cx: &mut App) {
+    let dismissed = cx.try_global::<Notice>().and_then(|n| n.dismissed.clone());
+    cx.set_global(Notice {
+        dismissed,
+        error: Some(error.clone()),
+    });
+    set(State::Failed(error), cx);
+}
 
 pub fn state(cx: &App) -> State {
     cx.try_global::<Current>()
@@ -61,17 +119,24 @@ pub fn set_auto(on: bool, cx: &mut App) {
     cx.refresh_windows();
 }
 
-/// Al abrir: busca si está activado y hace rato que no se buscó.
+/// Al abrir busca, si está activado, y luego vuelve a buscar cada tres horas.
 pub fn startup(cx: &mut App) {
-    if !auto(cx) {
-        return;
+    if auto(cx) {
+        check(cx);
     }
-    let now = now();
-    let last = storage::setting(CHECKED).and_then(|v| v.as_u64());
-    if last.is_some_and(|last| now.saturating_sub(last) < EVERY.as_secs()) {
-        return;
-    }
-    check(cx);
+    cx.spawn(async move |cx| {
+        loop {
+            cx.background_executor().timer(EVERY).await;
+            cx.update(|cx| {
+                // Con una ya ofrecida o bajándose no hace falta preguntar otra vez.
+                let busy = matches!(state(cx), State::Available(_) | State::Installing(_));
+                if auto(cx) && !busy {
+                    check(cx);
+                }
+            });
+        }
+    })
+    .detach();
 }
 
 fn now() -> u64 {
@@ -109,6 +174,7 @@ pub fn install(cx: &mut App) {
     let State::Available(release) = state(cx) else {
         return;
     };
+    cx.set_global(Notice::default());
     set(State::Installing(release.version.clone()), cx);
     let task = cx.background_executor().spawn(async move {
         let package = download(&release)?;
@@ -118,7 +184,7 @@ pub fn install(cx: &mut App) {
         let result = task.await;
         cx.update(|cx| match result {
             Ok(()) => cx.quit(),
-            Err(error) => set(State::Failed(error.to_string()), cx),
+            Err(error) => install_failed(error.to_string(), cx),
         });
     })
     .detach();
@@ -131,7 +197,7 @@ pub fn open_page(cx: &mut App) {
 
 // ------------------------------------------------------------------ GitHub
 
-fn curl() -> Command {
+pub(crate) fn curl() -> Command {
     let mut command = Command::new(if cfg!(windows) { "curl.exe" } else { "curl" });
     command.args(["--fail", "--silent", "--show-error", "--location"]);
     command.args(["--max-time", "600", "--user-agent", "Yggdrasil"]);
@@ -144,7 +210,7 @@ fn curl() -> Command {
     command
 }
 
-fn fetch(url: &str) -> io::Result<String> {
+pub(crate) fn fetch(url: &str) -> io::Result<String> {
     let out = curl()
         .args(["--header", "Accept: application/vnd.github+json", url])
         .output()
@@ -263,9 +329,13 @@ fn download(release: &Release) -> io::Result<PathBuf> {
 fn launch(package: &Path) -> io::Result<()> {
     #[cfg(windows)]
     {
-        // Inno Setup cierra lo que quede abierto y vuelve a abrir la app al terminar.
-        Command::new(package)
-            .args(["/SILENT", "/SUPPRESSMSGBOXES", "/CLOSEAPPLICATIONS"])
+        use std::os::windows::process::CommandExt;
+        // Inno Setup cierra lo que quede abierto. En modo silencioso no abre la app al
+        // terminar, así que `cmd` espera al instalador y la vuelve a abrir.
+        let exe = std::env::current_exe()?;
+        Command::new("cmd.exe")
+            .raw_arg(relaunch_script(package, &exe))
+            .creation_flags(0x0800_0000)
             .spawn()?;
         Ok(())
     }
@@ -336,6 +406,18 @@ fn launch(package: &Path) -> io::Result<()> {
     }
 }
 
+/// Órdenes para `cmd`: instala en silencio, espera a que termine y abre la app otra vez.
+/// `/s` hace que `cmd` quite solo las comillas de fuera y deje las de las rutas.
+// Solo Windows la usa; la prueba la comprueba en todos los sistemas.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn relaunch_script(package: &Path, exe: &Path) -> String {
+    format!(
+        r#"/d /s /c "start "" /wait "{}" /SILENT /SUPPRESSMSGBOXES /CLOSEAPPLICATIONS /NORESTART & start "" "{}""#,
+        package.display(),
+        exe.display()
+    )
+}
+
 #[cfg(target_os = "linux")]
 fn find_binary(folder: &Path) -> Option<PathBuf> {
     let mut pending = vec![folder.to_owned()];
@@ -381,6 +463,56 @@ mod tests {
         assert_eq!(release.assets.len(), 2);
         assert!(parse("{}").is_err());
         assert!(parse("no es json").is_err());
+    }
+
+    #[test]
+    fn the_notice_offers_each_version_once_and_shows_install_errors() {
+        let release = |version: &str| Release {
+            version: version.into(),
+            notes: String::new(),
+            assets: vec![],
+        };
+        let available = State::Available(release("9.0.0"));
+        let fresh = Notice::default();
+        assert_eq!(
+            shown(&available, &fresh),
+            Some(Shown::Available("9.0.0".into()))
+        );
+        let dismissed = Notice {
+            dismissed: Some("9.0.0".into()),
+            error: None,
+        };
+        assert_eq!(shown(&available, &dismissed), None);
+        assert_eq!(
+            shown(&State::Available(release("9.1.0")), &dismissed),
+            Some(Shown::Available("9.1.0".into()))
+        );
+        assert_eq!(
+            shown(&State::Installing("9.0.0".into()), &dismissed),
+            Some(Shown::Installing("9.0.0".into()))
+        );
+        // Un fallo al buscar en segundo plano no avisa; uno al instalar, sí.
+        assert_eq!(shown(&State::Failed("sin red".into()), &fresh), None);
+        let failed = Notice {
+            dismissed: None,
+            error: Some("dañado".into()),
+        };
+        assert_eq!(
+            shown(&State::Failed("dañado".into()), &failed),
+            Some(Shown::Failed("dañado".into()))
+        );
+        assert_eq!(shown(&State::UpToDate, &fresh), None);
+    }
+
+    #[test]
+    fn the_installer_reopens_the_app_when_it_finishes() {
+        let script = relaunch_script(
+            Path::new(r"C:\Datos\Mi app\setup.exe"),
+            Path::new(r"C:\Programas\Yggdrasil\yggdrasil.exe"),
+        );
+        assert!(script.starts_with(r#"/d /s /c ""#));
+        assert!(script.contains(r#"start "" /wait "C:\Datos\Mi app\setup.exe" /SILENT"#));
+        assert!(script.ends_with(r#"& start "" "C:\Programas\Yggdrasil\yggdrasil.exe""#));
     }
 
     #[test]

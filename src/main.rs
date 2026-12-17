@@ -20,11 +20,13 @@ mod merge;
 mod motion;
 mod picker;
 mod pictures;
+mod plugins;
 mod raster;
 mod scene;
 mod scope;
 mod settings;
 mod sketch;
+mod sql;
 mod theme;
 mod ui;
 use storage::{Scope, Vault};
@@ -640,6 +642,7 @@ impl Render for Home {
             .when_some(self.rename.as_ref(), |frame, edit| {
                 frame.child(self.rename_dialog(edit, cx))
             })
+            .children(ui::update_notice(cx))
     }
 }
 
@@ -713,6 +716,7 @@ fn main() {
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(|cx: &mut App| {
             theme::init(cx);
+            plugins::registry::Registry::load(cx);
             budget::init(cx);
             motion::sync(cx);
             input::bind(cx);

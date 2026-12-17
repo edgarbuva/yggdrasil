@@ -722,10 +722,10 @@ mod tests {
         };
         let guest = board.sync(join("a", "iPad"), false).unwrap();
         assert!(guest.0.get("deviceName").is_none());
-        board.sync(join("b", "iPad"), false).unwrap();
+        let _ = board.sync(join("b", "iPad"), false).unwrap();
         assert_eq!(board.peers["guest-b"].presence["name"], "iPad 2");
-        board.sync(join("a", "Mesa"), false).unwrap();
-        board.sync(join("b", "iPad"), false).unwrap();
+        let _ = board.sync(join("a", "Mesa"), false).unwrap();
+        let _ = board.sync(join("b", "iPad"), false).unwrap();
         assert_eq!(board.peers["guest-b"].presence["name"], "iPad 2");
         assert_eq!(board.peers["guest-a"].presence["name"], "Mesa");
         assert_eq!(board.rev, 0);

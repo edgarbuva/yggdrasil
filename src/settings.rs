@@ -28,13 +28,17 @@ enum Page {
     General,
     Ai,
     History,
+    Plugins,
 }
 
-const PAGES: [(Page, &str, &str); 3] = [
+const PAGES: [(Page, &str, &str); 4] = [
     (Page::General, "settings", "General"),
     (Page::Ai, "spark", "Inteligencia artificial"),
     (Page::History, "clock", "Historial"),
+    (Page::Plugins, "spark", "Plugins"),
 ];
+
+mod plugins;
 
 pub struct Settings {
     page: Page,
@@ -48,6 +52,7 @@ pub struct Settings {
     /// Nombre con el que se firman los comentarios hechos desde la app.
     author: Entity<crate::input::TextInput>,
     _author_edits: Subscription,
+    plugins: plugins::PluginsPage,
 }
 
 struct Loaded {
@@ -141,6 +146,7 @@ pub fn open(cx: &mut App) {
                     folder: None,
                     notice: None,
                     busy: false,
+                    plugins: Default::default(),
                 };
                 view.reload(cx);
                 view
@@ -431,12 +437,12 @@ impl Settings {
                 {
                     let on = crate::update::auto(cx);
                     row(
-                        "Buscar actualizaciones al abrir",
-                        "Como mucho una vez al día. Solo pregunta a GitHub qué versión hay.",
+                        "Buscar actualizaciones",
+                        "Al abrir y cada tres horas. Solo pregunta a GitHub qué versión hay.",
                         t,
                     )
                     .child(
-                        switch("auto-update", "Buscar actualizaciones al abrir", on, t)
+                        switch("auto-update", "Buscar actualizaciones", on, t)
                             .on_click(move |_, _, cx| crate::update::set_auto(!on, cx)),
                     )
                 },
@@ -789,7 +795,12 @@ pub(crate) fn row(
         )
 }
 
-pub(crate) fn switch(id: &'static str, label: &'static str, on: bool, t: &Theme) -> Stateful<Div> {
+pub(crate) fn switch(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    on: bool,
+    t: &Theme,
+) -> Stateful<Div> {
     let ring = t.text;
     div()
         .id(id)
@@ -850,10 +861,13 @@ impl Render for Settings {
                 ui::menu_item(name, icon, name, t)
                     .aria_selected(on)
                     .when(on, |d| d.bg(t.active))
-                    .on_click(cx.listener(move |view, _, _, cx| {
+                    .on_click(cx.listener(move |view, _, window, cx| {
                         view.page = page;
                         view.notice = None;
                         view.reload(cx);
+                        if page == Page::Plugins {
+                            view.open_plugins(window, cx);
+                        }
                         cx.notify();
                     })),
             );
@@ -862,6 +876,7 @@ impl Render for Settings {
             Page::General => self.general(cx),
             Page::Ai => self.ai(cx),
             Page::History => self.history(cx),
+            Page::Plugins => self.plugins_page(cx),
         };
         let body = div()
             .flex_1()

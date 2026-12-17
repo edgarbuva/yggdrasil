@@ -32,9 +32,13 @@ pub(super) struct Draft {
 }
 
 pub(crate) fn note_name(name: &str) -> io::Result<String> {
+    file_name(name, "md")
+}
+/// Nombre de archivo con la extensión dada, que se añade si no se escribió.
+pub(crate) fn file_name(name: &str, ext: &str) -> io::Result<String> {
     let name = name.trim();
-    let base = name.trim_end_matches(".md");
-    let file = format!("{base}.md");
+    let base = name.trim_end_matches(&format!(".{ext}"));
+    let file = format!("{base}.{ext}");
     if !storage::valid(base) || !storage::valid(&file) {
         return Err(io::Error::other(
             "Escribe un nombre válido sin incluir una ruta.",
@@ -183,6 +187,8 @@ impl Workspace {
                         view.panes.active = pane;
                         if view.panes.current().shown().is_some()
                             || view.panes.current().map.is_some()
+                            || view.panes.current().tables.is_some()
+                            || view.panes.current().plugin.is_some()
                         {
                             view.panes.add(pane);
                         }
@@ -283,6 +289,7 @@ impl Workspace {
                     ("n", true) => self.run(Command::NewFolder, window, cx),
                     ("t", false) => self.run(Command::NewTab, window, cx),
                     ("g", false) => self.run(Command::Map, window, cx),
+                    ("g", true) => self.run(Command::Schema, window, cx),
                     ("\\", false) => self.run(Command::Sidebar, window, cx),
                     ("f", true) => self.open_lookup(window, cx),
                     ("k" | "p", false) => self.open_palette(window, cx),
@@ -462,6 +469,8 @@ impl Workspace {
             let title = match item.shown() {
                 Some(path) => note_drag::name(path),
                 None if item.map.is_some() => "Mapa de notas".into(),
+                None if item.tables.is_some() => "Diagrama SQL".into(),
+                None if let Some(plugin) = &item.plugin => plugin.title.clone(),
                 None => "Nueva pestaña".into(),
             };
             let failed = item.path().is_some_and(|path| self.editing.failed(path));
@@ -471,6 +480,7 @@ impl Workspace {
                 .as_ref()
                 .and_then(|editor| header::icon_of(&editor.read(cx).content));
             let group = SharedString::from(format!("tab-{}", item.id));
+            let tab_id = item.id;
             strip = strip.child(
                 div()
                     .id(("tab", item.id))
@@ -501,6 +511,14 @@ impl Workspace {
                             v.navigate(Navigation::Close(id, index), window, cx);
                         }
                     }))
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(move |v, e: &MouseDownEvent, _, cx| {
+                            v.tab_menu = Some((id, tab_id, e.position));
+                            cx.stop_propagation();
+                            cx.notify();
+                        }),
+                    )
                     .flex_none()
                     .h(px(30.))
                     .flex()
@@ -554,7 +572,51 @@ impl Workspace {
                 cx.stop_propagation();
                 cx.notify();
             }));
-        strip.child(if top { ui::drag_region(rest) } else { rest })
+        strip
+            .child(if top { ui::drag_region(rest) } else { rest })
+            .children(self.tab_menu(id, cx))
+    }
+
+    /// Clic derecho en una pestaña: cerrarla, cerrar las demás o cerrarlas todas.
+    fn tab_menu(&self, pane: usize, cx: &Context<Self>) -> Option<impl IntoElement + use<>> {
+        let (owner, tab, pos) = self.tab_menu?;
+        if owner != pane {
+            return None;
+        }
+        let tabs = &self.panes.items.get(&pane)?.tabs;
+        let index = tabs.iter().position(|t| t.id == tab)?;
+        let t = theme::of(cx);
+        let option = |name: &'static str, action: fn(usize, usize, usize) -> Navigation| {
+            ui::menu_item(name, "close", name, t).on_click(cx.listener(move |v, _, w, cx| {
+                v.tab_menu = None;
+                v.navigate(action(pane, index, tab), w, cx);
+                cx.notify();
+            }))
+        };
+        let alone = tabs.len() == 1;
+        let menu = ui::menu(t)
+            .w(px(230.))
+            .child(option("Cerrar", |pane, index, _| {
+                Navigation::Close(pane, index)
+            }))
+            .when(!alone, |d| {
+                d.child(option("Cerrar las demás", |pane, _, tab| {
+                    Navigation::CloseMany(pane, Some(tab))
+                }))
+            })
+            .child(option("Cerrar todas", |pane, _, _| {
+                Navigation::CloseMany(pane, None)
+            }))
+            .on_mouse_down_out(cx.listener(|v, _, _, cx| {
+                v.tab_menu = None;
+                cx.notify();
+            }));
+        Some(deferred(
+            anchored()
+                .position(pos)
+                .snap_to_window_with_margin(px(6.))
+                .child(motion::enter("tab-menu", menu)),
+        ))
     }
 
     /// Silueta de la nota mientras llega, con el nombre de lo que se pidió.
@@ -714,6 +776,19 @@ impl Workspace {
         }
         if let Some((path, _)) = &tab.note {
             return panel.child(self.document(tab, path, cx).child(veil));
+        }
+        if let Some(view) = self.plugin_tab_view(tab, cx) {
+            return panel.child(view.child(veil));
+        }
+        if let Some(tables) = &tab.tables {
+            return panel.child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .relative()
+                    .child(tables.map.clone())
+                    .child(veil),
+            );
         }
         if let Some((map, _)) = &tab.map {
             return panel.child(
