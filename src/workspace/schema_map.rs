@@ -11,6 +11,10 @@ use crate::sql::{
 use crate::theme::Theme;
 use std::{cell::Cell, rc::Rc, sync::Arc};
 
+#[path = "schema_edit.rs"]
+mod schema_edit;
+use schema_edit::{Popover, hit_menu};
+
 /// Lo que la vista pide al espacio de trabajo.
 pub(crate) enum SchemaEvent {
     /// Un cambio sobre el esquema, que se aplica al texto del editor.
@@ -131,6 +135,8 @@ pub(crate) struct SchemaMap {
     hover: Option<usize>,
     /// La relación elegida (índice en `schema.relations`); Supr la borra.
     selected: Option<usize>,
+    /// Menú o editor abierto junto a una tabla.
+    popover: Option<Popover>,
 }
 
 impl EventEmitter<SchemaEvent> for SchemaMap {}
@@ -154,6 +160,7 @@ impl SchemaMap {
             focus: cx.focus_handle(),
             hover: None,
             selected: None,
+            popover: None,
         }
     }
 
@@ -267,6 +274,17 @@ impl SchemaMap {
         window.focus(&self.focus, cx);
         window.prevent_default();
         let world = self.to_world(event.position);
+        self.popover = None;
+        if let Some(table) = hit_menu(&self.cards(), world) {
+            self.open_menu(table, cx);
+            return;
+        }
+        if event.click_count == 2
+            && let Some((table, row)) = hit_column(&self.cards(), world)
+        {
+            self.open_column(table, row, window, cx);
+            return;
+        }
         if let Some((table, column, start)) = self.hit_handle(world) {
             self.drag = Drag::Link {
                 table,
@@ -393,6 +411,11 @@ impl SchemaMap {
     }
 
     fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        // Intro y Escape de un menú o editor abierto, venga de su campo o del diagrama.
+        if self.popover_key(&event.keystroke, window, cx) {
+            cx.stop_propagation();
+            return;
+        }
         // Lo que se teclea en un campo de la vista no es para el diagrama.
         if !self.focus.is_focused(window) {
             return;
@@ -810,6 +833,7 @@ impl Render for SchemaMap {
                 )
             })
             .child(self.toolbar(cx))
+            .children(self.popover_view(cx))
     }
 }
 
