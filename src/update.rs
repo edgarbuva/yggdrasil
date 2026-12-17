@@ -197,7 +197,7 @@ pub fn open_page(cx: &mut App) {
 
 // ------------------------------------------------------------------ GitHub
 
-fn curl() -> Command {
+pub(crate) fn curl() -> Command {
     let mut command = Command::new(if cfg!(windows) { "curl.exe" } else { "curl" });
     command.args(["--fail", "--silent", "--show-error", "--location"]);
     command.args(["--max-time", "600", "--user-agent", "Yggdrasil"]);
@@ -210,7 +210,7 @@ fn curl() -> Command {
     command
 }
 
-fn fetch(url: &str) -> io::Result<String> {
+pub(crate) fn fetch(url: &str) -> io::Result<String> {
     let out = curl()
         .args(["--header", "Accept: application/vnd.github+json", url])
         .output()

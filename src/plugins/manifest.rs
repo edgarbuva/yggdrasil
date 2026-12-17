@@ -10,8 +10,6 @@ use std::path::{Component, Path};
 /// Lo más que se lee de un `plugin.json`.
 const MAX_MANIFEST: u64 = 1024 * 1024;
 
-// Nombre, versión, autor y descripción se enseñan en Configuración › Plugins (tarea 13).
-#[allow(dead_code)]
 #[derive(Clone, Debug, Deserialize)]
 pub struct Manifest {
     pub id: String,
@@ -146,7 +144,6 @@ pub enum SettingKind {
     Choice(Vec<String>),
 }
 
-#[allow(dead_code)]
 #[derive(Clone, Debug, Deserialize)]
 pub struct SettingSpec {
     pub id: String,

@@ -106,6 +106,12 @@ impl Registry {
         let enabled: Vec<String> = crate::storage::setting("plugins_enabled")
             .and_then(|value| serde_json::from_value(value).ok())
             .unwrap_or_default();
+        Self::reload(enabled, cx);
+    }
+
+    /// Vuelve a leer los plugins con esta lista de activos. Los procesos del registro
+    /// anterior se cierran al soltarlo.
+    pub fn reload(enabled: Vec<String>, cx: &mut gpui::App) {
         let registry = match folder() {
             Ok(folder) => Self::scan(&folder, &enabled),
             Err(_) => Self::default(),
@@ -114,6 +120,7 @@ impl Registry {
             *extensions = registry.extensions();
         }
         cx.set_global(registry);
+        cx.refresh_windows();
     }
 
     /// Los plugins que están activos y sirven para esta versión.

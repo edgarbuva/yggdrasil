@@ -2,6 +2,7 @@
 //! su interfaz con un árbol de componentes. Nada de esto se lanza si no hay plugins activos.
 
 pub mod host;
+pub mod install;
 pub mod manifest;
 pub mod protocol;
 pub mod registry;
