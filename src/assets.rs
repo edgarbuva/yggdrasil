@@ -119,6 +119,11 @@ const ICONS: &[(&str, &[u8])] = &[
     ("logo", include_bytes!("../assets/brand/logo-home.png")),
 ];
 
+/// La app tiene un icono con ese nombre.
+pub fn exists(name: &str) -> bool {
+    ICONS.iter().any(|(icon, _)| *icon == name)
+}
+
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
         Ok(ICONS

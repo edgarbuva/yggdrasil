@@ -20,6 +20,7 @@ mod merge;
 mod motion;
 mod picker;
 mod pictures;
+mod plugins;
 mod raster;
 mod scene;
 mod scope;
