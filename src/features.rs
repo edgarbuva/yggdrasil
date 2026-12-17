@@ -282,6 +282,34 @@ pub const ALL: &[Feature] = &[
         since: "1.4.0",
         control: Control::Ai,
     },
+    Feature {
+        icon: "spark",
+        title: "Plugins de la comunidad",
+        about: "Programas aparte que añaden secciones, vistas, botones y órdenes. Solo se \
+                ejecutan cuando los usas y se desactivan solos si fallan.",
+        since: "1.4.0",
+        control: Control::Tour(&[
+            "Abre Configuración › Plugins.",
+            "Instala uno desde una carpeta, desde un paquete .tar.gz o desde el catálogo de la \
+             comunidad. Antes de instalarlo verás qué permisos pide.",
+            "Un plugin es un programa que corre con tus permisos: instala solo los de autores \
+             en los que confíes.",
+            "Desde la misma página lo activas, cambias sus ajustes o lo desinstalas.",
+        ]),
+    },
+    Feature {
+        icon: "sidebar",
+        title: "Secciones de plugins en la barra lateral",
+        about: "Los plugins activos pueden añadir secciones bajo «Notas». Empiezan plegadas y \
+                el plugin no arranca hasta que despliegas la suya.",
+        since: "1.4.0",
+        control: Control::Tour(&[
+            "Busca la sección del plugin bajo el árbol de notas y púlsala para desplegarla.",
+            "Los botones de su cabecera y lo que haya dentro responden al pulsarlos; algunos \
+             abren una vista en una pestaña.",
+            "Las órdenes del plugin también están en la paleta.",
+        ]),
+    },
 ];
 
 /// Qué enseñar al abrir la app.
