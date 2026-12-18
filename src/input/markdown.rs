@@ -2099,6 +2099,12 @@ impl TextInput {
         let anchor = state
             .position(self.selected_range.start)
             .map(|pos| pos - state.origin.get());
+        // Lo mismo para la nota al pie bajo el puntero: más abajo los trozos ya son los de
+        // este cuadro, aún sin medir, y preguntarles una posición rompe.
+        let note_anchor = state
+            .hovered_note
+            .filter(|_| !self.is_selecting)
+            .and_then(|start| Some((start, state.position(start)? - state.origin.get())));
         let hits = self.insert_hits();
         let picks = self.note_picks();
         let state = self.body.as_mut().unwrap();
@@ -2509,14 +2515,7 @@ impl TextInput {
         } else {
             None
         };
-        let note = self
-            .body
-            .as_ref()
-            .and_then(|body| body.hovered_note)
-            .filter(|_| !self.is_selecting);
-        let note_card = note.and_then(|start| {
-            let state = self.body.as_ref().unwrap();
-            let at = state.position(start)? - state.origin.get();
+        let note_card = note_anchor.and_then(|(start, at)| {
             let card = self.footnote_card(start, t)?;
             Some(
                 div()
