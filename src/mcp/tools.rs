@@ -177,6 +177,38 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
         ],
     ),
     (
+        "unlinked_mentions",
+        Read,
+        "Notas que escriben el nombre de esta (o uno de sus aliases) sin enlazarla, con la línea \
+         y el fragmento. No cuentan el código ni lo que ya es enlace. Con link_mention se \
+         convierten en enlaces y se teje la red de notas.",
+        &[
+            VAULT,
+            PATH,
+            (
+                "limit",
+                "Cuántas notas como mucho (20 si no se dice)",
+                false,
+            ),
+        ],
+    ),
+    (
+        "link_mention",
+        Add,
+        "Convierte en [[enlace]] una mención sin enlazar de la nota to dentro de la nota path, \
+         en su sitio. Lo escrito se conserva como texto del enlace si no es el nombre exacto.",
+        &[
+            VAULT,
+            ("path", "Nota donde está la mención", true),
+            ("to", "Nota mencionada", true),
+            (
+                "line",
+                "Línea de la mención, como la da unlinked_mentions",
+                false,
+            ),
+        ],
+    ),
+    (
         "list_properties",
         Read,
         "Propiedades de la bóveda (el principio YAML de las notas): cada clave, en cuántas \

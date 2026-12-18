@@ -22,6 +22,7 @@ mod lock;
 mod lockscreen;
 mod map;
 mod mcp;
+mod mentions;
 mod merge;
 mod motion;
 mod overlay;

@@ -157,6 +157,14 @@ Al final de cada nota aparece **Enlazada desde**, con las notas que la mencionan
 
 Cuando renombras o mueves una nota desde Yggdrasil, los enlaces que llevan a ella se corrigen solos. Si la renombra otro programa o un asistente de IA, sus enlaces quedan apagados.
 
+### Menciones sin enlazar
+
+Al final de cada nota, bajo «Enlazada desde», pulsa **Buscar menciones sin enlazar**. Salen las notas que escriben el nombre de esta sin `[[ ]]`, sin distinguir mayúsculas ni tildes y solo como palabra entera; no cuentan el código, los enlaces ni las direcciones web. Las notas que ya la enlazan no salen.
+
+**Enlazar** convierte esa mención en un enlace en su sitio. Si lo escrito no es el nombre exacto, se queda como texto del enlace: «ñandu» pasa a `[[Ñandú|ñandu]]`.
+
+Para que cuenten otros nombres, ponlos en la propiedad `aliases`: `aliases: [Ana, Ana María]`.
+
 ## Diario, plantillas y notas únicas
 
 - **Nota de hoy** (⌘⇧D): abre la nota del día, `Diario/AAAA-MM-DD.md`, y la crea si aún no existe. En Configuración › Escritura eliges la carpeta, el nombre de cada día (`%Y` año, `%m` mes, `%d` día; con «/» se reparte en carpetas, como `%Y/%m-%d`) y la plantilla con la que nace.

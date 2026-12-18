@@ -545,6 +545,18 @@ pub const ALL: &[Feature] = &[
         ]),
     },
     Feature {
+        icon: "search",
+        title: "Menciones sin enlazar",
+        about: "Al final de cada nota, las notas que escriben su nombre (o uno de sus aliases) \
+                sin [[enlace]], para enlazarlas con un clic.",
+        since: "1.6.0",
+        control: Control::Tour(&[
+            "Baja al final de una nota y pulsa «Buscar menciones sin enlazar».",
+            "Pulsa «Enlazar» junto a una mención: pasa a ser un [[enlace]] en su nota.",
+            "Pon «aliases: [otro nombre]» en las propiedades para que también cuente.",
+        ]),
+    },
+    Feature {
         icon: "list",
         title: "Propiedades",
         about: "Datos de la nota bajo su título (estado, fecha, precio, autor…) con su tipo: \

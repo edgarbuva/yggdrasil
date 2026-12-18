@@ -1127,3 +1127,49 @@ fn properties_are_read_typed_changed_listed_searched_and_renamed() -> io::Result
     assert!(first, "{renamed}");
     Ok(())
 }
+
+#[test]
+fn unlinked_mentions_are_found_and_linked_in_place() -> io::Result<()> {
+    let mut b = setup()?;
+    fs::create_dir(b.root.join("Aves"))?;
+    fs::write(
+        b.root.join("Aves/Ñandú.md"),
+        "---\naliases: [avestruz americana]\n---\nCorre.\n",
+    )?;
+    fs::write(
+        b.root.join("Viaje.md"),
+        "Vimos un ñandu.\n\n`Ñandú` en código.\nY una Avestruz Americana.\n",
+    )?;
+    fs::write(
+        b.root.join("Ya.md"),
+        "Enlazado: [[Ñandú]] y ñandú suelto.\n",
+    )?;
+    let found: Value = serde_json::from_str(
+        &b.run("unlinked_mentions", json!({ "path": "Aves/Ñandú.md" }))
+            .unwrap(),
+    )?;
+    let all = found["mentions"].as_array().unwrap();
+    // Ya.md ya enlaza: no sale aunque vuelva a nombrarla.
+    assert_eq!(all.len(), 2, "{found}");
+    assert!(all.iter().all(|m| m["note"] == "Viaje.md"));
+    assert_eq!(all[1]["line"], 4);
+
+    let done = b
+        .run(
+            "link_mention",
+            json!({ "path": "Viaje.md", "to": "Aves/Ñandú.md", "line": 4 }),
+        )
+        .unwrap();
+    let text = fs::read_to_string(b.root.join("Viaje.md"))?;
+    assert!(text.contains("Y una [[Ñandú|Avestruz Americana]].") && text.contains("un ñandu."));
+    assert!(
+        b.run(
+            "link_mention",
+            json!({ "path": "Viaje.md", "to": "Aves/Ñandú.md", "line": 3 })
+        )
+        .is_err()
+    );
+    b.run("undo_change", json!({ "id": id(&done) })).unwrap();
+    assert!(!fs::read_to_string(b.root.join("Viaje.md"))?.contains("[["));
+    Ok(())
+}

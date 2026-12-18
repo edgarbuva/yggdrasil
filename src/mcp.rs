@@ -25,6 +25,7 @@ use std::{
 
 mod graph;
 mod kit;
+mod mentions;
 mod props;
 mod reshape;
 mod review;
@@ -543,6 +544,8 @@ impl Session {
             "tag_note" => self.tag_note(args),
             "rename_tag" => self.rename_tag(args),
             "set_property" => self.set_property(args),
+            "unlinked_mentions" => self.unlinked_mentions(args),
+            "link_mention" => self.link_mention(args),
             "list_properties" => self.list_properties(args),
             "rename_property" => self.rename_property(args),
             "merge_notes" => self.merge_notes(args),
