@@ -76,7 +76,7 @@ impl Workspace {
         for tab in self.panes.tabs() {
             let Some(board) = &tab.board else { continue };
             let closing = match action {
-                Navigation::Exit | Navigation::Switch(..) => true,
+                Navigation::Exit | Navigation::Switch(..) | Navigation::Space(_) => true,
                 Navigation::Fragment(reference) => reference.vault != self.vault.id,
                 Navigation::Change(path, ..) => path == &board.path,
                 Navigation::Close(id, index) => {

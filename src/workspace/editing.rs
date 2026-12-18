@@ -22,6 +22,8 @@ pub(super) enum Navigation {
     Change(PathBuf, Option<PathBuf>, bool),
     /// Varias notas a la papelera o a otra bóveda.
     Batch(super::selection::Batch),
+    /// Cambiar a un espacio de trabajo guardado.
+    Space(Box<crate::spaces::Shape>),
 }
 
 pub(super) struct Title {
@@ -377,7 +379,10 @@ impl Workspace {
                     })
                     .cloned();
             }
-            Navigation::Fragment(_) | Navigation::Switch(..) | Navigation::Exit => {
+            Navigation::Fragment(_)
+            | Navigation::Switch(..)
+            | Navigation::Space(_)
+            | Navigation::Exit => {
                 return self
                     .panes
                     .tabs()
@@ -503,6 +508,7 @@ impl Workspace {
             }
             Navigation::Open(path) => self.select(path, window, cx),
             Navigation::Fragment(r) => self.resolve_fragment(*r, window, cx),
+            Navigation::Space(shape) => self.apply_space(*shape, window, cx),
             Navigation::Switch(root, entries) => {
                 self.replace_session(*root, entries, window, cx);
                 self.trim_soon(window, cx);

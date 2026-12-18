@@ -37,9 +37,12 @@ pub(super) enum Command {
     Lock,
     Properties,
     Journal,
+    SaveSpace,
+    Spaces,
+    DeleteSpace,
 }
 
-const COMMANDS: [(Command, &str, &str, &str); 29] = [
+const COMMANDS: [(Command, &str, &str, &str); 32] = [
     (Command::NewNote, "note-plus", "Nueva nota", "N"),
     (Command::Today, "calendar", "Nota de hoy", "Mayús+D"),
     (Command::Journal, "calendar", "Diario continuo", "Mayús+J"),
@@ -117,6 +120,24 @@ const COMMANDS: [(Command, &str, &str, &str); 29] = [
     ),
     (Command::Lock, "key", "Bloquear ahora", ""),
     (Command::Properties, "list", "Propiedades de la bóveda", ""),
+    (
+        Command::Spaces,
+        "split-right",
+        "Cambiar de espacio de trabajo",
+        "",
+    ),
+    (
+        Command::SaveSpace,
+        "split-right",
+        "Guardar espacio de trabajo…",
+        "",
+    ),
+    (
+        Command::DeleteSpace,
+        "trash",
+        "Borrar un espacio de trabajo",
+        "",
+    ),
     (Command::Vaults, "vault", "Administrar bóvedas", ""),
     (Command::Settings, "settings", "Configuración", ","),
 ];
@@ -143,6 +164,10 @@ enum Hit {
     Property(usize),
     /// Renombrar la propiedad elegida a este nombre.
     Rename(String),
+    /// Un espacio de trabajo guardado (índice en la lista de la elección).
+    Space(usize),
+    /// Guardar la disposición de ahora con este nombre.
+    SaveSpace(String),
 }
 
 pub(super) struct Palette {
@@ -522,6 +547,28 @@ impl Workspace {
                         .map(|(i, _)| Hit::Property(i))
                         .collect();
                 }
+                Some(super::reshaping::Pick::Spaces(list, _)) => {
+                    let needle: String = query.trim().chars().map(fold).collect();
+                    palette.hits = list
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, s)| {
+                            s.name
+                                .chars()
+                                .map(fold)
+                                .collect::<String>()
+                                .contains(&needle)
+                        })
+                        .map(|(i, _)| Hit::Space(i))
+                        .collect();
+                }
+                Some(super::reshaping::Pick::SaveSpace) => {
+                    let name = query.trim();
+                    palette.hits = (!name.is_empty())
+                        .then(|| Hit::SaveSpace(name.to_owned()))
+                        .into_iter()
+                        .collect();
+                }
                 Some(super::reshaping::Pick::RenameProperty(key)) => {
                     let name = query.trim();
                     palette.hits = (!name.is_empty() && name != key)
@@ -678,6 +725,24 @@ impl Workspace {
                     self.open_pick(super::reshaping::Pick::RenameProperty(key), window, cx);
                 }
             }
+            Some(Hit::Space(i)) => {
+                if let Some(super::reshaping::Pick::Spaces(list, delete)) = &palette.pick
+                    && let Some(space) = list.get(*i)
+                {
+                    let (space, delete) = (space.clone(), *delete);
+                    self.close_palette(window, cx);
+                    if delete {
+                        self.remove_space(space.name, cx);
+                    } else {
+                        self.navigate(Navigation::Space(Box::new(space.shape)), window, cx);
+                    }
+                }
+            }
+            Some(Hit::SaveSpace(name)) => {
+                let name = name.clone();
+                self.close_palette(window, cx);
+                self.save_space(name, cx);
+            }
             Some(Hit::Rename(to)) => {
                 if let Some(super::reshaping::Pick::RenameProperty(from)) = &palette.pick {
                     let (from, to) = (from.clone(), to.clone());
@@ -746,6 +811,20 @@ impl Workspace {
             Command::Present => self.start_slides(window, cx),
             Command::Properties => self.start_properties(window, cx),
             Command::Journal => self.open_journal(pane, window, cx),
+            Command::SaveSpace => self.open_pick(super::reshaping::Pick::SaveSpace, window, cx),
+            Command::Spaces | Command::DeleteSpace => {
+                let list = self.saved_spaces();
+                if list.is_empty() {
+                    self.announce(
+                        "Aún no hay espacios guardados: usa «Guardar espacio de trabajo…».",
+                        cx,
+                    );
+                } else {
+                    let delete = matches!(command, Command::DeleteSpace);
+                    let pick = super::reshaping::Pick::Spaces(std::rc::Rc::new(list), delete);
+                    self.open_pick(pick, window, cx);
+                }
+            }
             Command::Lock => {
                 let set = storage::data()
                     .ok()
@@ -839,6 +918,24 @@ impl Workspace {
                     }
                     _ => ("list", String::new(), String::new(), None),
                 },
+                Hit::Space(i) => match &palette.pick {
+                    Some(super::reshaping::Pick::Spaces(list, delete)) => {
+                        let space = &list[*i];
+                        (
+                            if *delete { "trash" } else { "split-right" },
+                            space.name.clone(),
+                            crate::spaces::summary(&space.shape),
+                            None,
+                        )
+                    }
+                    _ => ("split-right", String::new(), String::new(), None),
+                },
+                Hit::SaveSpace(name) => (
+                    "split-right",
+                    format!("Guardar como «{name}»"),
+                    String::new(),
+                    None,
+                ),
                 Hit::Rename(name) => (
                     "pencil",
                     format!("Renombrar a «{name}» en todas las notas"),

@@ -545,6 +545,19 @@ pub const ALL: &[Feature] = &[
         ]),
     },
     Feature {
+        icon: "split-right",
+        title: "Espacios de trabajo",
+        about: "Guarda cómo tienes los paneles y las pestañas con un nombre («Escribir», \
+                «Repasar») y vuelve a esa disposición cuando quieras.",
+        since: "1.6.0",
+        control: Control::Tour(&[
+            "Abre y divide las pestañas a tu gusto, y en la paleta (⌘K) elige «Guardar espacio \
+             de trabajo…».",
+            "«Cambiar de espacio de trabajo» vuelve a uno guardado: lo que no esté en él se \
+             cierra, tras guardar los cambios.",
+        ]),
+    },
+    Feature {
         icon: "calendar",
         title: "Diario continuo",
         about: "Todos los días del diario uno tras otro, del más reciente al más antiguo, para \

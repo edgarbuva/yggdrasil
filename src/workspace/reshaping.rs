@@ -21,6 +21,10 @@ pub(super) enum Pick {
     Properties(std::rc::Rc<Vec<crate::properties::Key>>),
     /// El nombre nuevo de esta propiedad en todas las notas.
     RenameProperty(String),
+    /// Los espacios de trabajo guardados: a cuál cambiar o (con `true`) cuál borrar.
+    Spaces(std::rc::Rc<Vec<crate::spaces::Space>>, bool),
+    /// El nombre con el que guardar la disposición de ahora.
+    SaveSpace,
 }
 
 impl Workspace {
@@ -80,6 +84,9 @@ impl Workspace {
                 "Propiedades de la bóveda: elige una para renombrarla".to_owned()
             }
             Pick::RenameProperty(key) => format!("Nombre nuevo de «{key}» en todas las notas"),
+            Pick::Spaces(_, false) => "Cambiar al espacio de trabajo…".to_owned(),
+            Pick::Spaces(_, true) => "Borrar el espacio de trabajo…".to_owned(),
+            Pick::SaveSpace => "Nombre del espacio (paneles y pestañas de ahora)".to_owned(),
         };
         if let Some(palette) = &mut self.palette {
             palette

@@ -36,6 +36,7 @@ Cada apartado encabeza la página de su versión en GitHub. El proyecto sigue el
 - Servidor MCP: `related_notes` con `unlinked_only` devuelve esas notas parecidas sin enlazar y por qué se parecen.
 - Diario continuo (⌘⇧J): los días del diario uno tras otro en una pestaña, del más reciente al más antiguo. Solo se leen los días cerca de la vista y se sueltan al alejarse; la fecha abre el día para editarlo.
 - Servidor MCP: `read_journal` devuelve los días entre dos fechas, con su texto y por páginas.
+- Espacios de trabajo: «Guardar espacio de trabajo…» recuerda con un nombre los paneles y pestañas abiertos (notas, mapa y diario), y «Cambiar de espacio de trabajo» vuelve a ellos; lo que no está en el espacio se cierra, tras guardar los cambios, y se suelta. Se guardan por bóveda en la carpeta de datos.
 - Novedades y Configuración ya no se salen de una ventana pequeña: con muchos pasos, Novedades muestra una barra con «3 de 36» en lugar de los puntos, y en Configuración los controles bajan bajo su texto si no caben.
 
 ## [1.5.0] - 2026-12-17

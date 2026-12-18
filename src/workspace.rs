@@ -26,6 +26,7 @@ mod props_view;
 mod reshaping;
 mod schema_map;
 mod selection;
+mod spacing;
 mod sql_files;
 mod tagging;
 use super::*;

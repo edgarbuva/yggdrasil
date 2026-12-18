@@ -253,6 +253,11 @@ impl Panes {
         tab
     }
 
+    /// El primer panel de la disposición.
+    pub fn layout_first(&self) -> usize {
+        self.layout.first()
+    }
+
     pub fn split(&mut self, id: usize, direction: Direction) {
         self.layout.split(id, self.next, direction);
         self.active = self.next;

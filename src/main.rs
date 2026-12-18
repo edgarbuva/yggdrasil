@@ -41,6 +41,7 @@ mod settings;
 mod similar;
 mod sketch;
 mod slides;
+mod spaces;
 mod splash;
 mod sql;
 mod tags;

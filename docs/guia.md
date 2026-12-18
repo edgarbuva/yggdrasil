@@ -213,6 +213,14 @@ Lo que no se entiende, o un diagrama de más de 150 nodos, se queda como código
 
 Cada nota puede llevar un emoji y un color, un degradado o una imagen. Se guardan en las propiedades `icon` y `cover` del archivo. Las imágenes se copian en la carpeta `adjuntos` de la bóveda.
 
+## Espacios de trabajo
+
+Abre las notas que uses juntas y divide los paneles como te guste. En la paleta, **Guardar espacio de trabajo…** pide un nombre («Escribir», «Repasar») y recuerda esa disposición: los paneles, sus pestañas (notas, el mapa de notas y el diario) y cuál se ve en cada uno.
+
+**Cambiar de espacio de trabajo** vuelve a uno guardado. Antes se guardan los cambios pendientes; después se cierra lo que no está en el espacio y se abre lo que falta. Las notas que ya no existen se saltan. **Borrar un espacio de trabajo** lo olvida.
+
+Cada bóveda tiene sus espacios, hasta 20, y se guardan en la carpeta de datos, no en las notas.
+
 ## Paleta
 
 Con ⌘K, la paleta busca por nombre o contenido, ejecuta órdenes y crea notas.

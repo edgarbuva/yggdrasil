@@ -77,7 +77,7 @@ Reglas para toda herramienta nueva:
 | 0 | Arreglos que abren la rama | Hecho, falta probar en la app |
 | 1 | Muy fácil: piezas sueltas sobre lo que ya hay | Hecho, falta probar en la app y medir la RAM |
 | 2 | Fácil: tocan el editor o la barra lateral | Hecho, sin probar en la app salvo las notas al pie |
-| 3 | Medio: necesitan el índice o guardar estado nuevo | En curso: 4 de 8 (propiedades, menciones sin enlazar, enlaces sugeridos, diario continuo) |
+| 3 | Medio: necesitan el índice o guardar estado nuevo | En curso: 5 de 8 (propiedades, menciones sin enlazar, enlaces sugeridos, diario continuo, espacios de trabajo) |
 | 4 | Difícil: formatos, motores y vistas nuevas | Pendiente |
 | 5 | Muy difícil: código por sistema o mucho producto | Pendiente |
 | — | Fuera del alcance: necesitan nube o servidor | No se hace |
@@ -165,6 +165,8 @@ Necesitan el índice de la memoria, guardar estado nuevo o reutilizar piezas com
    **Hecho** (sin probar aún en la app): `journal::days` encuentra los días leyendo cada ruta de la carpeta del diario con el formato de los ajustes. La pestaña (`src/workspace/journal_view.rs`, campo `journal` de `Tab`) usa la lista virtual de GPUI: solo pinta los días visibles, lee cada uno al acercarse (128 KB como mucho) y guarda 16 a la vez, soltando el más antiguo. Al guardar una nota (`learn`), el diario la vuelve a pintar. Atajo ⌘⇧J. MCP: `read_journal` con `from`, `to`, `limit` (7 por omisión) y `cursor`.
 5. **Espacios de trabajo.** Guardar la disposición de paneles y pestañas con un nombre y cambiar entre ellos desde la paleta. Al cambiar, lo que no está en el espacio nuevo se cierra y se suelta.
    - **MCP:** no aplica: es estado de la ventana.
+
+   **Hecho** (sin probar aún en la app): `src/spaces.rs` guarda la forma (`Shape`: paneles con rutas o `:mapa` y `:diario`, y divisiones) en `settings.json`, clave `spaces`, por bóveda, 20 como mucho. `src/workspace/spacing.rs` la captura y la reconstruye. Cambiar es una navegación (`Navigation::Space`) para pasar por el mismo guardado previo que cambiar de bóveda; luego `self.panes` se reemplaza entero, así que todo lo anterior se suelta, y se llama a `trim_soon`.
 6. **Visor web integrado.** Abrir los enlaces externos en una pestaña con la vista web de los tableros (`src/workspace/embedded.rs`), con un ajuste para seguir usando el navegador. En Linux, navegador externo como los tableros. *Memoria:* la vista web se destruye al cerrar la pestaña.
    - **MCP:** no aplica. La IA tiene sus propias herramientas web.
 7. **Temas.** Archivos de tema (colores de `Theme`, radios y tipografía, en JSON) en la carpeta de datos, elegibles en Apariencia. GPUI no usa CSS: los temas cambian valores, no reglas libres. Los plugins pueden traer temas.
