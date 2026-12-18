@@ -374,16 +374,17 @@ impl Render for Welcome {
                 }))
         } else {
             let done = at as f32 / total as f32;
+            // Mide lo mismo en todos los pasos: no depende de cuántos botones haya al lado.
             div()
-                .flex_1()
+                .flex_shrink(1.)
                 .min_w_0()
-                .max_w(px(220.))
                 .flex()
                 .items_center()
                 .gap(px(10.))
                 .child(
                     div()
-                        .flex_1()
+                        .w(px(120.))
+                        .flex_shrink(1.)
                         .min_w(px(24.))
                         .h(px(6.))
                         .rounded_full()
@@ -393,6 +394,7 @@ impl Render for Welcome {
                 .child(
                     div()
                         .flex_none()
+                        .min_w(px(56.))
                         .text_size(px(12.))
                         .text_color(t.faint)
                         .child(format!("{at} de {total}")),
