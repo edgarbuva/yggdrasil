@@ -101,6 +101,15 @@ pub fn folder(written: &str) -> io::Result<Vec<String>> {
     Ok(parts)
 }
 
+/// `dir` es una carpeta de verdad dentro de `root`: ningún tramo es un enlace.
+pub fn real_folder(root: &Path, dir: &Path) -> bool {
+    dir.starts_with(root)
+        && dir
+            .ancestors()
+            .take_while(|at| at.starts_with(root))
+            .all(|at| fs::symlink_metadata(at).is_ok_and(|meta| meta.is_dir()))
+}
+
 fn join(root: &Path, parts: &[String]) -> PathBuf {
     parts
         .iter()
@@ -164,12 +173,17 @@ pub fn templates(root: &Path, kit: &Kit) -> Vec<Template> {
     let Ok(parts) = folder(&kit.templates) else {
         return Vec::new();
     };
-    let Ok(entries) = fs::read_dir(join(root, &parts)) else {
+    let dir = join(root, &parts);
+    // Una carpeta que sea un enlace podría llevar fuera de la bóveda.
+    if !real_folder(root, &dir) {
+        return Vec::new();
+    }
+    let Ok(entries) = fs::read_dir(&dir) else {
         return Vec::new();
     };
     let mut found: Vec<Template> = entries
         .flatten()
-        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
+        .filter(|entry| fs::symlink_metadata(entry.path()).is_ok_and(|meta| meta.is_file()))
         .map(|entry| entry.path())
         .filter(|path| {
             path.extension()
@@ -200,7 +214,13 @@ pub fn template(root: &Path, kit: &Kit, name: &str) -> io::Result<Template> {
 
 /// El texto de una plantilla, sin leer archivos enormes.
 pub fn read_template(path: &Path) -> io::Result<String> {
-    if fs::metadata(path)?.len() > MAX_TEMPLATE {
+    let meta = fs::symlink_metadata(path)?;
+    if !meta.is_file() {
+        return Err(io::Error::other(
+            "La plantilla no es una nota de la bóveda.",
+        ));
+    }
+    if meta.len() > MAX_TEMPLATE {
         return Err(io::Error::other("La plantilla es demasiado grande."));
     }
     fs::read_to_string(path)
@@ -265,10 +285,28 @@ pub fn ensure_parent(root: &Path, path: &Path) -> io::Result<()> {
     let Some(parent) = path.parent() else {
         return Ok(());
     };
-    if !parent.starts_with(root) {
+    let Ok(rest) = parent.strip_prefix(root) else {
         return Err(io::Error::other("La nota quedaría fuera de la bóveda."));
+    };
+    // Tramo a tramo: ninguna carpeta puede ser un enlace que saque de la bóveda.
+    let mut at = root.to_owned();
+    for part in rest.components() {
+        if !matches!(part, std::path::Component::Normal(_)) {
+            return Err(io::Error::other("La nota quedaría fuera de la bóveda."));
+        }
+        at.push(part);
+        match fs::symlink_metadata(&at) {
+            Ok(meta) if meta.is_dir() => {}
+            Ok(_) => {
+                return Err(io::Error::other(
+                    "Una carpeta del camino no es una carpeta.",
+                ));
+            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound => fs::create_dir(&at)?,
+            Err(e) => return Err(e),
+        }
     }
-    fs::create_dir_all(parent)
+    Ok(())
 }
 
 /// Los días que tienen nota diaria, del más reciente al más antiguo. Un archivo cuenta si su
@@ -278,6 +316,10 @@ pub fn days(root: &Path, kit: &Kit) -> Vec<(Date, PathBuf)> {
         return Vec::new();
     };
     let base = join(root, &parts);
+    // Como en las plantillas: un enlace podría listar notas de fuera de la bóveda.
+    if !real_folder(root, &base) {
+        return Vec::new();
+    }
     let format = kit.daily_format.trim_end_matches(".md");
     let mut out = Vec::new();
     let mut pending = vec![base.clone()];
@@ -301,7 +343,7 @@ pub fn days(root: &Path, kit: &Kit) -> Vec<(Date, PathBuf)> {
                 }
                 continue;
             }
-            if path.extension().is_none_or(|e| e != "md") {
+            if !kind.is_file() || path.extension().is_none_or(|e| e != "md") {
                 continue;
             }
             let Ok(inner) = path
@@ -379,6 +421,24 @@ mod tests {
         fs::write(&first, "")?;
         let second = unique_path(dir.path(), &kit, &moment())?;
         assert_eq!(second, dir.path().join("Ideas").join("202612170905-2.md"));
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn linked_folders_never_lead_out_of_the_vault() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let (root, outside) = (dir.path().join("bóveda"), dir.path().join("fuera"));
+        fs::create_dir_all(&root)?;
+        fs::create_dir_all(&outside)?;
+        fs::write(outside.join("Secreto.md"), "clave")?;
+        std::os::unix::fs::symlink(&outside, root.join("Plantillas"))?;
+        std::os::unix::fs::symlink(&outside, root.join("Diario"))?;
+        fs::write(outside.join("2026-12-16.md"), "ajena")?;
+        assert!(templates(&root, &Kit::default()).is_empty());
+        assert!(days(&root, &Kit::default()).is_empty());
+        let path = daily_path(&root, &Kit::default(), date("2026-12-17")?)?;
+        assert!(ensure_parent(&root, &path).is_err());
         Ok(())
     }
 

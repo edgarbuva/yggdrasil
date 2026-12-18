@@ -2,7 +2,8 @@
 //! esquema de una nota, los marcadores y las notas al pie. Usan los mismos ajustes que la app, así que la
 //! nota de hoy que crea la IA es la que abre la persona con su atajo.
 use super::{
-    MAX_NOTE, Session, Vault, arg, directory, ensure, fail, inside, read_note, same_breaks, split,
+    MAX_NOTE, Session, Vault, arg, check_directory, directory, ensure, fail, inside, read_note,
+    same_breaks, split,
 };
 use crate::{
     bookmarks, footnotes,
@@ -289,6 +290,10 @@ impl Session {
             None => now.date(),
         };
         let path = journal::daily_path(&vault.root, &kit, day)?;
+        // Una carpeta del diario que sea un enlace podría llevar fuera de la bóveda.
+        if let Some(parent) = path.parent().filter(|p| p.exists()) {
+            check_directory(&vault.root, parent)?;
+        }
         let name = inside(&vault.root, &path);
         let mut created = None;
         if !path.exists() {
