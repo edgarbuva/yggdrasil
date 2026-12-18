@@ -366,6 +366,7 @@ impl Workspace {
         let current = self.panes.items[&active].tab();
         if current.shown().is_some()
             || current.map.is_some()
+            || current.journal.is_some()
             || current.tables.is_some()
             || current.plugin.is_some()
         {

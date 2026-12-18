@@ -36,11 +36,13 @@ pub(super) enum Command {
     Present,
     Lock,
     Properties,
+    Journal,
 }
 
-const COMMANDS: [(Command, &str, &str, &str); 28] = [
+const COMMANDS: [(Command, &str, &str, &str); 29] = [
     (Command::NewNote, "note-plus", "Nueva nota", "N"),
     (Command::Today, "calendar", "Nota de hoy", "Mayús+D"),
+    (Command::Journal, "calendar", "Diario continuo", "Mayús+J"),
     (Command::Unique, "stamp", "Nueva nota única", ""),
     (
         Command::FromTemplate,
@@ -743,6 +745,7 @@ impl Workspace {
             Command::Extract => self.start_extract(window, cx),
             Command::Present => self.start_slides(window, cx),
             Command::Properties => self.start_properties(window, cx),
+            Command::Journal => self.open_journal(pane, window, cx),
             Command::Lock => {
                 let set = storage::data()
                     .ok()

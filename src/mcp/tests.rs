@@ -1200,3 +1200,47 @@ fn related_notes_can_suggest_similar_notes_that_are_not_linked() -> io::Result<(
     assert!(!found.contains("Enlazada.md") && !found.contains("Pan.md"));
     Ok(())
 }
+
+#[test]
+fn the_journal_is_read_by_ranges_and_pages() -> io::Result<()> {
+    let mut b = setup()?;
+    for day in ["2026-03-10", "2026-03-11", "2026-03-12", "2026-03-20"] {
+        b.run(
+            "daily_note",
+            json!({ "date": day, "append": format!("Día {day}, ñandú") }),
+        )
+        .unwrap();
+    }
+    let week: Value = serde_json::from_str(
+        &b.run(
+            "read_journal",
+            json!({ "from": "2026-03-10", "to": "2026-03-16", "limit": 2 }),
+        )
+        .unwrap(),
+    )?;
+    let dates: Vec<&str> = week["days"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| d["date"].as_str().unwrap())
+        .collect();
+    assert_eq!(dates, ["2026-03-12", "2026-03-11"]);
+    assert!(week["days"][0]["text"].as_str().unwrap().contains("ñandú"));
+    let rest: Value = serde_json::from_str(
+        &b.run(
+            "read_journal",
+            json!({ "from": "2026-03-10", "to": "2026-03-16", "cursor": week["cursor"] }),
+        )
+        .unwrap(),
+    )?;
+    assert_eq!(rest["days"][0]["date"], "2026-03-10");
+    assert!(rest["cursor"].is_null());
+    assert!(
+        b.run(
+            "read_journal",
+            json!({ "from": "2026-04-01", "to": "2026-03-01" })
+        )
+        .is_err()
+    );
+    Ok(())
+}

@@ -545,6 +545,18 @@ pub const ALL: &[Feature] = &[
         ]),
     },
     Feature {
+        icon: "calendar",
+        title: "Diario continuo",
+        about: "Todos los días del diario uno tras otro, del más reciente al más antiguo, para \
+                repasar la semana sin abrir nota por nota.",
+        since: "1.6.0",
+        control: Control::Tour(&[
+            "Pulsa ⌘⇧J (o «Diario continuo» en la paleta).",
+            "Desplázate hacia abajo para ir a días anteriores.",
+            "Pulsa la fecha de un día para abrirlo y editarlo en otra pestaña.",
+        ]),
+    },
+    Feature {
         icon: "spark",
         title: "Notas parecidas",
         about: "Al final de cada nota, las que tratan lo mismo y aún no están enlazadas, con las \

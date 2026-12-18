@@ -38,6 +38,8 @@ pub(super) struct Tab {
     pub tables: Option<sql_files::VaultTables>,
     /// La pestaña enseña una vista de un plugin.
     pub plugin: Option<super::plugin_ui::PluginTab>,
+    /// La pestaña enseña el diario continuo.
+    pub journal: Option<(Entity<super::journal_view::JournalView>, Subscription)>,
 }
 
 impl Tab {
@@ -102,6 +104,7 @@ impl Tab {
         match result {
             Ok(text) => {
                 self.map = None;
+                self.journal = None;
                 self.schema = None;
                 self.tables = None;
                 self.plugin = None;

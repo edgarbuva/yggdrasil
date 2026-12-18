@@ -221,6 +221,64 @@ impl Session {
     }
 
     /// La nota de un día: la lee, la crea con su plantilla si falta, o le añade texto.
+    /// Los días del diario entre `from` y `to`, del más reciente al más antiguo, por páginas.
+    pub(super) fn read_journal(&mut self, args: &Value) -> io::Result<String> {
+        const PAGE: usize = 7;
+        const MAX_CHARS: usize = 60_000;
+        let vault = self.vault(args, false)?;
+        let kit = Kit::load(&self.data);
+        let day = |key: &str| -> io::Result<Option<jiff::civil::Date>> {
+            match args[key].as_str().filter(|d| !d.trim().is_empty()) {
+                Some(written) => journal::date(written).map(Some),
+                None => Ok(None),
+            }
+        };
+        let (from, mut to) = (day("from")?, day("to")?);
+        // La página siguiente empieza el día antes del último devuelto.
+        if let Some(cursor) = day("cursor")? {
+            to = Some(cursor);
+        }
+        if let (Some(from), Some(to)) = (from, to)
+            && from > to
+        {
+            return fail("from tiene que ser anterior a to.");
+        }
+        let limit = args["limit"]
+            .as_u64()
+            .map_or(PAGE, |n| (n as usize).clamp(1, 31));
+        let all: Vec<_> = journal::days(&vault.root, &kit)
+            .into_iter()
+            .filter(|(d, _)| from.is_none_or(|f| *d >= f) && to.is_none_or(|t| *d <= t))
+            .collect();
+        let mut days = Vec::new();
+        let mut used = 0;
+        let mut next = None;
+        for (day, path) in &all {
+            if days.len() == limit || used > MAX_CHARS {
+                next = Some(day.to_string());
+                break;
+            }
+            let text = read_note(path).unwrap_or_default();
+            used += text.len();
+            days.push(json!({
+                "date": day.to_string(),
+                "path": inside(&vault.root, path),
+                "text": text,
+            }));
+        }
+        let mut out = json!({ "days": days });
+        if let Some(next) = next {
+            out["cursor"] = json!(next);
+        }
+        if all.is_empty() {
+            out["note"] = json!(format!(
+                "No hay notas diarias en «{}» con el formato «{}».",
+                kit.daily_folder, kit.daily_format
+            ));
+        }
+        Ok(out.to_string())
+    }
+
     pub(super) fn daily_note(&mut self, args: &Value) -> io::Result<String> {
         let adding = args["append"].as_str().filter(|a| !a.trim().is_empty());
         let vault = self.vault(args, adding.is_some())?;

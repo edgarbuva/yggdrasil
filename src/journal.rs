@@ -271,6 +271,61 @@ pub fn ensure_parent(root: &Path, path: &Path) -> io::Result<()> {
     fs::create_dir_all(parent)
 }
 
+/// Los días que tienen nota diaria, del más reciente al más antiguo. Un archivo cuenta si su
+/// ruta dentro de la carpeta del diario se lee con el formato de los ajustes.
+pub fn days(root: &Path, kit: &Kit) -> Vec<(Date, PathBuf)> {
+    let Ok(parts) = folder(&kit.daily_folder) else {
+        return Vec::new();
+    };
+    let base = join(root, &parts);
+    let format = kit.daily_format.trim_end_matches(".md");
+    let mut out = Vec::new();
+    let mut pending = vec![base.clone()];
+    // El formato puede repartir por carpetas («%Y/%m/%d»): no se baja más de lo que pide.
+    let depth = format.matches('/').count();
+    while let Some(dir) = pending.pop() {
+        let Ok(entries) = fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
+            let level = path
+                .strip_prefix(&base)
+                .map_or(0, |p| p.components().count());
+            if kind.is_dir() {
+                if level <= depth {
+                    pending.push(path);
+                }
+                continue;
+            }
+            if path.extension().is_none_or(|e| e != "md") {
+                continue;
+            }
+            let Ok(inner) = path
+                .with_extension("")
+                .strip_prefix(&base)
+                .map(Path::to_owned)
+            else {
+                continue;
+            };
+            let written = inner
+                .components()
+                .map(|c| c.as_os_str().to_string_lossy())
+                .collect::<Vec<_>>()
+                .join("/");
+            if let Ok(day) = jiff::fmt::strtime::parse(format, &written).and_then(|t| t.to_date()) {
+                out.push((day, path));
+            }
+        }
+    }
+    out.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+    out.dedup_by_key(|(day, _)| *day);
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -355,6 +410,29 @@ mod tests {
             daily_text(dir.path(), &daily, "x", &moment())?,
             "2026-12-17"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn days_are_found_with_the_daily_format_newest_first() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path();
+        let kit = Kit {
+            daily_folder: "Diario".into(),
+            daily_format: "%Y/%m/%Y-%m-%d".into(),
+            ..Kit::default()
+        };
+        for day in ["2026-03-14", "2026-01-02", "2025-12-31"] {
+            let path = daily_path(root, &kit, date(day)?)?;
+            ensure_parent(root, &path)?;
+            fs::write(path, day)?;
+        }
+        fs::write(root.join("Diario/2026/03/Suelta.md"), "no es un día")?;
+        let found: Vec<String> = days(root, &kit)
+            .into_iter()
+            .map(|(d, _)| d.to_string())
+            .collect();
+        assert_eq!(found, ["2026-03-14", "2026-01-02", "2025-12-31"]);
         Ok(())
     }
 }

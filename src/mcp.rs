@@ -535,6 +535,7 @@ impl Session {
             }
             "read_outline" => self.read_outline(args),
             "daily_note" => self.daily_note(args),
+            "read_journal" => self.read_journal(args),
             "list_templates" => self.list_templates(args),
             "random_note" => self.random_note(args),
             "list_bookmarks" => self.list_bookmarks(args),

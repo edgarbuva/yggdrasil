@@ -78,6 +78,20 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
         &[VAULT, PATH],
     ),
     (
+        "read_journal",
+        Read,
+        "Los días del diario (las notas diarias) entre from y to, del más reciente al más \
+         antiguo, con su texto, por páginas de 7. Si hay más, devuelve cursor: pásalo para la \
+         página siguiente. Sirve para «¿qué hice esta semana?».",
+        &[
+            VAULT,
+            ("from", "Primer día, AAAA-MM-DD", false),
+            ("to", "Último día, AAAA-MM-DD", false),
+            ("limit", "Días por página, hasta 31", false),
+            ("cursor", "El cursor de la página anterior", false),
+        ],
+    ),
+    (
         "daily_note",
         Add,
         "La nota diaria de la persona (la misma que abre con Mayús+D). Sin append, devuelve su \

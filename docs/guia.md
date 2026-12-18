@@ -186,6 +186,13 @@ Debajo, **Ver notas parecidas** busca las notas que tratan lo mismo que esta y a
 - **Nota única**: se titula con la fecha y la hora (`202612170905`) y nace en la carpeta de notas únicas, para apuntar una idea sin pensar el nombre.
 - **Nota al azar**: «Abrir una nota al azar» en la paleta, para volver a lo que escribiste hace tiempo.
 
+
+### Diario continuo
+
+**⌘⇧J** (Ctrl+Mayús+J en Windows y Linux), o **Diario continuo** en la paleta, abre una pestaña con todos los días del diario uno tras otro, del más reciente al más antiguo. Pulsa la fecha de un día para abrirlo y editarlo en otra pestaña; lo que cambies se ve enseguida en el diario. Si hoy aún no tiene nota, **Escribir hoy** la crea.
+
+Cuentan las notas de la carpeta del diario cuyo nombre sigue el formato de Configuración › Escritura. Solo se leen los días que están cerca de la vista: los que se alejan se sueltan de la memoria.
+
 ## Escribir con calma
 
 - **Modo foco** (⌘⇧M): esconde la barra lateral, las pestañas y los demás paneles, y deja el renglón que escribes en el centro. Esc lo deshace.

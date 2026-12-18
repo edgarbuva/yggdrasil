@@ -8,6 +8,7 @@ mod editing;
 pub(crate) mod explorer;
 mod exporting;
 pub(crate) mod header;
+mod journal_view;
 pub(crate) mod kit;
 use yggdrasil::memory::{Change, confirmed};
 mod lookup;

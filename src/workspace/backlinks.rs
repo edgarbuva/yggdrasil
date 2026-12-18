@@ -285,6 +285,7 @@ impl Workspace {
         if current.note.is_some()
             || current.loading.is_some()
             || current.map.is_some()
+            || current.journal.is_some()
             || current.tables.is_some()
             || current.plugin.is_some()
         {
@@ -324,8 +325,48 @@ impl Workspace {
         }
     }
 
+    /// Abre el diario continuo en el panel `pane`.
+    pub(super) fn open_journal(
+        &mut self,
+        pane: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let current = self.panes.items[&pane].tab();
+        if current.note.is_some()
+            || current.loading.is_some()
+            || current.map.is_some()
+            || current.journal.is_some()
+            || current.tables.is_some()
+            || current.plugin.is_some()
+        {
+            self.panes.add(pane);
+        }
+        let root = self.vault.path.clone();
+        let journal = cx.new(|cx| super::journal_view::JournalView::new(root, cx));
+        let events = cx.subscribe_in(&journal, window, |view, _, event, window, cx| match event {
+            super::journal_view::JournalEvent::Open(path) => {
+                view.open_in_tab(path.clone(), window, cx)
+            }
+            super::journal_view::JournalEvent::Today => view.open_today(window, cx),
+        });
+        let pane = self.panes.items.get_mut(&pane).unwrap();
+        let index = pane.current;
+        pane.tabs[index].journal = Some((journal, events));
+        window.focus(&self.focus, cx);
+        cx.notify();
+    }
+
     /// Apunta lo que dice ahora una nota.
     pub(super) fn learn(&mut self, path: &Path, text: &str, cx: &mut Context<Self>) {
+        let journals: Vec<_> = self
+            .panes
+            .tabs()
+            .filter_map(|t| t.journal.as_ref().map(|(j, _)| j.clone()))
+            .collect();
+        for journal in journals {
+            journal.update(cx, |j, cx| j.changed(path, text, cx));
+        }
         let Some(id) = self.id(path) else { return };
         if let Some(graph) = &mut self.links.graph
             && Arc::make_mut(graph).learn(&id, text)

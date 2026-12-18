@@ -206,6 +206,7 @@ impl Workspace {
                         view.panes.active = pane;
                         if view.panes.current().shown().is_some()
                             || view.panes.current().map.is_some()
+                            || view.panes.current().journal.is_some()
                             || view.panes.current().tables.is_some()
                             || view.panes.current().plugin.is_some()
                         {
@@ -313,6 +314,7 @@ impl Workspace {
                     ("g", false) => self.run(Command::Map, window, cx),
                     ("g", true) => self.run(Command::Schema, window, cx),
                     ("d", true) => self.run(Command::Today, window, cx),
+                    ("j", true) => self.run(Command::Journal, window, cx),
                     ("m", true) => self.run(Command::Focus, window, cx),
                     ("o", true) => self.run(Command::Outline, window, cx),
                     ("e", true) => self.run(Command::Extract, window, cx),
@@ -503,6 +505,7 @@ impl Workspace {
             let title = match item.shown() {
                 Some(path) => note_drag::name(path),
                 None if item.map.is_some() => "Mapa de notas".into(),
+                None if item.journal.is_some() => "Diario".into(),
                 None if item.tables.is_some() => "Diagrama SQL".into(),
                 None if let Some(plugin) = &item.plugin => plugin.title.clone(),
                 None => "Nueva pestaña".into(),
@@ -836,6 +839,16 @@ impl Workspace {
                     .min_h_0()
                     .relative()
                     .child(map.clone())
+                    .child(veil),
+            );
+        }
+        if let Some((journal, _)) = &tab.journal {
+            return panel.child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .relative()
+                    .child(journal.clone())
                     .child(veil),
             );
         }

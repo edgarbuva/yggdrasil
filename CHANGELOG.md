@@ -34,6 +34,8 @@ Cada apartado encabeza la página de su versión en GitHub. El proyecto sigue el
 - Servidor MCP: `unlinked_mentions` lista esas menciones con su línea y `link_mention` convierte una en enlace.
 - Notas parecidas al final de cada nota: las que comparten palabras y etiquetas y aún no están enlazadas, con el motivo y un botón «Enlazar» que las añade al apartado «Relacionado». Se calcula en local, solo al pedirlo.
 - Servidor MCP: `related_notes` con `unlinked_only` devuelve esas notas parecidas sin enlazar y por qué se parecen.
+- Diario continuo (⌘⇧J): los días del diario uno tras otro en una pestaña, del más reciente al más antiguo. Solo se leen los días cerca de la vista y se sueltan al alejarse; la fecha abre el día para editarlo.
+- Servidor MCP: `read_journal` devuelve los días entre dos fechas, con su texto y por páginas.
 - Novedades y Configuración ya no se salen de una ventana pequeña: con muchos pasos, Novedades muestra una barra con «3 de 36» en lugar de los puntos, y en Configuración los controles bajan bajo su texto si no caben.
 
 ## [1.5.0] - 2026-12-17
