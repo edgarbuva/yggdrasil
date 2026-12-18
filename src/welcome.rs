@@ -344,8 +344,8 @@ impl Render for Welcome {
         let t = theme::of(cx);
         let view = window.viewport_size();
         let (width, height) = (
-            (f32::from(view.width) - 48.).clamp(320., 640.),
-            (f32::from(view.height) - 48.).clamp(320., 580.),
+            crate::ui::fit(f32::from(view.width), 640.),
+            crate::ui::fit(f32::from(view.height), 580.),
         );
         let total = self.steps.len();
         let last = self.at == total;
@@ -355,17 +355,49 @@ impl Render for Welcome {
         } else {
             self.step(self.steps[at - 1], cx)
         };
-        // El punto del paso actual se alarga: se ve dónde vas sin contar.
-        let dots = (0..=total).map(|i| {
-            motion::enter(
-                ("dot", i),
-                div()
-                    .h(px(6.))
-                    .w(px(if i == at { 20. } else { 6. }))
-                    .rounded_full()
-                    .bg(if i == at { t.accent } else { t.line_strong }),
-            )
-        });
+        // El punto del paso actual se alarga: se ve dónde vas sin contar. Con muchos pasos
+        // los puntos no caben y sacarían los botones del panel: entonces, una barra.
+        let progress = if total <= 10 {
+            div()
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .children((0..=total).map(|i| {
+                    motion::enter(
+                        ("dot", i),
+                        div()
+                            .h(px(6.))
+                            .w(px(if i == at { 20. } else { 6. }))
+                            .rounded_full()
+                            .bg(if i == at { t.accent } else { t.line_strong }),
+                    )
+                }))
+        } else {
+            let done = at as f32 / total as f32;
+            div()
+                .flex_1()
+                .min_w_0()
+                .max_w(px(220.))
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(24.))
+                        .h(px(6.))
+                        .rounded_full()
+                        .bg(t.line_strong)
+                        .child(div().h_full().rounded_full().bg(t.accent).w(relative(done))),
+                )
+                .child(
+                    div()
+                        .flex_none()
+                        .text_size(px(12.))
+                        .text_color(t.faint)
+                        .child(format!("{at} de {total}")),
+                )
+        };
         let next = match (at, last) {
             (0, _) => "Empezar",
             (_, true) => "Listo",
@@ -419,8 +451,8 @@ impl Render for Welcome {
                     .py(px(18.))
                     .border_t_1()
                     .border_color(t.line)
-                    .child(div().flex().items_center().gap(px(6.)).children(dots))
-                    .child(div().flex_1())
+                    .child(progress)
+                    .child(div().flex_1().min_w(px(0.)))
                     .when(!last, |d| {
                         d.child(
                             ui::button("skip", "Saltar", ui::Kind::Plain, true, t)

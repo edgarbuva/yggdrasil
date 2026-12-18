@@ -475,7 +475,8 @@ pub const ALL: &[Feature] = &[
         control: Control::Tour(&[
             "Escribe «/» y elige «Nota al pie»: la marca queda en su sitio y el cursor, en la \
              nota, al final.",
-            "Ctrl/⌘ + clic en el número lleva a la nota, y en la nota, de vuelta al texto.",
+            "Pulsa el número para ir a la nota. Las notas se ven juntas al final, en un \
+             recuadro: pulsa una para editarla, o ↩ para volver al texto.",
         ]),
     },
 ];

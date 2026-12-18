@@ -55,7 +55,7 @@ Escribe sin ver los símbolos de Markdown. Con `+` o `/` añades títulos, lista
 
 ### Notas al pie
 
-Escribe `[^1]` donde va la marca y `[^1]: el texto de la nota` en su propia línea, normalmente al final. Las líneas sangradas que siguen a una nota son parte de ella. En el editor la marca se ve como un número volado y, al pasar el ratón por encima, aparece el texto de la nota. Ctrl/⌘ + clic en el número lleva a la nota; en la nota, de vuelta al texto.
+Escribe `[^1]` donde va la marca y `[^1]: el texto de la nota` en su propia línea, normalmente al final. Las líneas sangradas que siguen a una nota son parte de ella. En el editor la marca se ve como un número volado y, al pasar el ratón por encima, aparece el texto de la nota. Pulsar el número lleva a la nota. Las definiciones se leen juntas en un recuadro «Notas al pie»: pulsa una para editarla en Markdown, o ↩ para volver a su marca en el texto.
 
 Con `/` › **Nota al pie** se pone la marca con el siguiente número libre y el cursor salta a la nota para escribirla. El nombre puede ser cualquier palabra sin espacios (`[^fuente]`); solo los números se ven volados.
 

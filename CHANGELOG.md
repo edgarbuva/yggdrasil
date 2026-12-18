@@ -14,8 +14,9 @@ Cada apartado encabeza la página de su versión en GitHub. El proyecto sigue el
 - Esquema de la nota (Ctrl/⌘ + Mayús + O): un panel con sus títulos que lleva a cada uno.
 - Marcadores (Ctrl/⌘ + Mayús + B): notas, títulos y búsquedas a mano en la barra lateral, guardados fuera de la bóveda.
 - Servidor MCP: daily_note, list_templates, random_note, read_outline, list_bookmarks y add_bookmark; create_note acepta template y unique, y read_note lee una sola sección.
-- Notas al pie: `[^1]` en el texto y `[^1]: …` en su propia línea, como en Obsidian y GitHub. Se ven con el número volado y su texto al pasar el ratón; Ctrl/⌘ + clic salta a la nota y vuelve. Se insertan con «/» y salen como notas al pie reales al exportar: notas de Word, enlaces de ida y vuelta en HTML y una lista al final en PDF.
+- Notas al pie: `[^1]` en el texto y `[^1]: …` en su propia línea, como en Obsidian y GitHub. Se ven con el número volado y su texto al pasar el ratón; pulsar el número lleva a la nota. Las notas se leen juntas en un recuadro al final, con ↩ para volver al texto, y se editan al pulsarlas. Se insertan con «/» y salen como notas al pie reales al exportar: notas de Word, enlaces de ida y vuelta en HTML y una lista al final en PDF.
 - Servidor MCP: add_footnote pone una nota tras un texto con el siguiente número libre.
+- Novedades y Configuración ya no se salen de una ventana pequeña: con muchos pasos, Novedades muestra una barra con «3 de 36» en lugar de los puntos, y en Configuración los controles bajan bajo su texto si no caben.
 
 ## [1.5.0] - 2026-12-17
 

@@ -19,6 +19,13 @@ pub fn mono() -> &'static str {
     }
 }
 
+/// Medida de un panel flotante: deja margen alrededor y no pasa de `most`, pero nunca es
+/// mayor que la ventana, por pequeña que sea.
+pub fn fit(window: f32, most: f32) -> f32 {
+    let room = (window - 16.).max(160.);
+    (window - 48.).clamp(room.min(320.), most.max(room.min(320.)))
+}
+
 /// Escribe un atajo como lo muestra cada plataforma.
 pub fn keys(key: &str) -> String {
     if cfg!(target_os = "macos") {

@@ -132,6 +132,20 @@ fn eol_len(before: &str) -> usize {
     }
 }
 
+/// Si `text` no tiene más que definiciones de notas (y líneas en blanco).
+pub fn only_notes(text: &str) -> bool {
+    if !text.trim_start().starts_with("[^") {
+        return false;
+    }
+    let notes = notes(text);
+    let mut at = 0;
+    text.split_inclusive('\n').all(|line| {
+        let start = at;
+        at += line.len();
+        line.trim().is_empty() || notes.iter().any(|note| note.range.contains(&start))
+    }) && !notes.is_empty()
+}
+
 /// El texto de la nota `label`, con las líneas de continuación unidas.
 pub fn body<'a>(text: &'a str, label: &str) -> Option<String> {
     notes(text)
@@ -346,6 +360,13 @@ mod tests {
         let (text, caret) = insert_at("Texto.", 5);
         assert_eq!(text, "Texto[^1].\n\n[^1]: \n");
         assert_eq!(&text[..caret], "Texto[^1].\n\n[^1]: ");
+    }
+
+    #[test]
+    fn a_block_of_definitions_is_only_notes() {
+        assert!(only_notes("[^1]: Uno.\n[^2]: Dos\n    sigue.\n"));
+        assert!(!only_notes("[^1]: Uno.\nTexto suelto.\n"));
+        assert!(!only_notes("Texto[^1]."));
     }
 
     #[test]

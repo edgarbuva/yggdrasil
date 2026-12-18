@@ -414,6 +414,17 @@ impl TextInput {
                 return;
             }
         }
+        if self.body.is_some() && event.click_count == 1 && !event.modifiers.shift {
+            // Pulsar el número de una nota al pie lleva a la nota.
+            let at = self.index_for_mouse_position(event.position);
+            if self.footnote_at(at).is_some()
+                && let Some(range) = self.footnote_jump(at)
+            {
+                window.focus(&self.focus_handle, cx);
+                self.highlight_fragment(range, window, cx);
+                return;
+            }
+        }
         window.focus(&self.focus_handle, cx);
         window.request_virtual_keyboard();
         self.close_menus(cx);
@@ -508,7 +519,7 @@ impl TextInput {
         }
     }
 
-    fn move_to(&mut self, offset: usize, window: &Window, cx: &mut Context<Self>) {
+    pub(crate) fn move_to(&mut self, offset: usize, window: &Window, cx: &mut Context<Self>) {
         self.selected_range = offset..offset;
         self.selection_reversed = false;
         if let Some(body) = &mut self.body {
@@ -1053,7 +1064,18 @@ impl Render for TextInput {
             .flex()
             .key_context("TextInput")
             .track_focus(&self.focus_handle(cx))
-            .cursor(CursorStyle::IBeam)
+            // Sobre el número de una nota al pie, la mano: se pulsa para ir a la nota.
+            .cursor(
+                if self
+                    .body
+                    .as_ref()
+                    .is_some_and(|body| body.hovered_note.is_some())
+                {
+                    CursorStyle::PointingHand
+                } else {
+                    CursorStyle::IBeam
+                },
+            )
             .on_action(cx.listener(Self::backspace))
             .on_action(cx.listener(Self::delete))
             .on_action(cx.listener(Self::left))

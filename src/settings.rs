@@ -416,6 +416,7 @@ impl Settings {
                     row(name, about, t).child(
                         div()
                             .w(px(200.))
+                            .max_w_full()
                             .px(px(12.))
                             .py(px(6.))
                             .rounded_full()
@@ -437,6 +438,7 @@ impl Settings {
                 .child(
                     div()
                         .w(px(200.))
+                        .max_w_full()
                         .px(px(12.))
                         .py(px(6.))
                         .rounded_full()
@@ -856,8 +858,10 @@ pub(crate) fn row(
     detail: impl Into<SharedString>,
     t: &Theme,
 ) -> Div {
+    // Si el panel es estrecho, el control baja bajo el texto en vez de salirse.
     div()
         .flex()
+        .flex_wrap()
         .items_center()
         .gap(px(12.))
         .min_h(px(56.))
@@ -865,7 +869,7 @@ pub(crate) fn row(
         .child(
             div()
                 .flex_1()
-                .min_w_0()
+                .min_w(px(160.))
                 .flex()
                 .flex_col()
                 .gap(px(2.))
@@ -991,8 +995,8 @@ impl Render for Settings {
         let t = theme::of(cx);
         let view = window.viewport_size();
         let (width, height) = (
-            (f32::from(view.width) - 48.).clamp(320., 880.),
-            (f32::from(view.height) - 48.).clamp(320., 620.),
+            ui::fit(f32::from(view.width), 880.),
+            ui::fit(f32::from(view.height), 620.),
         );
         // En una ventana estrecha la barra lateral se queda en iconos.
         let compact = width < 700.;
