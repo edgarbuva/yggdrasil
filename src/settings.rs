@@ -385,6 +385,24 @@ impl Settings {
                             ),
                         )
                     },
+                    {
+                        let on = crate::input::peek_with_key();
+                        row(
+                            "Vista previa de enlaces solo con una tecla",
+                            if cfg!(target_os = "macos") {
+                                "Al pasar sobre un [[enlace]], su nota se asoma solo si pulsas ⌘. \
+                                 Si no, sale tras una pausa."
+                            } else {
+                                "Al pasar sobre un [[enlace]], su nota se asoma solo si pulsas \
+                                 Ctrl. Si no, sale tras una pausa."
+                            },
+                            t,
+                        )
+                        .child(
+                            switch("peek", "Vista previa de enlaces solo con una tecla", on, t)
+                                .on_click(move |_, _, cx| crate::input::set_peek_with_key(!on, cx)),
+                        )
+                    },
                 ],
             ))
             .child(title("Diario y plantillas", t))

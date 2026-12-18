@@ -59,6 +59,12 @@ Escribe `[^1]` donde va la marca y `[^1]: el texto de la nota` en su propia lín
 
 Con `/` › **Nota al pie** se pone la marca con el siguiente número libre y el cursor salta a la nota para escribirla. El nombre puede ser cualquier palabra sin espacios (`[^fuente]`); solo los números se ven volados.
 
+### Vista previa de enlaces
+
+Deja el ratón quieto sobre un `[[enlace]]` y, tras una pausa corta, aparece una tarjeta con el principio de esa nota, ya con formato. Si el enlace apunta a un título (`[[Nota#Título]]`), la tarjeta empieza en él y termina en el siguiente título de su nivel. Al mover el ratón fuera del enlace, o al hacer clic, la tarjeta desaparece.
+
+Si prefieres que no salga sola, activa **Configuración › Escritura › Vista previa de enlaces solo con una tecla**: entonces aparece solo mientras pulsas ⌘ (Ctrl en Windows y Linux).
+
 ### Plegar listas y entrar en una viñeta
 
 Pasa el ratón por una viñeta que tiene sub-viñetas: a su izquierda aparece un triángulo. Púlsalo para plegarlas; mientras está plegada, el triángulo se queda a la vista. Lo plegado se recuerda en cada nota, en la carpeta de datos de la app: el archivo no cambia.

@@ -507,6 +507,17 @@ pub const ALL: &[Feature] = &[
              entera.",
         ]),
     },
+    Feature {
+        icon: "eye",
+        title: "Vista previa de enlaces",
+        about: "Pasa el ratón sobre un [[enlace]] y verás el principio de esa nota sin salir de \
+                la tuya. Con [[Nota#Título]], desde ese título.",
+        since: "1.6.0",
+        control: Control::Tour(&[
+            "Deja el ratón quieto sobre un [[enlace]]: su nota se asoma en una tarjeta.",
+            "En Configuración › Escritura puedes pedir que salga solo al pulsar ⌘/Ctrl.",
+        ]),
+    },
 ];
 
 /// Qué enseñar al abrir la app.

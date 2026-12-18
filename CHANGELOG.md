@@ -20,6 +20,7 @@ Cada apartado encabeza la página de su versión en GitHub. El proyecto sigue el
 - Servidor MCP: list_tags, tag_note y rename_tag (en toda la bóveda, deshecho de una vez con undo_change); search_notes acepta tag.
 - Plegar listas: un triángulo junto a cada viñeta con sub-viñetas las oculta, y se recuerda por nota en la carpeta de datos, no en el archivo. «Entrar en la viñeta» (menú ⠿) deja solo su rama, con una ruta para volver; Escape sale.
 - Servidor MCP: read_note acepta item para leer una viñeta con sus hijas.
+- Vista previa de enlaces: al dejar el ratón sobre un `[[enlace]]`, una tarjeta muestra el principio de su nota, ya con formato; con `[[Nota#Título]]`, desde ese título. Un ajuste en Configuración › Escritura hace que salga solo con ⌘/Ctrl.
 - Novedades y Configuración ya no se salen de una ventana pequeña: con muchos pasos, Novedades muestra una barra con «3 de 36» en lugar de los puntos, y en Configuración los controles bajan bajo su texto si no caben.
 
 ## [1.5.0] - 2026-12-17

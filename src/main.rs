@@ -23,6 +23,7 @@ mod mcp;
 mod merge;
 mod motion;
 mod overlay;
+mod peek;
 mod picker;
 mod pictures;
 mod plugins;

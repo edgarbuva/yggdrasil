@@ -408,6 +408,12 @@ impl TextInput {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // Un clic suelta la vista previa de enlace: o se abre la nota o se sigue escribiendo.
+        if let Some(body) = self.body.as_mut()
+            && body.peek.take().is_some()
+        {
+            cx.notify();
+        }
         if self.body.is_some() && event.modifiers.secondary(cx) {
             let at = self.index_for_mouse_position(event.position);
             if let Some(target) = self.note_at(at) {
@@ -495,6 +501,7 @@ impl TextInput {
             let at = self.index_for_mouse_position(event.position);
             let note = self.footnote_at(at);
             let tag = self.tag_at(at).is_some();
+            let link = self.wiki_at(at);
             let body = self.body.as_mut().unwrap();
             let start = note.map(|range| range.start);
             if body.hovered_note != start || body.hovered_tag != tag {
@@ -502,6 +509,8 @@ impl TextInput {
                 body.hovered_tag = tag;
                 cx.notify();
             }
+            let held = event.modifiers.secondary(cx);
+            self.hover_link(link, held, cx);
         }
     }
 
@@ -1132,7 +1141,21 @@ impl Render for TextInput {
             .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))
-            .on_mouse_move(cx.listener(Self::on_mouse_move));
+            .on_mouse_move(cx.listener(Self::on_mouse_move))
+            .on_modifiers_changed(cx.listener(
+                |input, event: &gpui::ModifiersChangedEvent, _, cx| {
+                    // Con el puntero ya sobre un enlace, pulsar ⌘/Ctrl abre su vista previa.
+                    let link = input
+                        .body
+                        .as_ref()
+                        .and_then(|b| b.peek.as_ref())
+                        .map(|p| (p.start(), p.target().to_owned()));
+                    if link.is_some() {
+                        let held = event.modifiers.secondary(cx);
+                        input.hover_link(link, held, cx);
+                    }
+                },
+            ));
         if self.body.is_some() {
             return field
                 .w_full()
@@ -1284,6 +1307,20 @@ pub fn preview_default() -> bool {
 
 pub fn set_preview_default(on: bool, cx: &mut gpui::App) {
     crate::storage::remember(cx, PREVIEW, on.into());
+    cx.refresh_windows();
+}
+
+/// La vista previa de un `[[enlace]]` sale solo con ⌘/Ctrl pulsado, en vez de tras una pausa.
+pub const PEEK_KEY: &str = "link_peek_with_key";
+
+pub fn peek_with_key() -> bool {
+    crate::storage::setting(PEEK_KEY)
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false)
+}
+
+pub fn set_peek_with_key(on: bool, cx: &mut gpui::App) {
+    crate::storage::remember(cx, PEEK_KEY, on.into());
     cx.refresh_windows();
 }
 

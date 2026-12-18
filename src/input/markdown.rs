@@ -120,6 +120,28 @@ pub(super) struct Body {
     fold_hidden: Option<(SharedString, u64, Rc<Vec<bool>>)>,
     /// Viñeta en la que se entró, por dónde empieza: solo se ve ella con su rama.
     pub(super) zoom: Option<usize>,
+    /// El `[[enlace]]` bajo el puntero y el principio de su nota. Solo hay una y se suelta
+    /// al irse el puntero, con su lectura si aún no acabó.
+    pub(super) peek: Option<Peek>,
+}
+
+impl Peek {
+    pub(super) fn start(&self) -> usize {
+        self.start
+    }
+    pub(super) fn target(&self) -> &str {
+        &self.target
+    }
+}
+
+pub(super) struct Peek {
+    /// Dónde empieza el enlace y lo que nombra, tal como está escrito.
+    start: usize,
+    target: String,
+    title: SharedString,
+    /// El principio de la nota, cuando ya se leyó.
+    text: Option<Rc<str>>,
+    task: Option<gpui::Task<()>>,
 }
 
 /// Dónde cae una tabla respecto a la parte visible de la nota, para que su cabecera y su
@@ -1385,6 +1407,7 @@ impl TextInput {
             fold_rev: 0,
             fold_hidden: None,
             zoom: None,
+            peek: None,
         });
         input
     }
@@ -1567,6 +1590,201 @@ impl TextInput {
             .into_iter()
             .find(|s| s.mark == Mark::Footnote && s.outer.start <= offset && offset < s.outer.end)
             .map(|s| s.outer)
+    }
+
+    /// El `[[enlace]]` que hay en `offset`: dónde empieza y lo que nombra.
+    pub(super) fn wiki_at(&self, offset: usize) -> Option<(usize, String)> {
+        if !self.content.contains("[[") {
+            return None;
+        }
+        let list = self.list();
+        let block = list.get(typing::home(&list, offset))?;
+        let range = block.range.clone();
+        let text = self.content.get(range.clone())?;
+        links::find(text)
+            .into_iter()
+            .find(|link| {
+                range.start + link.outer.start <= offset
+                    && offset < range.start + link.outer.end
+                    && !text[link.outer.clone()].starts_with('!')
+            })
+            .map(|link| (range.start + link.outer.start, text[link.target].to_owned()))
+    }
+
+    /// El puntero pasa a `link`. Tras una pausa, o con ⌘/Ctrl si así se pidió, se lee el
+    /// principio de la nota; al irse se suelta todo.
+    pub(super) fn hover_link(
+        &mut self,
+        link: Option<(usize, String)>,
+        held: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let key = super::peek_with_key();
+        let body = self.body.as_mut().unwrap();
+        let same = match (&body.peek, &link) {
+            (Some(peek), Some((start, target))) => peek.start == *start && peek.target == *target,
+            (None, None) => true,
+            _ => false,
+        };
+        if same {
+            let waiting = body
+                .peek
+                .as_ref()
+                .is_some_and(|p| p.task.is_none() && p.text.is_none());
+            if key && held && waiting {
+                self.load_peek(Duration::ZERO, cx);
+            }
+            return;
+        }
+        let shown = body.peek.take().is_some_and(|p| p.text.is_some());
+        if let Some((start, target)) = link {
+            let name = target.split(['#', '|']).next().unwrap_or(&target).trim();
+            let title = links::name(name).to_owned().into();
+            body.peek = Some(Peek {
+                start,
+                target,
+                title,
+                text: None,
+                task: None,
+            });
+            if !key {
+                self.load_peek(Duration::from_millis(450), cx);
+            } else if held {
+                self.load_peek(Duration::ZERO, cx);
+            }
+        }
+        if shown {
+            cx.notify();
+        }
+    }
+
+    fn load_peek(&mut self, delay: Duration, cx: &mut Context<Self>) {
+        if self
+            .body
+            .as_ref()
+            .and_then(|b| b.peek.as_ref())
+            .is_some_and(|p| p.task.is_some())
+        {
+            return;
+        }
+        let body = self.body.as_mut().unwrap();
+        let names = body.around.names.clone();
+        let from = body.around.from.clone();
+        let root = body.root.clone();
+        let Some(peek) = body.peek.as_mut() else {
+            return;
+        };
+        let target = peek.target.clone();
+        let timer = cx.background_executor().timer(delay);
+        peek.task = Some(cx.spawn(async move |this, cx| {
+            timer.await;
+            let Some(names) = names else { return };
+            let id = names.resolve(&target, &from);
+            let heading = target
+                .split_once('#')
+                .map(|(_, h)| h.split('|').next().unwrap_or(h).trim().to_owned());
+            let text = match id {
+                Some(id) => {
+                    let path = links::path(&root, &id);
+                    cx.background_executor()
+                        .spawn(async move {
+                            use std::io::Read;
+                            // Basta el principio: una nota enorme no se lee entera.
+                            let mut bytes = Vec::new();
+                            std::fs::File::open(&path)
+                                .and_then(|f| f.take(64 * 1024).read_to_end(&mut bytes))
+                                .ok()?;
+                            let text = String::from_utf8_lossy(&bytes);
+                            Some(crate::peek::excerpt(&text, heading.as_deref()))
+                        })
+                        .await
+                }
+                None => None,
+            };
+            this.update(cx, |input, cx| {
+                let Some(peek) = input.body.as_mut().and_then(|b| b.peek.as_mut()) else {
+                    return;
+                };
+                if peek.target == target {
+                    peek.text = Some(
+                        text.unwrap_or_else(|| "\u{0}".to_owned())
+                            .into_boxed_str()
+                            .into(),
+                    );
+                    peek.task = None;
+                    cx.notify();
+                }
+            })
+            .ok();
+        }));
+    }
+
+    /// La tarjeta con el principio de la nota enlazada.
+    fn peek_card(&self, t: &'static Theme) -> Option<gpui::Stateful<gpui::Div>> {
+        let peek = self.body.as_ref()?.peek.as_ref()?;
+        let text = peek.text.as_ref()?;
+        let mut card = ui::menu(t)
+            .id("link-peek")
+            .w(px(360.))
+            .max_h(px(320.))
+            .overflow_hidden()
+            .p(px(12.))
+            .flex()
+            .flex_col()
+            .gap(px(4.))
+            .text_size(px(13.))
+            .line_height(px(19.))
+            .child(div().text_size(px(11.5)).text_color(t.faint).child(format!(
+                "{} · {} para abrirla",
+                peek.title,
+                ui::keys("clic")
+            )));
+        // `\0` marca una nota que aún no existe o no se pudo leer.
+        if &**text == "\u{0}" {
+            return Some(
+                card.child(
+                    div()
+                        .text_color(t.faint)
+                        .child("Esta nota aún no existe: al abrir el enlace se crea."),
+                ),
+            );
+        }
+        if text.trim().is_empty() {
+            return Some(card.child(div().text_color(t.faint).child("La nota está vacía.")));
+        }
+        let blocks = parse(text, false);
+        for block in blocks
+            .iter()
+            .filter(|b| !b.gap && !b.meta && !b.blank)
+            .take(10)
+        {
+            let range = block.content(text);
+            let shown = rich(&text[range], &Around::default(), t);
+            let styled = StyledText::new(shown.text).with_highlights(shown.styles);
+            let mut line = div().min_w_0();
+            if block.heading > 0 {
+                line = line
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_size(px(if block.heading == 1 { 16. } else { 14. }))
+                    .mt(px(2.));
+            } else if let Some(item) = &block.item {
+                line = line
+                    .pl(px(12. * item.depth as f32))
+                    .flex()
+                    .gap(px(6.))
+                    .child(div().flex_none().text_color(t.faint).child("•"));
+            } else if block.code {
+                line = line.font_family("monospace").text_color(t.muted);
+            } else if block.quote {
+                line = line
+                    .pl(px(8.))
+                    .border_l_2()
+                    .border_color(t.line)
+                    .text_color(t.muted);
+            }
+            card = card.child(line.child(styled));
+        }
+        Some(card)
     }
 
     /// Etiqueta que hay en `offset`, con su almohadilla.
@@ -2439,6 +2657,11 @@ impl TextInput {
             .hovered_note
             .filter(|_| !self.is_selecting)
             .and_then(|start| Some((start, state.position(start)? - state.origin.get())));
+        let peek_anchor = state
+            .peek
+            .as_ref()
+            .filter(|p| p.text.is_some() && !self.is_selecting)
+            .and_then(|p| Some(state.position(p.start)? - state.origin.get()));
         let hits = self.insert_hits();
         let picks = self.note_picks();
         let state = self.body.as_mut().unwrap();
@@ -2893,82 +3116,102 @@ impl TextInput {
                     .child(self.floating(motion::enter("footnote-here-in", card))),
             )
         });
-        let entity = cx.entity();
-        body.children(bar).children(note_card).child(
-            canvas(
-                |_, _, _| (),
-                move |bounds, _, window, cx| {
-                    let input = entity.read(cx);
-                    window.handle_input(
-                        &input.focus_handle,
-                        ElementInputHandler::new(bounds, entity.clone()),
-                        cx,
-                    );
-                    let state = input.body.as_ref().unwrap();
-                    state.origin.set(bounds.origin);
-                    state.scrolled.set(state.scroll.offset().y);
-                    let typing = input.selected_range.is_empty().then_some(cursor);
-                    state.paint_effects(typing, window, cx);
-                    let list = input.list();
-                    let solid = list[typing::home(&list, cursor)].solid();
-                    if !focused {
-                        state.caret.set(None);
-                        return;
-                    }
-                    if let Some(pos) = state.position(cursor) {
-                        let line = state.piece_at(cursor).map_or(px(LINE), |p| p.height);
-                        if solid {
-                            state.caret.set(None);
-                        } else {
-                            let glide = state.glide(pos - bounds.origin, window, cx);
-                            let caret = px(CARET).max(line - px(10.)).min(line);
-                            let top = bounds.origin + glide + point(px(0.), (line - caret) / 2.);
-                            window.paint_quad(
-                                fill(Bounds::new(top, size(px(2.), caret)), theme::of(cx).accent)
-                                    .corner_radii(Corners::all(px(1.))),
-                            );
-                        }
-                        if state.reveal && input.typewriter {
-                            // Modo foco: el renglón que se escribe queda en el centro.
-                            let viewport = state.scroll.bounds();
-                            let mut offset = state.scroll.offset();
-                            let middle = viewport.top() + viewport.size.height / 2.;
-                            let shift = pos.y + line / 2. - middle;
-                            let lowest = -state.scroll.max_offset().y;
-                            let goal = (offset.y - shift).min(px(0.)).max(lowest);
-                            if (goal - offset.y).abs() > px(0.5) {
-                                offset.y = goal;
-                                state.scroll.set_offset(offset);
-                                window.refresh();
-                            }
-                            entity
-                                .update(cx, |input, _| input.body.as_mut().unwrap().reveal = false);
-                        } else if state.reveal {
-                            let viewport = state.scroll.bounds();
-                            let mut offset = state.scroll.offset();
-                            let margin = px(24.);
-                            let adjustment = (pos.y - margin - viewport.top()).min(px(0.))
-                                + (pos.y + line + margin - viewport.bottom()).max(px(0.));
-                            if adjustment != px(0.) {
-                                // Al llegar a la primera línea se ve también la cabecera.
-                                let first = adjustment < px(0.) && pos.y - bounds.top() < px(LINE);
-                                offset.y = if first {
-                                    px(0.)
-                                } else {
-                                    (offset.y - adjustment).min(px(0.))
-                                };
-                                state.scroll.set_offset(offset);
-                                window.refresh();
-                            }
-                            entity
-                                .update(cx, |input, _| input.body.as_mut().unwrap().reveal = false);
-                        }
-                    }
-                },
+        let peek_card = peek_anchor.and_then(|at| {
+            let card = self.peek_card(t)?;
+            Some(
+                div()
+                    .absolute()
+                    .left(at.x - px(8.))
+                    .top(at.y + px(LINE + 4.))
+                    .child(self.floating(motion::enter("link-peek-in", card))),
             )
-            .absolute()
-            .inset_0(),
-        )
+        });
+        let entity = cx.entity();
+        body.children(bar)
+            .children(note_card)
+            .children(peek_card)
+            .child(
+                canvas(
+                    |_, _, _| (),
+                    move |bounds, _, window, cx| {
+                        let input = entity.read(cx);
+                        window.handle_input(
+                            &input.focus_handle,
+                            ElementInputHandler::new(bounds, entity.clone()),
+                            cx,
+                        );
+                        let state = input.body.as_ref().unwrap();
+                        state.origin.set(bounds.origin);
+                        state.scrolled.set(state.scroll.offset().y);
+                        let typing = input.selected_range.is_empty().then_some(cursor);
+                        state.paint_effects(typing, window, cx);
+                        let list = input.list();
+                        let solid = list[typing::home(&list, cursor)].solid();
+                        if !focused {
+                            state.caret.set(None);
+                            return;
+                        }
+                        if let Some(pos) = state.position(cursor) {
+                            let line = state.piece_at(cursor).map_or(px(LINE), |p| p.height);
+                            if solid {
+                                state.caret.set(None);
+                            } else {
+                                let glide = state.glide(pos - bounds.origin, window, cx);
+                                let caret = px(CARET).max(line - px(10.)).min(line);
+                                let top =
+                                    bounds.origin + glide + point(px(0.), (line - caret) / 2.);
+                                window.paint_quad(
+                                    fill(
+                                        Bounds::new(top, size(px(2.), caret)),
+                                        theme::of(cx).accent,
+                                    )
+                                    .corner_radii(Corners::all(px(1.))),
+                                );
+                            }
+                            if state.reveal && input.typewriter {
+                                // Modo foco: el renglón que se escribe queda en el centro.
+                                let viewport = state.scroll.bounds();
+                                let mut offset = state.scroll.offset();
+                                let middle = viewport.top() + viewport.size.height / 2.;
+                                let shift = pos.y + line / 2. - middle;
+                                let lowest = -state.scroll.max_offset().y;
+                                let goal = (offset.y - shift).min(px(0.)).max(lowest);
+                                if (goal - offset.y).abs() > px(0.5) {
+                                    offset.y = goal;
+                                    state.scroll.set_offset(offset);
+                                    window.refresh();
+                                }
+                                entity.update(cx, |input, _| {
+                                    input.body.as_mut().unwrap().reveal = false
+                                });
+                            } else if state.reveal {
+                                let viewport = state.scroll.bounds();
+                                let mut offset = state.scroll.offset();
+                                let margin = px(24.);
+                                let adjustment = (pos.y - margin - viewport.top()).min(px(0.))
+                                    + (pos.y + line + margin - viewport.bottom()).max(px(0.));
+                                if adjustment != px(0.) {
+                                    // Al llegar a la primera línea se ve también la cabecera.
+                                    let first =
+                                        adjustment < px(0.) && pos.y - bounds.top() < px(LINE);
+                                    offset.y = if first {
+                                        px(0.)
+                                    } else {
+                                        (offset.y - adjustment).min(px(0.))
+                                    };
+                                    state.scroll.set_offset(offset);
+                                    window.refresh();
+                                }
+                                entity.update(cx, |input, _| {
+                                    input.body.as_mut().unwrap().reveal = false
+                                });
+                            }
+                        }
+                    },
+                )
+                .absolute()
+                .inset_0(),
+            )
     }
 
     /// Ancho mínimo de la columna más estrecha de una tabla: por debajo, se desplaza a lo ancho.
