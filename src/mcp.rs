@@ -23,6 +23,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+mod formulas;
 pub(crate) mod graph;
 mod kit;
 mod mentions;
@@ -393,7 +394,9 @@ impl Session {
              read_notes lee varias de una vez. Para revisar una nota sin reescribirla, deja comentarios con \
              add_comment. Los tableros libres (.ycanvas) se crean con create_canvas, con sus notas y flechas ya colocadas, y se leen con read_canvas. Los archivos .sql se leen con read_schema y se cambian con edit_schema; su \
              texto también se edita con edit_note. Efectos de texto: <span class=\"shake\">texto</span>, \
-             con shake, nod, jitter, ripple o bloom; uno solo por trozo. Cabeceras de color: {}.",
+             con shake, nod, jitter, ripple o bloom; uno solo por trozo. Fórmulas en LaTeX: $…$ en \
+             el texto y $$…$$ o ```math en su propio párrafo; compruébalas con check_formula antes de \
+             escribirlas. Cabeceras de color: {}.",
             header::paints().collect::<Vec<_>>().join(", ")
         );
         if access.enabled
@@ -537,6 +540,7 @@ impl Session {
             "read_outline" => self.read_outline(args),
             "daily_note" => self.daily_note(args),
             "read_journal" => self.read_journal(args),
+            "check_formula" => formulas::check_formula(args),
             "list_snapshots" => self.list_snapshots(args),
             "read_snapshot" => self.read_snapshot(args),
             "list_templates" => self.list_templates(args),

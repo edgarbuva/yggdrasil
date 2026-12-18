@@ -643,6 +643,20 @@ pub const ALL: &[Feature] = &[
             "Elígelo en «Colores». «Fresno y savia» vuelve al de siempre.",
         ]),
     },
+    Feature {
+        icon: "sigma",
+        title: "Fórmulas matemáticas",
+        about: "Escribe fórmulas en LaTeX y se ven compuestas como en un documento de LaTeX, \
+                con su misma letra y sus mismos espacios.",
+        since: "1.6.0",
+        control: Control::Tour(&[
+            "Escribe una fórmula entre $$ y $$ en su propio párrafo, o en un bloque ```math.",
+            "Dentro de una frase, ponla entre dos $, como $E=mc^2$.",
+            "Al salir del párrafo se ve compuesta; púlsala para volver a editar su LaTeX.",
+            "Si algo no se entiende, se queda el LaTeX con el motivo debajo.",
+            "También se inserta con «/» › «Fórmula».",
+        ]),
+    },
     #[cfg(any(windows, target_os = "macos"))]
     Feature {
         icon: "link",

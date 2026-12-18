@@ -1286,3 +1286,24 @@ fn old_versions_can_be_read_and_compared_but_not_restored() -> io::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn checks_formulas_with_the_app_engine() -> io::Result<()> {
+    let mut bench = setup()?;
+    let check = |bench: &mut Bench, args: Value| -> Value {
+        serde_json::from_str(&bench.run("check_formula", args).unwrap()).unwrap()
+    };
+    let good = check(&mut bench, json!({ "latex": r"$\frac{a}{b}$" }));
+    assert_eq!(good["ok"], true);
+    assert_eq!(good["latex"], r"\frac{a}{b}");
+    let block = check(
+        &mut bench,
+        json!({ "latex": r"\sum_{i=1}^n i", "display": true }),
+    );
+    assert_eq!(block["display"], true);
+    let bad = check(&mut bench, json!({ "latex": r"\nocomando{x} ñ" }));
+    assert_eq!(bad["ok"], false);
+    assert!(bad["error"].as_str().unwrap().contains("nocomando"));
+    assert!(bench.run("check_formula", json!({})).is_err());
+    Ok(())
+}

@@ -92,6 +92,21 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
         ],
     ),
     (
+        "check_formula",
+        Read,
+        "Compone una fórmula LaTeX con el mismo motor que la app y dice si se puede pintar. \
+         Devuelve ok y el LaTeX limpio, o el error en español. Úsala antes de escribir una \
+         fórmula en una nota, para no dejar nada que la app no sepa mostrar.",
+        &[
+            ("latex", "La fórmula, sin los $ que la rodean", true),
+            (
+                "display",
+                "true si va en su propio párrafo ($$…$$); por defecto, en línea",
+                false,
+            ),
+        ],
+    ),
+    (
         "list_snapshots",
         Read,
         "Las copias guardadas de una nota: cómo estaba antes de cada rato de edición, de la más \

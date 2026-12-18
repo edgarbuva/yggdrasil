@@ -78,7 +78,7 @@ Reglas para toda herramienta nueva:
 | 1 | Muy fácil: piezas sueltas sobre lo que ya hay | Hecho, falta probar en la app y medir la RAM |
 | 2 | Fácil: tocan el editor o la barra lateral | Hecho, sin probar en la app salvo las notas al pie |
 | 3 | Medio: necesitan el índice o guardar estado nuevo | Hecho (8 de 8), falta probar en la app y medir la RAM |
-| 4 | Difícil: formatos, motores y vistas nuevas | Pendiente |
+| 4 | Difícil: formatos, motores y vistas nuevas | En marcha: fórmulas de bloque hechas |
 | 5 | Muy difícil: código por sistema o mucho producto | Pendiente |
 | — | Fuera del alcance: necesitan nube o servidor | No se hace |
 
@@ -188,6 +188,10 @@ Formatos, motores y vistas nuevas que se apoyan en los niveles anteriores.
 
 1. **Fórmulas matemáticas (LaTeX).** Ver la sección [Fórmulas matemáticas](#fórmulas-matemáticas-latex) más abajo: es la pieza más delicada del nivel y tiene su propio apartado.
    - **MCP:** `check_formula`, con la respuesta descrita en esa sección.
+
+   **En marcha** (sin probar aún en la app por la persona): motor elegido y fórmulas de bloque hechas. `src/math.rs` (sin GPUI) busca las fórmulas y las compone a SVG; `src/formula.rs` las pinta y guarda las imágenes, y `trim::release` las suelta junto con la fuente leída. Los párrafos `$$…$$` y los bloques ```` ```math ```` se ven compuestos (`Block::math` en `src/input/markdown.rs`), con «/» › «Fórmula» y `check_formula` en el MCP. Las fórmulas en línea `$…$` también: GPUI no mete imágenes en un texto con estilo, así que `veil_formulas` cambia cada una por espacios duros de su ancho (`Preview::splice`, que apunta todos al `$` que abre) y `paint_formulas` la pinta encima, sentada en la línea base del renglón; el ancho del espacio duro se mide al pintar (`Body::space`). Con el cursor dentro se ve el LaTeX. **Falta:** vista previa del Markdown puro, exportar (SVG en PDF, OMML en Word, MathML en HTML), `\tag`/`\label`/`\eqref`, macros (`\newcommand`, `.yggdrasil/macros.tex`), `search_notes` con `formulas` y la batería de 100 fórmulas contra LaTeX real.
+
+   **RAM medida (2026-12-18, versión de lanzamiento, memoria privada comprometida):** selector 29,7 MB (20,4 MB de conjunto de trabajo privado, el que enseña el Administrador de tareas); nota de 40 párrafos sin fórmulas abierta, 34,8 MB; nota con 40 fórmulas de bloque, 42,8 MB (+8 MB, dentro de los 10 MB por nota); al cerrarla, 40,1 MB frente a 36,0 MB con todo cerrado tras una nota sin fórmulas (+4 MB, dentro de ±5 MB). Tres ciclos de abrir, recorrer y cerrar la nota con fórmulas se quedan en 40,1 MB: no crece, es el punto alto del montón. El ejecutable pasa de 35,7 a 38,8 MB (+3,1 MB, con la fuente).
 2. **Referencias e incrustaciones de bloque.** Un identificador `^id` al final de un párrafo o viñeta. `[[Nota#^id]]` enlaza a ese bloque y `![[Nota#^id]]` lo incrusta, de solo lectura, con un botón para ir al original. Los identificadores se crean al copiar la referencia de un bloque. Al editar el original, la incrustación se actualiza.
    - **MCP:** `block_ref { vault, path, text }` busca el bloque que contiene `text`, le pone un `^id` si no tiene y devuelve la referencia lista (`[[Nota#^id]]`). `read_note` acepta `block: "^id"`. La IA cita ideas concretas de su memoria en lugar de notas enteras.
 3. **Bases: tabla.** Un archivo `.base` describe una vista: carpeta o etiqueta de origen, columnas (propiedades), filtros y orden. Tabla editable: cambiar una celda cambia la propiedad de esa nota. Formato abierto y documentado. *Memoria:* filas paginadas desde el índice.
@@ -245,7 +249,8 @@ Código distinto por sistema o mucho trabajo de producto.
 ### Motor y tipografía
 
 - **Fidelidad tipográfica:** la composición tiene que usar una fuente matemática OpenType con tabla MATH y su algoritmo, que es el de TeX. Fuente incluida: **New Computer Modern Math** (o Latin Modern Math), con licencia libre (OFL / GFL), la misma familia que usa LaTeX por defecto.
-- **Motor recomendado, a probar primero:** convertir el LaTeX con **MiTeX** a la sintaxis matemática de **Typst** y componerlo con Typst, que implementa el algoritmo de TeX en Rust puro (sin JavaScript ni LaTeX instalado) y produce SVG. Ese SVG se pinta una vez con `resvg` en una imagen, igual que los dibujos (`drawing::still`).
+- **Motor elegido (2026-12-18): `latex-rust` 3.0** con New Computer Modern Math (`assets/fonts`, GUST Font License). En una prueba con 26 fórmulas frente a Typst + MiTeX: 26/26 bien, unos 0,3 ms por fórmula, +2–7 MB de memoria y unos 2,5 MB de binario más la fuente (1,3 MB). Typst añadía unos 34 MB al ejecutable y 12 MB de memoria, y MiTeX necesita un paquete de Typst que no viene en el crate. KaTeX queda fuera: da HTML y CSS, que GPUI no pinta. Fallos vistos en `latex-rust`: la flecha de `\vec` sale grande y descolocada, `\text{si }` pierde el espacio final y `k!\,(n-k)!` lleva un espacio de más; van a la batería de prueba.
+- **Motor recomendado en el plan original:** convertir el LaTeX con **MiTeX** a la sintaxis matemática de **Typst** y componerlo con Typst, que implementa el algoritmo de TeX en Rust puro (sin JavaScript ni LaTeX instalado) y produce SVG. Ese SVG se pinta una vez con `resvg` en una imagen, igual que los dibujos (`drawing::still`).
 - **Alternativas a comparar** en la prueba inicial: ReX (Rust, más ligero, menos completo) y KaTeX dentro de un motor JS (muy fiel, pero añade un intérprete). Se elige el que pase la batería de fórmulas de prueba con menos memoria.
 - **Batería de prueba:** un conjunto de unas 100 fórmulas (de libros y de la documentación de AMS) con su imagen de referencia generada por LaTeX real. La prueba compara el resultado por píxeles con un margen. Va en `tests/` y fija la fidelidad: nada entra si empeora un caso.
 
@@ -288,7 +293,7 @@ Necesitan un servidor o una cuenta, y quedan fuera de la rama:
 
 ## Para retomar
 
-**Dónde se quedó (2026-12-18):** niveles 0, 1, 2 y 3 hechos, y el apartado de contraseña mejorado. Sigue el nivel 4, que empieza por las **fórmulas matemáticas (LaTeX)**; antes conviene probar el nivel 3 en la app y medir la RAM.
+**Dónde se quedó (2026-12-18):** niveles 0, 1, 2 y 3 hechos, y el apartado de contraseña mejorado. Nivel 4 empezado: fórmulas LaTeX con motor elegido (`latex-rust`) y fórmulas de bloque hechas; siguen las fórmulas en línea `$…$` (ver el punto 1 del nivel 4). Conviene probar el nivel 3 en la app y medir la RAM.
 
 Sin probar en la app: todo el nivel 3, y del nivel 2 las diapositivas y el bloqueo. Probado por la persona: notas al pie (con los arreglos del recuadro editable), etiquetas, plegar listas, vista previa de enlaces, extraer y fusionar.
 

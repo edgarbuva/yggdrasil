@@ -1,4 +1,4 @@
-use super::{
+﻿use super::{
     chrome::{BlockDrag, Find, Menu},
     effects, fold,
     table::{self, Align},
@@ -30,6 +30,8 @@ use std::{
 
 const LINE: f32 = 27.;
 const CODE: f32 = 21.;
+/// Tamaño de la letra del texto corrido.
+const BODY: f32 = 16.;
 /// Alto de un gráfico.
 const CHART: f32 = 260.;
 /// Ancho del texto de una nota en la columna más ancha.
@@ -54,6 +56,11 @@ const HEADINGS: [(f32, f32); 6] = [
 
 pub(super) struct Body {
     pieces: Vec<Piece>,
+    /// Ancho de un espacio duro en el texto corrido: el hueco de una fórmula en línea se
+    /// hace con ellos. Se mide al pintar y se corrige si la letra cambia.
+    space: Cell<f32>,
+    /// Si el editor tiene el foco en este cuadro: solo entonces se edita una fórmula.
+    focused: bool,
     /// Cuándo empezó a moverse cada tramo con efecto, por lo que dice. Al abrir la nota se
     /// mueven todos una vez; luego, al pasar el puntero.
     played: Rc<RefCell<HashMap<String, Instant>>>,
@@ -238,6 +245,15 @@ struct Piece {
     // Byte offsets in rendered text map back to the unmodified Markdown.
     source: Rc<Vec<usize>>,
     effects: Vec<effects::Run>,
+    /// Fórmulas en línea: el hueco que ocupan en el texto y lo que se pinta encima.
+    formulas: Vec<Inline>,
+}
+
+/// Fórmula `$…$` dentro de un texto, pintada sobre su hueco de espacios duros.
+struct Inline {
+    range: Range<usize>,
+    latex: String,
+    display: bool,
 }
 
 /// Viaje del cursor entre dos posiciones del texto.
@@ -316,6 +332,55 @@ impl Body {
         self.pieces
             .iter()
             .find(|p| index >= p.range.start && index <= p.range.end)
+    }
+
+    /// Pinta cada fórmula en línea sobre su hueco, sentada en la línea base del texto.
+    /// De paso mide el espacio duro: si la letra lo hace más ancho o más estrecho de lo
+    /// previsto, los huecos se rehacen en el cuadro siguiente.
+    fn paint_formulas(&self, window: &mut Window, cx: &App) {
+        let mut measured = None;
+        for piece in &self.pieces {
+            for formula in &piece.formulas {
+                let (Some(start), Some(end)) = (
+                    piece.layout.position_for_index(formula.range.start),
+                    piece.layout.position_for_index(formula.range.end),
+                ) else {
+                    continue;
+                };
+                let count = formula.range.len() / '\u{a0}'.len_utf8();
+                // Si el hueco pasa entero al renglón siguiente, su principio se lee al final
+                // del anterior: el hueco empieza donde acaba, menos su ancho.
+                let start = if start.y == end.y {
+                    measured.get_or_insert(f32::from(end.x - start.x) / count.max(1) as f32);
+                    start
+                } else {
+                    point(end.x - px(self.space.get() * count as f32), end.y)
+                };
+                let Some(line) = piece.layout.line_layout_for_index(formula.range.end) else {
+                    continue;
+                };
+                let layout = &line.unwrapped_layout;
+                let line_height = piece.layout.line_height();
+                let base =
+                    start.y + (line_height - layout.ascent - layout.descent) / 2. + layout.ascent;
+                crate::formula::paint_inline(
+                    &formula.latex,
+                    formula.display,
+                    BODY,
+                    (start.x, end.x),
+                    base,
+                    window,
+                    cx,
+                );
+            }
+        }
+        if let Some(space) = measured
+            && space > 0.
+            && (space - self.space.get()).abs() > 0.05
+        {
+            self.space.set(space);
+            window.refresh();
+        }
     }
 
     /// Pinta encima los tramos con efecto, movidos según el tiempo que llevan.
@@ -449,6 +514,32 @@ struct Preview {
 }
 
 impl Preview {
+    /// Cambia el tramo `cut` del texto por `text`, que viene entero de la posición `from`
+    /// del Markdown, y mueve detrás los estilos.
+    fn splice(&mut self, cut: Range<usize>, text: &str, from: usize) {
+        let grow = text.len() as isize - cut.len() as isize;
+        let moved = |i: usize, end: bool| {
+            if i <= cut.start {
+                i
+            } else if i >= cut.end {
+                (i as isize + grow) as usize
+            } else if end {
+                cut.start + text.len()
+            } else {
+                cut.start
+            }
+        };
+        let fix = |r: &mut Range<usize>| *r = moved(r.start, false)..moved(r.end, true);
+        self.text.replace_range(cut.clone(), text);
+        Rc::make_mut(&mut self.source).splice(cut.clone(), std::iter::repeat_n(from, text.len()));
+        self.styles.iter_mut().for_each(|(r, _)| fix(r));
+        self.styles.retain(|(r, _)| r.start < r.end);
+        self.mono.iter_mut().for_each(fix);
+        self.mono.retain(|r| r.start < r.end);
+        self.effects.iter_mut().for_each(|(r, _)| fix(r));
+        self.effects.retain(|(r, _)| r.start < r.end);
+    }
+
     fn push(&mut self, text: &str, start: usize, style: HighlightStyle) {
         let from = self.text.len();
         self.text.push_str(text);
@@ -809,6 +900,8 @@ pub(super) struct Block {
     pub blank: bool,
     /// Línea vacía que solo separa dos bloques. El cursor la salta.
     pub gap: bool,
+    /// LaTeX de un párrafo que es entero una fórmula `$$…$$`.
+    pub math: Option<Range<usize>>,
 }
 
 // Accept compact ATX headings in ordinary paragraphs only. Keep the original
@@ -1173,6 +1266,7 @@ pub(super) fn blocks(text: &str) -> Vec<Block> {
         }
         let mut block = Block::default();
         let mut table = false;
+        let paragraph = matches!(event, Event::Start(Tag::Paragraph));
         match event {
             Event::Rule => block.rule = true,
             Event::Start(Tag::List(first)) => {
@@ -1264,6 +1358,12 @@ pub(super) fn blocks(text: &str) -> Vec<Block> {
         let raw = &text[block.range.clone()];
         if block.literal && !table {
             block.chart = crate::chart::kind(raw);
+        }
+        // Un párrafo que es solo `$$…$$` es una fórmula: se edita tal cual, sin formatos.
+        if paragraph && let Some(inner) = crate::math::block(raw) {
+            let at = block.range.start;
+            block.math = Some(at + inner.start..at + inner.end);
+            block.literal = true;
         }
         if block.heading > 0 && raw.trim().bytes().all(|b| b == b'#') && !raw.ends_with([' ', '\t'])
         {
@@ -1415,6 +1515,8 @@ impl TextInput {
         input.placeholder = "Escribe, o pulsa «/» para insertar".into();
         input.body = Some(Body {
             pieces: vec![],
+            space: Cell::new(BODY * 0.25),
+            focused: false,
             played: Rc::default(),
             opened: Instant::now(),
             parsed: None,
@@ -2520,6 +2622,7 @@ impl TextInput {
             .text_size(px(16.));
         // Keep source offsets tied to the exact text used for this frame.
         let state = self.body.as_mut().unwrap();
+        state.focused = focused;
         state.cells.borrow_mut().clear();
         if !std::ptr::eq(state.theme, t) {
             state.theme = t;
@@ -2724,7 +2827,31 @@ impl TextInput {
                 .map(|(at, made, key)| (*at, made.clone(), *key));
             let failed = mermaid
                 .as_ref()
-                .and_then(|(_, made, _)| made.as_ref().as_ref().err().cloned());
+                .and_then(|(_, made, _)| made.as_ref().as_ref().err())
+                .map(|why| format!("No se dibuja: {why}"));
+            // Una fórmula `$$…$$` o ```math se ve compuesta mientras no se edita.
+            let formula = block
+                .math
+                .clone()
+                .or_else(|| {
+                    block.inside.clone().filter(|_| {
+                        block.code && self.language(block).as_deref() == Some(crate::math::LANGUAGE)
+                    })
+                })
+                .map(|inside| {
+                    let latex = self.content[inside.clone()].to_owned();
+                    let made = crate::formula::made(&latex, true, cx);
+                    (inside.start, latex, made)
+                });
+            let composed = formula
+                .as_ref()
+                .filter(|(_, _, made)| made.is_ok() && !active)
+                .map(|(at, latex, _)| (*at, latex.clone()));
+            let failed = failed.or_else(|| {
+                let (_, _, made) = formula.as_ref()?;
+                let why = made.as_ref().as_ref().err()?;
+                Some(format!("No se compone: {why}"))
+            });
             // Un bloque ```sketch se ve pintado; al pulsarlo se abre su lienzo.
             let sketching = self
                 .body
@@ -2746,7 +2873,12 @@ impl TextInput {
                     )
                 })
                 .filter(|(_, made)| made.is_ok());
-            if block.code && drawn.is_none() && sketched.is_none() && !sketching {
+            if block.code
+                && drawn.is_none()
+                && sketched.is_none()
+                && composed.is_none()
+                && !sketching
+            {
                 row = row
                     .relative()
                     .bg(t.code)
@@ -2786,6 +2918,8 @@ impl TextInput {
                 row = row.child(self.sketch_view(start, key, made, t, cx));
             } else if let Some((kind, next)) = chart {
                 row = row.child(self.chart_view(kind, next, start, cx));
+            } else if let Some((at, latex)) = composed {
+                row = row.child(self.formula_view(&latex, at, cx));
             } else if let Some((at, made, key)) = drawn {
                 row = row.child(self.diagram_view(made, at, key, cx));
             } else if !source
@@ -2827,7 +2961,7 @@ impl TextInput {
                 };
                 let range = block.display_range(&self.content, source);
                 let empty = self.content[range.clone()].trim().is_empty();
-                let piece = self.piece(range, look, height, t, &mut pieces);
+                let piece = self.piece(range, look, height, t, &mut pieces, cx);
                 let hint = match visual::kind(block) {
                     _ if !empty || block.solid() || block.code => None,
                     visual::Kind::Heading(level) => Some(format!("Título {level}")),
@@ -2916,7 +3050,7 @@ impl TextInput {
                             .text_xs()
                             .line_height(px(16.))
                             .text_color(t.faint)
-                            .child(format!("No se dibuja: {why}")),
+                            .child(why),
                     );
                 }
             }
@@ -3090,6 +3224,7 @@ impl TextInput {
                         state.scrolled.set(state.scroll.offset().y);
                         let typing = input.selected_range.is_empty().then_some(cursor);
                         state.paint_effects(typing, window, cx);
+                        state.paint_formulas(window, cx);
                         let list = input.list();
                         let solid = list[typing::home(&list, cursor)].solid();
                         if !focused {
@@ -3225,7 +3360,7 @@ impl TextInput {
                     continue;
                 };
                 let range = table::shown(&text, cell, cursor);
-                let piece = self.piece(range.clone(), Look::Rich, LINE, t, pieces);
+                let piece = self.piece(range.clone(), Look::Rich, LINE, t, pieces, cx);
                 shown.push(Some(range));
                 let current = here == Some((r, c));
                 let open = current && menu == Some(&Menu::Table(i));
@@ -3554,6 +3689,34 @@ impl TextInput {
             )
     }
 
+    /// Fórmula de bloque, centrada como en LaTeX. Al pulsarla se edita su código.
+    fn formula_view(
+        &self,
+        latex: &str,
+        at: usize,
+        cx: &mut Context<Self>,
+    ) -> gpui::Stateful<gpui::Div> {
+        let shown = crate::formula::view(latex, true, BODY, cx).ok();
+        div()
+            .id(("formula", at))
+            .w_full()
+            .py(px(8.))
+            .flex()
+            .justify_center()
+            .overflow_hidden()
+            .cursor_pointer()
+            .children(shown)
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |input, _, window, cx| {
+                    cx.stop_propagation();
+                    input.close_menus(cx);
+                    window.focus(&input.focus_handle, cx);
+                    input.move_to(at, window, cx);
+                }),
+            )
+    }
+
     /// Gráfico de una tabla. Al pulsarlo se edita su comentario.
     fn chart_view(
         &self,
@@ -3756,6 +3919,7 @@ impl TextInput {
         height: f32,
         t: &Theme,
         pieces: &mut Vec<Piece>,
+        cx: &App,
     ) -> StyledText {
         let raw = &self.content[range.clone()];
         let mut preview = match look {
@@ -3796,6 +3960,11 @@ impl TextInput {
                     preview
                 }
             }
+        };
+        let formulas = if look == Look::Rich && raw.contains('$') {
+            self.veil_formulas(&mut preview, range.clone(), cx)
+        } else {
+            Vec::new()
         };
         let effects = veil_effects(&mut preview);
         if preview.text.is_empty() {
@@ -3854,8 +4023,51 @@ impl TextInput {
             range,
             source: preview.source,
             effects,
+            formulas,
         });
         text
+    }
+
+    /// Cambia cada fórmula `$…$` del trozo por un hueco de su ancho, salvo la que tiene el
+    /// cursor dentro: esa se ve como LaTeX para editarla. Lo que no se compone se queda
+    /// como texto.
+    fn veil_formulas(&self, preview: &mut Preview, range: Range<usize>, cx: &App) -> Vec<Inline> {
+        let body = self.body.as_ref().unwrap();
+        let raw = &self.content[range.clone()];
+        if preview.source.is_empty() {
+            preview.source = Rc::new((0..preview.text.len()).collect());
+        }
+        let selected = &self.selected_range;
+        let space = body.space.get().max(1.);
+        let mut found: Vec<Inline> = Vec::new();
+        // Del final al principio: así los huecos ya hechos no mueven los que faltan.
+        for f in crate::math::inline(raw).into_iter().rev() {
+            let at = range.start + f.start..range.start + f.end;
+            if body.focused && selected.start <= at.end && selected.end >= at.start {
+                continue;
+            }
+            let (latex, display) = crate::math::source(&raw[f.clone()]);
+            let made = crate::formula::made(latex, display, cx);
+            let Ok(formula) = made.as_ref() else {
+                continue;
+            };
+            let width = formula.width * crate::formula::zoom(BODY);
+            let gap = "\u{a0}".repeat((width / space).ceil().max(1.) as usize);
+            let cut = preview.source.partition_point(|i| *i < f.start)
+                ..preview.source.partition_point(|i| *i < f.end);
+            let grow = gap.len() as isize - cut.len() as isize;
+            preview.splice(cut.clone(), &gap, f.start);
+            for later in &mut found {
+                later.range = (later.range.start as isize + grow) as usize
+                    ..(later.range.end as isize + grow) as usize;
+            }
+            found.push(Inline {
+                range: cut.start..cut.start + gap.len(),
+                latex: latex.to_owned(),
+                display,
+            });
+        }
+        found
     }
 }
 
@@ -4459,5 +4671,33 @@ mod tests {
         assert_eq!(parts.iter().filter(|b| b.code).count(), 1);
         assert!(blocks("```\ntexto")[0].literal);
         assert_eq!(inline("**incompleto", 0).text, "**incompleto");
+    }
+
+    #[test]
+    fn a_paragraph_of_dollars_is_a_formula_edited_as_text() {
+        let text = "Antes\n\n$$\n\\frac{a_1}{b}\n$$\n\nDespués $x$";
+        let list = blocks(text);
+        let formula = list.iter().find(|b| b.math.is_some()).unwrap();
+        assert!(formula.literal);
+        assert_eq!(&text[formula.math.clone().unwrap()], "\n\\frac{a_1}{b}\n");
+        assert_eq!(list.iter().filter(|b| b.math.is_some()).count(), 1);
+    }
+
+    #[test]
+    fn a_formula_gap_keeps_styles_and_offsets_in_place() {
+        let mut preview = super::Preview {
+            text: "ab$x$cd".into(),
+            source: std::rc::Rc::new((0..7).collect()),
+            styles: vec![(0..2, Default::default()), (5..7, Default::default())],
+            mono: std::iter::once(2..5).collect(),
+            effects: Vec::new(),
+        };
+        preview.splice(2..5, "\u{a0}\u{a0}", 2);
+        assert_eq!(preview.text, "ab\u{a0}\u{a0}cd");
+        // Cada espacio duro mide dos bytes y lleva al principio de la fórmula.
+        assert_eq!(*preview.source, vec![0, 1, 2, 2, 2, 2, 5, 6]);
+        assert_eq!(preview.styles[0].0, 0..2);
+        assert_eq!(preview.styles[1].0, 6..8);
+        assert_eq!(preview.mono.as_slice(), std::slice::from_ref(&(2..6)));
     }
 }

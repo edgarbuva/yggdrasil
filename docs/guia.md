@@ -217,6 +217,22 @@ Un bloque de código ```` ```mermaid ```` se ve dibujado. Al pulsarlo aparece su
 
 Lo que no se entiende, o un diagrama de más de 150 nodos, se queda como código, con un aviso debajo que dice por qué. Al exportar, los diagramas salen dibujados en PDF, Word y HTML.
 
+## Fórmulas
+
+Una fórmula en LaTeX entre `$$` y `$$`, en su propio párrafo, o un bloque de código ```` ```math ````, se ve compuesta como en un documento de LaTeX: con el algoritmo de TeX y la letra New Computer Modern Math, la de LaTeX. Al pulsarla aparece su LaTeX para cambiarlo, y al salir se vuelve a componer. Se inserta con «/» › «Fórmula».
+
+```
+$$
+\int_0^\infty e^{-x^2}\,dx = \frac{\sqrt{\pi}}{2}
+$$
+```
+
+Entiende el modo matemático de LaTeX y AMS: fracciones, raíces, sumas e integrales con límites, matrices (`pmatrix`, `bmatrix`…), `cases`, `aligned`, acentos, flechas extensibles, `\operatorname`, `\text`, `\mathbb`, `\mathcal`, `\mathfrak`, `\boldsymbol` y colores. Lo que no entiende se queda como texto, con un aviso debajo que dice por qué. En el archivo queda el LaTeX tal cual, así que Obsidian y GitHub lo leen igual.
+
+Dentro de una frase, una fórmula va entre dos `$`: «la energía `$E=mc^2$` se conserva». Se ve compuesta en su renglón, sentada en la misma línea que las letras, y al llevar el cursor encima vuelve a ser LaTeX. Para que los precios no se lean como fórmulas, tras el `$` que abre y antes del que cierra no puede haber un espacio, y el que cierra no puede ir seguido de una cifra: «cuesta 5 $ o 10 $» se queda como texto. Un dólar suelto se escribe `\$`.
+
+Todavía no: en el modo de Markdown puro las fórmulas se ven como LaTeX, y al exportar salen como LaTeX.
+
 ## Icono y cabecera
 
 Cada nota puede llevar un emoji y un color, un degradado o una imagen. Se guardan en las propiedades `icon` y `cover` del archivo. Las imágenes se copian en la carpeta `adjuntos` de la bóveda.

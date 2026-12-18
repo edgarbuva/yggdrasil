@@ -55,6 +55,7 @@ enum Insert {
     Image,
     Sketch,
     Footnote,
+    Formula,
 }
 
 const CATALOG: &[(Insert, &str, &str, &str)] = &[
@@ -121,6 +122,12 @@ const CATALOG: &[(Insert, &str, &str, &str)] = &[
         "footnote",
         "Nota al pie",
         "referencia cita aclaracion",
+    ),
+    (
+        Insert::Formula,
+        "sigma",
+        "Fórmula",
+        "ecuacion matematicas latex math",
     ),
 ];
 
@@ -619,6 +626,12 @@ impl TextInput {
             }
             Insert::Sketch => {
                 self.insert_sketch(text, at, window, cx);
+                return;
+            }
+            Insert::Formula => {
+                // `$$$$` en su propio párrafo, con el cursor entre las dos parejas.
+                let edit = typing::place(&text, &blocks(&text), at, Kind::Other, Some("$$$$"));
+                self.commit(Edit::new(edit.text, edit.caret + 2), window, cx);
                 return;
             }
             Insert::Footnote => {
@@ -1345,6 +1358,7 @@ impl TextInput {
                 Insert::Block(Kind::Other) => "---".into(),
                 Insert::Table => "|".into(),
                 Insert::Footnote => "[^1]".into(),
+                Insert::Formula => "$$".into(),
                 _ => String::new(),
             };
             menu = menu.child(
@@ -1695,6 +1709,8 @@ mod tests {
         assert_eq!(labels("foto"), ["Imagen"]);
         assert_eq!(labels("cod"), ["Código"]);
         assert_eq!(labels("codi"), ["Código"]);
+        assert_eq!(labels("formula"), ["Fórmula"]);
+        assert_eq!(labels("latex"), ["Fórmula"]);
         assert!(labels("zzz").is_empty());
         // Abreviaturas: la primera letra y las demás en orden.
         assert_eq!(labels("t1"), ["Título 1"]);

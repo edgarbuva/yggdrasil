@@ -11,6 +11,7 @@ pub fn release(window: &mut Window) {
     crate::drawing::forget(window);
     crate::sketch::forget();
     crate::diagram::forget();
+    crate::formula::forget(window);
     give_back();
 }
 

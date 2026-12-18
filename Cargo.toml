@@ -31,6 +31,8 @@ tempfile = "3"
 image = { optional = true, version = "0.25", default-features = false }
 unicode-segmentation = { version = "1", optional = true }
 pulldown-cmark = { version = "0.13", default-features = false }
+# Compone las fórmulas LaTeX con el algoritmo de TeX, en Rust puro.
+latex-rust = "3.0.3"
 rusqlite = { version = "0.37", features = ["bundled"] }
 sha2 = "0.11"
 # Huella lenta de la contraseña del bloqueo. Ya llega con las dependencias de GPUI.
