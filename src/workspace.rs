@@ -19,6 +19,7 @@ pub(crate) mod outside;
 pub(crate) mod palette;
 mod panes;
 mod plugin_ui;
+mod presenting;
 mod privacy;
 mod reshaping;
 mod schema_map;
@@ -389,6 +390,8 @@ pub(super) struct Workspace {
     plugins: plugin_ui::PluginState,
     kit: kit::Kit,
     tagging: tagging::Tagging,
+    /// La nota que se está presentando, si hay una.
+    slides: Option<presenting::Slides>,
 }
 
 impl Workspace {
@@ -425,6 +428,7 @@ impl Workspace {
             plugins: Default::default(),
             kit: Default::default(),
             tagging: Default::default(),
+            slides: None,
         }
     }
     /// Hay un diálogo u operación que debe terminar antes de empezar otra cosa.
@@ -839,6 +843,7 @@ impl Render for Workspace {
             .when_some(self.editing.canvas_warning.as_ref(), |d, (names, _)| {
                 d.child(self.canvas_warning(names, cx))
             })
+            .children(self.slides_view(cx))
             .children(crate::overlay::render(window, cx))
             .when(cfg!(windows), |d| d.child(ui::window_controls(window, t)))
     }

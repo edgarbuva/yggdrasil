@@ -33,9 +33,10 @@ pub(super) enum Command {
     Bookmark,
     Merge,
     Extract,
+    Present,
 }
 
-const COMMANDS: [(Command, &str, &str, &str); 25] = [
+const COMMANDS: [(Command, &str, &str, &str); 26] = [
     (Command::NewNote, "note-plus", "Nueva nota", "N"),
     (Command::Today, "calendar", "Nota de hoy", "Mayús+D"),
     (Command::Unique, "stamp", "Nueva nota única", ""),
@@ -83,6 +84,7 @@ const COMMANDS: [(Command, &str, &str, &str); 25] = [
         "Mayús+B",
     ),
     (Command::Focus, "focus", "Modo foco", "Mayús+M"),
+    (Command::Present, "monitor", "Presentar la nota", ""),
     (Command::Merge, "note", "Fusionar con otra nota…", ""),
     (
         Command::Extract,
@@ -662,6 +664,7 @@ impl Workspace {
             Command::Bookmark => self.bookmark_current(cx),
             Command::Merge => self.start_merge(window, cx),
             Command::Extract => self.start_extract(window, cx),
+            Command::Present => self.start_slides(window, cx),
         }
         cx.notify();
     }

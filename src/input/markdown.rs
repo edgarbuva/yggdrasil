@@ -515,6 +515,49 @@ fn layer(
 }
 
 /// Texto tal como se edita: todo el contenido menos los símbolos de Markdown.
+/// Markdown dibujado sin editor: títulos, párrafos, viñetas, código y citas, con `size` como
+/// tamaño del texto. Lo usan la vista previa de enlaces y las diapositivas.
+pub fn render_static(text: &str, size: f32, most: usize, t: &'static Theme) -> Vec<gpui::Div> {
+    let blocks = parse(text, false);
+    let mut out = Vec::new();
+    for block in blocks
+        .iter()
+        .filter(|b| !b.gap && !b.meta && !b.blank)
+        .take(most)
+    {
+        let range = block.content(text);
+        let shown = rich(&text[range], &Around::default(), t);
+        let styled = StyledText::new(shown.text).with_highlights(shown.styles);
+        let mut line = div().min_w_0().text_size(px(size));
+        if block.heading > 0 {
+            let grow = [1.6, 1.3, 1.15, 1.05, 1., 1.][block.heading - 1];
+            line = line
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_size(px(size * grow))
+                .mt(px(size * 0.2));
+        } else if let Some(item) = &block.item {
+            line = line
+                .pl(px(size * item.depth as f32))
+                .flex()
+                .gap(px(size * 0.45))
+                .child(div().flex_none().text_color(t.faint).child("•"));
+        } else if block.code {
+            line = line
+                .font_family("monospace")
+                .text_size(px(size * 0.9))
+                .text_color(t.muted);
+        } else if block.quote {
+            line = line
+                .pl(px(size * 0.6))
+                .border_l_2()
+                .border_color(t.line)
+                .text_color(t.muted);
+        }
+        out.push(line.child(styled));
+    }
+    out
+}
+
 fn rich(raw: &str, around: &Around, t: &Theme) -> Preview {
     let spans = visual::spans(raw, 0..raw.len());
     let mut out = Preview::default();
@@ -1752,37 +1795,8 @@ impl TextInput {
         if text.trim().is_empty() {
             return Some(card.child(div().text_color(t.faint).child("La nota está vacía.")));
         }
-        let blocks = parse(text, false);
-        for block in blocks
-            .iter()
-            .filter(|b| !b.gap && !b.meta && !b.blank)
-            .take(10)
-        {
-            let range = block.content(text);
-            let shown = rich(&text[range], &Around::default(), t);
-            let styled = StyledText::new(shown.text).with_highlights(shown.styles);
-            let mut line = div().min_w_0();
-            if block.heading > 0 {
-                line = line
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_size(px(if block.heading == 1 { 16. } else { 14. }))
-                    .mt(px(2.));
-            } else if let Some(item) = &block.item {
-                line = line
-                    .pl(px(12. * item.depth as f32))
-                    .flex()
-                    .gap(px(6.))
-                    .child(div().flex_none().text_color(t.faint).child("•"));
-            } else if block.code {
-                line = line.font_family("monospace").text_color(t.muted);
-            } else if block.quote {
-                line = line
-                    .pl(px(8.))
-                    .border_l_2()
-                    .border_color(t.line)
-                    .text_color(t.muted);
-            }
-            card = card.child(line.child(styled));
+        for line in render_static(text, 13., 10, t) {
+            card = card.child(line);
         }
         Some(card)
     }

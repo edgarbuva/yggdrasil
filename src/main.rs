@@ -34,6 +34,7 @@ mod scope;
 mod scrollbar;
 mod settings;
 mod sketch;
+mod slides;
 mod splash;
 mod sql;
 mod tags;

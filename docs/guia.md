@@ -59,6 +59,14 @@ Escribe `[^1]` donde va la marca y `[^1]: el texto de la nota` en su propia lín
 
 Con `/` › **Nota al pie** se pone la marca con el siguiente número libre y el cursor salta a la nota para escribirla. El nombre puede ser cualquier palabra sin espacios (`[^fuente]`); solo los números se ven volados.
 
+### Diapositivas
+
+Cualquier nota se puede presentar. Separa las diapositivas con `---` en una línea sola (dentro de un bloque de código no cuenta) y elige **Presentar la nota** en la paleta (⌘K). La ventana pasa a pantalla completa.
+
+- → , ↓, la barra espaciadora, Intro o un clic en la mitad derecha: siguiente.
+- ←, ↑ o un clic en la mitad izquierda: anterior. Inicio y Fin van a la primera y la última.
+- Escape termina y vuelve a la nota.
+
 ### Fusionar y dividir notas
 
 **Fusionar:** con una nota abierta, elige **Fusionar con otra nota…** en la paleta (⌘K) y luego la nota que la recibirá. Su texto pasa al final de esa otra, bajo un título con su nombre si no empezaba por uno, y sus etiquetas se suman. La nota absorbida va a la papelera, y los enlaces que llevaban a ella, en toda la bóveda, pasan a llevar a la que la recibió.

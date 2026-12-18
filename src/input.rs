@@ -11,7 +11,7 @@ pub mod visual;
 use crate::theme;
 pub use chrome::fold;
 
-pub use markdown::{GUTTER, local};
+pub use markdown::{GUTTER, local, render_static};
 use std::{ops::Range, time::Instant};
 
 pub struct Edited;

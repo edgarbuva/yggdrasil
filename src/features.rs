@@ -531,6 +531,18 @@ pub const ALL: &[Feature] = &[
              nombre y en su lugar queda un [[enlace]].",
         ]),
     },
+    Feature {
+        icon: "monitor",
+        title: "Diapositivas",
+        about: "Presenta una nota a pantalla completa: cada «---» en su propia línea separa una \
+                diapositiva.",
+        since: "1.6.0",
+        control: Control::Tour(&[
+            "Escribe «---» en una línea sola entre diapositiva y diapositiva.",
+            "Elige «Presentar la nota» en la paleta (⌘K). Avanza con → o un clic a la derecha, \
+             retrocede con ← y sal con Escape.",
+        ]),
+    },
 ];
 
 /// Qué enseñar al abrir la app.

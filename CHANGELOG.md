@@ -23,6 +23,7 @@ Cada apartado encabeza la página de su versión en GitHub. El proyecto sigue el
 - Vista previa de enlaces: al dejar el ratón sobre un `[[enlace]]`, una tarjeta muestra el principio de su nota, ya con formato; con `[[Nota#Título]]`, desde ese título. Un ajuste en Configuración › Escritura hace que salga solo con ⌘/Ctrl.
 - Fusionar y dividir notas: «Fusionar con otra nota…» añade la nota abierta al final de otra (con sus etiquetas), la manda a la papelera y lleva a la otra los enlaces que apuntaban a ella. «Extraer la selección a una nota nueva» la saca a una nota junto a la actual y deja un `[[enlace]]` en su lugar; los enlaces del trozo siguen llevando al mismo sitio.
 - Servidor MCP: merge_notes y extract_note (por texto o por sección), que corrigen los enlaces igual que la app y se deshacen de una vez con undo_change.
+- Diapositivas: «Presentar la nota» la muestra a pantalla completa, una diapositiva por cada `---` en su propia línea (no dentro de código), con las flechas, la barra espaciadora o un clic para moverse y Escape para salir.
 - Novedades y Configuración ya no se salen de una ventana pequeña: con muchos pasos, Novedades muestra una barra con «3 de 36» en lugar de los puntos, y en Configuración los controles bajan bajo su texto si no caben.
 
 ## [1.5.0] - 2026-12-17
