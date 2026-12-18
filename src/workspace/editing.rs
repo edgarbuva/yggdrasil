@@ -220,6 +220,14 @@ impl Workspace {
         cx.subscribe_in(
             editor,
             window,
+            |view, _, tag: &input::TagClick, window, cx| {
+                view.open_palette_with(&format!("#{}", tag.0), window, cx);
+            },
+        )
+        .detach();
+        cx.subscribe_in(
+            editor,
+            window,
             |view, source, link: &input::NoteLink, window, cx| {
                 let tab = view.panes.tabs().find(|tab| tab.owns(source));
                 if let Some(path) = tab.and_then(Tab::path).map(Path::to_owned) {

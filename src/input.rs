@@ -27,6 +27,10 @@ pub struct NoteLink {
 }
 impl gpui::EventEmitter<NoteLink> for TextInput {}
 
+/// Se pulsó una etiqueta: buscar las notas que la llevan.
+pub struct TagClick(pub String);
+impl gpui::EventEmitter<TagClick> for TextInput {}
+
 use gpui::{
     App, Bounds, ClipboardItem, Context, CursorStyle, ElementId, ElementInputHandler, Entity,
     EntityInputHandler, FocusHandle, Focusable, GlobalElementId, KeyBinding, LayoutId, MouseButton,
@@ -415,8 +419,14 @@ impl TextInput {
             }
         }
         if self.body.is_some() && event.click_count == 1 && !event.modifiers.shift {
-            // Pulsar el número de una nota al pie lleva a la nota.
+            // Pulsar el número de una nota al pie lleva a la nota, y una etiqueta, a buscarla.
             let at = self.index_for_mouse_position(event.position);
+            if let Some(range) = self.tag_at(at) {
+                cx.emit(TagClick(
+                    self.content[range.start + 1..range.end].to_owned(),
+                ));
+                return;
+            }
             if self.footnote_at(at).is_some()
                 && let Some(range) = self.footnote_jump(at)
             {
@@ -477,11 +487,14 @@ impl TextInput {
         if self.is_selecting {
             self.select_to(self.index_for_mouse_position(event.position), window, cx);
         } else if self.body.is_some() {
-            let note = self.footnote_at(self.index_for_mouse_position(event.position));
+            let at = self.index_for_mouse_position(event.position);
+            let note = self.footnote_at(at);
+            let tag = self.tag_at(at).is_some();
             let body = self.body.as_mut().unwrap();
             let start = note.map(|range| range.start);
-            if body.hovered_note != start {
+            if body.hovered_note != start || body.hovered_tag != tag {
                 body.hovered_note = start;
+                body.hovered_tag = tag;
                 cx.notify();
             }
         }
@@ -1069,7 +1082,7 @@ impl Render for TextInput {
                 if self
                     .body
                     .as_ref()
-                    .is_some_and(|body| body.hovered_note.is_some())
+                    .is_some_and(|body| body.hovered_note.is_some() || body.hovered_tag)
                 {
                     CursorStyle::PointingHand
                 } else {

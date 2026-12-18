@@ -33,6 +33,7 @@ mod settings;
 mod sketch;
 mod splash;
 mod sql;
+mod tags;
 mod theme;
 mod trim;
 mod ui;

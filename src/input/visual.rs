@@ -109,6 +109,8 @@ pub enum Mark {
     Comment,
     /// Marca de una nota al pie, `[^1]`: se ve el número volado. Ver `crate::footnotes`.
     Footnote,
+    /// Etiqueta, `#idea`: se ve como píldora y se pulsa para buscarla. Ver `crate::tags`.
+    Tag,
 }
 
 /// Animación de un tramo de texto. Se guarda como `<span class="…">`: Markdown la deja
@@ -204,6 +206,7 @@ impl Mark {
             // Los comentarios se crean con su número en `crate::comments`.
             Self::Comment => ("<mark>".to_owned(), "</mark>".to_owned()),
             Self::Footnote => ("[^".to_owned(), "]".to_owned()),
+            Self::Tag => (String::new(), String::new()),
         }
     }
 }
@@ -327,6 +330,21 @@ pub(super) fn spans(text: &str, range: Range<usize>) -> Vec<Span> {
     }
     // Una etiqueta sin cerrar no es un efecto: se ve tal cual.
     out.retain(|span| span.outer.end != usize::MAX);
+    for tag in crate::tags::find(raw) {
+        let at = range.start + tag.range.start..range.start + tag.range.end;
+        let taken = out.iter().any(|span| {
+            matches!(span.mark, Mark::Code | Mark::Link)
+                && span.outer.start < at.end
+                && at.start < span.outer.end
+        });
+        if !taken {
+            out.push(Span {
+                outer: at.clone(),
+                inner: at,
+                mark: Mark::Tag,
+            });
+        }
+    }
     for mark in crate::footnotes::marks(raw) {
         let outer = range.start + mark.outer.start..range.start + mark.outer.end;
         let taken = out.iter().any(|span| {

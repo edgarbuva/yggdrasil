@@ -26,6 +26,7 @@ use std::{
 mod graph;
 mod kit;
 mod review;
+mod tagging;
 mod tools;
 
 const VERSIONS: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
@@ -57,6 +58,8 @@ struct Session {
     known: HashMap<PathBuf, String>,
     /// Enlaces de cada bóveda, para no releerla entera en cada llamada.
     graphs: HashMap<PathBuf, crate::links::Graph>,
+    /// Grupo de los cambios que se están haciendo juntos, para deshacerlos de una vez.
+    group: Option<String>,
 }
 
 struct Vault {
@@ -321,6 +324,7 @@ impl Session {
             who: "IA".into(),
             known: HashMap::new(),
             graphs: HashMap::new(),
+            group: None,
         }
     }
 
@@ -450,7 +454,9 @@ impl Session {
     }
 
     fn change(&self, vault: &Vault, path: &Path, action: Action) -> Change {
-        Change::new(&vault.root, &inside(&vault.root, path), action, &self.who)
+        let mut change = Change::new(&vault.root, &inside(&vault.root, path), action, &self.who);
+        change.group = self.group.clone();
+        change
     }
 
     /// Todas las ediciones pasan por aquí: apunte previo y guardado que no pisa nada.
@@ -508,6 +514,9 @@ impl Session {
             "list_bookmarks" => self.list_bookmarks(args),
             "add_bookmark" => self.add_bookmark(args),
             "add_footnote" => self.add_footnote(args),
+            "list_tags" => self.list_tags(args),
+            "tag_note" => self.tag_note(args),
+            "rename_tag" => self.rename_tag(args),
             "read_schema" => {
                 let vault = self.vault(args, false)?;
                 let path = sql_file(self.note(&vault, args, "path")?)?;
@@ -628,9 +637,18 @@ impl Session {
 
     fn search(&self, args: &Value) -> io::Result<String> {
         let plain = |text: &str| text.chars().map(fold).collect::<String>();
-        let query = plain(arg(args, "query")?.trim());
-        if query.is_empty() {
-            return fail("Escribe algo que buscar.");
+        let query = plain(args["query"].as_str().unwrap_or_default().trim());
+        let tag = args["tag"]
+            .as_str()
+            .map(|t| t.trim().trim_start_matches('#'))
+            .filter(|t| !t.is_empty());
+        if let Some(tag) = tag
+            && !crate::tags::valid(tag)
+        {
+            return fail(format!("«{tag}» no es una etiqueta válida."));
+        }
+        if query.is_empty() && tag.is_none() {
+            return fail("Escribe algo que buscar, o una etiqueta en tag.");
         }
         let vaults = if args["vault"].is_string() {
             vec![self.vault(args, false)?]
@@ -648,11 +666,34 @@ impl Session {
                         continue;
                     }
                     let name = format!("{} › {}", vault.name, inside(&vault.root, &path));
+                    // Buscar no descarga lo que solo está en la nube.
+                    let remote = fs::metadata(&path).is_ok_and(|meta| storage::remote(&meta));
+                    if let Some(tag) = tag {
+                        // Con etiqueta solo cuentan las notas que la llevan (o una subetiqueta).
+                        let text = if remote {
+                            String::new()
+                        } else {
+                            read_note(&path).unwrap_or_default()
+                        };
+                        let tagged = crate::tags::all(&text)
+                            .iter()
+                            .any(|t| crate::tags::within(t, tag));
+                        if !tagged {
+                            continue;
+                        }
+                        if query.is_empty() {
+                            rows.push(name.clone());
+                            if rows.len() >= MAX_FOUND {
+                                rows.push("… hay más: afina la búsqueda.".into());
+                                return Ok(rows.join("\n"));
+                            }
+                            continue;
+                        }
+                    }
                     if plain(&label(&path)).contains(&query) {
                         rows.push(name.clone());
                     }
-                    // Buscar no descarga lo que solo está en la nube.
-                    if fs::metadata(&path).is_ok_and(|meta| storage::remote(&meta)) {
+                    if remote {
                         continue;
                     }
                     let text = read_note(&path).unwrap_or_default();

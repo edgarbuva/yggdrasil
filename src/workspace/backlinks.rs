@@ -23,6 +23,18 @@ pub(super) struct Links {
     jump: Option<(PathBuf, String)>,
 }
 
+impl Links {
+    /// El grafo de la bóveda, cuando ya se leyó.
+    pub(super) fn graph(&self) -> Option<&Arc<Graph>> {
+        self.graph.as_ref()
+    }
+
+    /// Sube con cada cambio del grafo que se pueda ver.
+    pub(super) fn rev(&self) -> u64 {
+        self.rev
+    }
+}
+
 pub(super) struct Source {
     path: PathBuf,
     name: SharedString,
@@ -258,7 +270,12 @@ impl Workspace {
         let root = self.vault.path.clone();
         let events = cx.subscribe_in(&map, window, move |view, _, event, window, cx| {
             let mapping::MapEvent::Open(id) = event;
-            view.open_in_tab(links::path(&root, id), window, cx);
+            // Una etiqueta no es un archivo: se buscan sus notas.
+            if crate::map::is_tag(id) {
+                view.open_palette_with(id, window, cx);
+            } else {
+                view.open_in_tab(links::path(&root, id), window, cx);
+            }
         });
         map.update(cx, |map, cx| {
             map.set_center(center, cx);

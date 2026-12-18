@@ -61,7 +61,7 @@ fn cut(text: &str) -> String {
 
 impl Session {
     /// El grafo de una bóveda. Se guarda entre llamadas y solo se releen las notas que cambiaron.
-    fn graph(&mut self, vault: &Vault) -> &Graph {
+    pub(super) fn graph(&mut self, vault: &Vault) -> &Graph {
         let old = self.graphs.remove(&vault.root);
         let graph = Graph::scan(&vault.root, old.as_ref());
         self.graphs.entry(vault.root.clone()).or_insert(graph)

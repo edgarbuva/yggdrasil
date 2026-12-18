@@ -874,3 +874,62 @@ fn footnotes_take_the_next_number_and_undo_at_once() -> io::Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn tags_list_search_change_and_rename_at_once() -> io::Result<()> {
+    let mut b = setup()?;
+    fs::write(b.root.join("Japón.md"), "Templos #viaje/japón y #idea\n")?;
+    fs::write(
+        b.root.join("Lista.md"),
+        "---\ntags: [viaje]\n---\nPendiente\n",
+    )?;
+    fs::write(b.root.join("Otra.md"), "Sin etiquetas, `#código`\n")?;
+    let listed: Value = serde_json::from_str(&b.run("list_tags", json!({})).unwrap())?;
+    let viaje = listed["tags"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["tag"] == "viaje")
+        .unwrap();
+    assert_eq!(viaje["notes"], 2);
+    assert_eq!(viaje["children"][0]["tag"], "viaje/japón");
+    let only: Value = serde_json::from_str(
+        &b.run("list_tags", json!({ "prefix": "#viaje/japón" }))
+            .unwrap(),
+    )?;
+    assert_eq!(only["tags"][0]["notes"], 1);
+    let found = b.run("search_notes", json!({ "tag": "viaje" })).unwrap();
+    assert!(found.contains("Japón.md") && found.contains("Lista.md") && !found.contains("Otra"));
+    assert!(b.run("search_notes", json!({ "tag": "mal tag" })).is_err());
+
+    b.run(
+        "tag_note",
+        json!({ "path": "Otra", "add": "nueva, #ñu", "remove": [] }),
+    )
+    .unwrap();
+    let otra = fs::read_to_string(b.root.join("Otra.md"))?;
+    assert!(otra.starts_with("---\ntags: [nueva, ñu]\n---\n"), "{otra}");
+    assert!(b.run("tag_note", json!({ "path": "Otra" })).is_err());
+
+    let renamed = b
+        .run("rename_tag", json!({ "from": "#viaje", "to": "viajes" }))
+        .unwrap();
+    assert!(renamed.contains("2 notas"), "{renamed}");
+    assert_eq!(
+        fs::read_to_string(b.root.join("Japón.md"))?,
+        "Templos #viajes/japón y #idea\n"
+    );
+    assert!(fs::read_to_string(b.root.join("Lista.md"))?.contains("tags: [viajes]"));
+    assert!(
+        b.run("rename_tag", json!({ "from": "nada", "to": "x" }))
+            .is_err()
+    );
+    let undone = b.run("undo_change", json!({ "id": id(&renamed) })).unwrap();
+    assert!(undone.contains("2 cambios"), "{undone}");
+    assert_eq!(
+        fs::read_to_string(b.root.join("Japón.md"))?,
+        "Templos #viaje/japón y #idea\n"
+    );
+    assert!(fs::read_to_string(b.root.join("Lista.md"))?.contains("tags: [viaje]"));
+    Ok(())
+}

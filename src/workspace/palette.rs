@@ -263,6 +263,23 @@ fn search(docs: &[Doc], query: &str) -> Vec<Hit> {
             .chain((0..COMMANDS.len()).map(Hit::Command))
             .collect();
     }
+    // «#etiqueta» busca las notas que la llevan, subetiquetas incluidas.
+    if let Some(tag) = query
+        .strip_prefix('#')
+        .filter(|tag| crate::tags::valid(tag))
+    {
+        return docs
+            .iter()
+            .enumerate()
+            .filter(|(_, doc)| {
+                crate::tags::all(&doc.text)
+                    .iter()
+                    .any(|t| crate::tags::within(t, tag))
+            })
+            .take(MAX_HITS)
+            .map(|(i, _)| Hit::Note(i, Some(format!("#{tag}"))))
+            .collect();
+    }
     let folded: Vec<char> = query.chars().map(fold).collect();
     let needle: String = folded.iter().collect();
     let mut named: Vec<_> = docs
@@ -308,7 +325,7 @@ impl Workspace {
     }
 
     /// Abre la paleta con `query` ya escrito (y seleccionado, para teclear encima).
-    pub(super) fn open_palette_with(
+    pub(crate) fn open_palette_with(
         &mut self,
         query: &str,
         window: &mut Window,

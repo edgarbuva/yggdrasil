@@ -16,6 +16,8 @@ Cada apartado encabeza la página de su versión en GitHub. El proyecto sigue el
 - Servidor MCP: daily_note, list_templates, random_note, read_outline, list_bookmarks y add_bookmark; create_note acepta template y unique, y read_note lee una sola sección.
 - Notas al pie: `[^1]` en el texto y `[^1]: …` en su propia línea, como en Obsidian y GitHub. Se ven con el número volado y su texto al pasar el ratón; pulsar el número lleva a la nota. Las notas se leen juntas en un recuadro al final, con ↩ para volver al texto, y se editan al pulsarlas. Se insertan con «/» y salen como notas al pie reales al exportar: notas de Word, enlaces de ida y vuelta en HTML y una lista al final en PDF.
 - Servidor MCP: add_footnote pone una nota tras un texto con el siguiente número libre.
+- Etiquetas: `#idea` y `#grupo/sub` en el texto (no en código ni en enlaces) y la propiedad `tags`. Se ven como píldoras; al pulsarlas, la paleta busca las notas que las llevan (también escribiendo `#etiqueta` en la paleta). La barra lateral las muestra en árbol con cuántas notas tiene cada una, y el Mapa de notas las dibuja como nodos, con un botón para ocultarlas.
+- Servidor MCP: list_tags, tag_note y rename_tag (en toda la bóveda, deshecho de una vez con undo_change); search_notes acepta tag.
 - Novedades y Configuración ya no se salen de una ventana pequeña: con muchos pasos, Novedades muestra una barra con «3 de 36» en lugar de los puntos, y en Configuración los controles bajan bajo su texto si no caben.
 
 ## [1.5.0] - 2026-12-17

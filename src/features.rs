@@ -479,6 +479,21 @@ pub const ALL: &[Feature] = &[
              recuadro: pulsa una para editarla, o ↩ para volver al texto.",
         ]),
     },
+    Feature {
+        icon: "hash",
+        title: "Etiquetas",
+        about: "Escribe #idea o #proyecto/casa en cualquier nota, o ponlas en la propiedad \
+                tags. Se ven como píldoras, se cuentan en la barra lateral y aparecen en el \
+                Mapa de notas.",
+        since: "1.6.0",
+        control: Control::Tour(&[
+            "Escribe una etiqueta con # y pulsa la píldora: la paleta busca las notas que la \
+             llevan.",
+            "Abre «Etiquetas» en la barra lateral para verlas en árbol, con cuántas notas tiene \
+             cada una.",
+            "En el Mapa de notas, el botón «Etiquetas» las muestra u oculta como nodos.",
+        ]),
+    },
 ];
 
 /// Qué enseñar al abrir la app.

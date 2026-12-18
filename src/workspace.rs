@@ -23,6 +23,7 @@ mod privacy;
 mod schema_map;
 mod selection;
 mod sql_files;
+mod tagging;
 use super::*;
 use crate::pictures::{Look, Pictures, Want};
 use editing::Navigation;
@@ -386,6 +387,7 @@ pub(super) struct Workspace {
     sql: sql_files::SqlScan,
     plugins: plugin_ui::PluginState,
     kit: kit::Kit,
+    tagging: tagging::Tagging,
 }
 
 impl Workspace {
@@ -421,6 +423,7 @@ impl Workspace {
             sql: Default::default(),
             plugins: Default::default(),
             kit: Default::default(),
+            tagging: Default::default(),
         }
     }
     /// Hay un diálogo u operación que debe terminar antes de empezar otra cosa.
@@ -745,6 +748,7 @@ impl Render for Workspace {
                         )
                     })
                     .children(self.bookmark_section(cx))
+                    .children(self.tag_section(cx))
                     .child(self.tree(&self.entries, cx))
                     .children(self.plugin_sections(cx)),
             )

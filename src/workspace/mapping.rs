@@ -58,6 +58,8 @@ pub(crate) struct NoteMap {
     center: Option<Id>,
     local: bool,
     folder: Option<Arc<str>>,
+    /// Las etiquetas se ven como nodos. Se pueden ocultar para ver solo las notas.
+    tags_shown: bool,
     folders_open: bool,
     query: Entity<input::TextInput>,
     hits: Vec<bool>,
@@ -124,6 +126,7 @@ impl NoteMap {
             center: None,
             local: false,
             folder: None,
+            tags_shown: true,
             folders_open: false,
             query,
             hits: vec![],
@@ -208,16 +211,19 @@ impl NoteMap {
             .flatten()
             .map(|center| full.around(center));
         let folder = self.folder.clone();
+        let tags = self.tags_shown;
         let keep = |n: u32| {
             let n = n as usize;
-            folder
-                .as_ref()
-                .is_none_or(|f| full.folders[full.folder[n] as usize] == *f)
+            let tag = crate::map::is_tag(&full.ids[n]);
+            (tags || !tag)
+                && folder
+                    .as_ref()
+                    .is_none_or(|f| tag || full.folders[full.folder[n] as usize] == *f)
                 && around.as_ref().is_none_or(|keep| keep[n])
         };
         let model = if self.local && around.is_none() {
             Arc::new(Model::default())
-        } else if folder.is_none() && !self.local {
+        } else if folder.is_none() && !self.local && tags {
             full.clone()
         } else {
             Arc::new(full.subset(keep))
@@ -519,6 +525,9 @@ impl NoteMap {
             )
             .child(ui::separator(t));
         for (n, folder) in self.full.folders.iter().enumerate() {
+            if &**folder == "#" {
+                continue;
+            }
             let label: SharedString = if folder.is_empty() {
                 "Raíz de la bóveda".into()
             } else {
@@ -580,6 +589,22 @@ impl NoteMap {
                                 ))
                             }),
                     )
+                    .child({
+                        let shown = self.tags_shown;
+                        pill("map-tags", "Ver las etiquetas como nodos")
+                            .aria_selected(shown)
+                            .when(shown, |d| d.bg(t.accent_soft).text_color(t.accent_text))
+                            .child(ui::icon(
+                                "hash",
+                                15.,
+                                if shown { t.accent_text } else { t.muted },
+                            ))
+                            .child("Etiquetas")
+                            .on_click(cx.listener(move |v, _, _, cx| {
+                                v.tags_shown = !shown;
+                                v.refilter(cx);
+                            }))
+                    })
                     .child(
                         pill("map-local", "Solo vecinos de la nota abierta")
                             .aria_selected(local)
@@ -818,7 +843,12 @@ fn paint(frame: &Frame, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Ap
             return;
         }
         shown += 1;
-        let text = SharedString::from(links::name(&model.ids[n]).to_owned());
+        let id = &model.ids[n];
+        let text = if crate::map::is_tag(id) {
+            SharedString::from(id.to_string())
+        } else {
+            SharedString::from(links::name(id).to_owned())
+        };
         let run = TextRun {
             len: text.len(),
             font: window.text_style().font(),

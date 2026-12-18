@@ -110,6 +110,8 @@ pub(super) struct Body {
     table_heads: Rc<RefCell<HashMap<usize, Pixels>>>,
     /// Marca de nota al pie bajo el puntero, por dónde empieza: se ve su texto encima.
     pub(super) hovered_note: Option<usize>,
+    /// Hay una etiqueta bajo el puntero: el cursor es la mano.
+    pub(super) hovered_tag: bool,
 }
 
 /// Dónde cae una tabla respecto a la parte visible de la nota, para que su cabecera y su
@@ -546,6 +548,10 @@ fn rich(raw: &str, around: &Around, t: &Theme) -> Preview {
             Mark::Effect(effect) => out.effects.push((range.clone(), *effect)),
             Mark::Comment => style.background_color = Some(commented(t)),
             Mark::Footnote => style.color = Some(t.accent_text),
+            Mark::Tag => {
+                style.color = Some(t.accent_text);
+                style.background_color = Some(t.accent.opacity(0.14));
+            }
         }
         layer(&mut out.styles, range, style);
     }
@@ -1366,6 +1372,7 @@ impl TextInput {
             copied: None,
             table_heads: Rc::default(),
             hovered_note: None,
+            hovered_tag: false,
         });
         input
     }
@@ -1547,6 +1554,19 @@ impl TextInput {
         typing::spans(&self.content, block)
             .into_iter()
             .find(|s| s.mark == Mark::Footnote && s.outer.start <= offset && offset < s.outer.end)
+            .map(|s| s.outer)
+    }
+
+    /// Etiqueta que hay en `offset`, con su almohadilla.
+    pub(super) fn tag_at(&self, offset: usize) -> Option<Range<usize>> {
+        if !self.content.contains('#') {
+            return None;
+        }
+        let list = self.list();
+        let block = list.get(typing::home(&list, offset))?;
+        typing::spans(&self.content, block)
+            .into_iter()
+            .find(|s| s.mark == Mark::Tag && s.outer.start <= offset && offset < s.outer.end)
             .map(|s| s.outer)
     }
 
@@ -3541,7 +3561,7 @@ fn syntax(raw: &str, around: &Around, t: &Theme) -> Preview {
                     linked(&mut style, around.color(&text[span.outer.clone()], t));
                     style
                 }
-                Mark::Effect(_) | Mark::Footnote => color(t.accent_text),
+                Mark::Effect(_) | Mark::Footnote | Mark::Tag => color(t.accent_text),
                 Mark::Comment => HighlightStyle {
                     background_color: Some(commented(t)),
                     ..Default::default()

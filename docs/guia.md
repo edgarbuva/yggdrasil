@@ -59,6 +59,14 @@ Escribe `[^1]` donde va la marca y `[^1]: el texto de la nota` en su propia lín
 
 Con `/` › **Nota al pie** se pone la marca con el siguiente número libre y el cursor salta a la nota para escribirla. El nombre puede ser cualquier palabra sin espacios (`[^fuente]`); solo los números se ven volados.
 
+### Etiquetas
+
+Escribe `#idea` o `#proyecto/casa` en cualquier parte del texto, o ponlas en la propiedad `tags` del principio (`tags: [idea, proyecto/casa]`). Una etiqueta lleva al menos una letra (`#1` no lo es) y no cuenta dentro de código ni de enlaces. Mayúsculas y minúsculas dan igual.
+
+- En el editor se ven como píldoras. Al pulsar una, la paleta busca las notas que la llevan; también puedes escribir `#etiqueta` en la paleta (⌘K). `#proyecto` incluye `#proyecto/casa`.
+- **Etiquetas** en la barra lateral: el árbol de todas, con cuántas notas lleva cada una. Pulsa el triángulo para ver las subetiquetas y el nombre para buscarlas.
+- En el **Mapa de notas** cada etiqueta es un nodo unido a sus notas. El botón «Etiquetas» las oculta.
+
 ## Tablas
 
 Añade una con «Tabla» en el menú `/`. Cada celda se escribe como un párrafo corto, con negritas y enlaces.

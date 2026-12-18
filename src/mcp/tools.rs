@@ -132,10 +132,49 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
     (
         "search_notes",
         Read,
-        "Busca en nombres y texto, sin distinguir mayúsculas ni tildes.",
+        "Busca en nombres y texto, sin distinguir mayúsculas ni tildes. Con tag, solo en las \
+         notas que llevan esa etiqueta o una de sus subetiquetas; con tag y sin query, las \
+         lista todas.",
         &[
-            ("query", "Texto que buscar", true),
+            ("query", "Texto que buscar", false),
+            (
+                "tag",
+                "Etiqueta, con o sin #. «viaje» incluye «viaje/japón»",
+                false,
+            ),
             ("vault", "Solo en esta bóveda", false),
+        ],
+    ),
+    (
+        "list_tags",
+        Read,
+        "Etiquetas de la bóveda (#etiqueta en el texto y la propiedad tags), en árbol y con \
+         cuántas notas lleva cada una. Sirve para saber cómo organiza la persona sus notas.",
+        &[
+            VAULT,
+            ("prefix", "Solo esta etiqueta y sus subetiquetas", false),
+        ],
+    ),
+    (
+        "tag_note",
+        Add,
+        "Añade o quita etiquetas de la propiedad tags de una nota, sin tocar su texto.",
+        &[
+            VAULT,
+            PATH,
+            ("add", "Etiquetas que añadir, separadas por comas", false),
+            ("remove", "Etiquetas que quitar, separadas por comas", false),
+        ],
+    ),
+    (
+        "rename_tag",
+        Add,
+        "Renombra una etiqueta en toda la bóveda, en el texto y en la propiedad tags, con sus \
+         subetiquetas. Todo se deshace de una vez con undo_change.",
+        &[
+            VAULT,
+            ("from", "Etiqueta actual, con o sin #", true),
+            ("to", "Nombre nuevo", true),
         ],
     ),
     (

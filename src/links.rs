@@ -277,6 +277,15 @@ struct Note {
     /// Cómo estaba el archivo al leerlo. Sin ella se vuelve a leer en la próxima vuelta.
     stamp: Option<Stamp>,
     links: Arc<[Box<str>]>,
+    /// Etiquetas de la nota, del texto y de la propiedad `tags`.
+    tags: Arc<[Box<str>]>,
+}
+
+fn tags_of(text: &str) -> Arc<[Box<str>]> {
+    crate::tags::all(text)
+        .into_iter()
+        .map(String::into_boxed_str)
+        .collect()
 }
 
 /// Qué nota enlaza con cuál. Los destinos se guardan tal como se escribieron: crear, borrar o
@@ -343,7 +352,8 @@ impl Graph {
                 };
                 names.insert(&id, header::icon_of(&text));
                 let links = targets(&text);
-                notes.insert(id, Note { stamp, links });
+                let tags = tags_of(&text);
+                notes.insert(id, Note { stamp, links, tags });
             }
         }
         let names = match old {
@@ -355,7 +365,7 @@ impl Graph {
 
     /// Apunta lo que dice ahora una nota. Devuelve si pudo cambiar algo que se vea.
     pub fn learn(&mut self, id: &Id, text: &str) -> bool {
-        let (icon, links) = (header::icon_of(text), targets(text));
+        let (icon, links, tags) = (header::icon_of(text), targets(text), tags_of(text));
         let known = self.notes.get(id);
         let renamed = known.is_none() || self.names.icon(id) != icon.as_ref();
         if renamed {
@@ -363,9 +373,16 @@ impl Graph {
         }
         // Con enlaces puede haber cambiado la línea que se enseña en otra nota.
         let linked = !links.is_empty();
-        let changed = known.is_none_or(|note| note.links != links);
+        let changed = known.is_none_or(|note| note.links != links || note.tags != tags);
         if changed {
-            self.notes.insert(id.clone(), Note { stamp: None, links });
+            self.notes.insert(
+                id.clone(),
+                Note {
+                    stamp: None,
+                    links,
+                    tags,
+                },
+            );
         }
         renamed || changed || linked
     }
@@ -374,6 +391,28 @@ impl Graph {
         if self.notes.remove(id).is_some() {
             Arc::make_mut(&mut self.names).remove(id);
         }
+    }
+
+    /// Árbol de las etiquetas de la bóveda, con cuántas notas lleva cada rama.
+    pub fn tag_tree(&self) -> Vec<crate::tags::Node> {
+        crate::tags::tree(self.notes.values().map(|note| &*note.tags))
+    }
+
+    /// Notas con la etiqueta `tag` o una de sus subetiquetas, por nombre.
+    pub fn tagged(&self, tag: &str) -> Vec<Id> {
+        let mut all: Vec<_> = self
+            .notes
+            .iter()
+            .filter(|(_, note)| note.tags.iter().any(|t| crate::tags::within(t, tag)))
+            .map(|(id, _)| id.clone())
+            .collect();
+        all.sort_by_cached_key(|id| (name(id).to_lowercase(), id.clone()));
+        all
+    }
+
+    /// Etiquetas de una nota.
+    pub fn tags_of(&self, id: &str) -> &[Box<str>] {
+        self.notes.get(id).map_or(&[], |note| &note.tags)
     }
 
     /// Todas las notas, sin orden.
