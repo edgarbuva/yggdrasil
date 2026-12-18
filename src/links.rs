@@ -523,6 +523,100 @@ impl Move {
     }
 }
 
+// ------------------------------------------------------------- Fusionar y extraer
+
+/// Texto que cambia de nota, o nota que se funde en otra: los enlaces siguen llevando al
+/// mismo sitio. Con `gone`, lo que llevaba a ella pasa a `into`.
+pub struct Relocate {
+    gone: Option<Id>,
+    into: Id,
+    before: Arc<Names>,
+    after: Names,
+}
+
+impl Relocate {
+    /// `gone` se añade al final de `into` y desaparece.
+    pub fn merge(gone: Id, into: Id, before: Arc<Names>) -> Self {
+        let mut after = (*before).clone();
+        after.remove(&gone);
+        Self {
+            gone: Some(gone),
+            into,
+            before,
+            after,
+        }
+    }
+
+    /// Nace la nota `new` con un trozo de otra.
+    pub fn extract(new: Id, before: Arc<Names>) -> Self {
+        let mut after = (*before).clone();
+        after.insert(&new, None);
+        Self {
+            gone: None,
+            into: new,
+            before,
+            after,
+        }
+    }
+
+    /// Cómo se enlaza desde la nota `at` a la que recibe el texto.
+    pub fn link_to(&self, at: &str) -> String {
+        self.after
+            .shortest(&self.into, at)
+            .unwrap_or_else(|| self.into.to_string())
+    }
+
+    /// Notas que enlazan con la que desaparece, sin contarla a ella ni a la que la recibe.
+    pub fn affected(&self, graph: &Graph) -> Vec<Id> {
+        let Some(gone) = &self.gone else {
+            return Vec::new();
+        };
+        graph
+            .sources(gone)
+            .into_iter()
+            .filter(|id| id != gone && *id != self.into)
+            .collect()
+    }
+
+    fn moved<'a>(&self, target: &'a str, from: &str, at: &str) -> Option<(&'a str, String)> {
+        let (name, _) = self.before.split(target, from);
+        // `[[#Título]]` sigue llevando a la misma nota, que ahora es otra.
+        if name.is_empty() {
+            return None;
+        }
+        let goal = self.before.resolve(target, from)?;
+        let goal = if self.gone.as_ref() == Some(&goal) {
+            self.into.clone()
+        } else {
+            goal
+        };
+        if self.after.resolve(target, at).as_ref() == Some(&goal) {
+            return None;
+        }
+        Some((name, self.after.shortest(&goal, at)?))
+    }
+
+    /// `text`, que estaba en `from` y pasa a `at` (o se queda, si son la misma), con sus
+    /// enlaces al día, y cuántos cambiaron.
+    pub fn rewrite(&self, text: &str, from: &str, at: &str) -> Option<(String, usize)> {
+        let (mut out, mut last, mut count) = (String::new(), 0, 0);
+        for link in find(text) {
+            let start = link.target.start;
+            if start < last {
+                continue;
+            }
+            if let Some((old, new)) = self.moved(&text[link.target], from, at) {
+                out.push_str(&text[last..start]);
+                out.push_str(&new);
+                last = start + old.len();
+                count += 1;
+            }
+        }
+        out.push_str(&text[last..]);
+        (count > 0).then_some((out, count))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -687,5 +781,33 @@ mod tests {
             change.rewrite("[[Plan]] [[Viejo]]", "Y"),
             Some(("[[a/Plan]] [[Plan]]".into(), 2))
         );
+    }
+
+    #[test]
+    fn merging_sends_links_to_the_note_that_absorbs() {
+        let before = Arc::new(names(&["a/Año", "b/Ñu", "Otra"]));
+        let change = Relocate::merge("b/Ñu".into(), "a/Año".into(), before);
+        assert_eq!(
+            change.rewrite("[[Ñu]] [[ñu#Hoy|hoy]] [[Otra]] [[#Arriba]]", "Otra", "Otra"),
+            Some(("[[Año]] [[Año#Hoy|hoy]] [[Otra]] [[#Arriba]]".into(), 2))
+        );
+        // El texto absorbido enlazaba a sí mismo por su nombre: ahora es la otra nota.
+        assert_eq!(
+            change.rewrite("[[Ñu]] y [[#Arriba]]", "b/Ñu", "a/Año"),
+            Some(("[[Año]] y [[#Arriba]]".into(), 1))
+        );
+        assert_eq!(change.link_to("Otra"), "Año");
+    }
+
+    #[test]
+    fn extracting_keeps_links_pointing_where_they_did() {
+        let before = Arc::new(names(&["a/Plan", "b/Plan", "a/Diario"]));
+        let change = Relocate::extract("b/Trozo".into(), before);
+        // Desde «a/» el «Plan» más cercano es «a/Plan»; desde «b/» sería otro.
+        assert_eq!(
+            change.rewrite("ver [[Plan]]", "a/Diario", "b/Trozo"),
+            Some(("ver [[a/Plan]]".into(), 1))
+        );
+        assert_eq!(change.link_to("a/Diario"), "Trozo");
     }
 }

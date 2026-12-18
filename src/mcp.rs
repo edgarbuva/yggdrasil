@@ -25,6 +25,7 @@ use std::{
 
 mod graph;
 mod kit;
+mod reshape;
 mod review;
 mod tagging;
 mod tools;
@@ -60,6 +61,8 @@ struct Session {
     graphs: HashMap<PathBuf, crate::links::Graph>,
     /// Grupo de los cambios que se están haciendo juntos, para deshacerlos de una vez.
     group: Option<String>,
+    /// Manda una nota a la papelera. En las pruebas la borra, sin pedir nada al sistema.
+    recycle: fn(&Path) -> io::Result<()>,
 }
 
 struct Vault {
@@ -325,6 +328,11 @@ impl Session {
             known: HashMap::new(),
             graphs: HashMap::new(),
             group: None,
+            recycle: if cfg!(test) {
+                |path| fs::remove_file(path)
+            } else {
+                storage::recycle
+            },
         }
     }
 
@@ -521,6 +529,8 @@ impl Session {
             "list_tags" => self.list_tags(args),
             "tag_note" => self.tag_note(args),
             "rename_tag" => self.rename_tag(args),
+            "merge_notes" => self.merge_notes(args),
+            "extract_note" => self.extract_note(args),
             "read_schema" => {
                 let vault = self.vault(args, false)?;
                 let path = sql_file(self.note(&vault, args, "path")?)?;
@@ -960,7 +970,7 @@ impl Session {
             return fail("No hay permiso para cambiar esa bóveda.");
         }
         self.known.clear();
-        history::undo(&self.data, id, storage::recycle)
+        history::undo(&self.data, id, self.recycle)
     }
 }
 

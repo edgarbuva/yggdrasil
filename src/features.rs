@@ -518,6 +518,19 @@ pub const ALL: &[Feature] = &[
             "En Configuración › Escritura puedes pedir que salga solo al pulsar ⌘/Ctrl.",
         ]),
     },
+    Feature {
+        icon: "note",
+        title: "Fusionar y dividir notas",
+        about: "Junta dos notas en una o saca un trozo a una nota nueva. Los enlaces de toda la \
+                bóveda se corrigen solos.",
+        since: "1.6.0",
+        control: Control::Tour(&[
+            "Con una nota abierta, busca «Fusionar con otra nota…» en la paleta (⌘K) y elige la \
+             que la recibirá al final.",
+            "Selecciona un trozo y elige «Extraer la selección a una nota nueva»: escribe su \
+             nombre y en su lugar queda un [[enlace]].",
+        ]),
+    },
 ];
 
 /// Qué enseñar al abrir la app.

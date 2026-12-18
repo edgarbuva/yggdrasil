@@ -546,6 +546,11 @@ impl TextInput {
         }
     }
 
+    /// Lo seleccionado, en bytes del texto.
+    pub fn selection(&self) -> Range<usize> {
+        self.selected_range.clone()
+    }
+
     pub(crate) fn move_to(&mut self, offset: usize, window: &Window, cx: &mut Context<Self>) {
         self.selected_range = offset..offset;
         self.selection_reversed = false;

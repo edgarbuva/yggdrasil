@@ -28,6 +28,7 @@ mod picker;
 mod pictures;
 mod plugins;
 mod raster;
+mod reshape;
 mod scene;
 mod scope;
 mod scrollbar;

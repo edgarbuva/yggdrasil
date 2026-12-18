@@ -955,3 +955,80 @@ fn read_note_gives_one_item_with_its_children() -> io::Result<()> {
     assert!(read(&mut b, json!({ "path": "Lista", "item": "Garaje" })).is_err());
     Ok(())
 }
+
+#[test]
+fn merging_and_extracting_fix_links_and_undo_at_once() -> io::Result<()> {
+    let mut b = setup()?;
+    fs::write(b.root.join("Año.md"), "# Año\nIdeas, ver [[Ñu]]\n")?;
+    fs::write(
+        b.root.join("Ñu.md"),
+        "---\ntags: [animal]\n---\nCome pasto\n",
+    )?;
+    fs::write(b.root.join("Índice.md"), "- [[Ñu|el ñu]]\n- [[Año]]\n")?;
+    assert!(
+        b.run("merge_notes", json!({ "from": "Año", "into": "Año" }))
+            .is_err()
+    );
+    let merged = b
+        .run("merge_notes", json!({ "from": "Ñu", "into": "Año" }))
+        .unwrap();
+    assert!(merged.contains("1 notas más"), "{merged}");
+    assert!(!b.root.join("Ñu.md").exists());
+    let ano = fs::read_to_string(b.root.join("Año.md"))?;
+    assert_eq!(
+        ano,
+        "---\ntags: [animal]\n---\n# Año\nIdeas, ver [[Año]]\n\n## Ñu\n\nCome pasto\n"
+    );
+    assert_eq!(
+        fs::read_to_string(b.root.join("Índice.md"))?,
+        "- [[Año|el ñu]]\n- [[Año]]\n"
+    );
+    let undone = b.run("undo_change", json!({ "id": id(&merged) })).unwrap();
+    assert!(undone.contains("3 cambios"), "{undone}");
+    assert!(b.root.join("Ñu.md").exists());
+    assert_eq!(
+        fs::read_to_string(b.root.join("Año.md"))?,
+        "# Año\nIdeas, ver [[Ñu]]\n"
+    );
+    assert_eq!(
+        fs::read_to_string(b.root.join("Índice.md"))?,
+        "- [[Ñu|el ñu]]\n- [[Año]]\n"
+    );
+
+    fs::write(
+        b.root.join("Largo.md"),
+        "Intro\n## Receta\nHarina y [[Año]]\n## Fin\nAdiós\n",
+    )?;
+    let out = b
+        .run(
+            "extract_note",
+            json!({ "path": "Largo", "section": "Receta", "to": "Cocina/Receta" }),
+        )
+        .unwrap();
+    assert_eq!(
+        fs::read_to_string(b.root.join("Largo.md"))?,
+        "Intro\n[[Receta]]\n## Fin\nAdiós\n"
+    );
+    assert_eq!(
+        fs::read_to_string(b.root.join("Cocina/Receta.md"))?,
+        "## Receta\nHarina y [[Año]]\n"
+    );
+    assert!(
+        b.run(
+            "extract_note",
+            json!({ "path": "Largo", "text": "Adiós", "to": "Cocina/Receta" })
+        )
+        .is_err()
+    );
+    assert!(
+        b.run("extract_note", json!({ "path": "Largo", "to": "Otra" }))
+            .is_err()
+    );
+    b.run("undo_change", json!({ "id": id(&out) })).unwrap();
+    assert!(!b.root.join("Cocina/Receta.md").exists());
+    assert_eq!(
+        fs::read_to_string(b.root.join("Largo.md"))?,
+        "Intro\n## Receta\nHarina y [[Año]]\n## Fin\nAdiós\n"
+    );
+    Ok(())
+}

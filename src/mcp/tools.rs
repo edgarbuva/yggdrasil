@@ -173,6 +173,37 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
         ],
     ),
     (
+        "merge_notes",
+        Add,
+        "Fusiona la nota from al final de into y manda from a la papelera. Los enlaces que \
+         llevaban a from pasan a into en toda la bóveda. Todo se deshace de una vez con \
+         undo_change.",
+        &[
+            VAULT,
+            ("from", "Nota que se absorbe y desaparece", true),
+            ("into", "Nota que la recibe al final", true),
+        ],
+    ),
+    (
+        "extract_note",
+        Add,
+        "Saca un trozo de una nota a una nota nueva y deja un [[enlace]] en su lugar. Da text \
+         (un trozo exacto que salga una vez) o section (un título, con todo lo suyo). Los \
+         enlaces del trozo siguen llevando al mismo sitio. Se deshace de una vez con \
+         undo_change.",
+        &[
+            VAULT,
+            PATH,
+            ("text", "Trozo exacto que sacar", false),
+            ("section", "Título de la sección que sacar, sin «#»", false),
+            (
+                "to",
+                "Ruta de la nota nueva desde la raíz de la bóveda",
+                true,
+            ),
+        ],
+    ),
+    (
         "rename_tag",
         Add,
         "Renombra una etiqueta en toda la bóveda, en el texto y en la propiedad tags, con sus \

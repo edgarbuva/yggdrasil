@@ -59,6 +59,12 @@ Escribe `[^1]` donde va la marca y `[^1]: el texto de la nota` en su propia lín
 
 Con `/` › **Nota al pie** se pone la marca con el siguiente número libre y el cursor salta a la nota para escribirla. El nombre puede ser cualquier palabra sin espacios (`[^fuente]`); solo los números se ven volados.
 
+### Fusionar y dividir notas
+
+**Fusionar:** con una nota abierta, elige **Fusionar con otra nota…** en la paleta (⌘K) y luego la nota que la recibirá. Su texto pasa al final de esa otra, bajo un título con su nombre si no empezaba por uno, y sus etiquetas se suman. La nota absorbida va a la papelera, y los enlaces que llevaban a ella, en toda la bóveda, pasan a llevar a la que la recibió.
+
+**Dividir:** selecciona un trozo y elige **Extraer la selección a una nota nueva**. Escribe el nombre: la nota nace en la misma carpeta con ese trozo, y en su lugar queda un `[[enlace]]` a ella. Los enlaces que había en el trozo siguen llevando a las mismas notas.
+
 ### Vista previa de enlaces
 
 Deja el ratón quieto sobre un `[[enlace]]` y, tras una pausa corta, aparece una tarjeta con el principio de esa nota, ya con formato. Si el enlace apunta a un título (`[[Nota#Título]]`), la tarjeta empieza en él y termina en el siguiente título de su nivel. Al mover el ratón fuera del enlace, o al hacer clic, la tarjeta desaparece.

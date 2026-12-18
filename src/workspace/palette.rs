@@ -31,9 +31,11 @@ pub(super) enum Command {
     Focus,
     Outline,
     Bookmark,
+    Merge,
+    Extract,
 }
 
-const COMMANDS: [(Command, &str, &str, &str); 23] = [
+const COMMANDS: [(Command, &str, &str, &str); 25] = [
     (Command::NewNote, "note-plus", "Nueva nota", "N"),
     (Command::Today, "calendar", "Nota de hoy", "Mayús+D"),
     (Command::Unique, "stamp", "Nueva nota única", ""),
@@ -81,6 +83,13 @@ const COMMANDS: [(Command, &str, &str, &str); 23] = [
         "Mayús+B",
     ),
     (Command::Focus, "focus", "Modo foco", "Mayús+M"),
+    (Command::Merge, "note", "Fusionar con otra nota…", ""),
+    (
+        Command::Extract,
+        "note-plus",
+        "Extraer la selección a una nota nueva",
+        "",
+    ),
     (Command::Sketch, "pencil", "Insertar dibujo", ""),
     (
         Command::Export(crate::export::Format::Pdf),
@@ -133,6 +142,8 @@ pub(super) struct Palette {
     scroll: ScrollHandle,
     /// Eligiendo plantilla: la carpeta donde nacerá la nota y las plantillas que hay.
     templates: Option<(PathBuf, Vec<crate::journal::Template>)>,
+    /// Eligiendo con qué fusionar una nota, o el nombre de la que saldrá de una selección.
+    pub(super) pick: Option<super::reshaping::Pick>,
     _edits: Subscription,
 }
 
@@ -362,6 +373,7 @@ impl Workspace {
             selected: 0,
             scroll: ScrollHandle::new(),
             templates: None,
+            pick: None,
             _edits: edits,
         });
         cx.notify();
@@ -416,12 +428,13 @@ impl Workspace {
             selected: 0,
             scroll: ScrollHandle::new(),
             templates: Some((dir, templates)),
+            pick: None,
             _edits: edits,
         });
         self.refresh_palette(cx);
     }
 
-    fn refresh_palette(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn refresh_palette(&mut self, cx: &mut Context<Self>) {
         if let Some(palette) = &mut self.palette
             && let Some((_, templates)) = &palette.templates
         {
@@ -480,6 +493,26 @@ impl Workspace {
             if palette.docs.is_none() {
                 palette.hits.retain(|hit| !matches!(hit, Hit::Create(_)));
             }
+            // Eligiendo para fusionar, solo otras notas; para extraer, solo el nombre escrito.
+            match &palette.pick {
+                Some(super::reshaping::Pick::Merge(gone)) => {
+                    let docs = palette.docs.as_deref().unwrap_or_default();
+                    palette.hits.retain(|hit| {
+                        matches!(hit, Hit::Note(doc, _)
+                            if docs[*doc].path != *gone
+                                && docs[*doc].path.extension().is_some_and(|e| e == "md"))
+                    });
+                }
+                Some(super::reshaping::Pick::Extract(..)) => {
+                    let name = query.trim();
+                    palette.hits = if name.is_empty() {
+                        Vec::new()
+                    } else {
+                        vec![Hit::Create(name.to_owned())]
+                    };
+                }
+                None => {}
+            }
             palette.selected = 0;
             palette.scroll.scroll_to_item(0);
             cx.notify();
@@ -528,6 +561,12 @@ impl Workspace {
         match palette.hits.get(index) {
             Some(Hit::Note(doc, _)) => {
                 let path = palette.docs.as_ref().unwrap()[*doc].path.clone();
+                if let Some(super::reshaping::Pick::Merge(gone)) = &palette.pick {
+                    let gone = gone.clone();
+                    self.close_palette(window, cx);
+                    self.merge_notes(gone, path, window, cx);
+                    return;
+                }
                 self.close_palette(window, cx);
                 if tab {
                     self.open_in_tab(path, window, cx);
@@ -550,6 +589,12 @@ impl Workspace {
             }
             Some(Hit::Create(name)) => {
                 let name = name.clone();
+                if let Some(super::reshaping::Pick::Extract(source, range)) = &palette.pick {
+                    let (source, range) = (source.clone(), range.clone());
+                    self.close_palette(window, cx);
+                    self.extract_to(source, range, name, window, cx);
+                    return;
+                }
                 self.close_palette(window, cx);
                 self.create_named(name, window, cx);
             }
@@ -615,6 +660,8 @@ impl Workspace {
             Command::Focus => self.toggle_focus(window, cx),
             Command::Outline => self.toggle_outline(cx),
             Command::Bookmark => self.bookmark_current(cx),
+            Command::Merge => self.start_merge(window, cx),
+            Command::Extract => self.start_extract(window, cx),
         }
         cx.notify();
     }

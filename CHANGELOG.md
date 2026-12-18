@@ -21,6 +21,8 @@ Cada apartado encabeza la página de su versión en GitHub. El proyecto sigue el
 - Plegar listas: un triángulo junto a cada viñeta con sub-viñetas las oculta, y se recuerda por nota en la carpeta de datos, no en el archivo. «Entrar en la viñeta» (menú ⠿) deja solo su rama, con una ruta para volver; Escape sale.
 - Servidor MCP: read_note acepta item para leer una viñeta con sus hijas.
 - Vista previa de enlaces: al dejar el ratón sobre un `[[enlace]]`, una tarjeta muestra el principio de su nota, ya con formato; con `[[Nota#Título]]`, desde ese título. Un ajuste en Configuración › Escritura hace que salga solo con ⌘/Ctrl.
+- Fusionar y dividir notas: «Fusionar con otra nota…» añade la nota abierta al final de otra (con sus etiquetas), la manda a la papelera y lleva a la otra los enlaces que apuntaban a ella. «Extraer la selección a una nota nueva» la saca a una nota junto a la actual y deja un `[[enlace]]` en su lugar; los enlaces del trozo siguen llevando al mismo sitio.
+- Servidor MCP: merge_notes y extract_note (por texto o por sección), que corrigen los enlaces igual que la app y se deshacen de una vez con undo_change.
 - Novedades y Configuración ya no se salen de una ventana pequeña: con muchos pasos, Novedades muestra una barra con «3 de 36» en lugar de los puntos, y en Configuración los controles bajan bajo su texto si no caben.
 
 ## [1.5.0] - 2026-12-17

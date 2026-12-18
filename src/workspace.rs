@@ -20,6 +20,7 @@ pub(crate) mod palette;
 mod panes;
 mod plugin_ui;
 mod privacy;
+mod reshaping;
 mod schema_map;
 mod selection;
 mod sql_files;
