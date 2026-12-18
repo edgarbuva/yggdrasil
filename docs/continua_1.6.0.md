@@ -120,6 +120,13 @@ Tocan el analizador de Markdown, el editor o la barra lateral, sin motores nuevo
 
 **Hecho** (sin probar aún en la app): 7, bloqueo de la app. `src/lock.rs` (sin GPUI) guarda la huella PBKDF2-SHA256 con sal en `settings.json`, comprueba sin cortar antes de tiempo y lleva el archivo `desbloqueada` que la app toca cada 20 s mientras está abierta y desbloqueada; `mcp_allowed` lo mira antes de cada herramienta. `src/lockscreen.rs` es la pantalla (un `Global`): con la app bloqueada, `Workspace::render` solo devuelve eso, sin atajos. `src/secret.rs` es el campo que no enseña lo escrito. El ajuste está en Configuración › Bóvedas y rendimiento › Bloqueo. *Pendiente:* la ventana de Configuración no se tapa mientras está bloqueada (no muestra notas, y quitar la contraseña pide la actual).
 
+   **Mejorar el apartado de contraseña** (visto al probarlo en la app):
+   - Los puntos se salen del campo: `Secret` pinta hasta 64 «•» sin recortar. Hay que recortar con `overflow_hidden`, dejar visible el final de lo escrito y no pintar más puntos de los que caben.
+   - No hay cursor ni forma de moverse por lo escrito; falta al menos un cursor al final que parpadee como en los demás campos.
+   - Falta un botón con el ojo para ver lo escrito mientras se pulsa, y avisar si Bloq Mayús está activo.
+   - Tras varios intentos fallidos, esperar unos segundos antes de dejar probar otra vez.
+   - Pantalla de bloqueo: el campo y el botón miden lo mismo (300 px), pero la caja tiene que centrarse también en ventanas estrechas.
+
 **Hecho** (sin probar aún en la app): 6, diapositivas. `src/slides.rs` trocea por `---` (sin propiedades ni código), `src/workspace/presenting.rs` es la capa a pantalla completa con sus teclas, y `input::render_static` (compartido con la vista previa de enlaces) dibuja cada diapositiva sin editor. *Memoria:* las diapositivas existen solo mientras se presenta; cada cuadro dibuja una. Sin imágenes ni tablas por ahora: salen como texto.
 
 **Hecho** (sin probar aún en la app): 5, fusionar y dividir notas. El texto, en `src/reshape.rs` (`merged`, `cut`, `body`); los enlaces, en `links::Relocate` (`merge` y `extract`, con `rewrite` desde la nota de origen hacia la de destino). En la app, `src/workspace/reshaping.rs` con dos órdenes de la paleta y su modo de elegir (`Pick`); las notas abiertas se cambian en su editor y las cerradas en el disco sin pisar lo de otros. En el MCP, `merge_notes` y `extract_note` (`src/mcp/reshape.rs`), en un grupo del historial. *Pendiente:* en la app, deshacer una fusión es a mano (la nota absorbida está en la papelera).
@@ -279,6 +286,10 @@ Necesitan un servidor o una cuenta, y quedan fuera de la rama:
 - Publicar la bóveda como sitio web con dominio propio, o compartir documentos con un enlace público. Una exportación de la bóveda a una carpeta HTML sí cabría más adelante.
 
 ## Para retomar
+
+**Dónde se quedó (2026-12-17):** niveles 0, 1 y 2 hechos. Nivel 3: hechas 1–5 (propiedades, menciones sin enlazar, notas parecidas, diario continuo y espacios de trabajo), cada una con su commit. Sigue la 6, **visor web integrado**, y después temas e instantáneas locales. Antes de seguir, conviene mejorar el apartado de contraseña (ver el bloqueo de la app, en el nivel 2).
+
+Sin probar en la app: todo el nivel 3, y del nivel 2 las diapositivas y el bloqueo. Probado por la persona: notas al pie (con los arreglos del recuadro editable), etiquetas, plegar listas, vista previa de enlaces, extraer y fusionar.
 
 1. Abrir la rama `version-1.6.0`, comprobar que todo pasa (comandos abajo) y leer la tabla de estado.
 2. Cerrar el nivel 0: probarlo en la app y medir la RAM.
