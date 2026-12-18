@@ -54,7 +54,7 @@ impl Workspace {
                     .gap(px(6.))
                     .px(px(8.))
                     .py(px(4.))
-                    .rounded_md()
+                    .rounded(t.round(6.))
                     .cursor_pointer()
                     .hover(|s| s.bg(t.hover))
                     .text_size(px(11.5))
@@ -108,7 +108,7 @@ impl Workspace {
                     .h(px(28.))
                     .pl(px(8. + 14. * depth as f32))
                     .pr(px(8.))
-                    .rounded_md()
+                    .rounded(t.round(6.))
                     .cursor_pointer()
                     .hover(|s| s.bg(t.hover))
                     .child(

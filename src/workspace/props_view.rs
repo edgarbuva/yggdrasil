@@ -163,7 +163,7 @@ impl Workspace {
                 .child(
                     div()
                         .px(px(6.))
-                        .rounded_md()
+                        .rounded(t.round(6.))
                         .border_1()
                         .border_color(t.accent)
                         .child(edit.field.clone()),
@@ -190,7 +190,7 @@ impl Workspace {
                         .role(Role::CheckBox)
                         .aria_label(SharedString::from(key.clone()))
                         .size(px(16.))
-                        .rounded(px(4.))
+                        .rounded(t.round(4.))
                         .border_1()
                         .border_color(if on { t.accent } else { t.line_strong })
                         .when(on, |d| d.bg(t.accent))
@@ -217,7 +217,11 @@ impl Workspace {
                             .flex_wrap()
                             .gap(px(4.))
                             .children(items.iter().map(|i| {
-                                div().px(px(6.)).rounded_md().bg(t.hover).child(i.clone())
+                                div()
+                                    .px(px(6.))
+                                    .rounded(t.round(6.))
+                                    .bg(t.hover)
+                                    .child(i.clone())
                             }))
                             .into_any_element(),
                         Value::Link(name) => {
@@ -253,7 +257,7 @@ impl Workspace {
                         .min_w_0()
                         .px(px(6.))
                         .py(px(2.))
-                        .rounded_md()
+                        .rounded(t.round(6.))
                         .cursor_text()
                         .child(motion::hover(t.hover, 6.))
                         .child(content)
@@ -402,7 +406,7 @@ impl Workspace {
             .gap(px(6.))
             .h(px(28.))
             .px(px(8.))
-            .rounded_md()
+            .rounded(t.round(6.))
             .cursor_pointer()
             .text_size(px(13.))
             .text_color(t.muted)

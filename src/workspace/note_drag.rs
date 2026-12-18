@@ -38,7 +38,7 @@ impl Render for Preview {
             .top(offset.y + px(12.))
             .child(
                 ui::surface(t)
-                    .rounded_lg()
+                    .rounded(t.round(8.))
                     .px(px(12.))
                     .py(px(8.))
                     .text_size(px(13.5))
@@ -150,7 +150,7 @@ impl Workspace {
             .flex_1()
             .items_center()
             .justify_center()
-            .rounded_md()
+            .rounded(t.round(6.))
             .border_1()
             .border_dashed()
             .border_color(if over { t.accent } else { t.line_strong })
@@ -224,7 +224,7 @@ impl Workspace {
                 .aria_selected(chosen)
                 .when(folder, |d| d.aria_expanded(open))
                 .min_h(px(30.))
-                .rounded_md()
+                .rounded(t.round(6.))
                 .px(px(8.))
                 .cursor_pointer()
                 .flex()
@@ -361,7 +361,7 @@ impl Workspace {
             let path = path.clone();
             let mut group = div()
                 .id(("branch", i))
-                .rounded_md()
+                .rounded(t.round(6.))
                 .when(target, |d| d.bg(t.accent_soft))
                 .child(row.on_click(cx.listener(move |v, e: &ClickEvent, w, cx| {
                     if folder {

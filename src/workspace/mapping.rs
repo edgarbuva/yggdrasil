@@ -505,7 +505,7 @@ impl NoteMap {
                 .gap(px(6.))
                 .h(px(30.))
                 .px(px(10.))
-                .rounded_lg()
+                .rounded(t.round(8.))
                 .cursor_pointer()
                 .child(motion::hover(hover, 7.))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -550,7 +550,7 @@ impl NoteMap {
             .gap(px(6.))
             .child(
                 ui::surface(t)
-                    .rounded_lg()
+                    .rounded(t.round(8.))
                     .flex()
                     .items_center()
                     .gap(px(2.))

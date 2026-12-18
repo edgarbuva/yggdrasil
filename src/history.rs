@@ -323,6 +323,7 @@ fn undo_one(
                 return Err(io::Error::other("La nota ya no está en ese sitio."));
             }
             storage::move_exclusive(&from, &path)?;
+            crate::snapshots::moved(data, &from, &path);
             "Volvió a su sitio."
         }
         Action::Delete => {

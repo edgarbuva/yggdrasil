@@ -21,7 +21,7 @@ pub fn options<V: 'static>(selected: Scope, select: fn(&mut V, Scope), cx: &Cont
         group = group.child(
             div()
                 .id(value.label())
-                .rounded_lg()
+                .rounded(t.round(8.))
                 .border_1()
                 .border_color(if active { t.accent } else { t.line_strong })
                 .bg(if active { t.accent_soft } else { t.raised })

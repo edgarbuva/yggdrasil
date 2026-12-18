@@ -147,6 +147,14 @@ fn insert_note(entries: &mut Vec<Entry>, path: &Path) {
     insert_entry(entries, path, false);
 }
 
+/// Cuenta que una nota cambió de sitio: el índice la sigue y sus copias van con ella.
+pub(super) fn renamed(from: &Path, to: &Path) {
+    if let Ok(data) = storage::data() {
+        crate::snapshots::moved(&data, from, to);
+    }
+    confirmed(Change::Moved(from.to_owned(), to.to_owned()));
+}
+
 // Recheck the file after the final save, before mutating a possibly stale tree entry.
 pub(super) fn change_on_disk(
     path: &Path,
@@ -159,8 +167,7 @@ pub(super) fn change_on_disk(
         editing::verify(path, base)?;
     }
     if let Some(dest) = new {
-        return storage::move_exclusive(path, dest)
-            .inspect(|_| confirmed(Change::Moved(path.to_owned(), dest.to_owned())));
+        return storage::move_exclusive(path, dest).inspect(|_| renamed(path, dest));
     }
     recycle(path)?;
     if path.try_exists()? {
@@ -821,7 +828,7 @@ impl Workspace {
                     .gap(px(9.))
                     .h(px(34.))
                     .px(px(8.))
-                    .rounded_md()
+                    .rounded(t.round(6.))
                     .cursor_pointer()
                     .child(motion::hover(hover, 6.))
                     .when(self.explorer.vaults.is_some(), |d| d.bg(t.hover))
@@ -861,7 +868,7 @@ impl Workspace {
             .gap(px(9.))
             .h(px(32.))
             .px(px(8.))
-            .rounded_md()
+            .rounded(t.round(6.))
             .bg(t.hover)
             .text_color(t.muted)
             .cursor_pointer()
@@ -879,7 +886,7 @@ impl Workspace {
             .mx(px(8.))
             .px(px(8.))
             .h(px(32.))
-            .rounded_md()
+            .rounded(t.round(6.))
             .flex()
             .items_center()
             .gap(px(9.))
@@ -1009,7 +1016,7 @@ impl Workspace {
             .max_w(px(560.))
             .px(px(14.))
             .py(px(9.))
-            .rounded_lg();
+            .rounded(t.round(8.));
         let card = if let Some(error) = &self.explorer.error {
             card.child(ui::problem(error.clone(), t).min_w_0()).child(
                 ui::icon_button("dismiss-error", "close", "Cerrar aviso", None, t).on_click(

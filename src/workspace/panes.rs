@@ -40,6 +40,9 @@ pub(super) struct Tab {
     pub plugin: Option<super::plugin_ui::PluginTab>,
     /// La pestaña enseña el diario continuo.
     pub journal: Option<(Entity<super::journal_view::JournalView>, Subscription)>,
+    /// La pestaña enseña una página web.
+    #[cfg(any(windows, target_os = "macos"))]
+    pub web: Option<super::web::WebTab>,
 }
 
 impl Tab {
@@ -70,6 +73,18 @@ impl Tab {
     /// Si `field` es el editor o la vista previa de esta pestaña.
     pub fn owns(&self, field: &Entity<input::TextInput>) -> bool {
         self.editor.as_ref() == Some(field) || self.preview.as_ref() == Some(field)
+    }
+    /// No enseña nada todavía: se puede usar para lo siguiente que se abra.
+    pub fn blank(&self) -> bool {
+        #[cfg(any(windows, target_os = "macos"))]
+        if self.web.is_some() {
+            return false;
+        }
+        self.shown().is_none()
+            && self.map.is_none()
+            && self.journal.is_none()
+            && self.tables.is_none()
+            && self.plugin.is_none()
     }
     /// La pestaña tiene abierto un archivo SQL.
     pub fn is_sql(&self) -> bool {
@@ -111,6 +126,7 @@ impl Tab {
                 self.board = None;
                 #[cfg(any(windows, target_os = "macos"))]
                 {
+                    self.web = None;
                     self.surface = Default::default();
                 }
                 self.opened += 1;

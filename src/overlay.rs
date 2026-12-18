@@ -128,6 +128,13 @@ fn finish(key: usize, cx: &mut App) {
     }
 }
 
+/// Si hay un panel encima de esta ventana.
+pub fn covers(window: &Window, cx: &App) -> bool {
+    cx.try_global::<Host>()
+        .and_then(|host| host.slot.as_ref())
+        .is_some_and(|slot| slot.window == window.window_handle().window_id())
+}
+
 /// El panel abierto en esta ventana, con su fondo. Va el último hijo de la ventana.
 pub fn render(window: &Window, cx: &App) -> Option<AnyElement> {
     let slot = cx

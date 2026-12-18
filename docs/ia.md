@@ -17,7 +17,7 @@ Lo que lea el asistente llega a su proveedor. Para cada bóveda eliges uno de es
 | Nivel | Alcance |
 | --- | --- |
 | Nada | La IA no llega a la bóveda. Es el valor inicial. |
-| Leer | Lista, busca y lee notas. |
+| Leer | Lista, busca y lee notas, y las copias de su historial (sin restaurarlas). |
 | Escribir | Además crea, edita y mueve notas. |
 
 Otros dos permisos se conceden aparte:

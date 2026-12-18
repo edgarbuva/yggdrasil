@@ -104,6 +104,9 @@ pub(crate) fn save(
         if target == disk {
             return Ok(Saved { text: target, copy });
         }
+        if let Some(data) = registry.and_then(Path::parent) {
+            crate::snapshots::keep(data, path, &disk);
+        }
         match editing::persist(path, &disk, &target) {
             Ok(()) => return Ok(Saved { text: target, copy }),
             // Cambió justo ahora: se vuelve a empezar con lo nuevo.

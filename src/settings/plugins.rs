@@ -548,7 +548,7 @@ impl Settings {
                                 .px(px(10.))
                                 .flex()
                                 .items_center()
-                                .rounded_md()
+                                .rounded(t.round(6.))
                                 .text_size(px(12.5))
                                 .cursor_pointer()
                                 .bg(if *option == chosen { t.active } else { t.hover })

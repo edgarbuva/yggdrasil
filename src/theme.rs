@@ -1,14 +1,16 @@
 //! Fresno y savia: neutros de corteza y un único acento ámbar.
 use crate::storage;
 use gpui::{
-    App, Global, Hsla, Length, Rgba, Task, WindowAppearance, WindowBackgroundAppearance, px,
-    relative, rgb, rgba, transparent_black,
+    App, Global, Hsla, Length, Pixels, Rgba, SharedString, Task, WindowAppearance,
+    WindowBackgroundAppearance, px, relative, rgb, rgba, transparent_black,
 };
 use std::{
-    sync::LazyLock,
+    collections::HashMap,
+    sync::{LazyLock, Mutex},
     time::{Duration, Instant},
 };
 
+#[derive(Clone)]
 pub struct Theme {
     /// Superficie del documento.
     pub canvas: Hsla,
@@ -35,9 +37,20 @@ pub struct Theme {
     pub selection: Hsla,
     pub scrim: Hsla,
     pub shadow: Hsla,
+    /// Cuánto se redondean las esquinas: 1, lo normal; 0, rectas.
+    pub radius: f32,
+    /// La letra de la app; sin ella, la del sistema.
+    pub font: Option<SharedString>,
 }
 
-static DARK: LazyLock<Theme> = LazyLock::new(|| Theme {
+impl Theme {
+    /// Un radio de esquina según el tema.
+    pub fn round(&self, radius: f32) -> Pixels {
+        px(radius * self.radius)
+    }
+}
+
+pub(crate) static DARK: LazyLock<Theme> = LazyLock::new(|| Theme {
     canvas: rgb(0x161817).into(),
     side: rgb(0x1c1f1d).into(),
     raised: rgb(0x262a28).into(),
@@ -58,9 +71,11 @@ static DARK: LazyLock<Theme> = LazyLock::new(|| Theme {
     selection: rgba(0xe5a33d55).into(),
     scrim: rgba(0x00000080).into(),
     shadow: rgba(0x00000073).into(),
+    radius: 1.,
+    font: None,
 });
 
-static LIGHT: LazyLock<Theme> = LazyLock::new(|| Theme {
+pub(crate) static LIGHT: LazyLock<Theme> = LazyLock::new(|| Theme {
     canvas: rgb(0xffffff).into(),
     side: rgb(0xf2f4f2).into(),
     raised: rgb(0xffffff).into(),
@@ -81,33 +96,44 @@ static LIGHT: LazyLock<Theme> = LazyLock::new(|| Theme {
     selection: rgba(0xe5a33d66).into(),
     scrim: rgba(0x1d211f4d).into(),
     shadow: rgba(0x1d211f2e).into(),
+    radius: 1.,
+    font: None,
 });
 
 /// Tonos intermedios entre los dos temas. Son fijos para que `of` siga dando `'static`.
 const SHADES: usize = 16;
 const FADE: Duration = Duration::from_millis(240);
 
-static RAMP: LazyLock<Vec<Theme>> = LazyLock::new(|| {
-    (0..=SHADES)
-        .map(|i| between(&LIGHT, &DARK, i as f32 / SHADES as f32))
-        .collect()
-});
+/// Los tonos de un tema, del claro al oscuro.
+struct Ramps {
+    solid: Vec<Theme>,
+    /// Con el documento y la barra lateral translúcidos, para que se vea el escritorio. Menús,
+    /// diálogos y bloques de código siguen opacos: ahí se lee.
+    glass: Vec<Theme>,
+}
 
-/// La misma rampa con el documento y la barra lateral translúcidos, para que se vea el
-/// escritorio. Menús, diálogos y bloques de código siguen opacos: ahí se lee.
-static GLASS: LazyLock<Vec<Theme>> = LazyLock::new(|| {
-    (0..=SHADES)
-        .map(|i| {
-            let p = i as f32 / SHADES as f32;
-            let mut theme = between(&LIGHT, &DARK, p);
-            // El oscuro aguanta menos transparencia antes de que el texto pierda contraste.
-            theme.canvas = theme.canvas.opacity(0.74 + 0.08 * p);
-            // La barra lateral se pinta encima del documento: solo lo tiñe.
-            theme.side = theme.side.opacity(0.4);
-            theme
-        })
-        .collect()
-});
+impl Ramps {
+    fn new(light: &Theme, dark: &Theme) -> Self {
+        let shade = |i: usize| between(light, dark, i as f32 / SHADES as f32);
+        Self {
+            solid: (0..=SHADES).map(shade).collect(),
+            glass: (0..=SHADES)
+                .map(|i| {
+                    let mut theme = shade(i);
+                    // El oscuro aguanta menos transparencia antes de que el texto pierda
+                    // contraste.
+                    let p = i as f32 / SHADES as f32;
+                    theme.canvas = theme.canvas.opacity(0.74 + 0.08 * p);
+                    // La barra lateral se pinta encima del documento: solo lo tiñe.
+                    theme.side = theme.side.opacity(0.4);
+                    theme
+                })
+                .collect(),
+        }
+    }
+}
+
+static FACTORY: LazyLock<Ramps> = LazyLock::new(|| Ramps::new(&LIGHT, &DARK));
 
 fn mix(a: Hsla, b: Hsla, p: f32) -> Hsla {
     // Los extremos se devuelven tal cual, sin redondeos de conversión.
@@ -155,6 +181,8 @@ fn between(a: &Theme, b: &Theme, p: f32) -> Theme {
         selection: f(|t| t.selection),
         scrim: f(|t| t.scrim),
         shadow: f(|t| t.shadow),
+        radius: a.radius + (b.radius - a.radius) * p,
+        font: if p < 0.5 { &a.font } else { &b.font }.clone(),
     }
 }
 
@@ -203,15 +231,18 @@ struct Current {
     /// Tono que se está mostrando; solo difiere de `dark` durante el fundido.
     shade: usize,
     fade: Option<Task<()>>,
+    ramps: &'static Ramps,
+    /// Tema propio elegido y el texto del que salió, para notar si el archivo cambia.
+    custom: Option<(String, String)>,
 }
 impl Global for Current {}
 
 pub fn of(cx: &App) -> &'static Theme {
-    let shade = cx.global::<Current>().shade;
+    let current = cx.global::<Current>();
     if glass(cx) {
-        &GLASS[shade]
+        &current.ramps.glass[current.shade]
     } else {
-        &RAMP[shade]
+        &current.ramps.solid[current.shade]
     }
 }
 
@@ -232,6 +263,8 @@ pub fn init(cx: &mut App) {
         dark: true,
         shade: SHADES,
         fade: None,
+        ramps: &FACTORY,
+        custom: None,
     });
     apply(mode, cx);
     // Al arrancar no hay nada que fundir.
@@ -246,6 +279,73 @@ pub fn init(cx: &mut App) {
         .and_then(|v| v.as_bool())
         .unwrap_or(false);
     cx.set_global(Glass(glass));
+    // Un tema que ya no está o no se entiende deja el de fábrica, sin molestar al arrancar.
+    refresh_custom(cx).ok();
+}
+
+/// Tema propio elegido, por su `id`. Sin él, el de fábrica.
+const CUSTOM: &str = "theme_file";
+
+pub fn custom(cx: &App) -> Option<&str> {
+    cx.global::<Current>()
+        .custom
+        .as_ref()
+        .map(|(id, _)| id.as_str())
+}
+
+/// Los tonos de cada tema propio usado en esta sesión. `of` da referencias `'static`, así que
+/// no se pueden soltar: son unos 11 KB por tema distinto, y volver a uno no gasta otros.
+fn ramps(text: &str) -> Result<&'static Ramps, String> {
+    static MADE: LazyLock<Mutex<HashMap<String, &'static Ramps>>> = LazyLock::new(Mutex::default);
+    let mut made = MADE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(ramps) = made.get(text) {
+        return Ok(ramps);
+    }
+    let pair = crate::themes::parse(text)?;
+    let ramps: &'static Ramps = Box::leak(Box::new(Ramps::new(&pair.light, &pair.dark)));
+    made.insert(text.to_owned(), ramps);
+    Ok(ramps)
+}
+
+fn wear(entry: &crate::themes::Entry, cx: &mut App) -> Result<(), String> {
+    let text = crate::themes::text(&entry.path)?;
+    if cx.global::<Current>().custom.as_ref() == Some(&(entry.id.clone(), text.clone())) {
+        return Ok(());
+    }
+    let ramps = ramps(&text)?;
+    let current = cx.global_mut::<Current>();
+    current.ramps = ramps;
+    current.custom = Some((entry.id.clone(), text));
+    cx.refresh_windows();
+    Ok(())
+}
+
+/// Elige un tema propio, o el de fábrica con `None`, y lo recuerda.
+pub fn set_custom(entry: Option<&crate::themes::Entry>, cx: &mut App) -> Result<(), String> {
+    match entry {
+        Some(entry) => wear(entry, cx)?,
+        None => {
+            let current = cx.global_mut::<Current>();
+            current.ramps = &FACTORY;
+            current.custom = None;
+            cx.refresh_windows();
+        }
+    }
+    storage::remember(cx, CUSTOM, entry.map(|e| e.id.clone()).into());
+    Ok(())
+}
+
+/// Vuelve a leer el tema elegido, por si su archivo cambió o su plugin acaba de cargarse.
+pub fn refresh_custom(cx: &mut App) -> Result<(), String> {
+    let Some(id) = storage::setting(CUSTOM).and_then(|v| v.as_str().map(str::to_owned)) else {
+        return Ok(());
+    };
+    let data = storage::data().map_err(|e| e.to_string())?;
+    let all = crate::themes::list(&data, &crate::themes::plugins(cx));
+    match all.iter().find(|entry| entry.id == id) {
+        Some(entry) => wear(entry, cx),
+        None => Err(format!("El tema «{id}» ya no está.")),
+    }
 }
 
 /// Si las ventanas dejan ver el escritorio a través del fondo.
@@ -417,7 +517,7 @@ mod tests {
 
     #[test]
     fn the_fade_starts_and_ends_on_the_exact_themes() {
-        let ramp = &*super::RAMP;
+        let ramp = &super::FACTORY.solid;
         assert_eq!(ramp.len(), super::SHADES + 1);
         for (shade, theme) in [(&ramp[0], &*LIGHT), (&ramp[super::SHADES], &*DARK)] {
             assert_eq!(shade.canvas, theme.canvas);

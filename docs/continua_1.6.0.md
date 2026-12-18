@@ -77,7 +77,7 @@ Reglas para toda herramienta nueva:
 | 0 | Arreglos que abren la rama | Hecho, falta probar en la app |
 | 1 | Muy fácil: piezas sueltas sobre lo que ya hay | Hecho, falta probar en la app y medir la RAM |
 | 2 | Fácil: tocan el editor o la barra lateral | Hecho, sin probar en la app salvo las notas al pie |
-| 3 | Medio: necesitan el índice o guardar estado nuevo | En curso: 5 de 8 (propiedades, menciones sin enlazar, enlaces sugeridos, diario continuo, espacios de trabajo) |
+| 3 | Medio: necesitan el índice o guardar estado nuevo | Hecho (8 de 8), falta probar en la app y medir la RAM |
 | 4 | Difícil: formatos, motores y vistas nuevas | Pendiente |
 | 5 | Muy difícil: código por sistema o mucho producto | Pendiente |
 | — | Fuera del alcance: necesitan nube o servidor | No se hace |
@@ -118,14 +118,9 @@ Tocan el analizador de Markdown, el editor o la barra lateral, sin motores nuevo
 
 **Hecho** (sin probar aún en la app): 2, etiquetas. `src/tags.rs` (reconocer, propiedad `tags`, cambiar, renombrar y árbol), las etiquetas de cada nota en `links::Graph` (`tag_tree`, `tagged`, `tags_of`), `Mark::Tag` como píldora que busca al pulsarla (evento `TagClick`, `#etiqueta` en la paleta), la sección «Etiquetas» de la barra lateral (`src/workspace/tagging.rs`), nodos de etiqueta en el mapa con su botón para ocultarlos, y en el MCP `list_tags`, `tag_note`, `rename_tag` y `search_notes` con `tag` (`src/mcp/tagging.rs`). El historial gana grupos (`Change::group`): `rename_tag` se deshace de una vez, y fusionar o dividir notas lo reutilizará. *Memoria:* el recuento sale del grafo de la bóveda, que ya está en memoria y solo relee las notas que cambian, no del índice SQLite de la memoria, que es opcional y puede estar apagado; el árbol se guarda por versión del grafo y no se rehace en cada cuadro. Falta medir la RAM.
 
-**Hecho** (sin probar aún en la app): 7, bloqueo de la app. `src/lock.rs` (sin GPUI) guarda la huella PBKDF2-SHA256 con sal en `settings.json`, comprueba sin cortar antes de tiempo y lleva el archivo `desbloqueada` que la app toca cada 20 s mientras está abierta y desbloqueada; `mcp_allowed` lo mira antes de cada herramienta. `src/lockscreen.rs` es la pantalla (un `Global`): con la app bloqueada, `Workspace::render` solo devuelve eso, sin atajos. `src/secret.rs` es el campo que no enseña lo escrito. El ajuste está en Configuración › Bóvedas y rendimiento › Bloqueo. *Pendiente:* la ventana de Configuración no se tapa mientras está bloqueada (no muestra notas, y quitar la contraseña pide la actual).
+**Hecho** (sin probar aún en la app): 7, bloqueo de la app. `src/lock.rs` (sin GPUI) guarda la huella PBKDF2-SHA256 con sal en `settings.json`, comprueba sin cortar antes de tiempo y lleva el archivo `desbloqueada` que la app toca cada 20 s mientras está abierta y desbloqueada; `mcp_allowed` lo mira antes de cada herramienta. `src/lockscreen.rs` es la pantalla (un `Global`): con la app bloqueada, `Workspace::render` solo devuelve eso, sin atajos. `src/secret.rs` es el campo que no enseña lo escrito. El ajuste está en Configuración › Bóvedas y rendimiento › Bloqueo. Configuración queda tapada mientras está bloqueada.
 
-   **Mejorar el apartado de contraseña** (visto al probarlo en la app):
-   - Los puntos se salen del campo: `Secret` pinta hasta 64 «•» sin recortar. Hay que recortar con `overflow_hidden`, dejar visible el final de lo escrito y no pintar más puntos de los que caben.
-   - No hay cursor ni forma de moverse por lo escrito; falta al menos un cursor al final que parpadee como en los demás campos.
-   - Falta un botón con el ojo para ver lo escrito mientras se pulsa, y avisar si Bloq Mayús está activo.
-   - Tras varios intentos fallidos, esperar unos segundos antes de dejar probar otra vez.
-   - Pantalla de bloqueo: el campo y el botón miden lo mismo (300 px), pero la caja tiene que centrarse también en ventanas estrechas.
+   **Apartado de contraseña, mejorado** (sin probar aún en la app): el campo (`src/secret.rs`) recorta lo escrito, tiene cursor que se mueve, ojo para verlo mientras se pulsa y aviso de Bloq Mayús; `lock::pause` hace esperar 5, 15, 30 o 60 s a partir del tercer fallo (la cuenta se pierde al reiniciar la app).
 
 **Hecho** (sin probar aún en la app): 6, diapositivas. `src/slides.rs` trocea por `---` (sin propiedades ni código), `src/workspace/presenting.rs` es la capa a pantalla completa con sus teclas, y `input::render_static` (compartido con la vista previa de enlaces) dibuja cada diapositiva sin editor. *Memoria:* las diapositivas existen solo mientras se presenta; cada cuadro dibuja una. Sin imágenes ni tablas por ahora: salen como texto.
 
@@ -176,10 +171,16 @@ Necesitan el índice de la memoria, guardar estado nuevo o reutilizar piezas com
    **Hecho** (sin probar aún en la app): `src/spaces.rs` guarda la forma (`Shape`: paneles con rutas o `:mapa` y `:diario`, y divisiones) en `settings.json`, clave `spaces`, por bóveda, 20 como mucho. `src/workspace/spacing.rs` la captura y la reconstruye. Cambiar es una navegación (`Navigation::Space`) para pasar por el mismo guardado previo que cambiar de bóveda; luego `self.panes` se reemplaza entero, así que todo lo anterior se suelta, y se llama a `trim_soon`.
 6. **Visor web integrado.** Abrir los enlaces externos en una pestaña con la vista web de los tableros (`src/workspace/embedded.rs`), con un ajuste para seguir usando el navegador. En Linux, navegador externo como los tableros. *Memoria:* la vista web se destruye al cerrar la pestaña.
    - **MCP:** no aplica. La IA tiene sus propias herramientas web.
+
+   **Hecho** (sin probar aún en la app): `src/workspace/web.rs` (pestaña, barra y ajuste `web_in_app`) sobre la vista de `src/workspace/embedded.rs` (`Content::{Canvas, Web}`), con su propia carpeta de caché. Solo navega a http(s); una ventana emergente abre otra pestaña solo tras un clic reciente. *Memoria:* la pestaña que no se ve suelta su vista web y la recarga al volver. Las vistas nativas se esconden bajo menús, Configuración, diapositivas y la pantalla de bloqueo. Los espacios de trabajo no guardan estas pestañas. Falta medir la RAM.
 7. **Temas.** Archivos de tema (colores de `Theme`, radios y tipografía, en JSON) en la carpeta de datos, elegibles en Apariencia. GPUI no usa CSS: los temas cambian valores, no reglas libres. Los plugins pueden traer temas.
    - **MCP:** no aplica a las notas. Si se pide, una herramienta para crear un archivo de tema podría llegar después; no entra en esta rama.
+
+   **Hecho** (sin probar aún en la app): `src/themes.rs` lee los archivos de `temas/` y de `themes/` de los plugins activos; `Theme` gana `radius` y `font`, y los redondeos de la interfaz pasan por `t.round(…)`. Ajuste `theme_file`. *Memoria:* los tonos de cada tema distinto que se elige quedan en memoria hasta cerrar la app (unos 11 KB por tema).
 8. **Instantáneas locales.** Copia de cada nota al editarla, como mucho cada pocos minutos, en la carpeta de datos, con límite de días y de espacio en Configuración › Historial. «Historial de la nota» con la diferencia y un botón para restaurar. Reutilizar `src/history.rs`.
    - **MCP:** `list_snapshots { vault, path }` devuelve fecha y tamaño de cada copia. `read_snapshot { vault, path, at }` devuelve una versión antigua o su diferencia con la actual. Restaurar queda en la app: la IA puede proponerlo, no hacerlo, para que nunca deshaga trabajo sin que la persona lo vea.
+
+   **Hecho** (sin probar aún en la app): `src/snapshots.rs` (sin GPUI) guarda en `instantaneas/<huella de la ruta>/<milisegundos>.md`; `outside::save` copia lo que había antes de escribir, así que cuenta también lo que cambian la IA y los plugins. No reutiliza `src/history.rs`: ese registro es de cambios de la IA, por operación. Ajustes `snapshot_days` y `snapshot_megabytes`; se poda al guardar una copia, al cambiar el ajuste y al arrancar. Renombrar y mover llevan las copias detrás. El panel (`src/workspace/timeline.rs`) usa `merge::diff`, lee una copia cada vez y la suelta al cerrarse. MCP en `src/mcp/snapshots.rs`.
 
 ## Nivel 4: difícil
 
@@ -287,7 +288,7 @@ Necesitan un servidor o una cuenta, y quedan fuera de la rama:
 
 ## Para retomar
 
-**Dónde se quedó (2026-12-17):** niveles 0, 1 y 2 hechos. Nivel 3: hechas 1–5 (propiedades, menciones sin enlazar, notas parecidas, diario continuo y espacios de trabajo), cada una con su commit. Sigue la 6, **visor web integrado**, y después temas e instantáneas locales. Antes de seguir, conviene mejorar el apartado de contraseña (ver el bloqueo de la app, en el nivel 2).
+**Dónde se quedó (2026-12-18):** niveles 0, 1, 2 y 3 hechos, y el apartado de contraseña mejorado. Sigue el nivel 4, que empieza por las **fórmulas matemáticas (LaTeX)**; antes conviene probar el nivel 3 en la app y medir la RAM.
 
 Sin probar en la app: todo el nivel 3, y del nivel 2 las diapositivas y el bloqueo. Probado por la persona: notas al pie (con los arreglos del recuadro editable), etiquetas, plegar listas, vista previa de enlaces, extraer y fusionar.
 

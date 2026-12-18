@@ -282,13 +282,7 @@ impl Workspace {
             .path()
             .and_then(|path| self.id(path));
         let current = self.panes.items[&pane].tab();
-        if current.note.is_some()
-            || current.loading.is_some()
-            || current.map.is_some()
-            || current.journal.is_some()
-            || current.tables.is_some()
-            || current.plugin.is_some()
-        {
+        if !current.blank() {
             self.panes.add(pane);
         }
         let map = cx.new(mapping::NoteMap::new);
@@ -333,13 +327,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let current = self.panes.items[&pane].tab();
-        if current.note.is_some()
-            || current.loading.is_some()
-            || current.map.is_some()
-            || current.journal.is_some()
-            || current.tables.is_some()
-            || current.plugin.is_some()
-        {
+        if !current.blank() {
             self.panes.add(pane);
         }
         let root = self.vault.path.clone();
@@ -634,7 +622,7 @@ impl Workspace {
                     .role(Role::Link)
                     .aria_label(source.name.clone())
                     .cursor_pointer()
-                    .rounded_md()
+                    .rounded(t.round(6.))
                     .px(px(10.))
                     .py(px(7.))
                     .flex()
@@ -832,7 +820,7 @@ impl Workspace {
                         .id("find-similar")
                         .role(Role::Button)
                         .cursor_pointer()
-                        .rounded_md()
+                        .rounded(t.round(6.))
                         .px(px(4.))
                         .child(motion::hover(t.hover, 6.))
                         .child("Ver notas parecidas")
@@ -1049,7 +1037,7 @@ impl Workspace {
                         .id("find-mentions")
                         .role(Role::Button)
                         .cursor_pointer()
-                        .rounded_md()
+                        .rounded(t.round(6.))
                         .px(px(4.))
                         .child(motion::hover(t.hover, 6.))
                         .child("Buscar menciones sin enlazar")

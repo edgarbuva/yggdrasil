@@ -37,15 +37,17 @@ pub(super) enum Command {
     Lock,
     Properties,
     Journal,
+    Timeline,
     SaveSpace,
     Spaces,
     DeleteSpace,
 }
 
-const COMMANDS: [(Command, &str, &str, &str); 32] = [
+const COMMANDS: [(Command, &str, &str, &str); 33] = [
     (Command::NewNote, "note-plus", "Nueva nota", "N"),
     (Command::Today, "calendar", "Nota de hoy", "Mayús+D"),
     (Command::Journal, "calendar", "Diario continuo", "Mayús+J"),
+    (Command::Timeline, "clock", "Historial de la nota", ""),
     (Command::Unique, "stamp", "Nueva nota única", ""),
     (
         Command::FromTemplate,
@@ -811,6 +813,7 @@ impl Workspace {
             Command::Present => self.start_slides(window, cx),
             Command::Properties => self.start_properties(window, cx),
             Command::Journal => self.open_journal(pane, window, cx),
+            Command::Timeline => self.open_timeline(cx),
             Command::SaveSpace => self.open_pick(super::reshaping::Pick::SaveSpace, window, cx),
             Command::Spaces | Command::DeleteSpace => {
                 let list = self.saved_spaces();
@@ -956,7 +959,7 @@ impl Workspace {
                     .gap(px(11.))
                     .h(px(38.))
                     .px(px(10.))
-                    .rounded_md()
+                    .rounded(t.round(6.))
                     .cursor_pointer()
                     .when(on, |d| d.bg(t.accent_soft))
                     .when(!on, |d| d.child(motion::hover(hover, 6.)))
@@ -989,7 +992,7 @@ impl Workspace {
             .p_0()
             .w(px(600.))
             .max_w_full()
-            .rounded_xl()
+            .rounded(t.round(12.))
             .overflow_hidden()
             .on_mouse_down_out(cx.listener(|v, _, w, cx| v.close_palette(w, cx)))
             .child(

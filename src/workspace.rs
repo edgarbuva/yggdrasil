@@ -29,6 +29,8 @@ mod selection;
 mod spacing;
 mod sql_files;
 mod tagging;
+mod timeline;
+pub(crate) mod web;
 use super::*;
 use crate::pictures::{Look, Pictures, Want};
 use editing::Navigation;
@@ -556,10 +558,7 @@ impl Workspace {
     /// Clic con la rueda en una nota: si no hay ninguna abierta se abre como con un clic
     /// normal; si ya se está leyendo otra, entra en una pestaña nueva sin quitarle el foco.
     fn open_behind(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-        let reading = self
-            .panes
-            .tabs()
-            .any(|t| t.shown().is_some() || t.board.is_some() || t.plugin.is_some());
+        let reading = self.panes.tabs().any(|t| !t.blank());
         if !reading || is_canvas(&path) {
             self.clear_selection(cx);
             return self.navigate(Navigation::Open(path), window, cx);
@@ -663,7 +662,7 @@ impl Workspace {
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         #[cfg(any(windows, target_os = "macos"))]
-        self.sync_surfaces();
+        self.sync_surfaces(window, cx);
         self.load_badges(cx);
         self.load_backlinks(cx);
         self.plugin_upkeep(window, cx);
@@ -691,6 +690,7 @@ impl Render for Workspace {
             .flex()
             .flex_col()
             .bg(t.canvas)
+            .when_some(t.font.clone(), |d, font| d.font_family(font))
             .text_color(t.text)
             .text_size(px(13.5));
         #[cfg(target_os = "linux")]

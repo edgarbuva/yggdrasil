@@ -1244,3 +1244,45 @@ fn the_journal_is_read_by_ranges_and_pages() -> io::Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn old_versions_can_be_read_and_compared_but_not_restored() -> io::Result<()> {
+    let mut bench = setup()?;
+    fs::write(bench.root.join("Añil.md"), "uno\ndos\ntres\n")?;
+    let args = json!({ "path": "Añil.md" });
+    let none: Value = serde_json::from_str(&bench.run("list_snapshots", args.clone()).unwrap())?;
+    assert_eq!(none["total"], 0);
+    bench
+        .run(
+            "edit_note",
+            json!({ "path": "Añil.md", "old": "dos", "new": "dos mío" }),
+        )
+        .unwrap();
+    let all: Value = serde_json::from_str(&bench.run("list_snapshots", args).unwrap())?;
+    assert_eq!(all["total"], 1);
+    let at = all["snapshots"][0]["at"].as_str().unwrap().to_owned();
+    let read = |diff: bool| json!({ "path": "Añil.md", "at": at, "diff": diff });
+    assert_eq!(
+        bench.run("read_snapshot", read(false)).unwrap(),
+        "uno\ndos\ntres\n"
+    );
+    assert_eq!(
+        bench.run("read_snapshot", read(true)).unwrap(),
+        "  uno\n- dos\n+ dos mío\n  tres"
+    );
+    // Al mover la nota, sus copias van con ella; y nunca se sale de la bóveda.
+    bench
+        .run("move_note", json!({ "from": "Añil.md", "to": "Otra.md" }))
+        .unwrap();
+    let moved = json!({ "path": "Otra.md", "at": at });
+    assert!(bench.run("read_snapshot", moved).is_ok());
+    for bad in [
+        json!({ "path": "Otra.md", "at": "../../settings" }),
+        json!({ "path": "Otra.md", "at": "7" }),
+        json!({ "path": "../fuera.md", "at": at }),
+        json!({ "path": "clave.md", "vault": "Privada", "at": at }),
+    ] {
+        assert!(bench.run("read_snapshot", bad).is_err());
+    }
+    Ok(())
+}

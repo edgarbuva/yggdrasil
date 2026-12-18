@@ -2406,7 +2406,7 @@ impl TextInput {
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded_md()
+                .rounded(t.round(6.))
                 .cursor_pointer()
                 .hover(|s| s.bg(t.hover))
                 .when(!folded, |d| {
@@ -2458,7 +2458,7 @@ impl TextInput {
                 .gap(px(4.))
                 .px(px(6.))
                 .py(px(2.))
-                .rounded_md()
+                .rounded(t.round(6.))
                 .cursor_pointer()
                 .hover(|s| s.bg(t.hover))
                 .text_color(t.muted)
@@ -2754,7 +2754,7 @@ impl TextInput {
                     .text_size(px(13.5))
                     .px(px(16.))
                     .py(px(13.))
-                    .rounded_lg()
+                    .rounded(t.round(8.))
                     .child(self.code_corner(block, t, cx));
             }
             if block.quote && !source {
@@ -2892,7 +2892,7 @@ impl TextInput {
                                 .gap(px(4.))
                                 .px(px(14.))
                                 .py(px(10.))
-                                .rounded_lg()
+                                .rounded(t.round(8.))
                                 .border_1()
                                 .border_color(t.line)
                                 .child(
@@ -2928,7 +2928,7 @@ impl TextInput {
                     .left(px(GUTTER + 24. * depth as f32))
                     .right(px(MARGIN))
                     .h(px(3.))
-                    .rounded_full()
+                    .rounded(t.round(999.))
                     .bg(t.accent)
             };
             let handle = self.handle(head, &parsed[head], height, group.clone(), t, cx);
@@ -2973,7 +2973,7 @@ impl TextInput {
                                         .bottom_0()
                                         .left(px(-6.))
                                         .right(px(-6.))
-                                        .rounded_md()
+                                        .rounded(t.round(6.))
                                         .bg(t.accent_soft),
                                 )
                             })
@@ -3205,10 +3205,10 @@ impl TextInput {
                     d.relative()
                         .top(shift)
                         .bg(t.code)
-                        .rounded_t(px(7.))
+                        .rounded_t(t.round(7.))
                         .font_weight(FontWeight::SEMIBOLD)
                         .when(shift > px(0.), |d| {
-                            d.rounded_b(px(7.)).shadow(vec![
+                            d.rounded_b(t.round(7.)).shadow(vec![
                                 gpui::BoxShadow::new(px(0.), px(2.), t.shadow).blur_radius(px(6.)),
                             ])
                         })
@@ -3312,7 +3312,7 @@ impl TextInput {
         let grid = div()
             .flex()
             .flex_col_reverse()
-            .rounded_lg()
+            .rounded(t.round(8.))
             .border_1()
             .border_color(t.line)
             .text_size(px(14.5))
@@ -3329,7 +3329,7 @@ impl TextInput {
                     .left_0()
                     .right(px(22.))
                     .p(px(3.))
-                    .rounded_full()
+                    .rounded(t.round(999.))
                     .bg(t.raised)
                     .child(bar.mt_0()),
             )
@@ -3341,7 +3341,7 @@ impl TextInput {
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded_md()
+                .rounded(t.round(6.))
                 .cursor_pointer()
                 .invisible()
                 .group_hover(group.clone(), |s| s.visible())
@@ -3452,7 +3452,7 @@ impl TextInput {
             .flex_none()
             .items_center()
             .justify_center()
-            .rounded_md()
+            .rounded(t.round(6.))
             .cursor_pointer()
             .hover(move |s| s.bg(t.hover))
             .active(move |s| s.bg(t.active))
@@ -3619,7 +3619,7 @@ impl TextInput {
                 .gap(px(10.))
                 .px(px(16.))
                 .py(px(14.))
-                .rounded_lg()
+                .rounded(t.round(8.))
                 .bg(t.code)
                 .text_size(px(14.))
                 .text_color(t.muted)
@@ -3630,7 +3630,7 @@ impl TextInput {
             .id(("picture", index))
             .role(gpui::Role::Image)
             .aria_label(alt.to_owned())
-            .rounded_lg()
+            .rounded(t.round(8.))
             .border_2()
             .border_color(if active {
                 t.accent
@@ -3675,7 +3675,11 @@ impl TextInput {
             Seen::Ready(extent, data) => {
                 let (width, ratio) = seen(extent);
                 // La imagen sola ocuparía su alto original aunque se estreche.
-                let place = div().relative().w_full().aspect_ratio(ratio).rounded_lg();
+                let place = div()
+                    .relative()
+                    .w_full()
+                    .aspect_ratio(ratio)
+                    .rounded(t.round(8.));
                 let place = match data {
                     Some(data) => place.child(
                         gpui::img(data)
@@ -3684,7 +3688,7 @@ impl TextInput {
                             .size_full()
                             // Al reducirla se redondea el alto: que no deje una rendija.
                             .object_fit(gpui::ObjectFit::Fill)
-                            .rounded_lg(),
+                            .rounded(t.round(8.)),
                     ),
                     None => place.bg(t.code),
                 };
@@ -3704,7 +3708,7 @@ impl TextInput {
             Marker::Bullet => slot.w(px(22.)).pl(px(4.)).child(
                 div()
                     .size(px(5.))
-                    .rounded_full()
+                    .rounded(t.round(999.))
                     .when(item.depth.is_multiple_of(2), |d| d.bg(t.muted))
                     .when(!item.depth.is_multiple_of(2), |d| {
                         d.border_1().border_color(t.muted)
@@ -3728,7 +3732,7 @@ impl TextInput {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .rounded(px(5.))
+                        .rounded(t.round(5.))
                         .border_1()
                         .border_color(if done { t.accent } else { t.faint })
                         .child(motion::glow("done", t.accent, 4., done))

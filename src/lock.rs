@@ -17,6 +17,18 @@ const OPEN: &str = "desbloqueada";
 /// Si la app lleva más que esto sin tocarlo, se da por cerrada o bloqueada.
 pub const BEAT: Duration = Duration::from_secs(20);
 const STALE: Duration = Duration::from_secs(90);
+/// Lo que hay que esperar tras fallar `misses` veces seguidas: nada las dos primeras, luego
+/// cada vez más, hasta un minuto.
+pub fn pause(misses: u32) -> Duration {
+    Duration::from_secs(match misses {
+        0..3 => 0,
+        3 => 5,
+        4 => 15,
+        5 => 30,
+        _ => 60,
+    })
+}
+
 /// Lo más corto que se admite como contraseña.
 pub const MIN: usize = 4;
 

@@ -210,7 +210,7 @@ impl Welcome {
                     .flex_none()
                     .gap(px(2.))
                     .p(px(2.))
-                    .rounded_lg()
+                    .rounded(t.round(8.))
                     .bg(t.hover);
                 for (mode, text) in [
                     (budget::Mode::Saver, "Ahorro"),
@@ -276,7 +276,7 @@ impl Welcome {
                             div()
                                 .flex_none()
                                 .size(px(22.))
-                                .rounded_full()
+                                .rounded(t.round(999.))
                                 .bg(t.hover)
                                 .flex()
                                 .items_center()
@@ -321,7 +321,7 @@ impl Welcome {
                             div()
                                 .px(px(8.))
                                 .py(px(2.))
-                                .rounded_full()
+                                .rounded(t.round(999.))
                                 .bg(t.hover)
                                 .text_size(px(11.5))
                                 .text_color(t.accent_text)
@@ -368,7 +368,7 @@ impl Render for Welcome {
                         div()
                             .h(px(6.))
                             .w(px(if i == at { 20. } else { 6. }))
-                            .rounded_full()
+                            .rounded(t.round(999.))
                             .bg(if i == at { t.accent } else { t.line_strong }),
                     )
                 }))
@@ -387,9 +387,15 @@ impl Render for Welcome {
                         .flex_shrink(1.)
                         .min_w(px(24.))
                         .h(px(6.))
-                        .rounded_full()
+                        .rounded(t.round(999.))
                         .bg(t.line_strong)
-                        .child(div().h_full().rounded_full().bg(t.accent).w(relative(done))),
+                        .child(
+                            div()
+                                .h_full()
+                                .rounded(t.round(999.))
+                                .bg(t.accent)
+                                .w(relative(done)),
+                        ),
                 )
                 .child(
                     div()

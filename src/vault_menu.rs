@@ -79,7 +79,7 @@ impl Home {
             .gap(px(14.))
             .px(px(14.))
             .py(px(12.))
-            .rounded(px(18.))
+            .rounded(t.round(18.))
             .overflow_hidden()
             .border_1()
             .border_color(t.line)
@@ -97,7 +97,7 @@ impl Home {
                 div()
                     .flex_none()
                     .size(px(44.))
-                    .rounded(px(14.))
+                    .rounded(t.round(14.))
                     .bg(t.accent_soft)
                     .flex()
                     .items_center()
@@ -281,7 +281,14 @@ impl Home {
                 Operation::Forget => storage::forget(&storage::registry()?, &target)
                     .map(|paths| Some(storage::RegistryUpdate::Saved(paths))),
                 Operation::Rename(name, retry) => {
-                    storage::rename(&storage::registry()?, &target, &name, retry).map(Some)
+                    let update = storage::rename(&storage::registry()?, &target, &name, retry)?;
+                    // Las copias de sus notas se guardan por ruta.
+                    crate::snapshots::moved(
+                        &storage::data()?,
+                        &target,
+                        &target.with_file_name(&name),
+                    );
+                    Ok(Some(update))
                 }
             }
         });

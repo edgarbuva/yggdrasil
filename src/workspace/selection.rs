@@ -97,7 +97,7 @@ pub(super) fn transfer(src: &Path, dest: &Path, base: Option<&str>) -> io::Resul
             e
         }
     })?;
-    confirmed(Change::Moved(src.to_owned(), dest.to_owned()));
+    explorer::renamed(src, dest);
     Ok(())
 }
 

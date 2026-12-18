@@ -78,6 +78,8 @@ En **Configuración › Bóvedas y rendimiento › Bloqueo**, pulsa **Poner cont
 
 Mientras está bloqueada, la ventana solo muestra la pantalla de la contraseña, y el servidor MCP no responde a nada: la IA no puede leer ni cambiar notas hasta que la desbloquees. Con contraseña puesta, el servidor MCP solo responde mientras la app está abierta y desbloqueada.
 
+El botón con el ojo enseña lo escrito mientras lo mantienes pulsado. Tras tres contraseñas equivocadas hay que esperar unos segundos antes de probar otra vez.
+
 De la contraseña solo se guarda una huella lenta de calcular, no la contraseña. El bloqueo protege la app de quien se siente delante, pero no cifra las notas: siguen siendo archivos Markdown en su carpeta. Si la olvidas, no hay forma de recuperarla desde la app; quien tenga acceso a tu usuario puede quitarla borrando la clave `lock` de `settings.json` en la carpeta de datos.
 
 ### Diapositivas
@@ -171,6 +173,12 @@ Debajo, **Ver notas parecidas** busca las notas que tratan lo mismo que esta y a
 
 **Enlazar** añade la parecida al apartado «Relacionado» del final de la nota, y lo crea si no existe.
 
+### Enlaces a webs
+
+En Windows y macOS, un enlace a una página web se abre en una pestaña de Yggdrasil, con atrás, adelante, recargar y la dirección arriba. El último botón la abre en tu navegador. Para ir siempre al navegador, apaga **Abrir los enlaces web en una pestaña** en Configuración › Escritura. En Linux se abren siempre en el navegador.
+
+La página solo está viva mientras la ves: al cambiar de pestaña se suelta de la memoria y al volver se carga de nuevo, así que termina los formularios antes de irte.
+
 ## Diario, plantillas y notas únicas
 
 - **Nota de hoy** (⌘⇧D): abre la nota del día, `Diario/AAAA-MM-DD.md`, y la crea si aún no existe. En Configuración › Escritura eliges la carpeta, el nombre de cada día (`%Y` año, `%m` mes, `%d` día; con «/» se reparte en carpetas, como `%Y/%m-%d`) y la plantilla con la que nace.
@@ -241,9 +249,34 @@ Los enlaces a otras notas quedan como texto. Las imágenes de internet no se des
 
 Las notas y carpetas que cambian fuera de Yggdrasil se actualizan solas. Si editas una nota a la vez que otro programa, se reúnen los dos textos. Si ambos tocaron el mismo párrafo, o párrafos pegados, la otra versión queda al lado como `Nota (otra versión).md`. Si la nota está excluida de la memoria o no se puede comprobar su participación, la copia termina en `.md.bak` para que el índice no la incorpore.
 
+## Historial de la nota
+
+Antes de guardar lo que escribes, Yggdrasil copia cómo estaba la nota, como mucho una vez cada cinco minutos. **Historial de la nota**, en la paleta, enseña esas copias por fecha y qué cambió desde cada una: con − lo que estaba entonces y ya no, con + lo que se escribió después. **Restaurar esta copia** devuelve la nota a ese texto; lo que tenía hasta entonces queda en otra copia, así que se puede volver atrás.
+
+En **Configuración › Historial** eliges cuánto duran (30 días de fábrica; «No» deja de hacer copias) y cuánto ocupan entre todas (100 MB). Al llenarse se quitan las más antiguas.
+
+Las copias se guardan sin cifrar en la carpeta `instantaneas` de la carpeta de datos, no en la bóveda. Siguen a la nota si la renombras o la mueves desde Yggdrasil; si la mueves con otro programa, se quedan con su ruta anterior. Al borrar una nota, sus copias duran hasta que caducan.
+
 ## Tema
 
 Elige claro, oscuro o el del sistema en la portada o en Configuración.
+
+En **Configuración › Apariencia › Colores** puedes usar un tema propio. **Crear** hace un archivo con los colores de fábrica en la carpeta `temas` de la carpeta de datos; ábrelo con cualquier editor de texto, cambia lo que quieras y elígelo. Si lo cambias después, vuelve a abrir Configuración para que se lea otra vez.
+
+```json
+{
+  "radius": 1,
+  "font": null,
+  "light": { "accent": "#2f6f4f" },
+  "dark": { "accent": "#7fd1a0", "canvas": "#101412" }
+}
+```
+
+- `light` y `dark`: los colores de cada tono, como `#rrggbb` o `#rrggbbaa`. Lo que falte se queda como de fábrica.
+- `radius`: de 0 (esquinas rectas) a 3; 1 es lo normal.
+- `font`: el nombre de una letra instalada, o `null` para la de siempre.
+
+Si algo está mal escrito, Configuración dice qué clave es y la app sigue con el tema anterior.
 
 ## Atajos
 

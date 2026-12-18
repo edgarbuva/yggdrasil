@@ -29,6 +29,7 @@ mod mentions;
 mod props;
 mod reshape;
 mod review;
+mod snapshots;
 mod tagging;
 mod tools;
 
@@ -536,6 +537,8 @@ impl Session {
             "read_outline" => self.read_outline(args),
             "daily_note" => self.daily_note(args),
             "read_journal" => self.read_journal(args),
+            "list_snapshots" => self.list_snapshots(args),
+            "read_snapshot" => self.read_snapshot(args),
             "list_templates" => self.list_templates(args),
             "random_note" => self.random_note(args),
             "list_bookmarks" => self.list_bookmarks(args),
@@ -880,6 +883,7 @@ impl Session {
         let mut change = self.change(&vault, &from, Action::Move);
         change.to = Some(inside(&vault.root, &to));
         let (id, ()) = change.run(&self.data, |_| storage::move_exclusive(&from, &to))?;
+        crate::snapshots::moved(&self.data, &from, &to);
         if let Some(text) = self.known.remove(&from) {
             self.known.insert(to.clone(), text);
         }

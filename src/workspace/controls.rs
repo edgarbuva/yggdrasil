@@ -14,7 +14,7 @@ impl Render for DragTab {
         ui::surface(t)
             .px(px(12.))
             .py(px(6.))
-            .rounded_md()
+            .rounded(t.round(6.))
             .text_size(px(13.))
             .text_color(t.text)
             .child(self.title.clone())
@@ -204,12 +204,7 @@ impl Workspace {
                         }
 
                         view.panes.active = pane;
-                        if view.panes.current().shown().is_some()
-                            || view.panes.current().map.is_some()
-                            || view.panes.current().journal.is_some()
-                            || view.panes.current().tables.is_some()
-                            || view.panes.current().plugin.is_some()
-                        {
+                        if !view.panes.current().blank() {
                             view.panes.add(pane);
                         }
                         if board {
@@ -506,6 +501,8 @@ impl Workspace {
                 Some(path) => note_drag::name(path),
                 None if item.map.is_some() => "Mapa de notas".into(),
                 None if item.journal.is_some() => "Diario".into(),
+                #[cfg(any(windows, target_os = "macos"))]
+                None if let Some(web) = &item.web => web.title.to_string(),
                 None if item.tables.is_some() => "Diagrama SQL".into(),
                 None if let Some(plugin) = &item.plugin => plugin.title.clone(),
                 None => "Nueva pestaña".into(),
@@ -563,7 +560,7 @@ impl Workspace {
                     .gap(px(4.))
                     .pl(px(11.))
                     .pr(px(4.))
-                    .rounded_lg()
+                    .rounded(t.round(8.))
                     .border_1()
                     .border_color(transparent_black())
                     .cursor_pointer()
@@ -663,7 +660,7 @@ impl Workspace {
             div()
                 .h(px(height))
                 .w(relative(width))
-                .rounded_md()
+                .rounded(t.round(6.))
                 .bg(t.active)
         };
         let reason = if loading.cloud {
@@ -842,6 +839,10 @@ impl Workspace {
                     .child(veil),
             );
         }
+        #[cfg(any(windows, target_os = "macos"))]
+        if let Some(web) = &tab.web {
+            return panel.child(self.web_view(tab, web, cx));
+        }
         if let Some((journal, _)) = &tab.journal {
             return panel.child(
                 div()
@@ -863,7 +864,7 @@ impl Workspace {
                 .gap(px(12.))
                 .h(px(40.))
                 .px(px(12.))
-                .rounded_lg()
+                .rounded(t.round(8.))
                 .cursor_pointer()
                 .child(motion::hover(hover, 8.))
                 .child(ui::icon(icon, 18., t.muted))

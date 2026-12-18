@@ -41,11 +41,13 @@ mod settings;
 mod similar;
 mod sketch;
 mod slides;
+mod snapshots;
 mod spaces;
 mod splash;
 mod sql;
 mod tags;
 mod theme;
+mod themes;
 mod trim;
 mod ui;
 use storage::{Scope, Vault};
@@ -612,6 +614,7 @@ impl Render for Home {
             .flex()
             .flex_col()
             .bg(t.canvas)
+            .when_some(t.font.clone(), |d, font| d.font_family(font))
             .text_color(t.text)
             .text_size(px(14.))
             .child(ui::sheen(t, 280.))
@@ -792,6 +795,15 @@ fn main() {
         .run(|cx: &mut App| {
             theme::init(cx);
             plugins::registry::Registry::load(cx);
+            // El tema puede venir de un plugin, que hasta ahora no se conocía.
+            theme::refresh_custom(cx).ok();
+            cx.background_executor()
+                .spawn(async {
+                    if let Ok(data) = storage::data() {
+                        snapshots::prune(&data);
+                    }
+                })
+                .detach();
             budget::init(cx);
             lockscreen::init(cx);
             motion::sync(cx);

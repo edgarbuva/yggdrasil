@@ -260,6 +260,12 @@ impl Workspace {
         cx.subscribe_in(
             editor,
             window,
+            |view, _, link: &input::WebLink, window, cx| view.follow_web(&link.0, window, cx),
+        )
+        .detach();
+        cx.subscribe_in(
+            editor,
+            window,
             |view, _, tag: &input::TagClick, window, cx| {
                 view.open_palette_with(&format!("#{}", tag.0), window, cx);
             },
@@ -744,8 +750,7 @@ impl Workspace {
                 }
                 let file = registry()?;
                 let moved = yggdrasil::memory::guarded_move(&file, &old, &new, false, || {
-                    storage::move_exclusive(&old, &new)
-                        .inspect(|_| confirmed(Change::Moved(old.clone(), new.clone())))
+                    storage::move_exclusive(&old, &new).inspect(|_| explorer::renamed(&old, &new))
                 })?;
                 if moved.is_some() {
                     relinked = relink.run(Some(&file), &old, &new);
@@ -946,7 +951,7 @@ impl Workspace {
                     .mx(px(-5.))
                     .px(px(5.))
                     .py(px(2.))
-                    .rounded_md()
+                    .rounded(t.round(6.))
                     .text_color(t.text)
                     .font_weight(FontWeight::MEDIUM)
                     .cursor(CursorStyle::IBeam)
@@ -1195,7 +1200,7 @@ impl Workspace {
                         .pl(px(14.))
                         .pr(px(6.))
                         .py(px(6.))
-                        .rounded_lg()
+                        .rounded(t.round(8.))
                         .border_1()
                         .border_color(t.danger.opacity(0.5))
                         .child(ui::problem(error.clone(), t).flex_1().min_w_0())

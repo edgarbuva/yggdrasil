@@ -32,6 +32,10 @@ impl gpui::EventEmitter<NoteLink> for TextInput {}
 pub struct TagClick(pub String);
 impl gpui::EventEmitter<TagClick> for TextInput {}
 
+/// Se siguió un enlace externo: quien tiene el editor decide dónde se abre.
+pub struct WebLink(pub String);
+impl gpui::EventEmitter<WebLink> for TextInput {}
+
 /// Cambió qué viñetas están plegadas: quien conoce la nota lo recuerda.
 pub struct Folded(pub Vec<String>);
 impl gpui::EventEmitter<Folded> for TextInput {}
@@ -325,6 +329,17 @@ impl TextInput {
         }
     }
 
+    /// Cambia lo que dice un campo de una línea, con el cursor al final.
+    #[cfg(any(windows, target_os = "macos"))]
+    pub fn set_line(&mut self, text: String, cx: &mut Context<Self>) {
+        let end = text.len();
+        self.content = text.into();
+        self.selected_range = end..end;
+        self.marked_range = None;
+        (self.undo, self.redo) = (vec![], vec![]);
+        cx.notify();
+    }
+
     /// Sustituye todo el texto como un solo paso que se puede deshacer. Lo usan
     /// las vistas que cambian el archivo sin teclear en él, como el diagrama SQL.
     /// Dónde está el cursor, en bytes del texto.
@@ -421,7 +436,7 @@ impl TextInput {
                 return;
             }
             if let Some(url) = self.link_at(at) {
-                cx.open_url(&url);
+                cx.emit(WebLink(url));
                 return;
             }
             if let Some(range) = self.footnote_jump(at) {
@@ -1179,7 +1194,7 @@ impl Render for TextInput {
         let ring = t.accent;
         field
             .tab_index(0)
-            .rounded_lg()
+            .rounded(t.round(8.))
             .bg(t.canvas)
             .border_1()
             .border_color(t.line_strong)

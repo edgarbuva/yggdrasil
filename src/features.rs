@@ -619,6 +619,42 @@ pub const ALL: &[Feature] = &[
             "«Bloquear ahora» en la paleta (⌘K) la bloquea al momento.",
         ]),
     },
+    Feature {
+        icon: "clock",
+        title: "Historial de la nota",
+        about: "Guarda en tu equipo cómo estaba cada nota antes de editarla, enseña qué cambió \
+                desde entonces y deja volver a cualquiera de esas copias.",
+        since: "1.6.0",
+        control: Control::Tour(&[
+            "Con una nota abierta, abre la paleta (⌘K) y elige «Historial de la nota».",
+            "Elige una copia por su fecha para ver las diferencias y pulsa «Restaurar esta copia».",
+            "En Configuración › Historial eliges cuántos días se guardan y cuánto ocupan.",
+        ]),
+    },
+    Feature {
+        icon: "sun",
+        title: "Temas propios",
+        about: "Cambia los colores, el redondeo y la letra de la app con un archivo JSON. Los \
+                plugins también pueden traer temas.",
+        since: "1.6.0",
+        control: Control::Tour(&[
+            "En Configuración › Apariencia, pulsa «Crear»: sale un tema con los colores de fábrica.",
+            "Cambia en el archivo los colores que quieras y guárdalo.",
+            "Elígelo en «Colores». «Fresno y savia» vuelve al de siempre.",
+        ]),
+    },
+    #[cfg(any(windows, target_os = "macos"))]
+    Feature {
+        icon: "link",
+        title: "Webs en una pestaña",
+        about: "Los enlaces a páginas web se abren junto a tus notas, sin salir de la app.",
+        since: "1.6.0",
+        control: Control::Tour(&[
+            "Pulsa con ⌘ + clic un enlace web de una nota: se abre en una pestaña.",
+            "Arriba tienes atrás, adelante, recargar, la dirección y «Abrir en el navegador».",
+            "Para usar siempre tu navegador, apágalo en Configuración › Escritura.",
+        ]),
+    },
 ];
 
 /// Qué enseñar al abrir la app.

@@ -37,6 +37,12 @@ Cada apartado encabeza la página de su versión en GitHub. El proyecto sigue el
 - Diario continuo (⌘⇧J): los días del diario uno tras otro en una pestaña, del más reciente al más antiguo. Solo se leen los días cerca de la vista y se sueltan al alejarse; la fecha abre el día para editarlo.
 - Servidor MCP: `read_journal` devuelve los días entre dos fechas, con su texto y por páginas.
 - Espacios de trabajo: «Guardar espacio de trabajo…» recuerda con un nombre los paneles y pestañas abiertos (notas, mapa y diario), y «Cambiar de espacio de trabajo» vuelve a ellos; lo que no está en el espacio se cierra, tras guardar los cambios, y se suelta. Se guardan por bóveda en la carpeta de datos.
+- Webs en una pestaña (Windows y macOS): los enlaces web de una nota se abren junto a ella, con atrás, adelante, recargar, la dirección y un botón para abrirlos en el navegador. Se apaga en Configuración › Escritura. La página se suelta de la memoria al dejar de verla.
+- Temas propios: archivos JSON con los colores, el redondeo y la letra de la app, en Configuración › Apariencia › Colores. «Crear» hace uno de partida con los colores de fábrica. Los plugins pueden traer los suyos en su carpeta `themes`.
+- Historial de la nota: antes de editar una nota se guarda una copia de cómo estaba, como mucho una cada cinco minutos, en la carpeta de datos. Desde la paleta se ve qué cambió desde cada una y se restaura. Los días y el espacio que ocupan se eligen en Configuración › Historial.
+- Servidor MCP: `list_snapshots` y `read_snapshot` leen esas copias, o en qué se diferencian de la nota de ahora. Restaurar queda en la app.
+- Contraseña: el campo tiene cursor y ya no se sale de su caja, un botón con el ojo enseña lo escrito mientras se pulsa, avisa si Bloq Mayús está activo y, tras tres fallos, hace esperar unos segundos antes de probar otra vez.
+- Un tablero abierto ya no se queda a la vista por encima de la pantalla de bloqueo.
 - Novedades y Configuración ya no se salen de una ventana pequeña: con muchos pasos, Novedades muestra una barra con «3 de 36» en lugar de los puntos, y en Configuración los controles bajan bajo su texto si no caben.
 
 ## [1.5.0] - 2026-12-17

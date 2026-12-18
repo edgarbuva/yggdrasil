@@ -15,6 +15,9 @@ pub struct Gate {
     field: Option<Entity<Secret>>,
     error: Option<SharedString>,
     checking: bool,
+    /// Intentos fallidos seguidos y hasta cuándo hay que esperar para el siguiente.
+    misses: u32,
+    until: Option<Instant>,
 }
 
 impl Global for Gate {}
@@ -29,6 +32,8 @@ pub fn init(cx: &mut App) {
         field: None,
         error: None,
         checking: false,
+        misses: 0,
+        until: None,
     });
     cx.spawn(async move |cx| {
         loop {
@@ -85,7 +90,7 @@ pub fn lock_now(cx: &mut App) {
 
 fn attempt(cx: &mut App) {
     let gate = cx.global::<Gate>();
-    if gate.checking {
+    if gate.checking || waiting(gate) > 0 {
         return;
     }
     let Some(field) = gate.field.clone() else {
@@ -115,14 +120,50 @@ fn attempt(cx: &mut App) {
             if right {
                 gate.locked = false;
                 gate.field = None;
+                gate.misses = 0;
+                gate.until = None;
                 gate.error = None;
                 gate.last = Instant::now();
                 lock::beat(&data);
             } else {
                 gate.error = Some("Esa no es la contraseña.".into());
+                gate.misses += 1;
+                let pause = lock::pause(gate.misses);
+                gate.until = (!pause.is_zero()).then(|| Instant::now() + pause);
+                count_down(cx);
             }
             cx.refresh_windows();
         });
+    })
+    .detach();
+}
+
+/// Segundos que faltan para poder probar otra vez.
+fn waiting(gate: &Gate) -> u64 {
+    gate.until.map_or(0, |until| {
+        until
+            .saturating_duration_since(Instant::now())
+            .as_secs_f32()
+            .ceil() as u64
+    })
+}
+
+/// Repinta la cuenta atrás cada segundo, hasta que se pueda volver a probar.
+fn count_down(cx: &mut App) {
+    if waiting(cx.global::<Gate>()) == 0 {
+        return;
+    }
+    cx.spawn(async move |cx| {
+        loop {
+            cx.background_executor().timer(Duration::from_secs(1)).await;
+            let left = cx.update(|cx| {
+                cx.refresh_windows();
+                waiting(cx.global::<Gate>())
+            });
+            if left == 0 {
+                break;
+            }
+        }
     })
     .detach();
 }
@@ -143,18 +184,26 @@ pub fn view(window: &mut Window, cx: &mut App) -> Div {
         }
     };
     let gate = cx.global::<Gate>();
-    let (checking, error) = (gate.checking, gate.error.clone());
+    let (checking, error, left) = (gate.checking, gate.error.clone(), waiting(gate));
+    let label: SharedString = match left {
+        _ if checking => "Comprobando…".into(),
+        0 => "Desbloquear".into(),
+        left => format!("Espera {left} s").into(),
+    };
     div()
         .size_full()
         .relative()
         .flex()
         .items_center()
         .justify_center()
+        .px(px(20.))
         .bg(t.canvas)
+        .when_some(t.font.clone(), |d, font| d.font_family(font))
         .text_color(t.text)
         .child(
             div()
                 .w(px(300.))
+                .max_w_full()
                 .flex()
                 .flex_col()
                 .items_center()
@@ -170,19 +219,16 @@ pub fn view(window: &mut Window, cx: &mut App) -> Div {
                     div()
                         .text_size(px(13.))
                         .text_color(t.muted)
+                        .text_center()
                         .child("Escribe la contraseña para seguir."),
                 )
                 .child(field)
                 .child(
                     ui::button(
                         "unlock",
-                        if checking {
-                            "Comprobando…"
-                        } else {
-                            "Desbloquear"
-                        },
+                        label,
                         ui::Kind::Primary,
-                        !checking,
+                        !checking && left == 0,
                         t,
                     )
                     .w_full()

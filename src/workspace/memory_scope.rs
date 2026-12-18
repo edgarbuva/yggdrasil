@@ -107,7 +107,7 @@ impl Workspace {
             .items_center()
             .justify_center();
         let card = div().id("scope-card").overflow_y_scroll().max_h_full()
-            .w(px(470.)).max_w_full().rounded_xl().bg(t.raised).p_6().text_sm()
+            .w(px(470.)).max_w_full().rounded(t.round(12.)).bg(t.raised).p_6().text_sm()
             .child(div().text_lg().font_weight(FontWeight::SEMIBOLD)
                 .child(format!("Configurar «{}»", label(&self.vault.path))))
             .child(div().text_color(t.muted).mt_1().mb_4()
@@ -127,7 +127,7 @@ impl Workspace {
         );
         let later = div()
             .id("later")
-            .rounded_md()
+            .rounded(t.round(6.))
             .px_3()
             .py_2()
             .cursor_pointer()
@@ -136,7 +136,7 @@ impl Workspace {
             .on_click(cx.listener(|v, _, w, cx| v.defer_scope(w, cx)));
         let confirm = div()
             .id("confirm-scope")
-            .rounded_md()
+            .rounded(t.round(6.))
             .bg(t.accent)
             .text_color(t.on_accent)
             .px_3()

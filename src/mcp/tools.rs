@@ -92,6 +92,35 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
         ],
     ),
     (
+        "list_snapshots",
+        Read,
+        "Las copias guardadas de una nota: cómo estaba antes de cada rato de edición, de la más \
+         nueva a la más antigua, con su fecha y su tamaño.",
+        &[
+            VAULT,
+            ("path", "Ruta de la nota", true),
+            ("limit", "Copias por página, hasta 100", false),
+            ("cursor", "El cursor de la página anterior", false),
+        ],
+    ),
+    (
+        "read_snapshot",
+        Read,
+        "Lee una copia antigua de una nota o, con diff, en qué se diferencia de la de ahora \
+         (- estaba entonces y ya no, + se escribió después). No la restaura: eso lo hace la \
+         persona en la app, con «Historial de la nota».",
+        &[
+            VAULT,
+            ("path", "Ruta de la nota", true),
+            ("at", "El at que da list_snapshots", true),
+            (
+                "diff",
+                "true para ver solo las diferencias con la nota de ahora",
+                false,
+            ),
+        ],
+    ),
+    (
         "daily_note",
         Add,
         "La nota diaria de la persona (la misma que abre con Mayús+D). Sin append, devuelve su \
@@ -548,7 +577,7 @@ pub fn all() -> Vec<Value> {
             let mut properties = Map::new();
             for (field, about, _) in *fields {
                 let shape = match *field {
-                    "memory" | "unique" | "create" => {
+                    "memory" | "diff" | "unique" | "create" => {
                         json!({ "type": "boolean", "description": about })
                     }
                     "edits" | "items" | "links" => json!({
