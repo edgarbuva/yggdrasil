@@ -501,6 +501,8 @@ impl Session {
     }
 
     fn call(&mut self, name: &str, args: &Value) -> io::Result<String> {
+        // Con la app bloqueada no se responde a nada: el bloqueo no se salta desde fuera.
+        crate::lock::mcp_allowed(&self.data).map_err(io::Error::other)?;
         match name {
             "list_vaults" => self.list_vaults(),
             "create_vault" => self.create_vault(args),

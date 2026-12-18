@@ -59,6 +59,14 @@ Escribe `[^1]` donde va la marca y `[^1]: el texto de la nota` en su propia lín
 
 Con `/` › **Nota al pie** se pone la marca con el siguiente número libre y el cursor salta a la nota para escribirla. El nombre puede ser cualquier palabra sin espacios (`[^fuente]`); solo los números se ven volados.
 
+### Bloqueo con contraseña
+
+En **Configuración › Bóvedas y rendimiento › Bloqueo**, pulsa **Poner contraseña…** y escríbela dos veces (al menos 4 caracteres). Desde entonces, Yggdrasil la pide cada vez que se abre. Puedes elegir que también se bloquee tras 5, 15 o 60 minutos sin teclas ni clics, y **Bloquear ahora** (también en la paleta) la bloquea al momento.
+
+Mientras está bloqueada, la ventana solo muestra la pantalla de la contraseña, y el servidor MCP no responde a nada: la IA no puede leer ni cambiar notas hasta que la desbloquees. Con contraseña puesta, el servidor MCP solo responde mientras la app está abierta y desbloqueada.
+
+De la contraseña solo se guarda una huella lenta de calcular, no la contraseña. El bloqueo protege la app de quien se siente delante, pero no cifra las notas: siguen siendo archivos Markdown en su carpeta. Si la olvidas, no hay forma de recuperarla desde la app; quien tenga acceso a tu usuario puede quitarla borrando la clave `lock` de `settings.json` en la carpeta de datos.
+
 ### Diapositivas
 
 Cualquier nota se puede presentar. Separa las diapositivas con `---` en una línea sola (dentro de un bloque de código no cuenta) y elige **Presentar la nota** en la paleta (⌘K). La ventana pasa a pantalla completa.

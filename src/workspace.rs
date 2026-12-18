@@ -668,6 +668,10 @@ impl Render for Workspace {
             window.request_animation_frame();
         }
         self.covers.sweep();
+        // Bloqueada, la ventana solo enseña la pantalla de bloqueo: ni notas ni atajos.
+        if crate::lockscreen::is_locked(cx) {
+            return crate::lockscreen::view(window, cx).into_any_element();
+        }
         self.marks();
         for pane in self.panes.items.values() {
             for (i, tab) in pane.tabs.iter().enumerate() {
@@ -846,6 +850,10 @@ impl Render for Workspace {
             .children(self.slides_view(cx))
             .children(crate::overlay::render(window, cx))
             .when(cfg!(windows), |d| d.child(ui::window_controls(window, t)))
+            // Cualquier tecla o clic cuenta como usar la app, para el bloqueo por inactividad.
+            .capture_key_down(|_, _, cx| crate::lockscreen::touch(cx))
+            .capture_any_mouse_down(|_, _, cx| crate::lockscreen::touch(cx))
+            .into_any_element()
     }
 }
 

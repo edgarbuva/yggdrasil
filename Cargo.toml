@@ -33,6 +33,8 @@ unicode-segmentation = { version = "1", optional = true }
 pulldown-cmark = { version = "0.13", default-features = false }
 rusqlite = { version = "0.37", features = ["bundled"] }
 sha2 = "0.11"
+# Huella lenta de la contraseña del bloqueo. Ya llega con las dependencias de GPUI.
+pbkdf2 = { version = "0.13", default-features = false, features = ["hmac"] }
 # Exportar notas. GPUI ya trae casi todo lo que usan: fuentes, imágenes y compresión.
 krilla = { version = "0.8", optional = true }
 fontdb = { version = "0.24", optional = true, default-features = false, features = ["std", "fs", "memmap", "fontconfig"] }

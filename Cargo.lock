@@ -7109,6 +7109,7 @@ dependencies = [
  "jiff",
  "krilla",
  "objc2 0.6.5",
+ "pbkdf2",
  "pulldown-cmark",
  "qrcode",
  "raw-window-handle",

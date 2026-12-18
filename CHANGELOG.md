@@ -24,6 +24,8 @@ Cada apartado encabeza la página de su versión en GitHub. El proyecto sigue el
 - Fusionar y dividir notas: «Fusionar con otra nota…» añade la nota abierta al final de otra (con sus etiquetas), la manda a la papelera y lleva a la otra los enlaces que apuntaban a ella. «Extraer la selección a una nota nueva» la saca a una nota junto a la actual y deja un `[[enlace]]` en su lugar; los enlaces del trozo siguen llevando al mismo sitio.
 - Servidor MCP: merge_notes y extract_note (por texto o por sección), que corrigen los enlaces igual que la app y se deshacen de una vez con undo_change.
 - Diapositivas: «Presentar la nota» la muestra a pantalla completa, una diapositiva por cada `---` en su propia línea (no dentro de código), con las flechas, la barra espaciadora o un clic para moverse y Escape para salir.
+- Bloqueo con contraseña (Configuración › Bóvedas y rendimiento): se pide al abrir y, si se elige, tras 5, 15 o 60 minutos sin teclas ni clics; «Bloquear ahora» en la paleta. Solo se guarda la huella de la contraseña (PBKDF2-SHA256 con sal). Bloqueada, la ventana no enseña ninguna nota.
+- Servidor MCP: con la app bloqueada (o cerrada, si hay contraseña) rechaza toda petición explicando por qué.
 - Novedades y Configuración ya no se salen de una ventana pequeña: con muchos pasos, Novedades muestra una barra con «3 de 36» en lugar de los puntos, y en Configuración los controles bajan bajo su texto si no caben.
 
 ## [1.5.0] - 2026-12-17

@@ -63,6 +63,16 @@ pub struct Settings {
     /// Carpetas y formato de las notas diarias, únicas y de plantilla.
     journal: Vec<(&'static str, Entity<crate::input::TextInput>, Subscription)>,
     plugins: plugins::PluginsPage,
+    /// Minutos del bloqueo por inactividad si hay contraseña puesta (0, solo al abrir).
+    lock: Option<u32>,
+    /// Escribiendo la contraseña nueva (dos veces) o la actual para quitarla.
+    lock_form: Option<LockForm>,
+}
+
+struct LockForm {
+    removing: bool,
+    first: Entity<crate::secret::Secret>,
+    second: Option<Entity<crate::secret::Secret>>,
 }
 
 struct Loaded {
@@ -70,6 +80,7 @@ struct Loaded {
     vaults: Vec<PathBuf>,
     changes: Vec<Change>,
     folder: Option<PathBuf>,
+    lock: Option<u32>,
 }
 
 fn load() -> io::Result<Loaded> {
@@ -79,6 +90,7 @@ fn load() -> io::Result<Loaded> {
         vaults: storage::registered_paths(&storage::registry_in(&data))?,
         changes: history::list(&data, MAX_CHANGES),
         folder: folder(),
+        lock: crate::lock::load(&data).map(|c| c.idle),
     })
 }
 
@@ -136,6 +148,8 @@ pub fn open(cx: &mut App) {
                     notice: None,
                     busy: false,
                     plugins: Default::default(),
+                    lock: None,
+                    lock_form: None,
                 };
                 view.reload(cx);
                 view
@@ -251,6 +265,7 @@ impl Settings {
                         view.vaults = loaded.vaults;
                         view.changes = loaded.changes;
                         view.folder = loaded.folder;
+                        view.lock = loaded.lock;
                     }
                     Err(e) => view.notice = Some((false, e.to_string())),
                 }
@@ -259,6 +274,187 @@ impl Settings {
             .ok();
         })
         .detach();
+    }
+
+    fn open_lock(&mut self, removing: bool, window: &mut Window, cx: &mut Context<Self>) {
+        use crate::secret::{Secret, Submit};
+        let first = cx.new(|cx| {
+            Secret::new(
+                if removing {
+                    "Contraseña actual"
+                } else {
+                    "Contraseña nueva"
+                },
+                cx,
+            )
+        });
+        let second = (!removing).then(|| cx.new(|cx| Secret::new("Repítela", cx)));
+        for field in std::iter::once(&first).chain(second.as_ref()) {
+            cx.subscribe(field, |view, _, _: &Submit, cx| view.finish_lock(cx))
+                .detach();
+        }
+        window.focus(&first.read(cx).handle(), cx);
+        self.lock_form = Some(LockForm {
+            removing,
+            first,
+            second,
+        });
+        self.notice = None;
+        cx.notify();
+    }
+
+    fn finish_lock(&mut self, cx: &mut Context<Self>) {
+        let Some(form) = self.lock_form.take() else {
+            return;
+        };
+        let first = form.first.update(cx, |f, cx| f.take(cx));
+        if form.removing {
+            self.run(cx, move || {
+                let data = storage::data()?;
+                let Some(config) = crate::lock::load(&data) else {
+                    return Ok(None);
+                };
+                if !config.check(&first) {
+                    return Err(io::Error::other("Esa no es la contraseña."));
+                }
+                crate::lock::clear(&data)?;
+                Ok(Some("Se quitó la contraseña.".into()))
+            });
+            return;
+        }
+        let second = form
+            .second
+            .map(|s| s.update(cx, |f, cx| f.take(cx)))
+            .unwrap_or_default();
+        if first != second {
+            self.notice = Some((false, "Las dos contraseñas no coinciden.".into()));
+            cx.notify();
+            return;
+        }
+        self.run(cx, move || {
+            let data = storage::data()?;
+            crate::lock::set(&data, &first, 0)?;
+            crate::lock::beat(&data);
+            Ok(Some(
+                "Listo: Yggdrasil pedirá la contraseña cada vez que se abra.".into(),
+            ))
+        });
+    }
+
+    fn lock_rows(&self, cx: &Context<Self>) -> Vec<Div> {
+        let t = theme::of(cx);
+        if let Some(form) = &self.lock_form {
+            let mut fields = div()
+                .flex()
+                .flex_col()
+                .gap(px(8.))
+                .w(px(260.))
+                .max_w_full()
+                .child(form.first.clone());
+            if let Some(second) = &form.second {
+                fields = fields.child(second.clone());
+            }
+            let label = if form.removing { "Quitar" } else { "Guardar" };
+            return vec![
+                row(
+                    if form.removing {
+                        "Quitar la contraseña"
+                    } else {
+                        "Poner contraseña"
+                    },
+                    format!(
+                        "Al menos {} caracteres. Si la olvidas, no hay forma de recuperarla \
+                         desde la app.",
+                        crate::lock::MIN
+                    ),
+                    t,
+                )
+                .child(
+                    fields.child(
+                        div()
+                            .flex()
+                            .gap(px(8.))
+                            .child(
+                                ui::button("lock-ok", label, ui::Kind::Primary, !self.busy, t)
+                                    .on_click(cx.listener(|view, _, _, cx| view.finish_lock(cx))),
+                            )
+                            .child(
+                                ui::button("lock-cancel", "Cancelar", ui::Kind::Plain, true, t)
+                                    .on_click(cx.listener(|view, _, _, cx| {
+                                        view.lock_form = None;
+                                        cx.notify();
+                                    })),
+                            ),
+                    ),
+                ),
+            ];
+        }
+        let Some(idle) = self.lock else {
+            return vec![
+                row(
+                    "Bloquear con contraseña",
+                    "Yggdrasil la pedirá al abrirse. De la contraseña solo se guarda su huella.",
+                    t,
+                )
+                .child(
+                    ui::button("lock-set", "Poner contraseña…", ui::Kind::Plain, true, t).on_click(
+                        cx.listener(|view, _, window, cx| view.open_lock(false, window, cx)),
+                    ),
+                ),
+            ];
+        };
+        let mut choice = div()
+            .flex()
+            .flex_none()
+            .flex_wrap()
+            .gap(px(2.))
+            .p(px(2.))
+            .rounded_full()
+            .bg(t.hover);
+        for (minutes, text) in [
+            (0, "Solo al abrir"),
+            (5, "5 min"),
+            (15, "15 min"),
+            (60, "1 hora"),
+        ] {
+            choice = choice.child(segment(text, idle == minutes, t).on_click(cx.listener(
+                move |view, _, _, cx| {
+                    view.run(cx, move || {
+                        crate::lock::set_idle(&storage::data()?, minutes)?;
+                        Ok(None)
+                    })
+                },
+            )));
+        }
+        vec![
+            row(
+                "Bloqueada con contraseña",
+                "Se pide al abrir Yggdrasil. Mientras está bloqueada, la IA tampoco puede leer \
+                 ni cambiar nada.",
+                t,
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap(px(8.))
+                    .child(
+                        ui::button("lock-now", "Bloquear ahora", ui::Kind::Plain, true, t)
+                            .on_click(|_, _, cx| crate::lockscreen::lock_now(cx)),
+                    )
+                    .child(
+                        ui::button("lock-remove", "Quitar…", ui::Kind::Plain, true, t).on_click(
+                            cx.listener(|view, _, window, cx| view.open_lock(true, window, cx)),
+                        ),
+                    ),
+            ),
+            row(
+                "Bloquear tras un rato sin usarla",
+                "Sin teclas ni clics durante ese tiempo, vuelve a pedir la contraseña.",
+                t,
+            )
+            .child(choice),
+        ]
     }
 
     /// Hace algo fuera de la interfaz, cuenta cómo fue y vuelve a leerlo todo.
@@ -521,6 +717,8 @@ impl Settings {
             )
             .child(choice)],
         ))
+        .child(title("Bloqueo", t))
+        .child(group(t, self.lock_rows(cx)))
     }
 
     fn about(&self, cx: &Context<Self>) -> Div {

@@ -34,9 +34,10 @@ pub(super) enum Command {
     Merge,
     Extract,
     Present,
+    Lock,
 }
 
-const COMMANDS: [(Command, &str, &str, &str); 26] = [
+const COMMANDS: [(Command, &str, &str, &str); 27] = [
     (Command::NewNote, "note-plus", "Nueva nota", "N"),
     (Command::Today, "calendar", "Nota de hoy", "Mayús+D"),
     (Command::Unique, "stamp", "Nueva nota única", ""),
@@ -111,6 +112,7 @@ const COMMANDS: [(Command, &str, &str, &str); 26] = [
         "Exportar la nota a HTML",
         "",
     ),
+    (Command::Lock, "key", "Bloquear ahora", ""),
     (Command::Vaults, "vault", "Administrar bóvedas", ""),
     (Command::Settings, "settings", "Configuración", ","),
 ];
@@ -665,6 +667,20 @@ impl Workspace {
             Command::Merge => self.start_merge(window, cx),
             Command::Extract => self.start_extract(window, cx),
             Command::Present => self.start_slides(window, cx),
+            Command::Lock => {
+                let set = storage::data()
+                    .ok()
+                    .and_then(|d| crate::lock::load(&d))
+                    .is_some();
+                if set {
+                    crate::lockscreen::lock_now(cx);
+                } else {
+                    self.announce(
+                        "Aún no hay contraseña: ponla en Configuración › Bóvedas y rendimiento.",
+                        cx,
+                    );
+                }
+            }
         }
         cx.notify();
     }

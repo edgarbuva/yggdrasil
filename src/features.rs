@@ -543,6 +543,18 @@ pub const ALL: &[Feature] = &[
              retrocede con ← y sal con Escape.",
         ]),
     },
+    Feature {
+        icon: "key",
+        title: "Bloqueo con contraseña",
+        about: "Pide una contraseña al abrir Yggdrasil y, si quieres, tras un rato sin usarla. \
+                Mientras está bloqueada, la IA tampoco puede leer ni cambiar nada.",
+        since: "1.6.0",
+        control: Control::Tour(&[
+            "En Configuración › Bóvedas y rendimiento › Bloqueo, pulsa «Poner contraseña…».",
+            "Elige si se bloquea solo al abrir o también tras 5, 15 o 60 minutos sin usarla.",
+            "«Bloquear ahora» en la paleta (⌘K) la bloquea al momento.",
+        ]),
+    },
 ];
 
 /// Qué enseñar al abrir la app.

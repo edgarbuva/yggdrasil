@@ -1032,3 +1032,20 @@ fn merging_and_extracting_fix_links_and_undo_at_once() -> io::Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn a_locked_app_answers_nothing() -> io::Result<()> {
+    let mut b = setup()?;
+    fs::write(b.root.join("Año.md"), "Hola\n")?;
+    let data = b.session.data.clone();
+    crate::lock::set(&data, "secreto ñu", 0)?;
+    let refused = b.run("read_note", json!({ "path": "Año" })).unwrap_err();
+    assert!(refused.contains("bloqueada"), "{refused}");
+    assert!(b.run("list_vaults", json!({})).is_err());
+    crate::lock::beat(&data);
+    assert_eq!(
+        b.run("read_note", json!({ "path": "Año" })).unwrap(),
+        "Hola\n"
+    );
+    Ok(())
+}
