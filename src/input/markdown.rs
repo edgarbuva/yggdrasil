@@ -2019,6 +2019,10 @@ impl TextInput {
 
     /// Lo que se acaba de escribir puede abrir un menú o cambiar el tipo del bloque.
     pub(super) fn autoformat(&mut self, typed: &str) {
+        // Los campos de una línea (la paleta, un nombre) no tienen bloques ni menús.
+        if self.body.is_none() {
+            return;
+        }
         let at = self.cursor_offset();
         let list = self.list();
         let i = typing::home(&list, at);
