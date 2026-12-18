@@ -327,7 +327,14 @@ fn definitions(text: &str) -> Vec<(Range<usize>, String, Macro)> {
         let after = &text[start + 1..];
         let len = after.bytes().take_while(u8::is_ascii_alphabetic).count();
         let word = &after[..len];
-        at = start + 1 + len.max(1);
+        // Tras `\é` o un `\` final, se avanza por caracteres enteros.
+        at = start
+            + 1
+            + if len == 0 {
+                after.chars().next().map_or(0, char::len_utf8)
+            } else {
+                len
+            };
         if !DEFINERS.contains(&word) {
             continue;
         }
@@ -359,6 +366,9 @@ fn definitions(text: &str) -> Vec<(Range<usize>, String, Macro)> {
                 // `\def\x#1#2{…}`: los parámetros van antes del cuerpo.
                 let head = rest.find('{').unwrap_or(0);
                 params = rest[..head].matches('#').count();
+                if params > 9 {
+                    continue;
+                }
                 rest = &rest[head..];
             } else {
                 if let Some((n, used)) = bracket(rest) {
@@ -503,19 +513,20 @@ fn expand(text: &str, macros: &HashMap<String, Macro>) -> Result<String, String>
         return Ok(text);
     }
     for _ in 0..ROUNDS {
-        let (next, changed) = expand_once(&text, macros);
+        let Some((next, changed)) = expand_once(&text, macros) else {
+            break;
+        };
         if !changed {
             return Ok(text);
-        }
-        if next.len() > LONGEST {
-            break;
         }
         text = next;
     }
     Err("Una macro se llama a sí misma sin fin.".into())
 }
 
-fn expand_once(text: &str, macros: &HashMap<String, Macro>) -> (String, bool) {
+/// Una vuelta de expansión. `None` si el resultado pasaría de `LONGEST`: el tope se mira
+/// mientras se escribe, para no reservar antes lo que luego se tira.
+fn expand_once(text: &str, macros: &HashMap<String, Macro>) -> Option<(String, bool)> {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     let mut changed = false;
@@ -569,11 +580,9 @@ fn expand_once(text: &str, macros: &HashMap<String, Macro>) -> (String, bool) {
                 None => args.push(String::new()),
             }
         }
-        let mut body = definition.body.clone();
-        for (i, arg) in args.iter().enumerate().rev() {
-            body = body.replace(&format!("#{}", i + 1), arg);
-        }
-        out.push_str(&body);
+        let start = out.len();
+        fill(&mut out, &definition.body, &args)?;
+        let body = &out[start..];
         // `\R x` no puede quedar `\mathbb{R}x` mal, pero `\al x` sí podría pegarse: si la
         // macro acaba en una orden y sigue una letra, va un espacio.
         let ends_in_word = body
@@ -585,8 +594,42 @@ fn expand_once(text: &str, macros: &HashMap<String, Macro>) -> (String, bool) {
         rest = tail;
         changed = true;
     }
+    if out.len() + rest.len() > LONGEST {
+        return None;
+    }
     out.push_str(rest);
-    (out, changed)
+    Some((out, changed))
+}
+
+/// Escribe en `out` el cuerpo de una macro con `#1`…`#9` cambiados por sus argumentos,
+/// en una sola pasada: lo que trae un argumento no se vuelve a sustituir. `None` si `out`
+/// pasaría de `LONGEST`.
+fn fill(out: &mut String, body: &str, args: &[String]) -> Option<()> {
+    let mut rest = body;
+    while let Some(at) = rest.find('#') {
+        let piece = &rest[..at];
+        let slot = rest[at + 1..]
+            .bytes()
+            .next()
+            .filter(u8::is_ascii_digit)
+            .map(|d| usize::from(d - b'0'))
+            .filter(|&n| (1..=args.len()).contains(&n));
+        let (pasted, used) = match slot {
+            Some(n) => (args[n - 1].as_str(), 2),
+            None => ("#", 1),
+        };
+        if out.len() + piece.len() + pasted.len() > LONGEST {
+            return None;
+        }
+        out.push_str(piece);
+        out.push_str(pasted);
+        rest = &rest[at + used..];
+    }
+    if out.len() + rest.len() > LONGEST {
+        return None;
+    }
+    out.push_str(rest);
+    Some(())
 }
 
 #[cfg(test)]
@@ -620,6 +663,37 @@ mod tests {
         );
         // Las órdenes que se parecen no se tocan.
         assert_eq!(n.apply("\\trace + \\alpha", None), "\\trace + \\alpha");
+    }
+
+    #[test]
+    fn odd_backslashes_in_definitions_do_not_panic() {
+        // Un `\` al final o delante de una letra de varios bytes no rompe la lectura.
+        let n = Notation::read("", "\\newcommand{\\R}{x} \\é \\");
+        assert_eq!(n.apply("\\R", None), "x");
+        let n = Notation::read("", "\\é\\def\\al{y}\\newcommand\\");
+        assert_eq!(n.apply("\\al", None), "y");
+    }
+
+    #[test]
+    fn a_macro_that_grows_too_much_in_one_round_stops() {
+        let body = "#1".repeat(4000);
+        let n = Notation::read("", &format!("\\newcommand\\a[1]{{{body}}}"));
+        let arg = "x".repeat(40_000);
+        assert!(n.expand(&format!("\\a{{{arg}}}")).is_err());
+    }
+
+    #[test]
+    fn def_takes_at_most_nine_parameters() {
+        // Con diez no es una definición de TeX: se ignora.
+        let n = Notation::read("", "\\def\\x#1#2#3#4#5#6#7#8#9#10{z}");
+        assert_eq!(n.expand("\\x").unwrap(), "\\x");
+        let n = Notation::read("", "\\def\\w#1#2#3#4#5#6#7#8#9{#9#1}");
+        assert_eq!(n.expand("\\w abcdefghi").unwrap(), "ia");
+        // Un argumento con `#2` no se vuelve a sustituir.
+        let n = Notation::read("", "\\newcommand\\v[2]{#1-#2}");
+        assert_eq!(n.expand("\\v{\\#2}{b}").unwrap(), "\\#2-b");
+        let n = Notation::read("", "\\def\\y#1{#1#1}");
+        assert_eq!(n.expand("\\y z").unwrap(), "zz");
     }
 
     #[test]
