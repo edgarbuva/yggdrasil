@@ -1,6 +1,6 @@
 //! Documento de Word: un ZIP con XML. Usa estilos de título reales, para que Word arme el
 //! índice y el panel de navegación, y listas con numeración de Word.
-use super::doc::{Align, Block, Document, List, Style};
+use super::doc::{Align, Block, Document, Formula, List, Style};
 use super::{Kind, Place, escape};
 use flate2::{Compression, Crc, write::DeflateEncoder};
 use std::{collections::HashMap, fmt::Write as _, io::Write};
@@ -12,6 +12,10 @@ const INCH: u64 = 914_400;
 /// Ancho del texto, en EMU.
 const TEXT_EMU: u64 = TEXT_WIDTH as u64 * INCH / 1440;
 const INDENT: u32 = 720;
+/// Un punto en EMU.
+const POINT: f32 = 12_700.;
+/// Tamaño de la letra del texto, en puntos: las fórmulas se ajustan a él.
+const TEXT_SIZE: f32 = 11.;
 
 pub fn write(doc: &Document, place: &Place) -> std::io::Result<Vec<u8>> {
     let mut zip = Zip::default();
@@ -24,12 +28,16 @@ pub fn write(doc: &Document, place: &Place) -> std::io::Result<Vec<u8>> {
         pictures: 0,
         kinds: Vec::new(),
         fonts: None,
+        failed: None,
         zip: &mut zip,
         place,
     };
     out.paragraph("Title", "", &[plain(&doc.title)], &Style::default());
     out.blocks(&doc.blocks, Context::default())?;
     let footnotes = out.footnotes(&doc.notes)?;
+    if let Some(error) = out.failed.take() {
+        return Err(error);
+    }
     let Writer {
         body,
         rels,
@@ -111,6 +119,8 @@ struct Writer<'a> {
     kinds: Vec<Kind>,
     /// Fuentes del equipo, para los textos de los gráficos. Se cargan con el primero.
     fonts: Option<std::sync::Arc<fontdb::Database>>,
+    /// Error al guardar una fórmula dentro de un párrafo, que no devuelve errores.
+    failed: Option<std::io::Error>,
     zip: &'a mut Zip,
     place: &'a Place,
 }
@@ -183,6 +193,18 @@ impl Writer<'_> {
                         }
                     }
                 }
+                Block::Math(formula) => match self.formula(formula) {
+                    Some(run) => {
+                        let _ = write!(
+                            self.body,
+                            r#"<w:p><w:pPr>{ind}<w:jc w:val="center"/></w:pPr>{run}</w:p>"#
+                        );
+                    }
+                    None => {
+                        let line = [plain(&formula.latex)];
+                        self.paragraph(normal, &ind, &line, &Style::default());
+                    }
+                },
                 Block::Rule => self.body.push_str(
                     r#"<w:p><w:pPr><w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="D0D5DD"/></w:pBdr></w:pPr></w:p>"#,
                 ),
@@ -319,7 +341,12 @@ impl Writer<'_> {
                 );
                 continue;
             }
-            let run = run(&span.text, &style);
+            let run = match &style.math {
+                Some(formula) => self
+                    .formula(formula)
+                    .unwrap_or_else(|| run(&format!("${}$", span.text), &style)),
+                None => run(&span.text, &style),
+            };
             match &style.link {
                 Some(link) => {
                     let id = self.link(link);
@@ -401,8 +428,81 @@ impl Writer<'_> {
         })
     }
 
+    /// Una fórmula como imagen nítida, a la medida de la letra del texto. Dentro de una
+    /// frase baja lo que la fórmula tiene por debajo de su línea base, para sentarse en ella.
+    /// Word no tiene un formato de fórmula que se pueda escribir desde LaTeX sin traducirlo.
+    fn formula(&mut self, formula: &Formula) -> Option<String> {
+        use resvg::{tiny_skia, usvg};
+        let made = &formula.made;
+        let zoom = TEXT_SIZE * crate::math::MATCH / crate::math::SIZE as f32;
+        let (mut w, mut h) = (made.width * zoom, made.height * zoom);
+        if w * POINT > TEXT_EMU as f32 {
+            let fit = TEXT_EMU as f32 / (w * POINT);
+            (w, h) = (w * fit, h * fit);
+        }
+        // Cuatro píxeles por punto: unos 300 por pulgada, como para imprimir.
+        let scale = 4. * w / made.width;
+        let svg = made.svg.replace(super::doc::INK_SVG, "#000000");
+        let tree = usvg::Tree::from_str(&svg, &usvg::Options::default()).ok()?;
+        let mut pixmap = tiny_skia::Pixmap::new(
+            (made.width * scale).ceil().max(1.) as u32,
+            (made.height * scale).ceil().max(1.) as u32,
+        )?;
+        // El SVG mide en puntos y `usvg` lo lee en píxeles: se deshace.
+        let scale = scale * made.width / tree.size().width().max(0.01);
+        resvg::render(
+            &tree,
+            tiny_skia::Transform::from_scale(scale, scale),
+            &mut pixmap.as_mut(),
+        );
+        let found = super::Picture {
+            bytes: pixmap.encode_png().ok()?,
+            kind: Kind::Png,
+            size: (pixmap.width(), pixmap.height()),
+        };
+        let size = ((w * POINT) as u64, (h * POINT) as u64);
+        let run = match self.drawing(found, &formula.latex, size) {
+            Ok(run) => run,
+            Err(error) => {
+                self.failed.get_or_insert(error);
+                return None;
+            }
+        };
+        if formula.display {
+            return Some(run);
+        }
+        // En medios puntos. Word la baja; LibreOffice no mueve las imágenes.
+        let down = ((made.height - made.baseline) / made.height * h * 2.).round();
+        if down < 1. {
+            return Some(run);
+        }
+        Some(run.replacen(
+            "<w:r>",
+            &format!(r#"<w:r><w:rPr><w:position w:val="-{down}"/></w:rPr>"#),
+            1,
+        ))
+    }
+
     /// Guarda la imagen en el ZIP en cuanto se lee, y devuelve el texto que la coloca.
     fn picture(&mut self, found: super::Picture, alt: &str) -> std::io::Result<String> {
+        // A 96 puntos por pulgada, sin pasar del ancho del texto.
+        let (w, h) = (found.size.0.max(1) as u64, found.size.1.max(1) as u64);
+        let mut cx = w * INCH / 96;
+        let mut cy = h * INCH / 96;
+        if cx > TEXT_EMU {
+            cy = cy * TEXT_EMU / cx;
+            cx = TEXT_EMU;
+        }
+        self.drawing(found, alt, (cx, cy))
+    }
+
+    /// Guarda la imagen en el ZIP y devuelve el texto que la coloca, de `cx` por `cy` EMU.
+    fn drawing(
+        &mut self,
+        found: super::Picture,
+        alt: &str,
+        (cx, cy): (u64, u64),
+    ) -> std::io::Result<String> {
         self.pictures += 1;
         let n = self.pictures;
         let name = format!("image{n}.{}", extension(found.kind));
@@ -418,14 +518,6 @@ impl Writer<'_> {
             self.rels,
             r#"<Relationship Id="{id}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/{name}"/>"#
         );
-        // A 96 puntos por pulgada, sin pasar del ancho del texto.
-        let (w, h) = (found.size.0.max(1) as u64, found.size.1.max(1) as u64);
-        let mut cx = w * INCH / 96;
-        let mut cy = h * INCH / 96;
-        if cx > TEXT_EMU {
-            cy = cy * TEXT_EMU / cx;
-            cx = TEXT_EMU;
-        }
         let alt = escape(alt);
         Ok(format!(
             r#"<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="{cx}" cy="{cy}"/><wp:docPr id="{n}" name="Imagen {n}" descr="{alt}"/><wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="{n}" name="{name}" descr="{alt}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="{id}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>"#
@@ -641,6 +733,7 @@ mod tests {
             pictures: 0,
             kinds: Vec::new(),
             fonts: None,
+            failed: None,
             zip: &mut zip,
             place: &place,
         };

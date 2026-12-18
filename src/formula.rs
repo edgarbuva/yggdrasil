@@ -16,9 +16,6 @@ type Pictures = (u64, HashMap<Picture, (Arc<RenderImage>, u64)>);
 const KEEP_MADE: usize = 96;
 /// Imágenes que se pueden ver a la vez sin rehacerlas.
 const KEEP_PICTURES: usize = 64;
-/// Computer Modern tiene la x más baja que la letra de la interfaz: a igual tamaño, las
-/// fórmulas se verían pequeñas junto al texto. Es el mismo ajuste que hace KaTeX.
-const MATCH: f32 = 1.21;
 
 thread_local! {
     static MADE: RefCell<Vec<(u64, Made)>> = const { RefCell::new(Vec::new()) };
@@ -84,7 +81,7 @@ pub fn view(latex: &str, display: bool, size: f32, cx: &App) -> Result<impl Into
 
 /// Cuánto se agranda una fórmula, compuesta a `math::SIZE`, para un texto de `size`.
 pub fn zoom(size: f32) -> f32 {
-    size * MATCH / math::SIZE as f32
+    size * math::MATCH / math::SIZE as f32
 }
 
 /// Pinta una fórmula en línea centrada entre `left` y `right`, con su línea base en

@@ -3,6 +3,7 @@
 use crate::input::visual::{Effect, closes_effect};
 use pulldown_cmark::{Alignment, CodeBlockKind, Event, LinkType, Options, Parser, Tag, TagEnd};
 use std::iter::Peekable;
+use std::rc::Rc;
 
 pub struct Document {
     pub title: String,
@@ -26,7 +27,34 @@ pub enum Block {
     /// Gráfico de la tabla que lo sigue, o diagrama Mermaid ya colocado.
     Figure(Figure),
     Image(Picture),
+    /// Fórmula de bloque ya compuesta; el LaTeX va en `formula` solo como descripción.
+    Math(Rc<Formula>),
     Rule,
+}
+
+/// Una fórmula compuesta para exportar, con su LaTeX para quien no ve la imagen.
+#[derive(Debug, PartialEq)]
+pub struct Formula {
+    pub latex: String,
+    pub display: bool,
+    pub made: crate::math::Formula,
+}
+
+/// Color de la tinta con que se componen las fórmulas exportadas. Cada formato lo cambia
+/// por el suyo: el HTML por el del texto, para que se vean también con el tema oscuro.
+pub const INK: u32 = 0x010203;
+
+/// `#010203`, tal como aparece en el SVG.
+pub const INK_SVG: &str = "#010203";
+
+/// Compone una fórmula para exportarla. `None` si no se puede: entonces sale como LaTeX.
+fn formula(latex: &str, display: bool) -> Option<Rc<Formula>> {
+    let made = crate::math::compose(latex, display, INK).ok()?;
+    Some(Rc::new(Formula {
+        latex: latex.trim().to_owned(),
+        display,
+        made,
+    }))
 }
 
 #[derive(Debug, PartialEq)]
@@ -71,6 +99,8 @@ pub struct Style {
     pub effect: Option<Effect>,
     /// Marca de una nota al pie: su número, que es también el texto del tramo.
     pub note: Option<String>,
+    /// Fórmula en línea ya compuesta; el texto del tramo es su LaTeX.
+    pub math: Option<Rc<Formula>>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -120,7 +150,8 @@ pub fn parse(title: &str, text: &str) -> Document {
     let options = Options::ENABLE_TABLES
         | Options::ENABLE_TASKLISTS
         | Options::ENABLE_STRIKETHROUGH
-        | Options::ENABLE_WIKILINKS;
+        | Options::ENABLE_WIKILINKS
+        | Options::ENABLE_MATH;
     // Los comentarios son para quien edita: no salen en lo exportado.
     let text = &crate::comments::without(text);
     let body = &text[crate::input::visual::front(text)..];
@@ -264,6 +295,10 @@ fn blocks(events: &mut Events) -> Vec<Block> {
                     out.push(Block::Figure(Figure::Diagram(crate::sketch::scene(
                         &sketch,
                     ))));
+                } else if language == crate::math::LANGUAGE
+                    && let Some(made) = formula(&text, true)
+                {
+                    out.push(Block::Math(made));
                 } else {
                     out.push(Block::Code { language, text });
                 }
@@ -375,6 +410,7 @@ fn inline_event(event: &Event) -> bool {
         | Event::SoftBreak
         | Event::HardBreak
         | Event::InlineMath(_)
+        | Event::DisplayMath(_)
         | Event::FootnoteReference(_) => true,
         Event::Start(tag) => matches!(
             tag,
@@ -461,8 +497,25 @@ fn inline(events: &mut Events, end: Option<TagEnd>) -> Vec<Piece> {
             {
                 styles.pop();
             }
-            Event::Text(part) | Event::InlineHtml(part) | Event::InlineMath(part) => {
-                text(part.into_string(), style)
+            Event::Text(part) | Event::InlineHtml(part) => text(part.into_string(), style),
+            // Lo que no se compone se queda como estaba escrito.
+            event @ (Event::InlineMath(_) | Event::DisplayMath(_)) => {
+                let (display, part) = match event {
+                    Event::DisplayMath(part) => (true, part),
+                    Event::InlineMath(part) => (false, part),
+                    _ => unreachable!(),
+                };
+                let marks = if display { "$$" } else { "$" };
+                match formula(&part, display) {
+                    Some(made) => text(
+                        part.into_string(),
+                        Style {
+                            math: Some(made),
+                            ..style
+                        },
+                    ),
+                    None => text(format!("{marks}{part}{marks}"), style),
+                }
             }
             Event::Code(part) => text(
                 part.into_string(),
@@ -507,6 +560,15 @@ fn paragraph(pieces: Vec<Piece>) -> Vec<Block> {
     if line.iter().all(|span| span.text.trim().is_empty()) {
         return Vec::new();
     }
+    // Un párrafo `$$…$$` solo es una fórmula de bloque, como en el editor.
+    let mut formulas = line
+        .iter()
+        .filter(|span| span.style.math.is_some() || !span.text.trim().is_empty());
+    if let (Some(only), None) = (formulas.next(), formulas.next())
+        && let Some(made) = only.style.math.as_ref().filter(|m| m.display)
+    {
+        return vec![Block::Math(made.clone())];
+    }
     vec![Block::Paragraph(line)]
 }
 
@@ -522,7 +584,10 @@ fn flatten(pieces: Vec<Piece>) -> Inline {
             continue;
         }
         match out.last_mut() {
-            Some(last) if last.style == span.style => last.text.push_str(&span.text),
+            // Dos fórmulas seguidas son dos fórmulas.
+            Some(last) if last.style == span.style && span.style.math.is_none() => {
+                last.text.push_str(&span.text)
+            }
             _ => out.push(span),
         }
     }
@@ -682,5 +747,24 @@ mod tests {
         ] {
             parse("x", note);
         }
+    }
+
+    #[test]
+    fn formulas_are_composed_or_kept_as_latex() {
+        let note = "Masa $E=mc^2$ y $\\frac{1}{$ y 5 $ o 10 $.\n\n$$\n\\int_0^1 x\\,dx\n$$\n\n\
+```math\na^2\n```\n\n```math\n\\frac{\n```\n";
+        let doc = parse("x", note);
+        let Block::Paragraph(line) = &doc.blocks[0] else {
+            panic!("{:?}", doc.blocks[0]);
+        };
+        let math: Vec<_> = line.iter().filter(|s| s.style.math.is_some()).collect();
+        assert_eq!(math.len(), 1);
+        assert_eq!(math[0].text, "E=mc^2");
+        // Lo que no se compone y los precios se quedan como estaban escritos.
+        assert!(words(line).contains("$\\frac{1}{$"));
+        assert!(words(line).contains("5 $ o 10 $"));
+        assert!(matches!(&doc.blocks[1], Block::Math(f) if f.display && f.latex.contains("int_0")));
+        assert!(matches!(&doc.blocks[2], Block::Math(f) if f.latex == "a^2"));
+        assert!(matches!(&doc.blocks[3], Block::Code { language, .. } if language == "math"));
     }
 }

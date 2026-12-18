@@ -159,10 +159,14 @@ pub fn write(
 ) -> Result<(), String> {
     let document = doc::parse(title, text);
     let bytes = match format {
-        Format::Html => html::write(&document, place).into_bytes(),
-        Format::Word => docx::write(&document, place).map_err(|e| e.to_string())?,
-        Format::Pdf => pdf::write(&document, place)?,
+        Format::Html => Ok(html::write(&document, place).into_bytes()),
+        Format::Word => docx::write(&document, place).map_err(|e| e.to_string()),
+        Format::Pdf => pdf::write(&document, place),
     };
+    // La exportación corre en un hilo que sigue vivo: la fuente de las fórmulas no se queda.
+    drop(document);
+    crate::math::forget();
+    let bytes = bytes?;
     let folder = dest
         .parent()
         .filter(|p| !p.as_os_str().is_empty())

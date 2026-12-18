@@ -17,6 +17,10 @@ static FONT: &[u8] = include_bytes!("../assets/fonts/NewCMMath-Regular.otf");
 /// Tamaño de la letra de las fórmulas en puntos, antes de ajustarlo al del texto.
 pub const SIZE: i64 = 12;
 
+/// Computer Modern tiene la x más baja que la letra de la interfaz: a igual tamaño, las
+/// fórmulas se verían pequeñas junto al texto. Es el mismo ajuste que hace KaTeX.
+pub const MATCH: f32 = 1.21;
+
 /// Una fórmula compuesta. Las medidas van en puntos, para `SIZE`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Formula {

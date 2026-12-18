@@ -652,6 +652,7 @@ pub const ALL: &[Feature] = &[
         control: Control::Tour(&[
             "Escribe una fórmula entre $$ y $$ en su propio párrafo, o en un bloque ```math.",
             "Dentro de una frase, ponla entre dos $, como $E=mc^2$.",
+            "Al exportar a PDF, Word o HTML salen compuestas, igual que en el editor.",
             "Al salir del párrafo se ve compuesta; púlsala para volver a editar su LaTeX.",
             "Si algo no se entiende, se queda el LaTeX con el motivo debajo.",
             "También se inserta con «/» › «Fórmula».",
