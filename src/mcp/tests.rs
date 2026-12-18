@@ -933,3 +933,25 @@ fn tags_list_search_change_and_rename_at_once() -> io::Result<()> {
     assert!(fs::read_to_string(b.root.join("Lista.md"))?.contains("tags: [viaje]"));
     Ok(())
 }
+
+#[test]
+fn read_note_gives_one_item_with_its_children() -> io::Result<()> {
+    let mut b = setup()?;
+    fs::write(
+        b.root.join("Lista.md"),
+        "# Casa\n- Cocina\n  - [ ] Ñoquis\n\n  - Sartén\n- Baño\n  - Toallas\n# Otra\n- Cocina vieja\n",
+    )?;
+    let read = |b: &mut Bench, args: Value| b.run("read_note", args);
+    let cocina = read(&mut b, json!({ "path": "Lista", "item": "cocina" })).unwrap();
+    assert_eq!(cocina, "- Cocina\n  - [ ] Ñoquis\n\n  - Sartén");
+    let noquis = read(&mut b, json!({ "path": "Lista", "item": "ñoq" })).unwrap();
+    assert_eq!(noquis, "  - [ ] Ñoquis");
+    let vieja = read(
+        &mut b,
+        json!({ "path": "Lista", "section": "Otra", "item": "Cocina" }),
+    );
+    assert_eq!(vieja.unwrap(), "- Cocina vieja");
+    assert!(read(&mut b, json!({ "path": "Lista", "item": "coc" })).is_err());
+    assert!(read(&mut b, json!({ "path": "Lista", "item": "Garaje" })).is_err());
+    Ok(())
+}

@@ -50,11 +50,17 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
         "read_note",
         Read,
         "Texto completo de una nota, en Markdown. Con section, solo esa sección: desde su título \
-         hasta el siguiente de su nivel. Pide antes read_outline en notas largas.",
+         hasta el siguiente de su nivel. Con item, solo esa viñeta con sus hijas. Pide antes \
+         read_outline en notas largas.",
         &[
             VAULT,
             PATH,
             ("section", "Título de la sección que leer, sin «#»", false),
+            (
+                "item",
+                "Texto de la viñeta que leer, con sus sub-viñetas. Basta un trozo si es único",
+                false,
+            ),
         ],
     ),
     (

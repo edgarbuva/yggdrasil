@@ -1,7 +1,7 @@
 //! Lo que rodea al texto: asa de cada bloque, menús, barra de formato y arrastre.
 use super::{
     AddLink, Duplicate, Edited, InlineCode, MoveDown, MoveUp, NoteLink, PickImage, Strike,
-    TextInput,
+    TextInput, fold as folding,
     markdown::{Block, GUTTER, blocks},
     table::{self, Act, Align},
     typing,
@@ -1075,6 +1075,8 @@ impl TextInput {
         let body = self.body.as_ref().unwrap();
         let open = body.menu == Some(Menu::Block(i));
         let depth = block.item.as_ref().map_or(0, |item| item.depth);
+        // Con hijas, el triángulo de plegar ocupa el sitio del «+».
+        let branchy = block.item.is_some() && !folding::branch(&self.list(), i).is_empty();
         let small = |button: Stateful<Div>| button.w(px(22.)).h(px(24.));
         let entity = cx.entity().downgrade();
         let preview: SharedString = {
@@ -1097,16 +1099,20 @@ impl TextInput {
             .top(px((height - 24.) / 2.))
             .flex()
             .when(!open, |d| d.invisible().group_hover(group, |s| s.visible()))
-            .child(
-                small(ui::icon_button(
-                    ("add", i),
-                    "plus",
-                    "Añadir debajo",
-                    None,
-                    t,
-                ))
-                .on_click(cx.listener(move |input, _, window, cx| input.add_below(i, window, cx))),
-            )
+            .when(!branchy, |d| {
+                d.child(
+                    small(ui::icon_button(
+                        ("add", i),
+                        "plus",
+                        "Añadir debajo",
+                        None,
+                        t,
+                    ))
+                    .on_click(
+                        cx.listener(move |input, _, window, cx| input.add_below(i, window, cx)),
+                    ),
+                )
+            })
             .when(!block.blank, |d| {
                 d.child(
                     small(ui::icon_button(
@@ -1237,6 +1243,35 @@ impl TextInput {
                 );
             }
             menu = menu.child(ui::separator(t));
+        }
+        if block.item.is_some() {
+            if !folding::branch(&self.list(), i).is_empty() {
+                let folded = folding::key(&self.content, block)
+                    .is_some_and(|k| self.body.as_ref().unwrap().folded.contains(&k));
+                let (icon, label) = if folded {
+                    ("chevron-right", "Desplegar")
+                } else {
+                    ("chevron-down", "Plegar")
+                };
+                menu = menu.child(ui::menu_item("fold", icon, label, t).h(px(28.)).on_click(
+                    cx.listener(move |input, _, window, cx| {
+                        input.body.as_mut().unwrap().menu = None;
+                        input.toggle_fold(i, window, cx);
+                    }),
+                ));
+            }
+            menu = menu
+                .child(
+                    ui::menu_item("zoom", "maximize", "Entrar en la viñeta", t)
+                        .h(px(28.))
+                        .child(hint("Esc sale".into()))
+                        .on_click(cx.listener(move |input, _, window, cx| {
+                            input.body.as_mut().unwrap().menu = None;
+                            window.focus(&input.focus_handle, cx);
+                            input.enter_item(i, window, cx);
+                        })),
+                )
+                .child(ui::separator(t));
         }
         type Act = fn(&mut TextInput, usize, &mut Window, &mut Context<TextInput>);
         let arrow = |key: &str| {

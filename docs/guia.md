@@ -59,6 +59,12 @@ Escribe `[^1]` donde va la marca y `[^1]: el texto de la nota` en su propia lín
 
 Con `/` › **Nota al pie** se pone la marca con el siguiente número libre y el cursor salta a la nota para escribirla. El nombre puede ser cualquier palabra sin espacios (`[^fuente]`); solo los números se ven volados.
 
+### Plegar listas y entrar en una viñeta
+
+Pasa el ratón por una viñeta que tiene sub-viñetas: a su izquierda aparece un triángulo. Púlsalo para plegarlas; mientras está plegada, el triángulo se queda a la vista. Lo plegado se recuerda en cada nota, en la carpeta de datos de la app: el archivo no cambia.
+
+En el menú ⠿ de una viñeta, **Entrar en la viñeta** deja a la vista solo ella y su rama. Arriba se ve la ruta: pulsa una viñeta de la ruta para subir a ella, o **Nota entera** para volver. Escape, o llevar el cursor fuera de la rama, también vuelve.
+
 ### Etiquetas
 
 Escribe `#idea` o `#proyecto/casa` en cualquier parte del texto, o ponlas en la propiedad `tags` del principio (`tags: [idea, proyecto/casa]`). Una etiqueta lleva al menos una letra (`#1` no lo es) y no cuenta dentro de código ni de enlaces. Mayúsculas y minúsculas dan igual.

@@ -1,6 +1,6 @@
 use super::{
     chrome::{BlockDrag, Find, Menu},
-    effects,
+    effects, fold,
     table::{self, Align},
     typing,
     visual::{self, Edit, Effect, Mark, Span},
@@ -21,7 +21,7 @@ use gpui::{StrikethroughStyle, transparent_black};
 use pulldown_cmark::{CodeBlockKind, Event, LinkType, Options, Parser, Tag, TagEnd};
 use std::{
     cell::{Cell, RefCell},
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     path::{Path, PathBuf},
     rc::Rc,
     sync::Arc,
@@ -112,6 +112,14 @@ pub(super) struct Body {
     pub(super) hovered_note: Option<usize>,
     /// Hay una etiqueta bajo el puntero: el cursor es la mano.
     pub(super) hovered_tag: bool,
+    /// Viñetas plegadas, por su primera línea (`fold::key`).
+    pub(super) folded: HashSet<String>,
+    /// Sube con cada cambio de `folded`, para saber cuándo rehacer `fold_hidden`.
+    fold_rev: u64,
+    /// Qué bloques oculta el plegado, para el texto y el plegado con los que se calculó.
+    fold_hidden: Option<(SharedString, u64, Rc<Vec<bool>>)>,
+    /// Viñeta en la que se entró, por dónde empieza: solo se ve ella con su rama.
+    pub(super) zoom: Option<usize>,
 }
 
 /// Dónde cae una tabla respecto a la parte visible de la nota, para que su cabecera y su
@@ -1373,6 +1381,10 @@ impl TextInput {
             table_heads: Rc::default(),
             hovered_note: None,
             hovered_tag: false,
+            folded: HashSet::new(),
+            fold_rev: 0,
+            fold_hidden: None,
+            zoom: None,
         });
         input
     }
@@ -2087,11 +2099,16 @@ impl TextInput {
         }
         match key.key.as_str() {
             "escape" => {
-                let body = self.body.as_ref().unwrap();
+                let body = self.body.as_mut().unwrap();
                 if body.menu.is_none() && body.link.is_none() {
-                    return;
+                    // Sin menús abiertos, Escape sale de la viñeta en la que se entró.
+                    if body.zoom.take().is_none() {
+                        return;
+                    }
+                    cx.notify();
+                } else {
+                    self.close_menus(cx);
                 }
-                self.close_menus(cx);
             }
             "enter" => self.new_line(held.shift, window, cx),
             "tab" => self.indent(held.shift, window, cx),
@@ -2150,6 +2167,202 @@ impl TextInput {
         }
         cx.stop_propagation();
         window.prevent_default();
+    }
+
+    /// Qué bloques oculta el plegado. Se guarda mientras no cambien el texto ni lo plegado.
+    fn fold_hidden(&mut self, parsed: &[Block]) -> Rc<Vec<bool>> {
+        let body = self.body.as_mut().unwrap();
+        if let Some((text, rev, hidden)) = &body.fold_hidden
+            && *rev == body.fold_rev
+            && *text == self.content
+        {
+            return hidden.clone();
+        }
+        let hidden = Rc::new(fold::hidden(&self.content, parsed, &body.folded));
+        body.fold_hidden = Some((self.content.clone(), body.fold_rev, hidden.clone()));
+        hidden
+    }
+
+    /// Las viñetas plegadas de esta nota, tal como se recordaban.
+    pub fn set_folds(&mut self, lines: Vec<String>, cx: &mut Context<Self>) {
+        if let Some(body) = self.body.as_mut() {
+            body.folded = lines.into_iter().collect();
+            body.fold_rev += 1;
+            cx.notify();
+        }
+    }
+
+    fn folds_changed(&mut self, cx: &mut Context<Self>) {
+        let list = self.list();
+        let content = self.content.clone();
+        let body = self.body.as_mut().unwrap();
+        // Lo plegado que ya no está en la nota se olvida.
+        let present: HashSet<String> = list.iter().filter_map(|b| fold::key(&content, b)).collect();
+        body.folded.retain(|k| present.contains(k));
+        body.fold_rev += 1;
+        let mut lines: Vec<String> = body.folded.iter().cloned().collect();
+        lines.sort();
+        cx.emit(super::Folded(lines));
+        cx.notify();
+    }
+
+    /// Pliega o despliega la viñeta `i`. Si el cursor estaba en lo que se oculta, pasa a ella.
+    pub(super) fn toggle_fold(&mut self, i: usize, window: &Window, cx: &mut Context<Self>) {
+        let list = self.list();
+        let Some(block) = list.get(i) else { return };
+        let Some(key) = fold::key(&self.content, block) else {
+            return;
+        };
+        let body = self.body.as_mut().unwrap();
+        if !body.folded.remove(&key) {
+            body.folded.insert(key);
+            let cursor = typing::home(&list, self.cursor_offset());
+            if fold::branch(&list, i).contains(&cursor) {
+                self.move_to(block.range.end, window, cx);
+            }
+        }
+        self.folds_changed(cx);
+    }
+
+    /// Entra en la viñeta `i`: solo se ve ella con su rama hasta salir con Escape o la ruta.
+    pub(super) fn enter_item(&mut self, i: usize, window: &Window, cx: &mut Context<Self>) {
+        let list = self.list();
+        let Some(block) = list.get(i).filter(|b| b.item.is_some()) else {
+            return;
+        };
+        let body = self.body.as_mut().unwrap();
+        body.zoom = Some(block.range.start);
+        let unfolded = fold::key(&self.content, block).is_some_and(|k| body.folded.remove(&k));
+        self.move_to(block.range.end, window, cx);
+        if unfolded {
+            self.folds_changed(cx);
+        }
+        cx.notify();
+    }
+
+    /// El triángulo de una viñeta con hijas. Plegada, se ve siempre; si no, con el puntero.
+    fn fold_toggle(
+        &self,
+        i: usize,
+        block: &Block,
+        height: f32,
+        group: SharedString,
+        t: &'static Theme,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::Stateful<gpui::Div>> {
+        let key = fold::key(&self.content, block)?;
+        let folded = self.body.as_ref()?.folded.contains(&key);
+        let depth = block.item.as_ref().map_or(0, |it| it.depth);
+        Some(
+            div()
+                .id(("fold", i))
+                .role(gpui::Role::Button)
+                .aria_label(if folded { "Desplegar" } else { "Plegar" })
+                .ml(px(GUTTER - 28. + 24. * depth as f32))
+                .mt(px((height - 24.) / 2.))
+                .w(px(22.))
+                .h(px(24.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_md()
+                .cursor_pointer()
+                .hover(|s| s.bg(t.hover))
+                .when(!folded, |d| {
+                    d.invisible().group_hover(group, |s| s.visible())
+                })
+                .child(ui::icon(
+                    if folded {
+                        "chevron-right"
+                    } else {
+                        "chevron-down"
+                    },
+                    14.,
+                    t.muted,
+                ))
+                .on_mouse_down(MouseButton::Left, |_, window, cx| {
+                    window.prevent_default();
+                    cx.stop_propagation();
+                })
+                .on_click(
+                    cx.listener(move |input, _, window, cx| input.toggle_fold(i, window, cx)),
+                ),
+        )
+    }
+
+    /// La ruta de vuelta sobre una viñeta en la que se entró: la nota entera y sus madres.
+    fn zoom_trail(
+        &self,
+        parsed: &[Block],
+        i: usize,
+        t: &'static Theme,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        let label = |j: usize| -> SharedString {
+            let text = fold::key(&self.content, &parsed[j]).unwrap_or_else(|| "Viñeta".into());
+            let plain: String = text.chars().filter(|c| !"*`~_[]".contains(*c)).collect();
+            let short: String = plain.chars().take(40).collect();
+            if plain.chars().count() > 40 {
+                format!("{short}…").into()
+            } else {
+                short.into()
+            }
+        };
+        let crumb = |id: gpui::ElementId, text: SharedString| {
+            div()
+                .id(id)
+                .role(gpui::Role::Button)
+                .flex()
+                .items_center()
+                .gap(px(4.))
+                .px(px(6.))
+                .py(px(2.))
+                .rounded_md()
+                .cursor_pointer()
+                .hover(|s| s.bg(t.hover))
+                .text_color(t.muted)
+                .child(text)
+        };
+        let mut row = div()
+            .flex_none()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(px(2.))
+            .pl(px(GUTTER - 6.))
+            .pr(px(MARGIN))
+            .pb(px(10.))
+            .text_size(px(13.))
+            .line_height(px(20.))
+            .child(
+                crumb("zoom-out".into(), "Nota entera".into())
+                    .child(ui::icon("back", 13., t.muted))
+                    .on_click(cx.listener(|input, _, _, cx| {
+                        input.body.as_mut().unwrap().zoom = None;
+                        cx.notify();
+                    })),
+            );
+        let separator = || ui::icon("chevron-right", 12., t.faint);
+        for j in fold::trail(parsed, i) {
+            let start = parsed[j].range.start;
+            row = row
+                .child(separator())
+                .child(crumb(("zoom-to", j).into(), label(j)).on_click(cx.listener(
+                    move |input, _, _, cx| {
+                        input.body.as_mut().unwrap().zoom = Some(start);
+                        cx.notify();
+                    },
+                )));
+        }
+        row.child(separator()).child(
+            div()
+                .px(px(6.))
+                .min_w_0()
+                .truncate()
+                .text_color(t.text)
+                .font_weight(FontWeight::MEDIUM)
+                .child(label(i)),
+        )
     }
 
     pub(super) fn render_body(&mut self, window: &mut Window, cx: &mut Context<Self>) -> gpui::Div {
@@ -2253,11 +2466,35 @@ impl TextInput {
         };
         let mut measured = Vec::new();
         let mut away = px(0.);
+        let hidden = self.fold_hidden(&parsed);
+        let state = self.body.as_mut().unwrap();
+        let mut zoom = state.zoom.and_then(|start| fold::zoomed(&parsed, start));
+        // Al salir de la rama con el cursor, o si ya no está, se vuelve a la nota entera.
+        if zoom.is_none()
+            || focused
+                && zoom
+                    .as_ref()
+                    .is_some_and(|z| !ends.iter().all(|e| z.contains(e)))
+        {
+            state.zoom = None;
+            zoom = None;
+        }
+        if let Some(range) = &zoom {
+            body = body.child(self.zoom_trail(&parsed, range.start, t, cx));
+            measured.push(None);
+        }
         for (index, block) in parsed.iter().enumerate() {
             if block.meta
                 && !highlight
                     .as_ref()
                     .is_some_and(|h| h.start < block.range.end && h.end > block.range.start)
+            {
+                continue;
+            }
+            // Lo plegado no se dibuja, salvo donde está el cursor; al entrar en una viñeta,
+            // solo su rama.
+            if hidden[index] && !ends.contains(&index)
+                || zoom.as_ref().is_some_and(|z| !z.contains(&index))
             {
                 continue;
             }
@@ -2527,6 +2764,9 @@ impl TextInput {
                     .bg(t.accent)
             };
             let handle = self.handle(head, &parsed[head], height, group.clone(), t, cx);
+            let folder = (!fold::branch(&parsed, index).is_empty())
+                .then(|| self.fold_toggle(index, block, height, group.clone(), t, cx))
+                .flatten();
             let menus = if menu == Some(Menu::Block(index)) {
                 Some(self.block_menu(index, block, t, cx))
             } else if index == home
@@ -2572,6 +2812,7 @@ impl TextInput {
                             .child(row),
                     )
                     .child(div().absolute().top(px(above)).left_0().child(handle))
+                    .children(folder.map(|f| div().absolute().top(px(above)).left_0().child(f)))
                     .when(drop == Some(Some(index)), |d| {
                         d.child(line(div(), depth).top(px(-2.)))
                     })

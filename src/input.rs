@@ -2,6 +2,7 @@
 mod chrome;
 mod comment;
 mod effects;
+mod fold;
 mod markdown;
 mod sketching;
 mod table;
@@ -30,6 +31,10 @@ impl gpui::EventEmitter<NoteLink> for TextInput {}
 /// Se pulsó una etiqueta: buscar las notas que la llevan.
 pub struct TagClick(pub String);
 impl gpui::EventEmitter<TagClick> for TextInput {}
+
+/// Cambió qué viñetas están plegadas: quien conoce la nota lo recuerda.
+pub struct Folded(pub Vec<String>);
+impl gpui::EventEmitter<Folded> for TextInput {}
 
 use gpui::{
     App, Bounds, ClipboardItem, Context, CursorStyle, ElementId, ElementInputHandler, Entity,

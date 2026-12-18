@@ -502,9 +502,13 @@ impl Session {
                 let path = self.note(&vault, args, "path")?;
                 let text = read_note(&path)?;
                 self.known.insert(path, text.clone());
-                match args["section"].as_str().filter(|s| !s.trim().is_empty()) {
-                    Some(name) => kit::section(&text, name),
-                    None => Ok(text),
+                let section = args["section"].as_str().filter(|s| !s.trim().is_empty());
+                let item = args["item"].as_str().filter(|s| !s.trim().is_empty());
+                match (section, item) {
+                    (Some(name), None) => kit::section(&text, name),
+                    (None, Some(name)) => kit::item(&text, name),
+                    (Some(name), Some(item)) => kit::item(&kit::section(&text, name)?, item),
+                    (None, None) => Ok(text),
                 }
             }
             "read_outline" => self.read_outline(args),

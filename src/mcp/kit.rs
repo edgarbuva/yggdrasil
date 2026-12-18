@@ -64,6 +64,82 @@ pub(super) fn section(text: &str, name: &str) -> io::Result<String> {
     Ok(text[start..end].trim_end().to_owned())
 }
 
+/// Sangría de una línea, con el tabulador como cuatro espacios.
+fn indent(line: &str) -> usize {
+    line.chars()
+        .take_while(|c| c.is_whitespace())
+        .map(|c| if c == '\t' { 4 } else { 1 })
+        .sum()
+}
+
+/// El texto de una viñeta, sin la sangría, la marca ni la casilla. `None` si no lo es.
+fn bullet(line: &str) -> Option<&str> {
+    let rest = line.trim_start();
+    let rest = if let Some(rest) = rest.strip_prefix(['-', '*', '+']) {
+        rest
+    } else {
+        let digits = rest.len() - rest.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+        if digits == 0 {
+            return None;
+        }
+        rest[digits..].strip_prefix(['.', ')'])?
+    };
+    let rest = rest.strip_prefix([' ', '\t'])?.trim_start();
+    let rest = ["[ ] ", "[x] ", "[X] "]
+        .iter()
+        .find_map(|b| rest.strip_prefix(b))
+        .unwrap_or(rest);
+    Some(rest.trim_end())
+}
+
+/// La viñeta cuyo texto es `name` (o el único que lo contiene), con todas sus hijas.
+pub(super) fn item(text: &str, name: &str) -> io::Result<String> {
+    let plain = |s: &str| {
+        s.chars()
+            .flat_map(char::to_lowercase)
+            .map(fold)
+            .collect::<String>()
+    };
+    let wanted = plain(bullet(name).unwrap_or(name).trim());
+    if wanted.is_empty() {
+        return fail("Escribe el texto de la viñeta.");
+    }
+    let lines: Vec<&str> = text.lines().collect();
+    let items: Vec<(usize, &str)> = lines
+        .iter()
+        .enumerate()
+        .filter_map(|(n, line)| Some((n, bullet(line)?)))
+        .collect();
+    let exact: Vec<_> = items.iter().filter(|(_, t)| plain(t) == wanted).collect();
+    let near: Vec<_> = items
+        .iter()
+        .filter(|(_, t)| plain(t).contains(&wanted))
+        .collect();
+    let found = match (exact.as_slice(), near.as_slice()) {
+        ([one, ..], _) | ([], [one]) => one.0,
+        ([], []) => return fail(format!("No hay una viñeta «{name}».")),
+        ([], many) => {
+            let names: Vec<_> = many.iter().take(5).map(|(_, t)| format!("«{t}»")).collect();
+            return fail(format!(
+                "«{name}» está en varias viñetas: {}. Escribe su texto entero.",
+                names.join(", ")
+            ));
+        }
+    };
+    let depth = indent(lines[found]);
+    let mut end = found + 1;
+    for (n, line) in lines.iter().enumerate().skip(found + 1) {
+        if line.trim().is_empty() {
+            continue;
+        }
+        if indent(line) <= depth {
+            break;
+        }
+        end = n + 1;
+    }
+    Ok(lines[found..end].join("\n"))
+}
+
 /// `text` con `add` al final de la sección `under`, o al final de la nota. Si la sección no
 /// existe, se crea al final como título de nivel 2.
 fn append(text: &str, add: &str, under: Option<&str>) -> String {

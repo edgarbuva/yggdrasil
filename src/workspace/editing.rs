@@ -154,9 +154,15 @@ impl Workspace {
         let Some(tab) = self.panes.tabs_mut().find(|t| t.id == target) else {
             return;
         };
-        tab.editor = Some(editor);
+        tab.editor = Some(editor.clone());
         tab.preview = None;
         let path = tab.path().unwrap().to_owned();
+        if !code {
+            let lines = self.folds_of(&path);
+            if !lines.is_empty() {
+                editor.update(cx, |field, cx| field.set_folds(lines, cx));
+            }
+        }
         if created {
             window.focus(&focus, cx);
         }
@@ -173,6 +179,20 @@ impl Workspace {
 
     /// Escucha a un editor de nota: guarda lo que se escribe y lo lleva a las demás vistas
     /// de la misma nota, inserta imágenes y sigue enlaces.
+    /// La nota desde la raíz de la bóveda, con «/»: así se guarda lo plegado.
+    fn note_key(&self, path: &Path) -> Option<String> {
+        let inside = path.strip_prefix(&self.vault.path).ok()?;
+        Some(inside.to_string_lossy().replace('\\', "/"))
+    }
+
+    /// Las viñetas plegadas que se recordaban de una nota.
+    fn folds_of(&self, path: &Path) -> Vec<String> {
+        match (self.note_key(path), storage::data()) {
+            (Some(note), Ok(data)) => crate::folds::load(&data, &self.vault.path, &note),
+            _ => Vec::new(),
+        }
+    }
+
     fn listen(
         &mut self,
         editor: &Entity<input::TextInput>,
@@ -208,6 +228,22 @@ impl Workspace {
                 }
             },
         )
+        .detach();
+        cx.subscribe(editor, |view, source, folded: &input::Folded, _| {
+            let path = view
+                .panes
+                .tabs()
+                .find(|tab| tab.owns(&source))
+                .and_then(Tab::path)
+                .map(Path::to_owned);
+            // Es solo la vista: si no se puede apuntar, la nota sigue igual.
+            if let Some(path) = path
+                && let Some(note) = view.note_key(&path)
+                && let Ok(data) = storage::data()
+            {
+                crate::folds::save(&data, &view.vault.path, &note, &folded.0).ok();
+            }
+        })
         .detach();
         cx.subscribe_in(
             editor,

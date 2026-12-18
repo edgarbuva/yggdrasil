@@ -494,6 +494,19 @@ pub const ALL: &[Feature] = &[
             "En el Mapa de notas, el botón «Etiquetas» las muestra u oculta como nodos.",
         ]),
     },
+    Feature {
+        icon: "chevron-down",
+        title: "Plegar listas y entrar en una viñeta",
+        about: "Pliega las sub-viñetas de un elemento para ver solo lo que importa, o entra en \
+                él para trabajar solo con su rama. Lo plegado se recuerda en cada nota.",
+        since: "1.6.0",
+        control: Control::Tour(&[
+            "Pasa el ratón por una viñeta con sub-viñetas y pulsa el triángulo de su izquierda.",
+            "En el menú ⠿ de la viñeta, «Entrar en la viñeta» deja solo su rama a la vista.",
+            "La ruta de arriba lleva a las viñetas que la contienen; Escape vuelve a la nota \
+             entera.",
+        ]),
+    },
 ];
 
 /// Qué enseñar al abrir la app.
