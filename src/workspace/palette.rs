@@ -35,9 +35,10 @@ pub(super) enum Command {
     Extract,
     Present,
     Lock,
+    Properties,
 }
 
-const COMMANDS: [(Command, &str, &str, &str); 27] = [
+const COMMANDS: [(Command, &str, &str, &str); 28] = [
     (Command::NewNote, "note-plus", "Nueva nota", "N"),
     (Command::Today, "calendar", "Nota de hoy", "Mayús+D"),
     (Command::Unique, "stamp", "Nueva nota única", ""),
@@ -113,6 +114,7 @@ const COMMANDS: [(Command, &str, &str, &str); 27] = [
         "",
     ),
     (Command::Lock, "key", "Bloquear ahora", ""),
+    (Command::Properties, "list", "Propiedades de la bóveda", ""),
     (Command::Vaults, "vault", "Administrar bóvedas", ""),
     (Command::Settings, "settings", "Configuración", ","),
 ];
@@ -135,6 +137,10 @@ enum Hit {
     Template(usize),
     /// Orden de un plugin: plugin, id, etiqueta y atajo.
     Plugin(String, String, String, Option<String>),
+    /// Una propiedad de la bóveda (índice en la lista de la elección).
+    Property(usize),
+    /// Renombrar la propiedad elegida a este nombre.
+    Rename(String),
 }
 
 pub(super) struct Palette {
@@ -499,6 +505,28 @@ impl Workspace {
             }
             // Eligiendo para fusionar, solo otras notas; para extraer, solo el nombre escrito.
             match &palette.pick {
+                Some(super::reshaping::Pick::Properties(keys)) => {
+                    let needle: String = query.trim().chars().map(fold).collect();
+                    palette.hits = keys
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, k)| {
+                            k.key
+                                .chars()
+                                .map(fold)
+                                .collect::<String>()
+                                .contains(&needle)
+                        })
+                        .map(|(i, _)| Hit::Property(i))
+                        .collect();
+                }
+                Some(super::reshaping::Pick::RenameProperty(key)) => {
+                    let name = query.trim();
+                    palette.hits = (!name.is_empty() && name != key)
+                        .then(|| Hit::Rename(name.to_owned()))
+                        .into_iter()
+                        .collect();
+                }
                 Some(super::reshaping::Pick::Merge(gone)) => {
                     let docs = palette.docs.as_deref().unwrap_or_default();
                     palette.hits.retain(|hit| {
@@ -601,7 +629,7 @@ impl Workspace {
                         self.extract_into(source, range, path, window, cx);
                         return;
                     }
-                    None => {}
+                    _ => {}
                 }
                 self.close_palette(window, cx);
                 if tab {
@@ -639,6 +667,21 @@ impl Workspace {
                 self.close_palette(window, cx);
                 let context = self.plugin_context();
                 self.run_plugin_command(plugin, id, context, window, cx);
+            }
+            Some(Hit::Property(i)) => {
+                if let Some(super::reshaping::Pick::Properties(keys)) = &palette.pick
+                    && let Some(key) = keys.get(*i)
+                {
+                    let key = key.key.clone();
+                    self.open_pick(super::reshaping::Pick::RenameProperty(key), window, cx);
+                }
+            }
+            Some(Hit::Rename(to)) => {
+                if let Some(super::reshaping::Pick::RenameProperty(from)) = &palette.pick {
+                    let (from, to) = (from.clone(), to.clone());
+                    self.close_palette(window, cx);
+                    self.rename_property(from, to, window, cx);
+                }
             }
             None => {}
         }
@@ -699,6 +742,7 @@ impl Workspace {
             Command::Merge => self.start_merge(window, cx),
             Command::Extract => self.start_extract(window, cx),
             Command::Present => self.start_slides(window, cx),
+            Command::Properties => self.start_properties(window, cx),
             Command::Lock => {
                 let set = storage::data()
                     .ok()
@@ -770,6 +814,34 @@ impl Workspace {
                 Hit::Plugin(plugin, _, label, keys) => {
                     ("spark", label.clone(), plugin.clone(), keys.clone())
                 }
+                Hit::Property(i) => match &palette.pick {
+                    Some(super::reshaping::Pick::Properties(keys)) => {
+                        let k = &keys[*i];
+                        let mixed = if k.kinds.len() > 1 {
+                            " · tipos mezclados"
+                        } else {
+                            ""
+                        };
+                        (
+                            k.kind.icon(),
+                            k.key.clone(),
+                            format!(
+                                "{} {} · {}{mixed}",
+                                k.notes,
+                                if k.notes == 1 { "nota" } else { "notas" },
+                                k.kind.name()
+                            ),
+                            None,
+                        )
+                    }
+                    _ => ("list", String::new(), String::new(), None),
+                },
+                Hit::Rename(name) => (
+                    "pencil",
+                    format!("Renombrar a «{name}» en todas las notas"),
+                    String::new(),
+                    None,
+                ),
             };
             let hover = t.hover;
             list = list.child(

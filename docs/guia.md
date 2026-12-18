@@ -53,6 +53,19 @@ El archivo completo admite hasta 32 MiB, incluidos los adjuntos codificados. Si 
 
 Escribe sin ver los símbolos de Markdown. Con `+` o `/` añades títulos, listas, tareas, citas, código, separadores e imágenes. Arrastra `⠿` para reordenar o púlsalo para convertir, duplicar o eliminar el bloque. Las tablas también se editan como se ven.
 
+### Propiedades
+
+Pasa el ratón por el título de una nota y pulsa **Añadir propiedad**. Escribe el nombre, dos puntos y el valor (`estado: en curso`, `precio: 12.50`, `entrega: 2026-03-14`, `invitados: Ana, Luis`, `autor: [[Ana]]`) y pulsa Intro: el tipo se deduce de lo que escribes. Cada propiedad queda en una fila bajo el título:
+
+- Pulsa el valor para cambiarlo. Intro guarda y Escape cancela. Si no vale para su tipo (una fecha que no es AAAA-MM-DD, un número con letras), te lo dice y no se guarda.
+- Una casilla se marca con un clic, y un enlace abre su nota.
+- Pulsa el nombre para pasar al siguiente tipo en el que se pueda leer el valor.
+- La × de la derecha la quita.
+
+Se guardan en el principio YAML de la nota (`---` … `---`), así que otros programas las leen igual. Solo se reescribe la línea de la propiedad que cambias: lo que no se sabe mostrar (bloques anidados, comentarios) se queda tal cual.
+
+**Propiedades de la bóveda** (en la paleta) lista cada nombre con cuántas notas lo usan y su tipo. Elige uno para renombrarlo en todas las notas; las que ya tienen el nombre nuevo no se tocan.
+
 ### Notas al pie
 
 Escribe `[^1]` donde va la marca y `[^1]: el texto de la nota` en su propia línea, normalmente al final. Las líneas sangradas que siguen a una nota son parte de ella. En el editor la marca se ve como un número volado y, al pasar el ratón por encima, aparece el texto de la nota. Pulsar el número lleva a la nota. Las definiciones se leen juntas en un recuadro «Notas al pie»: pulsa una para editarla en Markdown, o ↩ para volver a su marca en el texto.

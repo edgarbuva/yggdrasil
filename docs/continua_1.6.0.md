@@ -77,7 +77,7 @@ Reglas para toda herramienta nueva:
 | 0 | Arreglos que abren la rama | Hecho, falta probar en la app |
 | 1 | Muy fácil: piezas sueltas sobre lo que ya hay | Hecho, falta probar en la app y medir la RAM |
 | 2 | Fácil: tocan el editor o la barra lateral | Hecho, sin probar en la app salvo las notas al pie |
-| 3 | Medio: necesitan el índice o guardar estado nuevo | Pendiente |
+| 3 | Medio: necesitan el índice o guardar estado nuevo | En curso: 1 de 8 (propiedades) |
 | 4 | Difícil: formatos, motores y vistas nuevas | Pendiente |
 | 5 | Muy difícil: código por sistema o mucho producto | Pendiente |
 | — | Fuera del alcance: necesitan nube o servidor | No se hace |
@@ -149,6 +149,8 @@ Necesitan el índice de la memoria, guardar estado nuevo o reutilizar piezas com
 
 1. **Propiedades.** Editor clave-valor bajo la cabecera de la nota, con tipos (texto, número, fecha, casilla, lista, enlace). Se guardan en el frontmatter YAML y lo que no se entienda se conserva tal cual. Vista de propiedades de la bóveda: claves, cuántas notas y tipo, y renombrar una clave en todas.
    - **MCP:** `read_note` devuelve las propiedades aparte, ya interpretadas. `set_property { vault, path, key, value | null }` cambia o quita una propiedad, validando el tipo, sin reescribir el resto del frontmatter. `list_properties { vault }` lista claves, tipo y recuento. `search_notes` acepta filtros por propiedad (`status = hecho`, `fecha >= 2026-01-01`).
+
+   **Hecho** (sin probar aún en la app): `src/properties.rs` (sin GPUI) lee, escribe, valida y filtra; solo reescribe las líneas de la clave que cambia. La cabecera pinta las filas (`src/workspace/props_view.rs`); el tipo se deduce de lo escrito y se cambia pulsando el nombre. «Propiedades de la bóveda» es un modo de la paleta (`Pick::Properties` y `Pick::RenameProperty`) que lee los principios fuera de la interfaz (16 KB por nota como mucho). MCP: `read_note` con `properties`, `set_property`, `list_properties`, `rename_property` (en grupo) y `where` en `search_notes`. *Pendiente:* las propiedades de la bóveda se leen del disco en cada apertura, no del índice de la memoria; con bóvedas de miles de notas habrá que pasarlas al índice.
 2. **Menciones sin enlazar.** Bajo «Enlazada desde», las notas que escriben el nombre de esta sin `[[ ]]`, con un botón «Enlazar» en cada una. Consultando el índice.
    - **MCP:** `unlinked_mentions { vault, path, limit? }` devuelve nota, línea y fragmento de cada mención. `link_notes` ya existe para convertir una en enlace. Juntas permiten que la IA teja la red de la memoria.
 3. **Enlaces sugeridos.** «Notas parecidas» al final de la nota, calculado con el índice local de la memoria, sin enviar nada fuera.

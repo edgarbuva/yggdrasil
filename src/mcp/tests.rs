@@ -1049,3 +1049,81 @@ fn a_locked_app_answers_nothing() -> io::Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn properties_are_read_typed_changed_listed_searched_and_renamed() -> io::Result<()> {
+    let mut b = setup()?;
+    let carpeta = b.root.join("Años");
+    fs::create_dir(&carpeta)?;
+    fs::write(
+        carpeta.join("Ñandú.md"),
+        "---\nestado: hecho\nprecio: 3.50\nraro:\n  a: 1\n---\nTexto del ñandú.\n",
+    )?;
+    fs::write(
+        b.root.join("Otra.md"),
+        "---\nestado: pendiente\n---\nNada.\n",
+    )?;
+    let read: Value = serde_json::from_str(
+        &b.run(
+            "read_note",
+            json!({ "path": "Años/Ñandú.md", "properties": true }),
+        )
+        .unwrap(),
+    )?;
+    assert_eq!(read["properties"]["precio"], 3.5);
+    assert_eq!(read["properties"]["estado"], "hecho");
+    assert_eq!(read["text"], "Texto del ñandú.\n");
+
+    // El tipo se mantiene: «tres» no es un número.
+    assert!(
+        b.run(
+            "set_property",
+            json!({ "path": "Años/Ñandú.md", "key": "precio", "value": "tres" })
+        )
+        .is_err()
+    );
+    let set = b
+        .run(
+            "set_property",
+            json!({ "path": "Años/Ñandú.md", "key": "fecha", "value": "2026-03-14", "type": "fecha" }),
+        )
+        .unwrap();
+    let text = fs::read_to_string(carpeta.join("Ñandú.md"))?;
+    assert!(text.contains("fecha: 2026-03-14\n---") && text.contains("raro:\n  a: 1\n"));
+    b.run("undo_change", json!({ "id": id(&set) })).unwrap();
+    assert!(!fs::read_to_string(carpeta.join("Ñandú.md"))?.contains("fecha"));
+    assert!(
+        b.run(
+            "set_property",
+            json!({ "path": "Años/Ñandú.md", "key": "fecha", "value": "14/03", "type": "fecha" })
+        )
+        .is_err()
+    );
+
+    let listed: Value = serde_json::from_str(&b.run("list_properties", json!({})).unwrap())?;
+    let estado = listed["properties"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["key"] == "estado")
+        .unwrap()
+        .clone();
+    assert_eq!(estado["notes"], 2);
+
+    let found = b
+        .run(
+            "search_notes",
+            json!({ "where": ["estado = hecho", "precio < 10"] }),
+        )
+        .unwrap();
+    assert!(found.contains("Ñandú.md") && !found.contains("Otra.md"));
+    assert!(b.run("search_notes", json!({ "where": "= mal" })).is_err());
+
+    let renamed = b
+        .run("rename_property", json!({ "from": "estado", "to": "fase" }))
+        .unwrap();
+    assert!(fs::read_to_string(b.root.join("Otra.md"))?.contains("fase: pendiente"));
+    let first = renamed.contains("2 notas");
+    assert!(first, "{renamed}");
+    Ok(())
+}

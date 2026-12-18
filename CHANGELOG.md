@@ -28,6 +28,8 @@ Cada apartado encabeza la página de su versión en GitHub. El proyecto sigue el
 - Servidor MCP: con la app bloqueada (o cerrada, si hay contraseña) rechaza toda petición explicando por qué.
 - Extraer la selección: atajo ⌘⇧E y, además de crear una nota nueva, se puede elegir una que ya exista para añadir el trozo al final.
 - Las notas al pie se editan dentro de su recuadro, sin ver el Markdown: la marca `[^1]:` se queda como su número volado.
+- Propiedades bajo el título de la nota, con tipo (texto, número, fecha, casilla, lista o enlace): se añaden con «estado: hecho», se editan en su sitio y se guardan en el principio YAML sin tocar lo que no se entienda. «Propiedades de la bóveda» en la paleta lista cada clave con su recuento y su tipo, y la renombra en todas las notas.
+- Servidor MCP: `read_note` con `properties` devuelve las propiedades ya interpretadas; `set_property` las cambia validando el tipo; `list_properties` y `rename_property` trabajan en toda la bóveda; `search_notes` acepta condiciones en `where` (`estado = hecho`, `fecha >= 2026-01-01`).
 - Novedades y Configuración ya no se salen de una ventana pequeña: con muchos pasos, Novedades muestra una barra con «3 de 36» en lugar de los puntos, y en Configuración los controles bajan bajo su texto si no caben.
 
 ## [1.5.0] - 2026-12-17

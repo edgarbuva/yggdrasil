@@ -17,11 +17,15 @@ pub(super) enum Pick {
     Merge(PathBuf),
     /// El nombre de la nota nueva para el trozo seleccionado de esta.
     Extract(PathBuf, Range<usize>),
+    /// Las propiedades de la bóveda, para elegir una y renombrarla.
+    Properties(std::rc::Rc<Vec<crate::properties::Key>>),
+    /// El nombre nuevo de esta propiedad en todas las notas.
+    RenameProperty(String),
 }
 
 impl Workspace {
     /// El texto de una nota: el de su editor si está abierta, con lo aún no guardado.
-    fn note_text(&self, path: &Path, cx: &App) -> io::Result<String> {
+    pub(super) fn note_text(&self, path: &Path, cx: &App) -> io::Result<String> {
         let editor = self
             .panes
             .tabs()
@@ -34,7 +38,7 @@ impl Workspace {
     }
 
     /// Cambia el texto de una nota: en sus editores si está abierta, si no en el disco.
-    fn put_text(
+    pub(super) fn put_text(
         &mut self,
         path: &Path,
         base: &str,
@@ -72,6 +76,10 @@ impl Workspace {
         let placeholder = match &pick {
             Pick::Merge(path) => format!("Fusionar «{}» con…", label(path)),
             Pick::Extract(..) => "Nombre de la nota nueva, o una que ya exista".to_owned(),
+            Pick::Properties(_) => {
+                "Propiedades de la bóveda: elige una para renombrarla".to_owned()
+            }
+            Pick::RenameProperty(key) => format!("Nombre nuevo de «{key}» en todas las notas"),
         };
         if let Some(palette) = &mut self.palette {
             palette

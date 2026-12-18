@@ -572,7 +572,18 @@ impl Workspace {
                                             v.open_dress(id, false, w, cx)
                                         }),
                                     ))
-                                }),
+                                })
+                                .child(self.add_prop_chip(id, cx)),
+                            dress.is_some(),
+                        ))
+                    })
+                    .when(icon.is_some() && covered, |d| {
+                        d.child(seen(
+                            div()
+                                .flex()
+                                .ml(px(-8.))
+                                .h(px(30.))
+                                .child(self.add_prop_chip(id, cx)),
                             dress.is_some(),
                         ))
                     })
@@ -605,7 +616,8 @@ impl Workspace {
                                         })),
                                 ),
                             }),
-                    ),
+                    )
+                    .child(self.props_block(id, &text, cx)),
             )
             .children(cover_panel)
     }

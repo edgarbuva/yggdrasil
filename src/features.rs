@@ -545,6 +545,21 @@ pub const ALL: &[Feature] = &[
         ]),
     },
     Feature {
+        icon: "list",
+        title: "Propiedades",
+        about: "Datos de la nota bajo su título (estado, fecha, precio, autor…) con su tipo: \
+                texto, número, fecha, casilla, lista o enlace. Se guardan en el principio YAML \
+                y lo que no se entienda se queda como estaba.",
+        since: "1.6.0",
+        control: Control::Tour(&[
+            "Pasa el ratón por el título de una nota y pulsa «Añadir propiedad»; escribe \
+             «estado: en curso» y pulsa Intro.",
+            "Pulsa un valor para cambiarlo, el nombre para cambiar su tipo y la × para quitarla.",
+            "«Propiedades de la bóveda» en la paleta (⌘K) las lista todas y renombra una en \
+             todas las notas.",
+        ]),
+    },
+    Feature {
         icon: "key",
         title: "Bloqueo con contraseña",
         about: "Pide una contraseña al abrir Yggdrasil y, si quieres, tras un rato sin usarla. \

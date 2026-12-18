@@ -51,10 +51,17 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
         Read,
         "Texto completo de una nota, en Markdown. Con section, solo esa sección: desde su título \
          hasta el siguiente de su nivel. Con item, solo esa viñeta con sus hijas. Pide antes \
-         read_outline en notas largas.",
+         read_outline en notas largas. Con properties, devuelve JSON con las propiedades del \
+         principio ya interpretadas (números, casillas, fechas, listas, enlaces) y el texto sin \
+         ese principio.",
         &[
             VAULT,
             PATH,
+            (
+                "properties",
+                "Devuelve las propiedades aparte, interpretadas",
+                false,
+            ),
             ("section", "Título de la sección que leer, sin «#»", false),
             (
                 "item",
@@ -140,9 +147,17 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
         Read,
         "Busca en nombres y texto, sin distinguir mayúsculas ni tildes. Con tag, solo en las \
          notas que llevan esa etiqueta o una de sus subetiquetas; con tag y sin query, las \
-         lista todas.",
+         lista todas. Con where, solo las notas cuyas propiedades cumplen todas las \
+         condiciones; sin query, las lista.",
         &[
             ("query", "Texto que buscar", false),
+            (
+                "where",
+                "Condiciones sobre propiedades: «estado = hecho», «fecha >= 2026-01-01», \
+                 «precio < 10», «autor» (que la tenga), «título ~ viaje» (contiene). Varias, \
+                 separadas en una lista",
+                false,
+            ),
             (
                 "tag",
                 "Etiqueta, con o sin #. «viaje» incluye «viaje/japón»",
@@ -159,6 +174,45 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
         &[
             VAULT,
             ("prefix", "Solo esta etiqueta y sus subetiquetas", false),
+        ],
+    ),
+    (
+        "list_properties",
+        Read,
+        "Propiedades de la bóveda (el principio YAML de las notas): cada clave, en cuántas \
+         notas sale y su tipo. Sirve para usar las mismas claves que ya usa la persona.",
+        &[VAULT],
+    ),
+    (
+        "set_property",
+        Add,
+        "Cambia o quita una propiedad del principio de una nota, sin tocar el resto. El tipo se \
+         valida: si ya existía, se mantiene salvo que des otro.",
+        &[
+            VAULT,
+            PATH,
+            ("key", "Nombre de la propiedad", true),
+            (
+                "value",
+                "Valor: texto, número, true/false, una lista JSON o «[[Nota]]». null la quita",
+                true,
+            ),
+            (
+                "type",
+                "texto, número, fecha (AAAA-MM-DD), casilla, lista o enlace",
+                false,
+            ),
+        ],
+    ),
+    (
+        "rename_property",
+        Add,
+        "Cambia el nombre de una propiedad en todas las notas de la bóveda que la tienen. Las \
+         que ya tienen la nueva no se tocan. Se deshace de una vez con undo_change.",
+        &[
+            VAULT,
+            ("from", "Nombre actual", true),
+            ("to", "Nombre nuevo", true),
         ],
     ),
     (

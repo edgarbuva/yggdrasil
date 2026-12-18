@@ -21,6 +21,7 @@ mod panes;
 mod plugin_ui;
 mod presenting;
 mod privacy;
+mod props_view;
 mod reshaping;
 mod schema_map;
 mod selection;

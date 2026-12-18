@@ -38,6 +38,8 @@ pub(super) struct Editing {
     pub pending: Option<(PathBuf, Navigation)>,
     pub canvas_warning: Option<(String, Navigation)>,
     pub title: Option<Title>,
+    /// La propiedad que se escribe bajo el título.
+    pub prop: Option<super::props_view::PropEdit>,
     pub saving: HashSet<PathBuf>,
     pub timers: HashMap<PathBuf, (Instant, Task<()>)>,
     pub errors: HashMap<PathBuf, String>,
@@ -823,6 +825,14 @@ impl Workspace {
             return !matches!(key.key.as_str(), "tab" | "enter" | "space");
         }
         if self.editing.renaming || self.editing.leaving.is_some() {
+            return true;
+        }
+        if self.editing.prop.is_some() && self.draft.is_none() {
+            match key.key.as_str() {
+                "enter" => self.commit_prop(window, cx),
+                "escape" => self.leave_prop(window, cx),
+                _ => return false,
+            }
             return true;
         }
         if self.editing.title.is_some() && self.draft.is_none() {

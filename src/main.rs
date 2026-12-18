@@ -29,6 +29,7 @@ mod peek;
 mod picker;
 mod pictures;
 mod plugins;
+mod properties;
 mod raster;
 mod reshape;
 mod scene;

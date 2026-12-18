@@ -25,6 +25,7 @@ use std::{
 
 mod graph;
 mod kit;
+mod props;
 mod reshape;
 mod review;
 mod tagging;
@@ -514,12 +515,22 @@ impl Session {
                 self.known.insert(path, text.clone());
                 let section = args["section"].as_str().filter(|s| !s.trim().is_empty());
                 let item = args["item"].as_str().filter(|s| !s.trim().is_empty());
-                match (section, item) {
+                let props = args["properties"].as_bool() == Some(true);
+                let part = match (section, item) {
                     (Some(name), None) => kit::section(&text, name),
                     (None, Some(name)) => kit::item(&text, name),
                     (Some(name), Some(item)) => kit::item(&kit::section(&text, name)?, item),
-                    (None, None) => Ok(text),
-                }
+                    (None, None) if props => {
+                        Ok(text[crate::input::visual::front(&text)..].to_owned())
+                    }
+                    (None, None) => Ok(text.clone()),
+                }?;
+                // Con properties, las propiedades ya interpretadas y el texto sin el principio.
+                Ok(if props {
+                    json!({ "properties": props::json_of(&text), "text": part }).to_string()
+                } else {
+                    part
+                })
             }
             "read_outline" => self.read_outline(args),
             "daily_note" => self.daily_note(args),
@@ -531,6 +542,9 @@ impl Session {
             "list_tags" => self.list_tags(args),
             "tag_note" => self.tag_note(args),
             "rename_tag" => self.rename_tag(args),
+            "set_property" => self.set_property(args),
+            "list_properties" => self.list_properties(args),
+            "rename_property" => self.rename_property(args),
             "merge_notes" => self.merge_notes(args),
             "extract_note" => self.extract_note(args),
             "read_schema" => {
@@ -663,8 +677,9 @@ impl Session {
         {
             return fail(format!("«{tag}» no es una etiqueta válida."));
         }
-        if query.is_empty() && tag.is_none() {
-            return fail("Escribe algo que buscar, o una etiqueta en tag.");
+        let filters = props::filters(args)?;
+        if query.is_empty() && tag.is_none() && filters.is_empty() {
+            return fail("Escribe algo que buscar, una etiqueta en tag o una condición en where.");
         }
         let vaults = if args["vault"].is_string() {
             vec![self.vault(args, false)?]
@@ -684,17 +699,19 @@ impl Session {
                     let name = format!("{} › {}", vault.name, inside(&vault.root, &path));
                     // Buscar no descarga lo que solo está en la nube.
                     let remote = fs::metadata(&path).is_ok_and(|meta| storage::remote(&meta));
-                    if let Some(tag) = tag {
-                        // Con etiqueta solo cuentan las notas que la llevan (o una subetiqueta).
+                    if tag.is_some() || !filters.is_empty() {
+                        // Con etiqueta o condiciones solo cuentan las notas que las cumplen.
                         let text = if remote {
                             String::new()
                         } else {
                             read_note(&path).unwrap_or_default()
                         };
-                        let tagged = crate::tags::all(&text)
-                            .iter()
-                            .any(|t| crate::tags::within(t, tag));
-                        if !tagged {
+                        let tagged = tag.is_none_or(|tag| {
+                            crate::tags::all(&text)
+                                .iter()
+                                .any(|t| crate::tags::within(t, tag))
+                        });
+                        if !tagged || !filters.iter().all(|f| f.matches(&text)) {
                             continue;
                         }
                         if query.is_empty() {
