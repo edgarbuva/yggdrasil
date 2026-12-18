@@ -165,6 +165,12 @@ Al final de cada nota, bajo «Enlazada desde», pulsa **Buscar menciones sin enl
 
 Para que cuenten otros nombres, ponlos en la propiedad `aliases`: `aliases: [Ana, Ana María]`.
 
+### Notas parecidas
+
+Debajo, **Ver notas parecidas** busca las notas que tratan lo mismo que esta y aún no están enlazadas con ella, en ninguna dirección. Se comparan las palabras que más usa cada nota, pesando más las que salen en pocas notas, y las etiquetas en común; junto a cada una se ve el motivo («pampa, plumas · #aves»). Todo se calcula en tu equipo.
+
+**Enlazar** añade la parecida al apartado «Relacionado» del final de la nota, y lo crea si no existe.
+
 ## Diario, plantillas y notas únicas
 
 - **Nota de hoy** (⌘⇧D): abre la nota del día, `Diario/AAAA-MM-DD.md`, y la crea si aún no existe. En Configuración › Escritura eliges la carpeta, el nombre de cada día (`%Y` año, `%m` mes, `%d` día; con «/» se reparte en carpetas, como `%Y/%m-%d`) y la plantilla con la que nace.

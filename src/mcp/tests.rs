@@ -1173,3 +1173,30 @@ fn unlinked_mentions_are_found_and_linked_in_place() -> io::Result<()> {
     assert!(!fs::read_to_string(b.root.join("Viaje.md"))?.contains("[["));
     Ok(())
 }
+
+#[test]
+fn related_notes_can_suggest_similar_notes_that_are_not_linked() -> io::Result<()> {
+    let mut b = setup()?;
+    fs::write(
+        b.root.join("Ñandú.md"),
+        "El ñandú corre por la pampa con sus plumas. [[Enlazada]] #aves\n",
+    )?;
+    fs::write(
+        b.root.join("Avestruz.md"),
+        "El avestruz corre como el ñandú, plumas y pampa no. #aves\n",
+    )?;
+    fs::write(b.root.join("Enlazada.md"), "La pampa y el ñandú corre.\n")?;
+    fs::write(b.root.join("Pan.md"), "Harina, agua y levadura.\n")?;
+    let found = b
+        .run(
+            "related_notes",
+            json!({ "path": "Ñandú.md", "unlinked_only": true }),
+        )
+        .unwrap();
+    assert!(
+        found.contains("Avestruz.md") && found.contains("#aves"),
+        "{found}"
+    );
+    assert!(!found.contains("Enlazada.md") && !found.contains("Pan.md"));
+    Ok(())
+}

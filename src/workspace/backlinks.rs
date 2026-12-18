@@ -52,6 +52,18 @@ pub(super) struct Backlinks {
     total: usize,
     /// Menciones sin enlazar: solo se buscan al pedirlo, y se sueltan al cambiar de nota.
     mentions: Option<Mentions>,
+    /// Notas parecidas sin enlazar: igual, solo al pedirlo.
+    similar: Option<Similars>,
+}
+
+/// Cuántas notas parecidas se enseñan.
+const MAX_SIMILAR: usize = 6;
+
+pub(super) struct Similars {
+    path: PathBuf,
+    /// Ruta, nombre y motivo. `None` mientras se calcula.
+    found: Option<Vec<(PathBuf, SharedString, SharedString)>>,
+    _task: Task<()>,
 }
 
 /// Cuántas notas con menciones se enseñan.
@@ -531,7 +543,9 @@ impl Workspace {
 
     pub(super) fn backlinks(&self, tab: &Tab, path: &Path, cx: &Context<Self>) -> Option<Div> {
         let found = &tab.backlinks;
-        let mentions = self.mentions_block(tab, path, cx);
+        let mentions = div()
+            .child(self.mentions_block(tab, path, cx))
+            .child(self.similar_block(tab, path, cx));
         if found.path != path || found.sources.is_empty() {
             return Some(
                 div()
@@ -637,6 +651,206 @@ impl Workspace {
             );
         }
         Some(section.child(mentions))
+    }
+
+    /// Calcula, fuera de la interfaz, las notas que se parecen a la de `tab` y no la enlazan.
+    fn find_similar(&mut self, tab: usize, cx: &mut Context<Self>) {
+        let Some(path) = self
+            .panes
+            .tabs()
+            .find(|t| t.id == tab)
+            .and_then(Tab::path)
+            .map(Path::to_owned)
+        else {
+            return;
+        };
+        let root = self.vault.path.clone();
+        // Ni las que enlazan con ella ni aquellas a las que ella enlaza.
+        let linked: std::collections::HashSet<PathBuf> =
+            match (self.links.graph.clone(), self.id(&path)) {
+                (Some(graph), Some(id)) => graph
+                    .edges()
+                    .into_iter()
+                    .filter_map(|(a, b)| {
+                        if a == id {
+                            Some(b)
+                        } else if b == id {
+                            Some(a)
+                        } else {
+                            None
+                        }
+                    })
+                    .map(|id| links::path(&root, &id))
+                    .collect(),
+                _ => Default::default(),
+            };
+        let (scan_root, scan_path) = (root.clone(), path.clone());
+        let job = cx.background_executor().spawn(async move {
+            crate::similar::find(&scan_root, &scan_path, &|p| linked.contains(p), MAX_SIMILAR)
+        });
+        let task = cx.spawn(async move |this, cx| {
+            let found = job.await;
+            this.update(cx, |view, cx| {
+                let Some(tab) = view.panes.tabs_mut().find(|t| t.id == tab) else {
+                    return;
+                };
+                if let Some(s) = tab.backlinks.similar.as_mut() {
+                    s.found = Some(
+                        found
+                            .iter()
+                            .map(|f| {
+                                let name = links::id(&root, &f.path)
+                                    .map(|id| links::name(&id).to_owned())
+                                    .unwrap_or_default();
+                                (
+                                    f.path.clone(),
+                                    name.into(),
+                                    crate::similar::reason(f).into(),
+                                )
+                            })
+                            .collect(),
+                    );
+                    cx.notify();
+                }
+            })
+            .ok();
+        });
+        if let Some(t) = self.panes.tabs_mut().find(|t| t.id == tab) {
+            t.backlinks.similar = Some(Similars {
+                path,
+                found: None,
+                _task: task,
+            });
+        }
+        cx.notify();
+    }
+
+    /// «Enlazar»: la nota abierta gana un enlace a la parecida en su apartado «Relacionado».
+    fn link_similar(
+        &mut self,
+        tab: usize,
+        other: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(path) = self
+            .panes
+            .tabs()
+            .find(|t| t.id == tab)
+            .and_then(Tab::path)
+            .map(Path::to_owned)
+        else {
+            return;
+        };
+        let (Some(graph), Some(from), Some(to)) =
+            (self.links.graph.clone(), self.id(&path), self.id(&other))
+        else {
+            return;
+        };
+        let Some(target) = graph.names.shortest(&to, &from) else {
+            return;
+        };
+        let text = match self.note_text(&path, cx) {
+            Ok(text) => text,
+            Err(e) => return self.announce(format!("No se pudo leer la nota. {e}"), cx),
+        };
+        let new = crate::mcp::graph::add_related(&text, &format!("- [[{target}]]"));
+        if let Err(e) = self.put_text(&path, &text, new, window, cx) {
+            return self.announce(format!("No se pudo enlazar. {e}"), cx);
+        }
+        if let Some(found) = self
+            .panes
+            .tabs_mut()
+            .find(|t| t.id == tab)
+            .and_then(|t| t.backlinks.similar.as_mut())
+            .and_then(|s| s.found.as_mut())
+        {
+            found.retain(|(p, _, _)| *p != other);
+        }
+        cx.notify();
+    }
+
+    fn similar_block(&self, tab: &Tab, path: &Path, cx: &Context<Self>) -> Div {
+        let t = theme::of(cx);
+        let id = tab.id;
+        let state = tab.backlinks.similar.as_ref().filter(|s| s.path == path);
+        let head = div()
+            .mx(px(10.))
+            .mt(px(12.))
+            .mb(px(6.))
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .text_size(px(13.))
+            .text_color(t.muted)
+            .child(ui::icon("spark", 14., t.faint));
+        let Some(state) = state else {
+            return div().child(
+                head.child(
+                    div()
+                        .id("find-similar")
+                        .role(Role::Button)
+                        .cursor_pointer()
+                        .rounded_md()
+                        .px(px(4.))
+                        .child(motion::hover(t.hover, 6.))
+                        .child("Ver notas parecidas")
+                        .on_click(cx.listener(move |v, _, _, cx| v.find_similar(id, cx))),
+                ),
+            );
+        };
+        let Some(found) = &state.found else {
+            return div().child(head.child("Buscando notas parecidas…"));
+        };
+        let title = if found.is_empty() {
+            "No hay notas parecidas sin enlazar"
+        } else {
+            "Notas parecidas sin enlazar"
+        };
+        let mut section = div().flex().flex_col().child(head.child(title));
+        for (n, (other, name, why)) in found.iter().enumerate() {
+            let (open, link) = (other.clone(), other.clone());
+            section = section.child(
+                div()
+                    .px(px(10.))
+                    .py(px(5.))
+                    .flex()
+                    .items_center()
+                    .gap(px(10.))
+                    .child(
+                        div()
+                            .id(("similar-note", n))
+                            .role(Role::Link)
+                            .flex_1()
+                            .min_w_0()
+                            .cursor_pointer()
+                            .flex()
+                            .flex_col()
+                            .child(
+                                div()
+                                    .text_size(px(14.))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .child(name.clone()),
+                            )
+                            .child(
+                                div()
+                                    .truncate()
+                                    .text_size(px(12.5))
+                                    .text_color(t.faint)
+                                    .child(why.clone()),
+                            )
+                            .on_click(cx.listener(move |v, _, w, cx| {
+                                v.navigate(Navigation::Open(open.clone()), w, cx)
+                            })),
+                    )
+                    .child(div().id(("similar-link", n)).flex_none().child(
+                        ui::button("link-similar", "Enlazar", ui::Kind::Plain, true, t).on_click(
+                            cx.listener(move |v, _, w, cx| v.link_similar(id, link.clone(), w, cx)),
+                        ),
+                    )),
+            );
+        }
+        section
     }
 
     /// Busca, fuera de la interfaz, las notas que nombran la de `tab` sin enlazarla.

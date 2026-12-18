@@ -311,10 +311,17 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
         "related_notes",
         Read,
         "Notas enlazadas con una nota y, a dos pasos, las que comparten más vecinas, con una \
-         línea de qué trata cada una. La forma barata de reunir contexto antes de leer.",
+         línea de qué trata cada una. La forma barata de reunir contexto antes de leer. Con \
+         unlinked_only, en cambio, las que se le parecen por su contenido (palabras y etiquetas \
+         en común) y aún no están enlazadas, con el motivo: buenas candidatas para link_notes.",
         &[
             VAULT,
             PATH,
+            (
+                "unlinked_only",
+                "Solo las parecidas sin enlazar, calculadas en local",
+                false,
+            ),
             (
                 "depth",
                 "«1» solo las enlazadas directamente; por omisión, dos pasos",

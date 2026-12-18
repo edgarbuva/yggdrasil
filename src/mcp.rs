@@ -23,7 +23,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-mod graph;
+pub(crate) mod graph;
 mod kit;
 mod mentions;
 mod props;

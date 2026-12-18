@@ -545,6 +545,17 @@ pub const ALL: &[Feature] = &[
         ]),
     },
     Feature {
+        icon: "spark",
+        title: "Notas parecidas",
+        about: "Al final de cada nota, las que tratan lo mismo y aún no están enlazadas, con las \
+                palabras y etiquetas que comparten. Se calcula en tu equipo, sin enviar nada.",
+        since: "1.6.0",
+        control: Control::Tour(&[
+            "Baja al final de una nota y pulsa «Ver notas parecidas».",
+            "«Enlazar» añade la parecida al apartado «Relacionado» de la nota.",
+        ]),
+    },
+    Feature {
         icon: "search",
         title: "Menciones sin enlazar",
         about: "Al final de cada nota, las notas que escriben su nombre (o uno de sus aliases) \

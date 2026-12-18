@@ -146,6 +146,29 @@ impl Session {
             list.dedup();
         }
         let first: Vec<Id> = near.get(&id).cloned().unwrap_or_default();
+        // Solo las parecidas por su contenido que aún no están enlazadas, con el motivo.
+        if args["unlinked_only"].as_bool() == Some(true) {
+            let linked: std::collections::HashSet<_> = first
+                .iter()
+                .map(|other| links::path(&vault.root, other))
+                .collect();
+            let found =
+                crate::similar::find(&vault.root, &path, &|p| linked.contains(p), MAX_RELATED);
+            if found.is_empty() {
+                return Ok(format!(
+                    "No hay notas sin enlazar que se parezcan a «{id}»."
+                ));
+            }
+            let mut out = vec![format!("Parecidas a «{id}» y sin enlazar:")];
+            for similar in found {
+                out.push(format!(
+                    "- {} (por {})",
+                    inside(&vault.root, &similar.path),
+                    crate::similar::reason(&similar)
+                ));
+            }
+            return Ok(out.join("\n"));
+        }
         // A dos pasos, cuantas más notas en común, más relacionada.
         let mut second: HashMap<Id, Vec<Id>> = HashMap::new();
         if far {
@@ -266,7 +289,7 @@ impl Session {
 }
 
 /// Añade `item` al final del apartado «Relacionado», creándolo si no existe.
-pub(super) fn add_related(text: &str, item: &str) -> String {
+pub(crate) fn add_related(text: &str, item: &str) -> String {
     let nl = if text.contains("\r\n") { "\r\n" } else { "\n" };
     let lines: Vec<&str> = text.lines().collect();
     if let Some(start) = lines.iter().position(|l| l.trim() == RELATED) {

@@ -38,6 +38,7 @@ mod scope;
 mod scrollbar;
 mod secret;
 mod settings;
+mod similar;
 mod sketch;
 mod slides;
 mod splash;

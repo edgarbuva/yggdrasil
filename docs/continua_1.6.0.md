@@ -77,7 +77,7 @@ Reglas para toda herramienta nueva:
 | 0 | Arreglos que abren la rama | Hecho, falta probar en la app |
 | 1 | Muy fácil: piezas sueltas sobre lo que ya hay | Hecho, falta probar en la app y medir la RAM |
 | 2 | Fácil: tocan el editor o la barra lateral | Hecho, sin probar en la app salvo las notas al pie |
-| 3 | Medio: necesitan el índice o guardar estado nuevo | En curso: 2 de 8 (propiedades, menciones sin enlazar) |
+| 3 | Medio: necesitan el índice o guardar estado nuevo | En curso: 3 de 8 (propiedades, menciones sin enlazar, enlaces sugeridos) |
 | 4 | Difícil: formatos, motores y vistas nuevas | Pendiente |
 | 5 | Muy difícil: código por sistema o mucho producto | Pendiente |
 | — | Fuera del alcance: necesitan nube o servidor | No se hace |
@@ -157,6 +157,8 @@ Necesitan el índice de la memoria, guardar estado nuevo o reutilizar piezas com
    **Hecho** (sin probar aún en la app): `src/mentions.rs` busca el nombre y los `aliases` como palabras enteras, plegando mayúsculas y tildes, fuera del principio, el código, los enlaces y las URL. En la app no se usa el índice: la búsqueda solo arranca al pulsar «Buscar menciones sin enlazar», va en segundo plano, lee las notas de una en una sin guardarlas y se queda en 30 notas; el resultado vive en la pestaña y se suelta al cambiar de nota. `link_notes` añade un apartado «Relacionado», así que hay una herramienta nueva, `link_mention`, que convierte la mención en su sitio.
 3. **Enlaces sugeridos.** «Notas parecidas» al final de la nota, calculado con el índice local de la memoria, sin enviar nada fuera.
    - **MCP:** `related_notes` ya existe. Se amplía con `unlinked_only: true` para devolver solo las parecidas que aún no están enlazadas, y con el motivo (palabras o etiquetas en común).
+
+   **Hecho** (sin probar aún en la app): `src/similar.rs` hace TF-IDF sobre las 40 palabras más frecuentes de cada nota (plegadas, sin palabras vacías ni código) más 0,15 por etiqueta en común; de cada nota solo guarda esas palabras mientras dura el cálculo. Como las menciones, «Ver notas parecidas» lo calcula solo al pedirlo, en segundo plano, y se suelta al cambiar de nota. No usa el índice de la memoria: el índice guarda fragmentos para buscar, no vectores de palabras por nota, y añadirlos ahí sería trabajo del nivel 4 si las bóvedas grandes lo piden.
 4. **Diario continuo.** Una vista que encadena los días del diario para desplazarse por ellos. *Memoria:* cada día se carga al acercarse a la vista y se suelta al alejarse.
    - **MCP:** `read_journal { vault, from, to }` devuelve los días de ese tramo, paginados. Sirve para «¿qué hice esta semana?» sin abrir nota por nota.
 5. **Espacios de trabajo.** Guardar la disposición de paneles y pestañas con un nombre y cambiar entre ellos desde la paleta. Al cambiar, lo que no está en el espacio nuevo se cierra y se suelta.

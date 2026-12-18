@@ -32,6 +32,8 @@ Cada apartado encabeza la página de su versión en GitHub. El proyecto sigue el
 - Servidor MCP: `read_note` con `properties` devuelve las propiedades ya interpretadas; `set_property` las cambia validando el tipo; `list_properties` y `rename_property` trabajan en toda la bóveda; `search_notes` acepta condiciones en `where` (`estado = hecho`, `fecha >= 2026-01-01`).
 - Menciones sin enlazar al final de cada nota: las notas que escriben su nombre o uno de sus `aliases` sin `[[ ]]` (fuera del código y de los enlaces), con un botón «Enlazar» que convierte la mención en enlace en su sitio. Solo se buscan al pedirlo.
 - Servidor MCP: `unlinked_mentions` lista esas menciones con su línea y `link_mention` convierte una en enlace.
+- Notas parecidas al final de cada nota: las que comparten palabras y etiquetas y aún no están enlazadas, con el motivo y un botón «Enlazar» que las añade al apartado «Relacionado». Se calcula en local, solo al pedirlo.
+- Servidor MCP: `related_notes` con `unlinked_only` devuelve esas notas parecidas sin enlazar y por qué se parecen.
 - Novedades y Configuración ya no se salen de una ventana pequeña: con muchos pasos, Novedades muestra una barra con «3 de 36» en lugar de los puntos, y en Configuración los controles bajan bajo su texto si no caben.
 
 ## [1.5.0] - 2026-12-17
