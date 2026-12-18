@@ -113,6 +113,23 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
         ],
     ),
     (
+        "add_footnote",
+        Add,
+        "Pone una nota al pie justo detrás de un texto de la nota, con el siguiente número \
+         libre, y escribe su definición al final ([^n]: texto). Úsala en lugar de numerar a \
+         mano. read_note devuelve las notas tal cual, en Markdown.",
+        &[
+            VAULT,
+            PATH,
+            (
+                "after",
+                "Texto exacto, que aparece una sola vez, tras el que va la marca",
+                true,
+            ),
+            ("text", "Texto de la nota", true),
+        ],
+    ),
+    (
         "search_notes",
         Read,
         "Busca en nombres y texto, sin distinguir mayúsculas ni tildes.",

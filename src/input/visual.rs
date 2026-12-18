@@ -107,6 +107,8 @@ pub enum Mark {
     Effect(Effect),
     /// Trozo con un comentario: `<mark data-comment="…">`. Ver `crate::comments`.
     Comment,
+    /// Marca de una nota al pie, `[^1]`: se ve el número volado. Ver `crate::footnotes`.
+    Footnote,
 }
 
 /// Animación de un tramo de texto. Se guarda como `<span class="…">`: Markdown la deja
@@ -201,6 +203,7 @@ impl Mark {
             ),
             // Los comentarios se crean con su número en `crate::comments`.
             Self::Comment => ("<mark>".to_owned(), "</mark>".to_owned()),
+            Self::Footnote => ("[^".to_owned(), "]".to_owned()),
         }
     }
 }
@@ -324,6 +327,21 @@ pub(super) fn spans(text: &str, range: Range<usize>) -> Vec<Span> {
     }
     // Una etiqueta sin cerrar no es un efecto: se ve tal cual.
     out.retain(|span| span.outer.end != usize::MAX);
+    for mark in crate::footnotes::marks(raw) {
+        let outer = range.start + mark.outer.start..range.start + mark.outer.end;
+        let taken = out.iter().any(|span| {
+            matches!(span.mark, Mark::Code | Mark::Link)
+                && span.outer.start < outer.end
+                && outer.start < span.outer.end
+        });
+        if !taken {
+            out.push(Span {
+                outer,
+                inner: range.start + mark.label.start..range.start + mark.label.end,
+                mark: Mark::Footnote,
+            });
+        }
+    }
     out
 }
 
@@ -417,7 +435,7 @@ pub(super) fn replace(
             let mut end = b;
             for span in spans.iter().rev() {
                 if span.inner.end == end && span.inner.start <= a && a == b.min(a) {
-                    if matches!(span.mark, Mark::Code | Mark::Link) {
+                    if matches!(span.mark, Mark::Code | Mark::Link | Mark::Footnote) {
                         end = b;
                         break;
                     }
@@ -563,7 +581,7 @@ pub(super) fn toggle(
     if on {
         for span in &other {
             // Dentro del código los símbolos serían texto, y un enlace no se parte.
-            let whole = matches!(span.mark, Mark::Code | Mark::Link);
+            let whole = matches!(span.mark, Mark::Code | Mark::Link | Mark::Footnote);
             let touches = target.start < span.outer.end && span.outer.start < target.end;
             let inside = span.inner.start <= target.start && target.end <= span.inner.end;
             let all = span.inner.start == target.start && target.end == span.inner.end;

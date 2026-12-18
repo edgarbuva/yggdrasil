@@ -21,6 +21,8 @@ th{background:var(--soft);text-align:left}hr{border:0;border-top:1px solid var(-
 img{max-width:100%;height:auto}\
 .chart svg{display:block;width:100%;height:auto;background:#fff;border-radius:8px;box-sizing:border-box;padding:10px}\
 .diagram svg{width:auto;max-width:100%;margin:0 auto}.missing{color:var(--muted);font-style:italic}\
+sup.fnref{line-height:0}sup.fnref a{text-decoration:none}\
+.footnotes{font-size:.9em;color:var(--muted);margin-top:3em}.footnotes a.back{text-decoration:none}\
 @media print{main{padding:0}a{color:inherit}}";
 
 pub fn write(doc: &Document, place: &Place) -> String {
@@ -36,6 +38,7 @@ pub fn write(doc: &Document, place: &Place) -> String {
 <title>{title}</title>\n<style>{STYLE}{motion}</style>\n</head>\n<body>\n<main>\n<h1 class=\"title\">{title}</h1>\n"
     );
     blocks(&mut out, &doc.blocks, place);
+    notes(&mut out, &doc.notes, place);
     out.push_str("</main>\n</body>\n</html>\n");
     out
 }
@@ -118,6 +121,33 @@ fn blocks(out: &mut String, list: &[Block], place: &Place) {
     }
 }
 
+/// Las notas al pie al final, cada una con un enlace de vuelta a su marca.
+fn notes(out: &mut String, list: &List, place: &Place) {
+    if list.items.is_empty() {
+        return;
+    }
+    out.push_str("<section class=\"footnotes\">\n<hr>\n<ol>\n");
+    for (i, item) in list.items.iter().enumerate() {
+        let n = i + 1;
+        let _ = write!(out, "<li id=\"fn-{n}\">");
+        let back =
+            format!(" <a class=\"back\" href=\"#fnref-{n}\" aria-label=\"Volver al texto\">↩</a>");
+        match item.blocks.as_slice() {
+            [Block::Paragraph(line)] => {
+                out.push_str(&inline(line));
+                out.push_str(&back);
+            }
+            all => {
+                out.push('\n');
+                blocks(out, all, place);
+                out.push_str(&back);
+            }
+        }
+        out.push_str("</li>\n");
+    }
+    out.push_str("</ol>\n</section>\n");
+}
+
 fn list_html(out: &mut String, list: &List, place: &Place) {
     match list.start {
         Some(1) => out.push_str("<ol>\n"),
@@ -163,6 +193,14 @@ fn inline(line: &Inline) -> String {
     let mut out = String::new();
     for span in line {
         let style = &span.style;
+        if let Some(n) = &style.note {
+            let n = escape(n);
+            let _ = write!(
+                out,
+                "<sup class=\"fnref\" id=\"fnref-{n}\"><a href=\"#fn-{n}\">{n}</a></sup>"
+            );
+            continue;
+        }
         // Los efectos que van letra por letra necesitan cada una en su caja.
         let mut text = match style.effect {
             Some(effect) if by_letter(effect) => span
@@ -296,6 +334,13 @@ mod tests {
             base: "/no/existe".into(),
             root: "/no/existe".into(),
         }
+    }
+
+    #[test]
+    fn footnotes_link_there_and_back() {
+        let html = write(&parse("N", "Dato[^1].\n\n[^1]: Fuente.\n"), &place());
+        assert!(html.contains("<sup class=\"fnref\" id=\"fnref-1\"><a href=\"#fn-1\">1</a></sup>"));
+        assert!(html.contains("<li id=\"fn-1\">Fuente. <a class=\"back\" href=\"#fnref-1\""));
     }
 
     #[test]

@@ -465,6 +465,19 @@ pub const ALL: &[Feature] = &[
             "Pídele, por ejemplo, que apunte en tu diario de hoy lo que habéis hecho.",
         ]),
     },
+    Feature {
+        icon: "footnote",
+        title: "Notas al pie",
+        about: "Escribe [^1] en el texto y [^1]: la nota en su propia línea. En el editor se ve \
+                el número volado; al pasar el ratón por él, su texto. Al exportar a PDF, Word \
+                o HTML salen como notas al pie de verdad.",
+        since: "1.6.0",
+        control: Control::Tour(&[
+            "Escribe «/» y elige «Nota al pie»: la marca queda en su sitio y el cursor, en la \
+             nota, al final.",
+            "Ctrl/⌘ + clic en el número lleva a la nota, y en la nota, de vuelta al texto.",
+        ]),
+    },
 ];
 
 /// Qué enseñar al abrir la app.

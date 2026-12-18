@@ -1,9 +1,11 @@
 //! Herramientas de escritura diaria: la nota de hoy, las plantillas, una nota al azar, el
-//! esquema de una nota y los marcadores. Usan los mismos ajustes que la app, así que la
+//! esquema de una nota, los marcadores y las notas al pie. Usan los mismos ajustes que la app, así que la
 //! nota de hoy que crea la IA es la que abre la persona con su atajo.
-use super::{MAX_NOTE, Session, Vault, directory, ensure, fail, inside, read_note, split};
+use super::{
+    MAX_NOTE, Session, Vault, arg, directory, ensure, fail, inside, read_note, same_breaks, split,
+};
 use crate::{
-    bookmarks,
+    bookmarks, footnotes,
     history::Action,
     journal::{self, Kit},
     workspace::{children, kit::headings, outside, palette::fold},
@@ -182,6 +184,22 @@ impl Session {
             Some(id) => format!("Creada la nota del día (cambio {id}). {saved}"),
             None => saved,
         })
+    }
+
+    /// Pone una nota al pie tras un texto con el siguiente número libre, para que la IA no
+    /// numere mal ni repita marcas.
+    pub(super) fn add_footnote(&mut self, args: &Value) -> io::Result<String> {
+        let vault = self.vault(args, true)?;
+        let path = self.note(&vault, args, "path")?;
+        let disk = read_note(&path)?;
+        let after = same_breaks(arg(args, "after")?, &disk);
+        let body = same_breaks(arg(args, "text")?, &disk);
+        let (new, label) = match footnotes::add(&disk, &after, &body) {
+            Ok(done) => done,
+            Err(why) => return fail(why),
+        };
+        let saved = self.save(&vault, &path, &disk, new)?;
+        Ok(format!("Puesta la nota [^{label}]. {saved}"))
     }
 
     pub(super) fn list_templates(&self, args: &Value) -> io::Result<String> {

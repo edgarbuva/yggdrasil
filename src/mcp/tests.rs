@@ -844,3 +844,33 @@ fn outlines_sections_random_notes_and_bookmarks() -> io::Result<()> {
     assert!(marks.contains("Larga › Final") && marks.contains("Buscar «receta»"));
     Ok(())
 }
+
+#[test]
+fn footnotes_take_the_next_number_and_undo_at_once() -> io::Result<()> {
+    let mut b = setup()?;
+    let note = b.root.join("Año ñandú.md");
+    fs::write(&note, "El ñandú corre[^1]. Otro ñandú.\n\n[^1]: Mucho.\n")?;
+    let added = b
+        .run(
+            "add_footnote",
+            json!({ "path": "Año ñandú", "after": "El ñandú", "text": "Un ave." }),
+        )
+        .unwrap();
+    assert!(added.contains("[^2]"), "{added}");
+    assert_eq!(
+        fs::read_to_string(&note)?,
+        "El ñandú[^2] corre[^1]. Otro ñandú.\n\n[^1]: Mucho.\n[^2]: Un ave.\n"
+    );
+    let twice = json!({ "path": "Año ñandú", "after": "ñandú", "text": "x" });
+    assert!(b.run("add_footnote", twice).unwrap_err().contains("veces"));
+    let missing = json!({ "path": "Año ñandú", "after": "avestruz", "text": "x" });
+    assert!(b.run("add_footnote", missing).is_err());
+    let empty = json!({ "path": "Año ñandú", "after": "corre", "text": " " });
+    assert!(b.run("add_footnote", empty).is_err());
+    b.run("undo_change", json!({ "id": id(&added) })).unwrap();
+    assert_eq!(
+        fs::read_to_string(&note)?,
+        "El ñandú corre[^1]. Otro ñandú.\n\n[^1]: Mucho.\n"
+    );
+    Ok(())
+}

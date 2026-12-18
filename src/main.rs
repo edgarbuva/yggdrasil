@@ -12,6 +12,7 @@ mod drawing;
 mod emoji;
 mod export;
 mod features;
+mod footnotes;
 mod history;
 mod input;
 mod journal;

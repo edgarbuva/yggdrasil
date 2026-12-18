@@ -29,6 +29,7 @@ pub fn write(doc: &Document, place: &Place) -> std::io::Result<Vec<u8>> {
     };
     out.paragraph("Title", "", &[plain(&doc.title)], &Style::default());
     out.blocks(&doc.blocks, Context::default())?;
+    let footnotes = out.footnotes(&doc.notes)?;
     let Writer {
         body,
         rels,
@@ -49,6 +50,9 @@ pub fn write(doc: &Document, place: &Place) -> std::io::Result<Vec<u8>> {
             kind.mime()
         );
     }
+    if footnotes.is_some() {
+        types.push_str(r#"<Override PartName="/word/footnotes.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml"/>"#);
+    }
     types.push_str(r#"<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>"#);
     zip.add("[Content_Types].xml", types.as_bytes(), true)?;
     zip.add("_rels/.rels", ROOT_RELS.as_bytes(), true)?;
@@ -63,11 +67,25 @@ pub fn write(doc: &Document, place: &Place) -> std::io::Result<Vec<u8>> {
 <w:document {NAMESPACES}><w:body>{body}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1418" w:right="1418" w:bottom="1418" w:left="1418" w:header="709" w:footer="709" w:gutter="0"/></w:sectPr></w:body></w:document>"#
     );
     zip.add("word/document.xml", document.as_bytes(), true)?;
-    let rels = format!(
+    let footnote_rel = if footnotes.is_some() {
+        r#"<Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes" Target="footnotes.xml"/>"#
+    } else {
+        ""
+    };
+    let all_rels = format!(
         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/>{rels}</Relationships>"#
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/>{footnote_rel}{rels}</Relationships>"#
     );
-    zip.add("word/_rels/document.xml.rels", rels.as_bytes(), true)?;
+    zip.add("word/_rels/document.xml.rels", all_rels.as_bytes(), true)?;
+    if let Some(footnotes) = footnotes {
+        zip.add("word/footnotes.xml", footnotes.as_bytes(), true)?;
+        // Las notas usan los mismos enlaces e imágenes que el cuerpo, con los mismos números.
+        let note_rels = format!(
+            r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">{rels}</Relationships>"#
+        );
+        zip.add("word/_rels/footnotes.xml.rels", note_rels.as_bytes(), true)?;
+    }
     zip.add("word/styles.xml", STYLES.as_bytes(), true)?;
     zip.add("word/numbering.xml", numbering(&lists).as_bytes(), true)?;
     Ok(zip.finish())
@@ -293,6 +311,14 @@ impl Writer<'_> {
                 italic: span.style.italic || base.italic,
                 ..span.style.clone()
             };
+            if let Some(n) = &style.note {
+                let _ = write!(
+                    self.body,
+                    r#"<w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:footnoteReference w:id="{}"/></w:r>"#,
+                    escape(n)
+                );
+                continue;
+            }
             let run = run(&span.text, &style);
             match &style.link {
                 Some(link) => {
@@ -303,6 +329,33 @@ impl Writer<'_> {
             }
         }
         self.body.push_str("</w:p>");
+    }
+
+    /// Las notas al pie como notas de Word, que Word numera y pone al pie de cada página.
+    /// Su número es el mismo que lleva la marca en el texto.
+    fn footnotes(&mut self, notes: &List) -> std::io::Result<Option<String>> {
+        if notes.items.is_empty() {
+            return Ok(None);
+        }
+        let mut out = format!(
+            r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:footnotes {NAMESPACES}><w:footnote w:type="separator" w:id="-1"><w:p><w:pPr><w:spacing w:after="0"/></w:pPr><w:r><w:separator/></w:r></w:p></w:footnote><w:footnote w:type="continuationSeparator" w:id="0"><w:p><w:pPr><w:spacing w:after="0"/></w:pPr><w:r><w:continuationSeparator/></w:r></w:p></w:footnote>"#
+        );
+        for (i, item) in notes.items.iter().enumerate() {
+            let body = std::mem::take(&mut self.body);
+            self.blocks(&item.blocks, Context::default())?;
+            let mut inner = std::mem::replace(&mut self.body, body);
+            let mark = r#"<w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:footnoteRef/></w:r><w:r><w:t xml:space="preserve"> </w:t></w:r>"#;
+            match inner.find("</w:pPr>") {
+                Some(at) if inner.starts_with("<w:p>") => {
+                    inner.insert_str(at + "</w:pPr>".len(), mark);
+                }
+                _ => inner.insert_str(0, &format!("<w:p>{mark}</w:p>")),
+            }
+            let _ = write!(out, r#"<w:footnote w:id="{}">{inner}</w:footnote>"#, i + 1);
+        }
+        out.push_str("</w:footnotes>");
+        Ok(Some(out))
     }
 
     fn link(&mut self, url: &str) -> String {
@@ -569,6 +622,39 @@ impl Zip {
 mod tests {
     use super::super::doc::parse;
     use super::*;
+
+    #[test]
+    fn footnotes_are_word_footnotes() {
+        let place = Place {
+            base: "/no/existe".into(),
+            root: "/no/existe".into(),
+        };
+        let note = "Dato[^1] y [web](https://a.b).\n\n[^1]: Fuente en [web](https://c.d).\n";
+        let doc = parse("T", note);
+        let mut zip = Zip::default();
+        let mut out = Writer {
+            body: String::new(),
+            links: HashMap::new(),
+            rels: String::new(),
+            next_rel: 10,
+            lists: Vec::new(),
+            pictures: 0,
+            kinds: Vec::new(),
+            fonts: None,
+            zip: &mut zip,
+            place: &place,
+        };
+        out.blocks(&doc.blocks, Context::default()).unwrap();
+        assert!(out.body.contains(r#"<w:footnoteReference w:id="1"/>"#));
+        let notes = out.footnotes(&doc.notes).unwrap().unwrap();
+        assert!(notes.contains(r#"<w:footnote w:id="1"><w:p><w:pPr></w:pPr><w:r>"#));
+        assert!(notes.contains("<w:footnoteRef/>"));
+        assert!(notes.contains("Fuente en "));
+        let bytes = write(&doc, &place).unwrap();
+        for name in ["word/footnotes.xml", "word/_rels/footnotes.xml.rels"] {
+            assert!(bytes.windows(name.len()).any(|w| w == name.as_bytes()));
+        }
+    }
 
     #[test]
     fn the_zip_lists_every_part() {

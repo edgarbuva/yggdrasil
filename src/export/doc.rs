@@ -7,6 +7,9 @@ use std::iter::Peekable;
 pub struct Document {
     pub title: String,
     pub blocks: Vec<Block>,
+    /// Notas al pie, numeradas desde 1 en el orden en que se citan por primera vez. Cada
+    /// marca del texto es un tramo con `Style::note`.
+    pub notes: List,
 }
 
 #[derive(Debug, PartialEq)]
@@ -66,6 +69,8 @@ pub struct Style {
     pub link: Option<String>,
     /// Animación del texto; solo el HTML la reproduce, los demás formatos la ignoran.
     pub effect: Option<Effect>,
+    /// Marca de una nota al pie: su número, que es también el texto del tramo.
+    pub note: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -119,10 +124,87 @@ pub fn parse(title: &str, text: &str) -> Document {
     // Los comentarios son para quien edita: no salen en lo exportado.
     let text = &crate::comments::without(text);
     let body = &text[crate::input::visual::front(text)..];
+    let options = options | Options::ENABLE_FOOTNOTES;
     let mut events = Parser::new_ext(body, options).peekable();
+    DEFINITIONS.with(|d| d.borrow_mut().clear());
+    let mut blocks = blocks(&mut events);
+    let definitions = DEFINITIONS.with(|d| std::mem::take(&mut *d.borrow_mut()));
+    let notes = number_notes(&mut blocks, definitions);
     Document {
         title: title.to_owned(),
-        blocks: blocks(&mut events),
+        blocks,
+        notes,
+    }
+}
+
+thread_local! {
+    /// Definiciones de notas al pie que va encontrando `blocks`, estén donde estén.
+    static DEFINITIONS: std::cell::RefCell<Vec<(String, Vec<Block>)>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Numera las marcas por orden de aparición y devuelve las notas en ese orden. Las
+/// definiciones que nadie cita no salen; una marca sin definición sale con la nota vacía.
+fn number_notes(blocks: &mut [Block], mut definitions: Vec<(String, Vec<Block>)>) -> List {
+    fn walk(blocks: &mut [Block], order: &mut Vec<String>) {
+        for block in blocks {
+            match block {
+                Block::Heading(_, line) | Block::Paragraph(line) => mark(line, order),
+                Block::Quote(inner) => walk(inner, order),
+                Block::List(list) => {
+                    for item in &mut list.items {
+                        walk(&mut item.blocks, order);
+                    }
+                }
+                Block::Table(table) => {
+                    for cell in table.rows.iter_mut().flatten() {
+                        mark(cell, order);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    fn mark(line: &mut Inline, order: &mut Vec<String>) {
+        for span in line {
+            let Some(label) = span.style.note.take() else {
+                continue;
+            };
+            let number = match order.iter().position(|l| *l == label) {
+                Some(i) => i + 1,
+                None => {
+                    order.push(label);
+                    order.len()
+                }
+            };
+            span.text = number.to_string();
+            span.style.note = Some(span.text.clone());
+        }
+    }
+    let mut order = Vec::new();
+    walk(blocks, &mut order);
+    // Lo que se cita dentro de una nota también cuenta, después de lo del texto.
+    let mut i = 0;
+    while i < definitions.len() {
+        let (label, inner) = &mut definitions[i];
+        if order.contains(label) {
+            walk(inner, &mut order);
+        }
+        i += 1;
+    }
+    let items = order
+        .iter()
+        .map(|label| {
+            let found = definitions.iter().position(|(l, _)| l == label);
+            Item {
+                task: None,
+                blocks: found.map_or_else(Vec::new, |i| std::mem::take(&mut definitions[i].1)),
+            }
+        })
+        .collect();
+    List {
+        start: Some(1),
+        items,
     }
 }
 
@@ -222,7 +304,11 @@ fn blocks(events: &mut Events) -> Vec<Block> {
                     out.push(Block::Paragraph(vec![plain(text)]));
                 }
             }
-            // Notas al pie y demás: su contenido, sin más.
+            Event::Start(Tag::FootnoteDefinition(label)) => {
+                let inner = blocks(events);
+                DEFINITIONS.with(|d| d.borrow_mut().push((label.into_string(), inner)));
+            }
+            // Lo demás que no se conoce: su contenido, sin más.
             Event::Start(_) => out.extend(blocks(events)),
             _ => {}
         }
@@ -387,7 +473,14 @@ fn inline(events: &mut Events, end: Option<TagEnd>) -> Vec<Piece> {
             ),
             Event::SoftBreak => text(" ".into(), style),
             Event::HardBreak => text("\n".into(), style),
-            Event::FootnoteReference(name) => text(format!("[{name}]"), style),
+            // Se numera al final, cuando se sabe el orden de todas.
+            Event::FootnoteReference(name) => text(
+                name.to_string(),
+                Style {
+                    note: Some(name.into_string()),
+                    ..style
+                },
+            ),
             _ => {}
         }
     }
@@ -549,6 +642,28 @@ mod tests {
     }
 
     #[test]
+    fn footnotes_are_numbered_in_the_order_they_are_cited() {
+        let doc = parse(
+            "x",
+            "Primero[^b] y luego[^a], otra vez[^b].\n\n[^a]: Nota A.\n[^b]: Nota B.\n[^c]: Nadie la cita.\n",
+        );
+        let Block::Paragraph(line) = &doc.blocks[0] else {
+            panic!("{:?}", doc.blocks);
+        };
+        let marks: Vec<_> = line
+            .iter()
+            .filter_map(|span| span.style.note.as_deref())
+            .collect();
+        assert_eq!(marks, ["1", "2", "1"]);
+        assert_eq!(doc.blocks.len(), 1, "las definiciones no van en el cuerpo");
+        assert_eq!(doc.notes.items.len(), 2);
+        assert_eq!(
+            doc.notes.items[0].blocks,
+            [Block::Paragraph(vec![text("Nota B.")])]
+        );
+    }
+
+    #[test]
     fn half_written_notes_never_fail() {
         for note in [
             "",
@@ -561,6 +676,9 @@ mod tests {
             "[[",
             "a  \nb",
             "1. a\n\n   b\n2. c",
+            "[^",
+            "a[^1]",
+            "[^1]:",
         ] {
             parse("x", note);
         }

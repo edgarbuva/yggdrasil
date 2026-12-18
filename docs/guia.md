@@ -53,6 +53,12 @@ El archivo completo admite hasta 32 MiB, incluidos los adjuntos codificados. Si 
 
 Escribe sin ver los símbolos de Markdown. Con `+` o `/` añades títulos, listas, tareas, citas, código, separadores e imágenes. Arrastra `⠿` para reordenar o púlsalo para convertir, duplicar o eliminar el bloque. Las tablas también se editan como se ven.
 
+### Notas al pie
+
+Escribe `[^1]` donde va la marca y `[^1]: el texto de la nota` en su propia línea, normalmente al final. Las líneas sangradas que siguen a una nota son parte de ella. En el editor la marca se ve como un número volado y, al pasar el ratón por encima, aparece el texto de la nota. Ctrl/⌘ + clic en el número lleva a la nota; en la nota, de vuelta al texto.
+
+Con `/` › **Nota al pie** se pone la marca con el siguiente número libre y el cursor salta a la nota para escribirla. El nombre puede ser cualquier palabra sin espacios (`[^fuente]`); solo los números se ven volados.
+
 ## Tablas
 
 Añade una con «Tabla» en el menú `/`. Cada celda se escribe como un párrafo corto, con negritas y enlaces.
@@ -142,6 +148,8 @@ Desde la paleta («Exportar la nota a…») o con clic derecho sobre la nota, el
 - **PDF**: tamaño A4, con las fuentes del equipo incluidas, así que se ve igual en cualquier sitio. Los enlaces a webs se pueden pulsar.
 - **Word**: un `.docx` con títulos, listas, tablas e imágenes como los de Word, que también abren Pages y LibreOffice.
 - **HTML**: un solo archivo con los estilos y las imágenes dentro. No carga nada de internet al abrirlo.
+
+Las notas al pie salen numeradas por orden de aparición: en Word como notas al pie de Word, al pie de cada página; en HTML como enlaces que van a la nota y vuelven; en PDF con el número volado y las notas en una lista al final.
 
 Los enlaces a otras notas quedan como texto. Las imágenes de internet no se descargan: en su lugar aparece su descripción.
 

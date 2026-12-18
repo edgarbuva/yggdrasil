@@ -302,9 +302,21 @@ fn face(style: &Style) -> Face {
     }
 }
 
-/// El código en línea se ve un poco más pequeño, como en el editor.
+/// El código en línea se ve un poco más pequeño, como en el editor, y el número de una nota
+/// al pie, mucho más.
 fn scale(style: &Style) -> f32 {
-    if style.code { 0.9 } else { 1. }
+    if style.note.is_some() {
+        0.68
+    } else if style.code {
+        0.9
+    } else {
+        1.
+    }
+}
+
+/// Cuánto sube un tramo sobre la línea base: solo los números de nota, que van volados.
+fn rise(style: &Style, size: f32) -> f32 {
+    if style.note.is_some() { size * 0.4 } else { 0. }
 }
 
 // --- Composición -----------------------------------------------------------------------
@@ -362,6 +374,12 @@ fn compose(doc: &Document, place: &Place, fonts: &mut Fonts) -> Vec<Vec<Draw>> {
     composer.text(&title, 24., 1.25, &bold, all, Align::Left);
     composer.y += 12.;
     composer.blocks(&doc.blocks, all);
+    if !doc.notes.items.is_empty() {
+        // Las notas al pie van al final, tras una raya, numeradas como en el texto.
+        composer.y += 8.;
+        composer.blocks(&[Block::Rule], all);
+        composer.list(&doc.notes, all);
+    }
     composer.pages
 }
 
@@ -669,6 +687,7 @@ impl Composer<'_> {
         };
         for frag in &line.frags {
             let style = &frag.style;
+            let baseline = baseline - rise(style, size);
             let size = size * scale(style);
             let color = if style.link.is_some() { LINK } else { color };
             if style.code && backgrounds {
@@ -1469,6 +1488,32 @@ mod tests {
             }
         }
         out
+    }
+
+    #[test]
+    fn footnote_numbers_are_raised_and_notes_go_last() {
+        let Some(mut fonts) = fonts() else { return };
+        let pages = compose(
+            &parse("N", "Dato[^1] final.\n\n[^1]: La fuente.\n"),
+            &place(),
+            &mut fonts,
+        );
+        let draws: Vec<_> = pages.iter().flatten().collect();
+        let (mut word, mut mark) = (None, None);
+        for draw in &draws {
+            if let Draw::Text { text, y, size, .. } = draw {
+                match text.trim() {
+                    "Dato" => word = Some((*y, *size)),
+                    "1" if mark.is_none() => mark = Some((*y, *size)),
+                    _ => {}
+                }
+            }
+        }
+        let ((word_y, word_size), (mark_y, mark_size)) = (word.unwrap(), mark.unwrap());
+        assert!(mark_y < word_y && mark_size < word_size);
+        let all = texts(&pages);
+        let last = all.last().map(|(_, t)| t.as_str());
+        assert_eq!(last, Some("La fuente."));
     }
 
     #[test]

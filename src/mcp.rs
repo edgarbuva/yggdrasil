@@ -507,6 +507,7 @@ impl Session {
             "random_note" => self.random_note(args),
             "list_bookmarks" => self.list_bookmarks(args),
             "add_bookmark" => self.add_bookmark(args),
+            "add_footnote" => self.add_footnote(args),
             "read_schema" => {
                 let vault = self.vault(args, false)?;
                 let path = sql_file(self.note(&vault, args, "path")?)?;

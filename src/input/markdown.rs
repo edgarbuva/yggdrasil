@@ -108,6 +108,8 @@ pub(super) struct Body {
     pub(super) copied: Option<usize>,
     /// Alto de la cabecera de cada tabla en el último cuadro, por su número de bloque.
     table_heads: Rc<RefCell<HashMap<usize, Pixels>>>,
+    /// Marca de nota al pie bajo el puntero, por dónde empieza: se ve su texto encima.
+    pub(super) hovered_note: Option<usize>,
 }
 
 /// Dónde cae una tabla respecto a la parte visible de la nota, para que su cabecera y su
@@ -485,14 +487,40 @@ fn rich(raw: &str, around: &Around, t: &Theme) -> Preview {
     let spans = visual::spans(raw, 0..raw.len());
     let mut out = Preview::default();
     let mut source = Vec::with_capacity(raw.len());
+    // Números de nota que se ven volados: cada cifra cambia por la suya, con el mismo origen.
+    let raised: Vec<Range<usize>> = spans
+        .iter()
+        .filter(|span| {
+            span.mark == Mark::Footnote
+                && crate::footnotes::superscript(&raw[span.inner.clone()]).is_some()
+        })
+        .map(|span| span.inner.clone())
+        .collect();
     let mut at = 0;
     for veil in typing::hidden(raw, &spans)
         .into_iter()
         .chain(std::iter::once(raw.len()..raw.len()))
     {
-        out.text.push_str(&raw[at..veil.start]);
-        source.extend(at..veil.start);
-        at = veil.end;
+        let piece = at..veil.start.max(at);
+        if raised
+            .iter()
+            .any(|r| r.start < piece.end && piece.start < r.end)
+        {
+            for (i, c) in raw[piece].char_indices() {
+                let i = at + i;
+                let up = raised.iter().any(|r| r.contains(&i));
+                let shown = match up.then(|| crate::footnotes::superscript(&c.to_string())) {
+                    Some(Some(sup)) => sup,
+                    _ => c.to_string(),
+                };
+                out.text.push_str(&shown);
+                source.extend(std::iter::repeat_n(i, shown.len()));
+            }
+        } else {
+            out.text.push_str(&raw[piece.clone()]);
+            source.extend(piece);
+        }
+        at = veil.end.max(at);
     }
     let shown = |range: &Range<usize>| {
         source.partition_point(|i| *i < range.start)..source.partition_point(|i| *i < range.end)
@@ -517,6 +545,7 @@ fn rich(raw: &str, around: &Around, t: &Theme) -> Preview {
             Mark::Link => linked(&mut style, around.color(&raw[outer.clone()], t)),
             Mark::Effect(effect) => out.effects.push((range.clone(), *effect)),
             Mark::Comment => style.background_color = Some(commented(t)),
+            Mark::Footnote => style.color = Some(t.accent_text),
         }
         layer(&mut out.styles, range, style);
     }
@@ -1336,6 +1365,7 @@ impl TextInput {
             table_scrolls: RefCell::default(),
             copied: None,
             table_heads: Rc::default(),
+            hovered_note: None,
         });
         input
     }
@@ -1505,6 +1535,59 @@ impl TextInput {
                 }
                 _ => None,
             })
+    }
+
+    /// Marca de nota al pie que hay en `offset`, con sus corchetes.
+    pub(super) fn footnote_at(&self, offset: usize) -> Option<Range<usize>> {
+        if !self.content.contains("[^") {
+            return None;
+        }
+        let list = self.list();
+        let block = list.get(typing::home(&list, offset))?;
+        typing::spans(&self.content, block)
+            .into_iter()
+            .find(|s| s.mark == Mark::Footnote && s.outer.start <= offset && offset < s.outer.end)
+            .map(|s| s.outer)
+    }
+
+    /// Adónde lleva la nota al pie que hay en `offset`: de la marca a su definición, y de la
+    /// definición a la primera marca.
+    pub(super) fn footnote_jump(&self, offset: usize) -> Option<Range<usize>> {
+        let text: &str = &self.content;
+        if let Some(outer) = self.footnote_at(offset) {
+            let label = &text[outer.start + 2..outer.end - 1];
+            return crate::footnotes::note(text, label).map(|note| note.range);
+        }
+        let note = crate::footnotes::notes(text)
+            .into_iter()
+            .find(|note| note.range.start <= offset && offset < note.body.start)?;
+        crate::footnotes::first_mark(text, &text[note.label]).map(|mark| mark.outer)
+    }
+
+    /// Tarjeta con el texto de la nota al pie que empieza en `start`.
+    fn footnote_card(&self, start: usize, t: &'static Theme) -> Option<gpui::Stateful<gpui::Div>> {
+        let text: &str = &self.content;
+        let outer = self.footnote_at(start)?;
+        let label = &text[outer.start + 2..outer.end - 1];
+        let (body, color) = match crate::footnotes::body(text, label) {
+            Some(body) if !body.trim().is_empty() => (body, t.text),
+            _ => ("Esta nota aún no tiene texto.".to_owned(), t.faint),
+        };
+        Some(
+            ui::menu(t)
+                .id("footnote-here")
+                .max_w(px(340.))
+                .p(px(10.))
+                .flex()
+                .flex_col()
+                .gap(px(4.))
+                .text_size(px(13.))
+                .child(div().text_size(px(11.5)).text_color(t.faint).child(format!(
+                    "Nota {label} · {} para ir a ella",
+                    ui::keys("clic")
+                )))
+                .child(div().text_color(color).child(body)),
+        )
     }
 
     fn toggle_task(&mut self, at: usize, cx: &mut Context<Self>) {
@@ -2426,8 +2509,25 @@ impl TextInput {
         } else {
             None
         };
+        let note = self
+            .body
+            .as_ref()
+            .and_then(|body| body.hovered_note)
+            .filter(|_| !self.is_selecting);
+        let note_card = note.and_then(|start| {
+            let state = self.body.as_ref().unwrap();
+            let at = state.position(start)? - state.origin.get();
+            let card = self.footnote_card(start, t)?;
+            Some(
+                div()
+                    .absolute()
+                    .left(at.x - px(8.))
+                    .top(at.y + px(LINE + 4.))
+                    .child(self.floating(motion::enter("footnote-here-in", card))),
+            )
+        });
         let entity = cx.entity();
-        body.children(bar).child(
+        body.children(bar).children(note_card).child(
             canvas(
                 |_, _, _| (),
                 move |bounds, _, window, cx| {
@@ -3335,7 +3435,7 @@ fn syntax(raw: &str, around: &Around, t: &Theme) -> Preview {
                     linked(&mut style, around.color(&text[span.outer.clone()], t));
                     style
                 }
-                Mark::Effect(_) => color(t.accent_text),
+                Mark::Effect(_) | Mark::Footnote => color(t.accent_text),
                 Mark::Comment => HighlightStyle {
                     background_color: Some(commented(t)),
                     ..Default::default()

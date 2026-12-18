@@ -146,8 +146,8 @@ pub fn settle(text: &str, list: &[Block], at: usize) -> usize {
         for Span { outer, inner, mark } in &spans {
             if outer.start < at && at <= inner.start {
                 at = outer.start;
-            } else if matches!(mark, Mark::Code | Mark::Link) {
-                // Código y enlaces se terminan solos al salir de ellos.
+            } else if matches!(mark, Mark::Code | Mark::Link | Mark::Footnote) {
+                // Código, enlaces y notas al pie se terminan solos al salir de ellos.
                 if inner.end <= at && at < outer.end && outer.start < at {
                     at = outer.end;
                 }

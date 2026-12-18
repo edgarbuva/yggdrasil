@@ -409,6 +409,10 @@ impl TextInput {
                 cx.open_url(&url);
                 return;
             }
+            if let Some(range) = self.footnote_jump(at) {
+                self.highlight_fragment(range, window, cx);
+                return;
+            }
         }
         window.focus(&self.focus_handle, cx);
         window.request_virtual_keyboard();
@@ -461,6 +465,14 @@ impl TextInput {
     ) {
         if self.is_selecting {
             self.select_to(self.index_for_mouse_position(event.position), window, cx);
+        } else if self.body.is_some() {
+            let note = self.footnote_at(self.index_for_mouse_position(event.position));
+            let body = self.body.as_mut().unwrap();
+            let start = note.map(|range| range.start);
+            if body.hovered_note != start {
+                body.hovered_note = start;
+                cx.notify();
+            }
         }
     }
 

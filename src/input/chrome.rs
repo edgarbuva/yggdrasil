@@ -54,6 +54,7 @@ enum Insert {
     Table,
     Image,
     Sketch,
+    Footnote,
 }
 
 const CATALOG: &[(Insert, &str, &str, &str)] = &[
@@ -114,6 +115,12 @@ const CATALOG: &[(Insert, &str, &str, &str)] = &[
         "pencil",
         "Dibujo",
         "dibujar mano alzada boceto lapiz",
+    ),
+    (
+        Insert::Footnote,
+        "footnote",
+        "Nota al pie",
+        "referencia cita aclaracion",
     ),
 ];
 
@@ -612,6 +619,12 @@ impl TextInput {
             }
             Insert::Sketch => {
                 self.insert_sketch(text, at, window, cx);
+                return;
+            }
+            Insert::Footnote => {
+                // La marca queda donde estaba «/» y el cursor, en su definición, al final.
+                let (text, caret) = crate::footnotes::insert_at(&text, at);
+                self.commit(Edit::new(text, caret), window, cx);
                 return;
             }
         };
@@ -1296,6 +1309,7 @@ impl TextInput {
                 Insert::Block(Kind::Code) => "```".into(),
                 Insert::Block(Kind::Other) => "---".into(),
                 Insert::Table => "|".into(),
+                Insert::Footnote => "[^1]".into(),
                 _ => String::new(),
             };
             menu = menu.child(
