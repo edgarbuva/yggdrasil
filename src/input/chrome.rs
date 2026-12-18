@@ -56,6 +56,7 @@ enum Insert {
     Sketch,
     Footnote,
     Formula,
+    InlineFormula,
 }
 
 const CATALOG: &[(Insert, &str, &str, &str)] = &[
@@ -128,6 +129,12 @@ const CATALOG: &[(Insert, &str, &str, &str)] = &[
         "sigma",
         "Fórmula",
         "ecuacion matematicas latex math",
+    ),
+    (
+        Insert::InlineFormula,
+        "sigma",
+        "Fórmula en línea",
+        "ecuacion matematicas latex math dolar",
     ),
 ];
 
@@ -427,6 +434,48 @@ impl TextInput {
         self.apply(mark, on, !saved, window, cx);
     }
 
+    /// Si la selección es justo lo que hay dentro de una fórmula `$…$`, dónde están los `$`.
+    fn formula_around(&self) -> Option<Range<usize>> {
+        let range = &self.selected_range;
+        let text = self.content.as_ref();
+        let before = text[..range.start].strip_suffix('$')?;
+        text[range.end..].strip_prefix('$')?;
+        crate::math::inline(text)
+            .into_iter()
+            .find(|f| f.start == before.len() && f.end == range.end + 1)
+    }
+
+    /// Envuelve la selección en `$…$`, o la saca de su fórmula si ya lo está. Sin selección,
+    /// deja `$$` con el cursor en medio.
+    pub(super) fn wrap_formula(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.body.is_none() {
+            return;
+        }
+        let range = self.selected_range.clone();
+        let mut text = self.content.to_string();
+        if let Some(around) = self.formula_around() {
+            text.replace_range(range.end..around.end, "");
+            text.replace_range(around.start..range.start, "");
+            let edit = Edit::new(text, range.end - 1);
+            self.commit(edit, window, cx);
+            self.selected_range = range.start - 1..range.end - 1;
+            cx.notify();
+            return;
+        }
+        let inner = text[range.clone()].trim().to_owned();
+        if inner.contains('\n') {
+            return;
+        }
+        let wrapped = format!("${inner}$");
+        text.replace_range(range.clone(), &wrapped);
+        let caret = if inner.is_empty() {
+            range.start + 1
+        } else {
+            range.start + wrapped.len()
+        };
+        self.commit(Edit::new(text, caret), window, cx);
+    }
+
     /// Pone o quita `mark` en la selección. Devuelve si cambió algo.
     fn apply(
         &mut self,
@@ -632,6 +681,12 @@ impl TextInput {
                 // `$$$$` en su propio párrafo, con el cursor entre las dos parejas.
                 let edit = typing::place(&text, &blocks(&text), at, Kind::Other, Some("$$$$"));
                 self.commit(Edit::new(edit.text, edit.caret + 2), window, cx);
+                return;
+            }
+            Insert::InlineFormula => {
+                // `$$` en el texto, con el cursor en medio: lo que se escriba es la fórmula.
+                text.insert_str(at, "$$");
+                self.commit(Edit::new(text, at + 1), window, cx);
                 return;
             }
             Insert::Footnote => {
@@ -1359,6 +1414,7 @@ impl TextInput {
                 Insert::Table => "|".into(),
                 Insert::Footnote => "[^1]".into(),
                 Insert::Formula => "$$".into(),
+                Insert::InlineFormula => "$".into(),
                 _ => String::new(),
             };
             menu = menu.child(
@@ -1619,6 +1675,13 @@ impl TextInput {
                         ),
                 );
             }
+            let wrapped = self.formula_around().is_some();
+            bar = bar.child(
+                ui::icon_button("formula", "sigma", "Fórmula en línea", None, t)
+                    .aria_selected(wrapped)
+                    .when(wrapped, |d| d.bg(t.active))
+                    .on_click(cx.listener(|input, _, window, cx| input.wrap_formula(window, cx))),
+            );
             // Efectos: el texto se mueve al abrir la nota y al pasar el puntero.
             bar = bar.child(div().w(px(1.)).h(px(18.)).mx(px(3.)).bg(t.line));
             for effect in Effect::ALL {
@@ -1709,8 +1772,8 @@ mod tests {
         assert_eq!(labels("foto"), ["Imagen"]);
         assert_eq!(labels("cod"), ["Código"]);
         assert_eq!(labels("codi"), ["Código"]);
-        assert_eq!(labels("formula"), ["Fórmula"]);
-        assert_eq!(labels("latex"), ["Fórmula"]);
+        assert_eq!(labels("formula"), ["Fórmula", "Fórmula en línea"]);
+        assert_eq!(labels("latex"), ["Fórmula", "Fórmula en línea"]);
         assert!(labels("zzz").is_empty());
         // Abreviaturas: la primera letra y las demás en orden.
         assert_eq!(labels("t1"), ["Título 1"]);

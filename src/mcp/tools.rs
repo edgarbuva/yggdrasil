@@ -96,7 +96,9 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
         Read,
         "Compone una fórmula LaTeX con el mismo motor que la app y dice si se puede pintar. \
          Devuelve ok y el LaTeX limpio, o el error en español. Úsala antes de escribir una \
-         fórmula en una nota, para no dejar nada que la app no sepa mostrar.",
+         fórmula en una nota, para no dejar nada que la app no sepa mostrar. Con vault usa \
+         también las macros de la bóveda (.yggdrasil/macros.tex); las que la nota define con \
+         \\newcommand en otra fórmula no las conoce: inclúyelas en latex si hacen falta.",
         &[
             ("latex", "La fórmula, sin los $ que la rodean", true),
             (
@@ -104,6 +106,7 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
                 "true si va en su propio párrafo ($$…$$); por defecto, en línea",
                 false,
             ),
+            ("vault", "Bóveda cuyas macros se usan", false),
         ],
     ),
     (
@@ -206,7 +209,8 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
         "Busca en nombres y texto, sin distinguir mayúsculas ni tildes. Con tag, solo en las \
          notas que llevan esa etiqueta o una de sus subetiquetas; con tag y sin query, las \
          lista todas. Con where, solo las notas cuyas propiedades cumplen todas las \
-         condiciones; sin query, las lista.",
+         condiciones; sin query, las lista. Con formulas, busca query tal cual dentro de las \
+         fórmulas LaTeX ($…$, $$…$$ y ```math), por ejemplo \\nabla.",
         &[
             ("query", "Texto que buscar", false),
             (
@@ -222,6 +226,11 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
                 false,
             ),
             ("vault", "Solo en esta bóveda", false),
+            (
+                "formulas",
+                "true para buscar solo dentro de las fórmulas, distinguiendo mayúsculas",
+                false,
+            ),
         ],
     ),
     (

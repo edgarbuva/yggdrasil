@@ -219,7 +219,7 @@ Lo que no se entiende, o un diagrama de más de 150 nodos, se queda como código
 
 ## Fórmulas
 
-Una fórmula en LaTeX entre `$$` y `$$`, en su propio párrafo, o un bloque de código ```` ```math ````, se ve compuesta como en un documento de LaTeX: con el algoritmo de TeX y la letra New Computer Modern Math, la de LaTeX. Al pulsarla aparece su LaTeX para cambiarlo, y al salir se vuelve a componer. Se inserta con «/» › «Fórmula».
+Una fórmula en LaTeX entre `$$` y `$$`, en su propio párrafo, o un bloque de código ```` ```math ````, se ve compuesta como en un documento de LaTeX: con el algoritmo de TeX y la letra New Computer Modern Math, la de LaTeX. Al pulsarla aparece su LaTeX para cambiarlo, y al salir se vuelve a componer. Se inserta con «/» › «Fórmula», o «/» › «Fórmula en línea» dentro de una frase; con texto seleccionado, el botón Σ de la barra de formato lo envuelve en `$…$` (y lo vuelve a sacar).
 
 ```
 $$
@@ -233,7 +233,26 @@ Dentro de una frase, una fórmula va entre dos `$`: «la energía `$E=mc^2$` se 
 
 Al exportar, las fórmulas salen compuestas igual que en el editor. En PDF van en trazos, nítidas a cualquier tamaño; en HTML, como dibujos que toman el color del texto, también con el tema oscuro, y que se leen en voz alta por su LaTeX; en Word, como imágenes a la medida de la letra. Word todavía no las recibe como ecuaciones que se puedan editar. Una fórmula que no se compone sale tal como está escrita.
 
-Todavía no: en el modo de Markdown puro las fórmulas se ven como LaTeX.
+En el modo de Markdown puro se ve el LaTeX, y la vista previa de al lado las muestra compuestas.
+
+### Macros
+
+Una macro se define como en LaTeX, dentro de cualquier fórmula de la nota, y vale para todas: `$\newcommand{\R}{\mathbb{R}}$`. También `\renewcommand`, `\providecommand`, `\def` y `\DeclareMathOperator{\sen}{sen}`, con argumentos (`\newcommand{\abs}[1]{\left|#1\right|}`) y con un primer argumento opcional. La fórmula que solo define no se ve. Para que una macro valga en todas las notas de la bóveda, escríbela en el archivo `.yggdrasil/macros.tex` de su carpeta, una por línea. `\DeclareMathOperator*` pone los límites al lado, no debajo: el motor todavía no los pone debajo de un operador propio.
+
+### Ecuaciones numeradas
+
+Las ecuaciones de `equation`, `align`, `gather` y `multline` llevan su número, contado a lo largo de la nota; `\nonumber` lo quita a una fila y `\tag{…}` pone el que quieras. Con `\label{nombre}` en una ecuación, `$\eqref{nombre}$` escribe su número entre paréntesis en cualquier parte de la nota, antes o después, y `\ref{nombre}` sin ellos. Una etiqueta que no existe se ve como «(??)», igual que en LaTeX. El número va justo a la derecha de la ecuación, no en el margen.
+
+```
+$$
+\begin{align}
+a &= b + c \label{suma} \\
+d &= e - f
+\end{align}
+$$
+
+Por $\eqref{suma}$, …
+```
 
 ## Icono y cabecera
 

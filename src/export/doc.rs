@@ -47,14 +47,32 @@ pub const INK: u32 = 0x010203;
 /// `#010203`, tal como aparece en el SVG.
 pub const INK_SVG: &str = "#010203";
 
-/// Compone una fórmula para exportarla. `None` si no se puede: entonces sale como LaTeX.
+/// Compone una fórmula para exportarla, con las macros y la numeración de la nota.
+/// `None` si no se puede: entonces sale como LaTeX.
 fn formula(latex: &str, display: bool) -> Option<Rc<Formula>> {
-    let made = crate::math::compose(latex, display, INK).ok()?;
+    let applied = NOTATION.with(|n| {
+        let mut n = n.borrow_mut();
+        let (notation, displays, next) = n.as_mut()?;
+        let at = display.then(|| {
+            let at = displays.get(*next).copied();
+            *next += 1;
+            at
+        });
+        Some(notation.apply(latex, at.flatten()).into_owned())
+    });
+    let made = crate::math::compose(applied.as_deref().unwrap_or(latex), display, INK).ok()?;
     Some(Rc::new(Formula {
         latex: latex.trim().to_owned(),
         display,
         made,
     }))
+}
+
+impl Formula {
+    /// La fórmula que solo define macros: no se ve.
+    pub fn is_empty(&self) -> bool {
+        self.made.svg.is_empty()
+    }
 }
 
 #[derive(Debug, PartialEq)]
@@ -146,7 +164,13 @@ pub struct Picture {
 }
 
 /// Lee `text`, sin sus propiedades del principio.
+#[cfg(test)]
 pub fn parse(title: &str, text: &str) -> Document {
+    parse_with(title, text, "")
+}
+
+/// Lee `text` con `macros`, las de la bóveda para sus fórmulas.
+pub fn parse_with(title: &str, text: &str, macros: &str) -> Document {
     let options = Options::ENABLE_TABLES
         | Options::ENABLE_TASKLISTS
         | Options::ENABLE_STRIKETHROUGH
@@ -158,7 +182,11 @@ pub fn parse(title: &str, text: &str) -> Document {
     let options = options | Options::ENABLE_FOOTNOTES;
     let mut events = Parser::new_ext(body, options).peekable();
     DEFINITIONS.with(|d| d.borrow_mut().clear());
+    let notation = crate::math::Notation::read(body, macros);
+    let displays = crate::math::displays(body);
+    NOTATION.with(|n| *n.borrow_mut() = Some((notation, displays, 0)));
     let mut blocks = blocks(&mut events);
+    NOTATION.with(|n| n.borrow_mut().take());
     let definitions = DEFINITIONS.with(|d| std::mem::take(&mut *d.borrow_mut()));
     let notes = number_notes(&mut blocks, definitions);
     Document {
@@ -169,6 +197,10 @@ pub fn parse(title: &str, text: &str) -> Document {
 }
 
 thread_local! {
+    /// Macros y numeración de la nota que se exporta, dónde empieza cada fórmula de bloque
+    /// y cuántas van.
+    static NOTATION: std::cell::RefCell<Option<(crate::math::Notation, Vec<usize>, usize)>> =
+        const { std::cell::RefCell::new(None) };
     /// Definiciones de notas al pie que va encontrando `blocks`, estén donde estén.
     static DEFINITIONS: std::cell::RefCell<Vec<(String, Vec<Block>)>> =
         const { std::cell::RefCell::new(Vec::new()) };
@@ -298,7 +330,9 @@ fn blocks(events: &mut Events) -> Vec<Block> {
                 } else if language == crate::math::LANGUAGE
                     && let Some(made) = formula(&text, true)
                 {
-                    out.push(Block::Math(made));
+                    if !made.is_empty() {
+                        out.push(Block::Math(made));
+                    }
                 } else {
                     out.push(Block::Code { language, text });
                 }
@@ -507,6 +541,7 @@ fn inline(events: &mut Events, end: Option<TagEnd>) -> Vec<Piece> {
                 };
                 let marks = if display { "$$" } else { "$" };
                 match formula(&part, display) {
+                    Some(made) if made.is_empty() => {}
                     Some(made) => text(
                         part.into_string(),
                         Style {
@@ -766,5 +801,23 @@ mod tests {
         assert!(matches!(&doc.blocks[1], Block::Math(f) if f.display && f.latex.contains("int_0")));
         assert!(matches!(&doc.blocks[2], Block::Math(f) if f.latex == "a^2"));
         assert!(matches!(&doc.blocks[3], Block::Code { language, .. } if language == "math"));
+    }
+
+    #[test]
+    fn formulas_use_the_macros_and_numbers_of_the_note() {
+        let note = "$\\newcommand{\\R}{\\mathbb{R}}$Sea $x\\in\\R$, ver $\\eqref{e}$.\n\n\
+                    $$\\begin{equation}a\\label{e}\\end{equation}$$\n\n\
+                    $$\\V$$\n";
+        let doc = parse_with("x", note, "\\newcommand{\\V}{\\mathbf{v}}");
+        let Block::Paragraph(line) = &doc.blocks[0] else {
+            panic!("{:?}", doc.blocks[0]);
+        };
+        // La fórmula que solo define no deja nada; las otras se componen con la macro.
+        let math: Vec<_> = line.iter().filter_map(|s| s.style.math.as_ref()).collect();
+        assert_eq!(math.len(), 2, "{line:?}");
+        assert!(!words(line).contains("newcommand"), "{}", words(line));
+        assert!(matches!(&doc.blocks[1], Block::Math(_)));
+        // La macro de la bóveda: sin ella, `\\V` no se compondría y quedaría como texto.
+        assert!(matches!(&doc.blocks[2], Block::Math(f) if f.latex == "\\V"));
     }
 }

@@ -59,6 +59,9 @@ pub(super) struct Body {
     /// Ancho de un espacio duro en el texto corrido: el hueco de una fórmula en línea se
     /// hace con ellos. Se mide al pintar y se corrige si la letra cambia.
     space: Cell<f32>,
+    /// Macros y numeración de las fórmulas de la nota, con la versión del texto y de las
+    /// macros de la bóveda para las que se calcularon.
+    notation: RefCell<Option<(NotationKey, Rc<crate::math::Notation>)>>,
     /// Si el editor tiene el foco en este cuadro: solo entonces se edita una fórmula.
     focused: bool,
     /// Cuándo empezó a moverse cada tramo con efecto, por lo que dice. Al abrir la nota se
@@ -250,6 +253,9 @@ struct Piece {
 }
 
 /// Fórmula `$…$` dentro de un texto, pintada sobre su hueco de espacios duros.
+/// Texto de la nota (dirección y largo) y fecha del archivo de macros de la bóveda.
+type NotationKey = (usize, usize, Option<std::time::SystemTime>);
+
 struct Inline {
     range: Range<usize>,
     latex: String,
@@ -1516,6 +1522,7 @@ impl TextInput {
         input.body = Some(Body {
             pieces: vec![],
             space: Cell::new(BODY * 0.25),
+            notation: RefCell::new(None),
             focused: false,
             played: Rc::default(),
             opened: Instant::now(),
@@ -2839,7 +2846,10 @@ impl TextInput {
                     })
                 })
                 .map(|inside| {
-                    let latex = self.content[inside.clone()].to_owned();
+                    let latex = self
+                        .notation()
+                        .apply(&self.content[inside.clone()], Some(inside.start))
+                        .into_owned();
                     let made = crate::formula::made(&latex, true, cx);
                     (inside.start, latex, made)
                 });
@@ -4039,6 +4049,7 @@ impl TextInput {
         }
         let selected = &self.selected_range;
         let space = body.space.get().max(1.);
+        let notation = self.notation();
         let mut found: Vec<Inline> = Vec::new();
         // Del final al principio: así los huecos ya hechos no mueven los que faltan.
         for f in crate::math::inline(raw).into_iter().rev() {
@@ -4047,12 +4058,19 @@ impl TextInput {
                 continue;
             }
             let (latex, display) = crate::math::source(&raw[f.clone()]);
-            let made = crate::formula::made(latex, display, cx);
+            let latex = notation.apply(latex, display.then_some(at.start));
+            let made = crate::formula::made(&latex, display, cx);
             let Ok(formula) = made.as_ref() else {
                 continue;
             };
             let width = formula.width * crate::formula::zoom(BODY);
-            let gap = "\u{a0}".repeat((width / space).ceil().max(1.) as usize);
+            // La que solo define macros no ocupa nada.
+            let count = if width > 0. {
+                (width / space).ceil().max(1.) as usize
+            } else {
+                0
+            };
+            let gap = "\u{a0}".repeat(count);
             let cut = preview.source.partition_point(|i| *i < f.start)
                 ..preview.source.partition_point(|i| *i < f.end);
             let grow = gap.len() as isize - cut.len() as isize;
@@ -4063,11 +4081,30 @@ impl TextInput {
             }
             found.push(Inline {
                 range: cut.start..cut.start + gap.len(),
-                latex: latex.to_owned(),
+                latex: latex.into_owned(),
                 display,
             });
         }
         found
+    }
+
+    /// Macros y numeración de las fórmulas de esta nota. Se recalculan cuando cambia el
+    /// texto o el archivo de macros de la bóveda.
+    fn notation(&self) -> Rc<crate::math::Notation> {
+        let body = self.body.as_ref().unwrap();
+        let stamp = std::fs::metadata(body.root.join(crate::math::VAULT_MACROS))
+            .and_then(|m| m.modified())
+            .ok();
+        let key = (self.content.as_ptr() as usize, self.content.len(), stamp);
+        if let Some((k, notation)) = body.notation.borrow().as_ref()
+            && *k == key
+        {
+            return notation.clone();
+        }
+        let vault = crate::math::vault_macros(&body.root);
+        let notation = Rc::new(crate::math::Notation::read(&self.content, &vault));
+        *body.notation.borrow_mut() = Some((key, notation.clone()));
+        notation
     }
 }
 

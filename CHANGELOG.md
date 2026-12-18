@@ -43,7 +43,11 @@ Cada apartado encabeza la página de su versión en GitHub. El proyecto sigue el
 - Servidor MCP: `list_snapshots` y `read_snapshot` leen esas copias, o en qué se diferencian de la nota de ahora. Restaurar queda en la app.
 - Contraseña: el campo tiene cursor y ya no se sale de su caja, un botón con el ojo enseña lo escrito mientras se pulsa, avisa si Bloq Mayús está activo y, tras tres fallos, hace esperar unos segundos antes de probar otra vez.
 - Fórmulas matemáticas en LaTeX: `$$…$$` en su propio párrafo o un bloque ` ```math ` se ven compuestas con el algoritmo de TeX y la letra New Computer Modern Math, la misma familia que LaTeX. Al pulsarlas se edita su LaTeX; lo que no se entiende se queda como texto con el motivo debajo. Dentro de una frase, `$…$` se ve compuesta en su renglón y se vuelve LaTeX al poner el cursor encima; los precios como «5 $ y 10 $» no se confunden con fórmulas. Se insertan con «/» › «Fórmula», y al exportar salen compuestas: en trazos en PDF, como dibujos con el color del texto en HTML y como imágenes en Word. En el archivo queda el LaTeX tal cual, compatible con Obsidian y GitHub.
-- Servidor MCP: `check_formula` compone una fórmula con el mismo motor que la app y dice si se puede pintar o por qué no, antes de escribirla en una nota.
+- Macros propias en las fórmulas: `\newcommand`, `\renewcommand`, `\def` y `\DeclareMathOperator` en cualquier fórmula valen para toda la nota, y las de `.yggdrasil/macros.tex` para toda la bóveda.
+- Ecuaciones numeradas: `equation`, `align`, `gather` y `multline` se numeran a lo largo de la nota, y `\eqref{…}` y `\ref{…}` citan las que llevan `\label{…}`, antes o después. También `\pmod` y `\bmod`.
+- «/» › «Fórmula en línea» y el botón Σ de la barra de formato, que envuelve la selección en `$…$` o la saca.
+- Servidor MCP: `check_formula` compone una fórmula con el mismo motor que la app y dice si se puede pintar o por qué no, antes de escribirla en una nota. Con `vault`, usa las macros de la bóveda.
+- Servidor MCP: `search_notes` con `formulas: true` busca dentro de las fórmulas, como `\nabla`.
 - Un tablero abierto ya no se queda a la vista por encima de la pantalla de bloqueo.
 - Novedades y Configuración ya no se salen de una ventana pequeña: con muchos pasos, Novedades muestra una barra con «3 de 36» en lugar de los puntos, y en Configuración los controles bajan bajo su texto si no caben.
 

@@ -396,7 +396,10 @@ impl Session {
              texto también se edita con edit_note. Efectos de texto: <span class=\"shake\">texto</span>, \
              con shake, nod, jitter, ripple o bloom; uno solo por trozo. Fórmulas en LaTeX: $…$ en \
              el texto y $$…$$ o ```math en su propio párrafo; compruébalas con check_formula antes de \
-             escribirlas. Cabeceras de color: {}.",
+             escribirlas. Las macros de la bóveda están en .yggdrasil/macros.tex y valen en todas sus \
+             notas; \\newcommand en una fórmula vale para toda la nota. Las ecuaciones de equation \
+             y align se numeran solas y se citan con \\label{{…}} y \\eqref{{…}}. Cabeceras de \
+             color: {}.",
             header::paints().collect::<Vec<_>>().join(", ")
         );
         if access.enabled
@@ -540,7 +543,14 @@ impl Session {
             "read_outline" => self.read_outline(args),
             "daily_note" => self.daily_note(args),
             "read_journal" => self.read_journal(args),
-            "check_formula" => formulas::check_formula(args),
+            "check_formula" => {
+                let macros = if args["vault"].is_null() {
+                    String::new()
+                } else {
+                    crate::math::vault_macros(&self.vault(args, false)?.root)
+                };
+                formulas::check_formula(args, &macros)
+            }
             "list_snapshots" => self.list_snapshots(args),
             "read_snapshot" => self.read_snapshot(args),
             "list_templates" => self.list_templates(args),
@@ -678,7 +688,12 @@ impl Session {
 
     fn search(&self, args: &Value) -> io::Result<String> {
         let plain = |text: &str| text.chars().map(fold).collect::<String>();
-        let query = plain(args["query"].as_str().unwrap_or_default().trim());
+        let raw = args["query"].as_str().unwrap_or_default().trim();
+        let query = plain(raw);
+        let formulas = args["formulas"].as_bool() == Some(true) || args["formulas"] == "true";
+        if formulas && raw.is_empty() {
+            return fail("Con formulas, escribe en query lo que buscar dentro de las fórmulas.");
+        }
         let tag = args["tag"]
             .as_str()
             .map(|t| t.trim().trim_start_matches('#'))
@@ -733,6 +748,25 @@ impl Session {
                             }
                             continue;
                         }
+                    }
+                    if formulas {
+                        // En las fórmulas se busca el LaTeX tal cual: `\nabla` no es `nabla`.
+                        if remote {
+                            continue;
+                        }
+                        let text = read_note(&path).unwrap_or_default();
+                        let found = crate::math::formulas(&text);
+                        let hits = found.iter().filter(|(_, latex, _)| latex.contains(raw));
+                        for (range, latex, _) in hits.take(3) {
+                            let line = text[..range.start].matches('\n').count() + 1;
+                            let latex: String = latex.trim().chars().take(200).collect();
+                            rows.push(format!("{name}:{line} {latex}"));
+                        }
+                        if rows.len() >= MAX_FOUND {
+                            rows.push("… hay más: afina la búsqueda.".into());
+                            return Ok(rows.join("\n"));
+                        }
+                        continue;
                     }
                     if plain(&label(&path)).contains(&query) {
                         rows.push(name.clone());

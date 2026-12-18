@@ -655,7 +655,9 @@ pub const ALL: &[Feature] = &[
             "Al exportar a PDF, Word o HTML salen compuestas, igual que en el editor.",
             "Al salir del párrafo se ve compuesta; púlsala para volver a editar su LaTeX.",
             "Si algo no se entiende, se queda el LaTeX con el motivo debajo.",
-            "También se inserta con «/» › «Fórmula».",
+            "También se inserta con «/» › «Fórmula», o selecciona texto y pulsa Σ en la barra.",
+            "Define tus macros con \\newcommand en una fórmula, o para toda la bóveda en .yggdrasil/macros.tex.",
+            "Las ecuaciones de equation y align se numeran solas; cítalas con \\label{…} y \\eqref{…}.",
         ]),
     },
     #[cfg(any(windows, target_os = "macos"))]

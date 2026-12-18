@@ -1305,5 +1305,43 @@ fn checks_formulas_with_the_app_engine() -> io::Result<()> {
     assert_eq!(bad["ok"], false);
     assert!(bad["error"].as_str().unwrap().contains("nocomando"));
     assert!(bench.run("check_formula", json!({})).is_err());
+    // Las macros de la bóveda cuentan.
+    let without = check(&mut bench, json!({ "latex": r"\nocampo^n" }));
+    assert_eq!(without["ok"], false);
+    fs::create_dir_all(bench.root.join(".yggdrasil"))?;
+    fs::write(
+        bench.root.join(crate::math::VAULT_MACROS),
+        r"\newcommand{\nocampo}{\mathbb{K}}",
+    )?;
+    let with = check(&mut bench, json!({ "latex": r"\nocampo^n" }));
+    assert_eq!(with["ok"], true, "{with}");
+    Ok(())
+}
+
+#[test]
+fn searches_inside_formulas() -> io::Result<()> {
+    let mut bench = setup()?;
+    fs::write(
+        bench.root.join("Campos.md"),
+        "El gradiente.\n\n$$\\nabla f = 0$$\n\nY $\\nabla\\cdot E$ en línea.\n",
+    )?;
+    fs::write(
+        bench.root.join("Texto.md"),
+        "Aquí se dice nabla sin fórmula.\n",
+    )?;
+    let found = bench
+        .run(
+            "search_notes",
+            json!({ "query": r"\nabla", "formulas": true }),
+        )
+        .unwrap();
+    assert!(found.contains("Campos.md:3"), "{found}");
+    assert!(found.contains("Campos.md:5"), "{found}");
+    assert!(!found.contains("Texto"), "{found}");
+    assert!(
+        bench
+            .run("search_notes", json!({ "formulas": true }))
+            .is_err()
+    );
     Ok(())
 }

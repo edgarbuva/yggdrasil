@@ -10,6 +10,9 @@
 use std::cell::RefCell;
 use std::ops::Range;
 
+mod notation;
+pub use notation::{Notation, VAULT_MACROS, displays, formulas, vault_macros};
+
 /// Fuente matemática incluida (GUST Font License, en `assets/fonts`). Va dentro del
 /// ejecutable: el sistema la trae a memoria solo cuando se compone la primera fórmula.
 static FONT: &[u8] = include_bytes!("../assets/fonts/NewCMMath-Regular.otf");
@@ -37,11 +40,29 @@ thread_local! {
 }
 
 /// Compone `latex`. `display` es el estilo de bloque: límites encima y debajo, fracciones
-/// a tamaño completo. `color` es el de la tinta, en `0xRRGGBB`.
+/// a tamaño completo. `color` es el de la tinta, en `0xRRGGBB`. Las macros que define la
+/// propia fórmula valen para ella; las de la nota y la bóveda las pone antes
+/// `Notation::apply`, que también dice desde qué número se cuentan sus ecuaciones.
 pub fn compose(latex: &str, display: bool, color: u32) -> Result<Formula, String> {
-    use latex_rust::{Color, Dim, MathStyle, SvgOptions};
-    let latex = latex.trim();
+    use latex_rust::{Color, Dim, MathStyle, NumberingConfig, NumberingState, SvgOptions};
+    let (start, latex) = numbered(latex);
+    let defines = notation::has_definitions(latex);
+    let expanded = if defines || notation::uses_builtins(latex) {
+        Notation::default().expand(latex)?
+    } else {
+        latex.to_owned()
+    };
+    let latex = expanded.trim();
     if latex.is_empty() {
+        // Una fórmula que solo define macros no se ve.
+        if defines {
+            return Ok(Formula {
+                svg: String::new(),
+                width: 0.,
+                height: 0.,
+                baseline: 0.,
+            });
+        }
         return Err("La fórmula está vacía.".into());
     }
     READ.with(|read| {
@@ -50,14 +71,26 @@ pub fn compose(latex: &str, display: bool, color: u32) -> Result<Formula, String
             *read = Some(latex_rust::MathFont::from_bytes(FONT).map_err(spanish)?);
         }
         let font = read.as_ref().unwrap();
-        let ast = latex_rust::parse(latex).map_err(|e| spanish(e.into()))?;
+        let cells = relations_after_ampersands(latex);
+        let ast = latex_rust::parse(&cells).map_err(|e| spanish(e.into()))?;
         let style = if display {
             MathStyle::Display
         } else {
             MathStyle::Text
         };
         let size = Dim::from_i64(SIZE);
-        let tree = latex_rust::layout_with_em_size_pt(&ast, font, style, &size).map_err(spanish)?;
+        let mut numbering = NumberingState::new(NumberingConfig {
+            start,
+            ..Default::default()
+        });
+        let tree = latex_rust::layout_with_numbering_and_em_size_pt(
+            &ast,
+            font,
+            style,
+            &mut numbering,
+            &size,
+        )
+        .map_err(spanish)?;
         let options = SvgOptions {
             font_size_pt: size,
             color: Color::rgb((color >> 16) as u8, (color >> 8) as u8, color as u8),
@@ -71,6 +104,61 @@ pub fn compose(latex: &str, display: bool, color: u32) -> Result<Formula, String
             baseline: points(&image.baseline_pt),
         })
     })
+}
+
+/// Como hace `amsmath`, una celda de `align` que empieza por una relación (`&= b`) tiene
+/// su espacio también a la izquierda. `amsmath` pone un grupo vacío delante, pero el
+/// motor lo descarta: se pone el espacio de una relación, `\;`, que mide lo mismo.
+fn relations_after_ampersands(latex: &str) -> std::borrow::Cow<'_, str> {
+    const RELATIONS: [&str; 18] = [
+        "=",
+        "<",
+        ">",
+        ":=",
+        "\\le",
+        "\\ge",
+        "\\ne",
+        "\\approx",
+        "\\equiv",
+        "\\sim",
+        "\\to",
+        "\\in",
+        "\\subset",
+        "\\Rightarrow",
+        "\\Leftrightarrow",
+        "\\iff",
+        "\\cong",
+        "\\propto",
+    ];
+    let aligned = ["align", "split", "eqnarray"]
+        .iter()
+        .any(|env| latex.contains(&format!("{{{env}")));
+    if !aligned || !latex.contains('&') {
+        return std::borrow::Cow::Borrowed(latex);
+    }
+    let mut out = String::with_capacity(latex.len() + 16);
+    let mut escaped = false;
+    for (i, c) in latex.char_indices() {
+        out.push(c);
+        if c == '&' && !escaped {
+            let next = latex[i + 1..].trim_start();
+            if RELATIONS.iter().any(|r| next.starts_with(r)) {
+                out.push_str("\\;");
+            }
+        }
+        escaped = c == '\\' && !escaped;
+    }
+    std::borrow::Cow::Owned(out)
+}
+
+/// El primer número de las ecuaciones, si `Notation::apply` lo puso delante, y el LaTeX.
+fn numbered(latex: &str) -> (usize, &str) {
+    let mark = notation::START;
+    let found = latex.strip_prefix(mark).and_then(|rest| {
+        let (number, rest) = rest.split_once(mark)?;
+        Some((number.parse().ok()?, rest))
+    });
+    found.unwrap_or((1, latex))
 }
 
 /// Suelta la fuente leída y lo que guarda el motor. Se vuelve a leer si hace falta.
@@ -275,30 +363,180 @@ mod tests {
         );
     }
 
+    /// Cien fórmulas de libros y de la documentación de AMS. Todas tienen que componerse:
+    /// la que deja de hacerlo es una regresión.
+    const BATTERY: &[&str] = &[
+        r"e^{i\pi}+1=0",
+        r"\sqrt[3]{x^2+y}",
+        r"\int_0^\infty e^{-x^2}\,dx = \frac{\sqrt{\pi}}{2}",
+        r"\lim_{x\to 0}\frac{\sin x}{x}=1",
+        r"\begin{pmatrix}a & b\\ c & d\end{pmatrix}",
+        r"\begin{bmatrix}1 & 0\\ 0 & 1\end{bmatrix}",
+        r"f(x)=\begin{cases}x & x\ge 0\\ -x & x<0\end{cases}",
+        r"\mathbb{R}^n \subseteq \mathcal{F}",
+        r"\mathfrak{g} \oplus \mathfrak{h}",
+        r"\boldsymbol{\nabla}\cdot\mathbf{E}=\frac{\rho}{\varepsilon_0}",
+        r"\operatorname{tr}(AB)=\operatorname{tr}(BA)",
+        r"x \xrightarrow{f} y",
+        r"\left(\frac{a}{b}\right)^2",
+        r"\binom{n}{k}",
+        r"\text{si } x>0",
+        r"\overbrace{a+b}^{n}",
+        r"\oint_C \vec{F}\cdot d\vec{r}",
+        r"\color{red}{x}+y",
+        r"\begin{aligned} a &= b + c \\ d &= e - f \end{aligned}",
+        r"x = \frac{-b \pm \sqrt{b^2-4ac}}{2a}",
+        r"\sum_{i=1}^{n} i = \frac{n(n+1)}{2}",
+        r"\prod_{p\text{ primo}} \frac{1}{1-p^{-s}} = \zeta(s)",
+        r"\frac{d}{dx}\left( \int_{a}^{x} f(t)\,dt \right) = f(x)",
+        r"\nabla \times \mathbf{B} = \mu_0 \mathbf{J} + \mu_0\varepsilon_0 \frac{\partial \mathbf{E}}{\partial t}",
+        r"\hat{H}\psi = E\psi",
+        r"i\hbar\frac{\partial}{\partial t}\Psi = \hat{H}\Psi",
+        r"\langle \phi | \psi \rangle",
+        r"\|x\|_2 = \sqrt{\sum_i x_i^2}",
+        r"|x| = \begin{cases} x & x \geq 0 \\ -x & \text{en otro caso} \end{cases}",
+        r"\det\begin{vmatrix} a & b \\ c & d \end{vmatrix} = ad - bc",
+        r"\begin{Vmatrix} x \end{Vmatrix}",
+        r"\begin{Bmatrix} 1 & 2 \\ 3 & 4 \end{Bmatrix}",
+        r"\begin{matrix} a & b \\ c & d \end{matrix}",
+        r"A = \begin{pmatrix} a_{11} & \cdots & a_{1n} \\ \vdots & \ddots & \vdots \\ a_{m1} & \cdots & a_{mn} \end{pmatrix}",
+        r"\begin{array}{c|c} 1 & 2 \\ \hline 3 & 4 \end{array}",
+        r"\begin{gathered} a = b \\ c = d \end{gathered}",
+        r"\begin{split} a &= b \\ &= c \end{split}",
+        r"\begin{align} x &= 1 \\ y &= 2 \end{align}",
+        r"\begin{equation} E = mc^2 \end{equation}",
+        r"\begin{gather} a \\ b \end{gather}",
+        r"\begin{multline} a + b + c \\ + d + e \end{multline}",
+        r"x^{2^{3}}",
+        r"a_{i_{j}}",
+        r"{}^{14}_{6}\mathrm{C}",
+        r"\frac{1}{1+\frac{1}{1+\frac{1}{x}}}",
+        r"\dfrac{a}{b} + \tfrac{c}{d}",
+        r"\cfrac{1}{1+\cfrac{1}{2}}",
+        r"\sqrt{\sqrt{\sqrt{x}}}",
+        r"\overline{z} = a - bi",
+        r"\underline{x}",
+        r"\widehat{abc} + \widetilde{xyz}",
+        r"\dot{x} + \ddot{y}",
+        r"\bar{x} + \tilde{y} + \check{z} + \breve{w} + \acute{a} + \grave{b}",
+        r"\overrightarrow{AB} + \overleftarrow{CD}",
+        r"\underbrace{1+\cdots+1}_{n}",
+        r"\stackrel{\text{def}}{=}",
+        r"\overset{!}{=} \quad \underset{x}{\max}",
+        r"\xleftarrow[abajo]{arriba}",
+        r"A \Rightarrow B \Leftrightarrow C \to D \mapsto E",
+        r"\forall \varepsilon > 0\ \exists \delta > 0",
+        r"\neg (p \land q) \equiv \neg p \lor \neg q",
+        r"A \cup B \cap C \setminus D",
+        r"\emptyset \subset A \subsetneq B",
+        r"x \in \mathbb{N} \notin \mathbb{Q}",
+        r"a \leq b \geq c \neq d \approx e \sim f \simeq g \cong h",
+        r"a \ll b \gg c \prec d \succ e",
+        r"\alpha\beta\gamma\delta\epsilon\zeta\eta\theta\iota\kappa\lambda\mu",
+        r"\nu\xi\pi\rho\sigma\tau\upsilon\phi\chi\psi\omega",
+        r"\Gamma\Delta\Theta\Lambda\Xi\Pi\Sigma\Upsilon\Phi\Psi\Omega",
+        r"\varphi \vartheta \varrho \varsigma \varpi",
+        r"\aleph_0 < 2^{\aleph_0}",
+        r"\infty \partial \nabla \hbar \ell \wp \Re \Im",
+        r"\int\!\!\int_D f\,dA = \iint_D f\,dA",
+        r"\iiint_V \rho\,dV",
+        r"\bigcup_{i=1}^\infty A_i \quad \bigcap_{i} B_i",
+        r"\bigoplus_{k} V_k \otimes W",
+        r"\coprod_{i} X_i",
+        r"\limsup_{n\to\infty} a_n \quad \liminf_{n} b_n",
+        r"\sup_{x \in S} f(x) \quad \inf_x g(x)",
+        r"\max_{1\le i\le n} x_i \quad \min_i y_i",
+        r"\arg\max_{\theta} L(\theta)",
+        r"\log_2 n + \ln x + \exp(x) + \sin^2\theta + \cos^2\theta = 1 + \log_2 n + \ln x + \exp x",
+        r"\tan\alpha \cot\beta \sec\gamma \csc\delta \arcsin x \arccos y \arctan z",
+        r"\sinh x \cosh y \tanh z",
+        r"\gcd(a,b) \cdot \operatorname{lcm}(a,b) = ab",
+        r"a \equiv b \pmod{n}",
+        r"a \bmod b",
+        r"\Pr(A \mid B) = \frac{\Pr(B \mid A)\Pr(A)}{\Pr(B)}",
+        r"\mathbb{E}[X] = \sum_x x\,p(x)",
+        r"\mathrm{Var}(X) = \mathbb{E}[X^2] - (\mathbb{E}[X])^2",
+        r"f(x) = \frac{1}{\sigma\sqrt{2\pi}} e^{-\frac{(x-\mu)^2}{2\sigma^2}}",
+        r"\left\{ x \in \mathbb{R} : x^2 < 2 \right\}",
+        r"\left\langle u, v \right\rangle",
+        r"\left\lfloor x \right\rfloor + \left\lceil y \right\rceil",
+        r"\bigl( \Bigl( \biggl( \Biggl( x \Biggr) \biggr) \Bigr) \bigr)",
+        r"\left. \frac{df}{dx} \right|_{x=0}",
+        r"\mathbf{v} = v_x\,\mathbf{i} + v_y\,\mathbf{j}",
+        r"\mathit{velocidad} \mathsf{sans} \mathtt{mono}",
+        r"\textbf{negrita} \textit{cursiva}",
+        r"a\,b\:c\;d\quad e\qquad f\!g",
+        r"\phantom{x} y \hphantom{z}",
+        r"\cancel{x} + \bcancel{y}",
+        r"\boxed{E = mc^2}",
+        r"\colorbox{yellow}{x}",
+        r"\textcolor{blue}{y}",
+        r"\substack{0 \le i \le m \\ 0 < j < n}",
+        r"\sum_{\substack{i<n \\ i \text{ par}}} i",
+        r"\lim_{h \to 0} \frac{f(x+h)-f(x)}{h}",
+        r"\frac{\partial^2 u}{\partial t^2} = c^2 \nabla^2 u",
+        r"\oint_{\partial \Sigma} \mathbf{E} \cdot d\boldsymbol{\ell} = -\frac{d}{dt}\iint_\Sigma \mathbf{B}\cdot d\mathbf{S}",
+        r"e = \lim_{n\to\infty} \left(1+\frac{1}{n}\right)^n",
+        r"\zeta(s) = \sum_{n=1}^\infty \frac{1}{n^s}",
+        r"\Gamma(z) = \int_0^\infty t^{z-1}e^{-t}\,dt",
+        r"\begin{pmatrix} n \\ k \end{pmatrix} = \frac{n!}{k!(n-k)!}",
+        r"x \dots y \ldots z \cdots w",
+        r"a' + b'' + f'(x)",
+        r"\mathbb{1}_{A}",
+        r"\top \bot \vdash \models",
+        r"\uparrow \downarrow \Uparrow \Downarrow \leftrightarrow \longrightarrow",
+        r"\circ \bullet \star \ast \dagger \ddagger",
+        r"\triangle \square \diamond \angle",
+        r"\%\ \$\ \#\ \&\ \_\ \{\ \}",
+    ];
+
     #[test]
     fn the_battery_composes() {
-        for latex in [
-            r"e^{i\pi}+1=0",
-            r"\sqrt[3]{x^2+y}",
-            r"\int_0^\infty e^{-x^2}\,dx = \frac{\sqrt{\pi}}{2}",
-            r"\lim_{x\to 0}\frac{\sin x}{x}=1",
-            r"\begin{pmatrix}a & b\\ c & d\end{pmatrix}",
-            r"\begin{bmatrix}1 & 0\\ 0 & 1\end{bmatrix}",
-            r"f(x)=\begin{cases}x & x\ge 0\\ -x & x<0\end{cases}",
-            r"\mathbb{R}^n \subseteq \mathcal{F}",
-            r"\mathfrak{g} \oplus \mathfrak{h}",
-            r"\boldsymbol{\nabla}\cdot\mathbf{E}=\frac{\rho}{\varepsilon_0}",
-            r"\operatorname{tr}(AB)=\operatorname{tr}(BA)",
-            r"x \xrightarrow{f} y",
-            r"\left(\frac{a}{b}\right)^2",
-            r"\binom{n}{k}",
-            r"\text{si } x>0",
-            r"\overbrace{a+b}^{n}",
-            r"\oint_C \vec{F}\cdot d\vec{r}",
-            r"\color{red}{x}+y",
-            r"\begin{aligned} a &= b + c \\ d &= e - f \end{aligned}",
-        ] {
-            assert!(compose(latex, true, 0).is_ok(), "{latex}");
-        }
+        assert!(BATTERY.len() >= 100, "{}", BATTERY.len());
+        let failed: Vec<_> = BATTERY
+            .iter()
+            .filter_map(|latex| {
+                compose(latex, true, 0)
+                    .err()
+                    .map(|e| format!("{latex}: {e}"))
+            })
+            .collect();
+        assert!(failed.is_empty(), "{failed:#?}");
+    }
+
+    #[test]
+    fn a_relation_in_an_align_cell_keeps_its_space() {
+        let cells = relations_after_ampersands(r"\begin{align}a &= b \\ c &\le d \& e\end{align}");
+        assert_eq!(
+            cells,
+            r"\begin{align}a &\;= b \\ c &\;\le d \& e\end{align}"
+        );
+        // En una matriz, `&` separa columnas y no se toca.
+        assert_eq!(
+            relations_after_ampersands(r"\begin{pmatrix}a&=\end{pmatrix}"),
+            r"\begin{pmatrix}a&=\end{pmatrix}"
+        );
+    }
+
+    #[test]
+    fn macros_and_numbers_reach_the_engine() {
+        // Las macros que define la fórmula valen para ella; si solo define, no se ve.
+        let own = compose(r"\newcommand{\R}{\mathbb{R}} \R^n", false, 0).unwrap();
+        assert!(own.width > 0.);
+        let only = compose(r"\newcommand{\R}{\mathbb{R}}", false, 0).unwrap();
+        assert_eq!(only.width, 0.);
+        // El motor no pone límites debajo de un operador propio: van al lado.
+        assert!(
+            compose(
+                r"\DeclareMathOperator*{\argmax}{arg\,max} \argmax_x f",
+                true,
+                0
+            )
+            .is_ok()
+        );
+        // El número que pone `Notation::apply` sale en la ecuación: el 12 es más ancho que el 1.
+        let one = compose(r"\begin{equation}x\end{equation}", true, 0).unwrap();
+        let twelve = compose("\u{1}12\u{1}\\begin{equation}x\\end{equation}", true, 0).unwrap();
+        assert!(twelve.width > one.width);
     }
 }
