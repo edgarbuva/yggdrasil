@@ -71,7 +71,7 @@ impl Workspace {
         self.open_palette_with("", window, cx);
         let placeholder = match &pick {
             Pick::Merge(path) => format!("Fusionar «{}» con…", label(path)),
-            Pick::Extract(..) => "Nombre de la nota nueva".to_owned(),
+            Pick::Extract(..) => "Nombre de la nota nueva, o una que ya exista".to_owned(),
         };
         if let Some(palette) = &mut self.palette {
             palette
@@ -96,7 +96,7 @@ impl Workspace {
         }
     }
 
-    /// «Extraer a una nota nueva» para lo seleccionado en la nota abierta.
+    /// «Extraer a otra nota» (⌘⇧E) para lo seleccionado en la nota abierta.
     pub(super) fn start_extract(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let current = self.panes.current();
         let path = current.path().filter(|p| is_note(p)).map(Path::to_owned);
@@ -181,6 +181,68 @@ impl Workspace {
                     label(&into)
                 ),
             },
+            cx,
+        );
+    }
+
+    /// Saca `range` de `source` al final de la nota `into`, que ya existe, y deja un enlace.
+    pub(super) fn extract_into(
+        &mut self,
+        source: PathBuf,
+        range: Range<usize>,
+        into: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let root = self.vault.path.clone();
+        let fail = |view: &mut Self, why: String, cx: &mut Context<Self>| {
+            view.explorer.error = Some(why);
+            cx.notify();
+        };
+        let (Some(source_id), Some(into_id), Some(graph)) = (
+            links::id(&root, &source),
+            links::id(&root, &into),
+            self.links.graph().cloned(),
+        ) else {
+            return;
+        };
+        let texts = self
+            .note_text(&source, cx)
+            .and_then(|s| Ok((s, self.note_text(&into, cx)?)));
+        let (text, into_text) = match texts {
+            Ok((text, into_text))
+                if range.end <= text.len() && text.is_char_boundary(range.start) =>
+            {
+                (text, into_text)
+            }
+            Ok(_) => return fail(self, "La selección ya no está en la nota.".into(), cx),
+            Err(e) => return fail(self, format!("No se pudo leer una de las notas. {e}"), cx),
+        };
+        let change = Relocate::extract(into_id.clone(), graph.names.clone());
+        let (rest, piece) = reshape::cut(&text, range, &change.link_to(&source_id));
+        let piece = change
+            .rewrite(&piece, &source_id, &into_id)
+            .map_or(piece, |(t, _)| t);
+        let breaks = if into_text.contains("\r\n") {
+            "\r\n"
+        } else {
+            "\n"
+        };
+        let mut joined = into_text.trim_end_matches(['\r', '\n']).to_owned();
+        if !joined.is_empty() {
+            joined.push_str(breaks);
+            joined.push_str(breaks);
+        }
+        joined.push_str(&piece.replace("\r\n", "\n").replace('\n', breaks));
+        joined.push_str(breaks);
+        if let Err(e) = self.put_text(&into, &into_text, joined, window, cx) {
+            return fail(self, format!("No se pudo añadir el trozo. {e}"), cx);
+        }
+        if let Err(e) = self.put_text(&source, &text, rest, window, cx) {
+            return fail(self, format!("No se pudo dejar el enlace. {e}"), cx);
+        }
+        self.announce(
+            format!("Lo seleccionado está ahora al final de «{}».", label(&into)),
             cx,
         );
     }

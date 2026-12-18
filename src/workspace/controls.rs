@@ -315,6 +315,7 @@ impl Workspace {
                     ("d", true) => self.run(Command::Today, window, cx),
                     ("m", true) => self.run(Command::Focus, window, cx),
                     ("o", true) => self.run(Command::Outline, window, cx),
+                    ("e", true) => self.run(Command::Extract, window, cx),
                     ("b", true) => self.run(Command::Bookmark, window, cx),
                     ("\\", false) => self.run(Command::Sidebar, window, cx),
                     ("f", true) => self.open_lookup(window, cx),

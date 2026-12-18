@@ -79,7 +79,7 @@ Cualquier nota se puede presentar. Separa las diapositivas con `---` en una lín
 
 **Fusionar:** con una nota abierta, elige **Fusionar con otra nota…** en la paleta (⌘K) y luego la nota que la recibirá. Su texto pasa al final de esa otra, bajo un título con su nombre si no empezaba por uno, y sus etiquetas se suman. La nota absorbida va a la papelera, y los enlaces que llevaban a ella, en toda la bóveda, pasan a llevar a la que la recibió.
 
-**Dividir:** selecciona un trozo y elige **Extraer la selección a una nota nueva**. Escribe el nombre: la nota nace en la misma carpeta con ese trozo, y en su lugar queda un `[[enlace]]` a ella. Los enlaces que había en el trozo siguen llevando a las mismas notas.
+**Dividir:** selecciona un trozo y pulsa **⌘⇧E** (Ctrl+Mayús+E en Windows y Linux), o elige **Extraer la selección a otra nota** en la paleta. Escribe un nombre nuevo y la nota nace en la misma carpeta con ese trozo; o elige una de las notas que ya existen y el trozo se añade al final de ella. En su lugar queda un `[[enlace]]`. Los enlaces que había en el trozo siguen llevando a las mismas notas.
 
 ### Vista previa de enlaces
 

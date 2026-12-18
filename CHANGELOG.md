@@ -26,6 +26,8 @@ Cada apartado encabeza la página de su versión en GitHub. El proyecto sigue el
 - Diapositivas: «Presentar la nota» la muestra a pantalla completa, una diapositiva por cada `---` en su propia línea (no dentro de código), con las flechas, la barra espaciadora o un clic para moverse y Escape para salir.
 - Bloqueo con contraseña (Configuración › Bóvedas y rendimiento): se pide al abrir y, si se elige, tras 5, 15 o 60 minutos sin teclas ni clics; «Bloquear ahora» en la paleta. Solo se guarda la huella de la contraseña (PBKDF2-SHA256 con sal). Bloqueada, la ventana no enseña ninguna nota.
 - Servidor MCP: con la app bloqueada (o cerrada, si hay contraseña) rechaza toda petición explicando por qué.
+- Extraer la selección: atajo ⌘⇧E y, además de crear una nota nueva, se puede elegir una que ya exista para añadir el trozo al final.
+- Las notas al pie se editan dentro de su recuadro, sin ver el Markdown: la marca `[^1]:` se queda como su número volado.
 - Novedades y Configuración ya no se salen de una ventana pequeña: con muchos pasos, Novedades muestra una barra con «3 de 36» en lugar de los puntos, y en Configuración los controles bajan bajo su texto si no caben.
 
 ## [1.5.0] - 2026-12-17

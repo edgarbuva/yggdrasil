@@ -146,7 +146,7 @@ pub fn settle(text: &str, list: &[Block], at: usize) -> usize {
         for Span { outer, inner, mark } in &spans {
             if outer.start < at && at <= inner.start {
                 at = outer.start;
-            } else if matches!(mark, Mark::Code | Mark::Link | Mark::Footnote) {
+            } else if matches!(mark, Mark::Code | Mark::Link | Mark::Footnote | Mark::Note) {
                 // Código, enlaces y notas al pie se terminan solos al salir de ellos.
                 if inner.end <= at && at < outer.end && outer.start < at {
                     at = outer.end;
@@ -738,6 +738,20 @@ pub fn place(text: &str, list: &[Block], at: usize, kind: Kind, raw: Option<&str
 #[cfg(test)]
 mod tests {
     use super::{super::markdown::blocks, *};
+
+    #[test]
+    fn a_footnote_definition_shows_its_number_and_edits_its_text() {
+        let text = "Hola[^1].\n\n[^1]: Una nota.";
+        let list = blocks(text);
+        let start = text.find("[^1]:").unwrap();
+        let spans = visual::spans(text, start..text.len());
+        let note = spans.iter().find(|s| s.mark == Mark::Note).unwrap();
+        assert_eq!(&text[note.outer.clone()], "[^1]:");
+        assert_eq!(&text[note.inner.clone()], "1");
+        // Escribir al final de la nota no entra en la marca ni la rompe.
+        let edit = insert(text, &list, &(text.len()..text.len()), "!");
+        assert_eq!(edit.text, "Hola[^1].\n\n[^1]: Una nota.!");
+    }
 
     #[test]
     fn writing_after_a_link_to_a_note_stays_out_of_it() {

@@ -90,8 +90,8 @@ const COMMANDS: [(Command, &str, &str, &str); 27] = [
     (
         Command::Extract,
         "note-plus",
-        "Extraer la selección a una nota nueva",
-        "",
+        "Extraer la selección a otra nota",
+        "Mayús+E",
     ),
     (Command::Sketch, "pencil", "Insertar dibujo", ""),
     (
@@ -507,13 +507,36 @@ impl Workspace {
                                 && docs[*doc].path.extension().is_some_and(|e| e == "md"))
                     });
                 }
-                Some(super::reshaping::Pick::Extract(..)) => {
+                Some(super::reshaping::Pick::Extract(source, _)) => {
+                    // Una nota nueva con ese nombre o, si ya hay notas que se llaman así,
+                    // cualquiera de ellas: el trozo se añade al final.
                     let name = query.trim();
-                    palette.hits = if name.is_empty() {
-                        Vec::new()
-                    } else {
-                        vec![Hit::Create(name.to_owned())]
-                    };
+                    let docs = palette.docs.as_deref().unwrap_or_default();
+                    let folded: Vec<char> = name.chars().map(fold).collect();
+                    let mut named: Vec<_> = docs
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, doc)| {
+                            doc.path != *source && doc.path.extension().is_some_and(|e| e == "md")
+                        })
+                        .filter_map(|(i, doc)| Some((score(&folded, &doc.folded)?, i)))
+                        .collect();
+                    named.sort_by_key(|(points, i)| (std::cmp::Reverse(*points), *i));
+                    let dir = source.parent();
+                    let taken = docs.iter().any(|doc| {
+                        doc.path.parent() == dir
+                            && doc.name.chars().map(fold).eq(name.chars().map(fold))
+                    });
+                    palette.hits = (!name.is_empty() && !taken)
+                        .then(|| Hit::Create(name.to_owned()))
+                        .into_iter()
+                        .chain(
+                            named
+                                .into_iter()
+                                .take(if name.is_empty() { 0 } else { 8 })
+                                .map(|(_, i)| Hit::Note(i, None)),
+                        )
+                        .collect();
                 }
                 None => {}
             }
@@ -565,11 +588,20 @@ impl Workspace {
         match palette.hits.get(index) {
             Some(Hit::Note(doc, _)) => {
                 let path = palette.docs.as_ref().unwrap()[*doc].path.clone();
-                if let Some(super::reshaping::Pick::Merge(gone)) = &palette.pick {
-                    let gone = gone.clone();
-                    self.close_palette(window, cx);
-                    self.merge_notes(gone, path, window, cx);
-                    return;
+                match &palette.pick {
+                    Some(super::reshaping::Pick::Merge(gone)) => {
+                        let gone = gone.clone();
+                        self.close_palette(window, cx);
+                        self.merge_notes(gone, path, window, cx);
+                        return;
+                    }
+                    Some(super::reshaping::Pick::Extract(source, range)) => {
+                        let (source, range) = (source.clone(), range.clone());
+                        self.close_palette(window, cx);
+                        self.extract_into(source, range, path, window, cx);
+                        return;
+                    }
+                    None => {}
                 }
                 self.close_palette(window, cx);
                 if tab {

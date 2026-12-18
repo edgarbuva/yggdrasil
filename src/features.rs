@@ -527,8 +527,9 @@ pub const ALL: &[Feature] = &[
         control: Control::Tour(&[
             "Con una nota abierta, busca «Fusionar con otra nota…» en la paleta (⌘K) y elige la \
              que la recibirá al final.",
-            "Selecciona un trozo y elige «Extraer la selección a una nota nueva»: escribe su \
-             nombre y en su lugar queda un [[enlace]].",
+            "Selecciona un trozo y pulsa ⌘⇧E (o «Extraer la selección a otra nota» en la \
+             paleta): escribe un nombre nuevo o elige una nota que ya exista, y en su lugar \
+             queda un [[enlace]].",
         ]),
     },
     Feature {

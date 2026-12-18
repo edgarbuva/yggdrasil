@@ -566,7 +566,7 @@ fn rich(raw: &str, around: &Around, t: &Theme) -> Preview {
     let raised: Vec<Range<usize>> = spans
         .iter()
         .filter(|span| {
-            span.mark == Mark::Footnote
+            matches!(span.mark, Mark::Footnote | Mark::Note)
                 && crate::footnotes::superscript(&raw[span.inner.clone()]).is_some()
         })
         .map(|span| span.inner.clone())
@@ -621,6 +621,10 @@ fn rich(raw: &str, around: &Around, t: &Theme) -> Preview {
             Mark::Effect(effect) => out.effects.push((range.clone(), *effect)),
             Mark::Comment => style.background_color = Some(commented(t)),
             Mark::Footnote => style.color = Some(t.accent_text),
+            Mark::Note => {
+                style.color = Some(t.accent_text);
+                style.font_weight = Some(FontWeight::SEMIBOLD);
+            }
             Mark::Tag => {
                 style.color = Some(t.accent_text);
                 style.background_color = Some(t.accent.opacity(0.14));
@@ -1828,105 +1832,6 @@ impl TextInput {
         crate::footnotes::first_mark(text, &text[note.label]).map(|mark| mark.outer)
     }
 
-    /// Lista de las notas al pie, en lugar de sus definiciones en Markdown.
-    fn footnotes_view(
-        &self,
-        range: Range<usize>,
-        t: &'static Theme,
-        cx: &mut Context<Self>,
-    ) -> gpui::Div {
-        let text: &str = &self.content;
-        let notes = crate::footnotes::notes(&text[range.clone()]);
-        let mut list = div()
-            .flex()
-            .flex_col()
-            .gap(px(6.))
-            .p(px(12.))
-            .rounded_lg()
-            .border_1()
-            .border_color(t.line)
-            .text_size(px(13.5))
-            .line_height(px(20.))
-            .child(
-                div()
-                    .text_size(px(13.))
-                    .text_color(t.muted)
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(format!("Notas al pie · {}", notes.len())),
-            );
-        for (n, note) in notes.into_iter().enumerate() {
-            let label =
-                text[range.start + note.label.start..range.start + note.label.end].to_owned();
-            let body = &text[range.start + note.body.start..range.start + note.body.end];
-            let shown = rich(body, &Around::default(), t).text;
-            let shown = shown
-                .split('\n')
-                .map(str::trim)
-                .collect::<Vec<_>>()
-                .join(" ");
-            let number = crate::footnotes::superscript(&label).unwrap_or_else(|| label.clone());
-            let edit_at = range.start + note.body.end;
-            let back = crate::footnotes::first_mark(text, &label).map(|mark| mark.outer);
-            list = list.child(
-                div()
-                    .id(("footnote", n))
-                    .flex()
-                    .items_start()
-                    .gap(px(8.))
-                    .px(px(6.))
-                    .py(px(2.))
-                    .rounded_md()
-                    .cursor_pointer()
-                    .hover(|s| s.bg(t.hover))
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |input, _, window, cx| {
-                            cx.stop_propagation();
-                            window.focus(&input.focus_handle, cx);
-                            input.move_to(edit_at, window, cx);
-                        }),
-                    )
-                    .child(
-                        div()
-                            .flex_none()
-                            .min_w(px(18.))
-                            .text_color(t.accent_text)
-                            .child(number),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .when(shown.trim().is_empty(), |d| {
-                                d.text_color(t.faint).child("Sin texto todavía")
-                            })
-                            .when(!shown.trim().is_empty(), |d| {
-                                d.text_color(t.text).child(shown)
-                            }),
-                    )
-                    .when_some(back, |d, back| {
-                        d.child(
-                            ui::icon_button(
-                                ("footnote-back", n),
-                                "back",
-                                "Volver al texto",
-                                None,
-                                t,
-                            )
-                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                            .on_click(cx.listener(
-                                move |input, _, window, cx| {
-                                    window.focus(&input.focus_handle, cx);
-                                    input.highlight_fragment(back.clone(), window, cx);
-                                },
-                            )),
-                        )
-                    }),
-            );
-        }
-        list
-    }
-
     /// Tarjeta con el texto de la nota al pie que empieza en `start`.
     fn footnote_card(&self, start: usize, t: &'static Theme) -> Option<gpui::Stateful<gpui::Div>> {
         let text: &str = &self.content;
@@ -2892,12 +2797,6 @@ impl TextInput {
                 // Los datos de los comentarios se leen como una lista; al entrar se editan.
                 let text = self.content[block.range.clone()].to_owned();
                 row = row.child(self.comments_view(&text, t, cx));
-            } else if !source
-                && !active
-                && crate::footnotes::only_notes(&self.content[block.range.clone()])
-            {
-                // Las notas al pie se leen como una lista; al pulsar una, se edita.
-                row = row.child(self.footnotes_view(block.range.clone(), t, cx));
             } else if !source && table::is(block) {
                 let spot = Spot {
                     top,
@@ -2978,6 +2877,34 @@ impl TextInput {
                             .child(div().absolute().top_0().left_0().child(piece))
                             // Con el ancho ya decidido, el alto sale de la proporción.
                             .child(div().flex_1().min_w_0().child(picture))
+                    }
+                    // Las notas al pie van en su recuadro, y se editan ahí mismo.
+                    _ if !source
+                        && crate::footnotes::only_notes(&self.content[block.range.clone()]) =>
+                    {
+                        let count =
+                            crate::footnotes::notes(&self.content[block.range.clone()]).len();
+                        row.child(
+                            div()
+                                .w_full()
+                                .flex()
+                                .flex_col()
+                                .gap(px(4.))
+                                .px(px(14.))
+                                .py(px(10.))
+                                .rounded_lg()
+                                .border_1()
+                                .border_color(t.line)
+                                .child(
+                                    div()
+                                        .text_size(px(13.))
+                                        .line_height(px(20.))
+                                        .text_color(t.muted)
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .child(format!("Notas al pie · {count}")),
+                                )
+                                .child(div().text_size(px(15.)).child(piece)),
+                        )
                     }
                     _ => row.child(piece),
                 };
@@ -4063,7 +3990,7 @@ fn syntax(raw: &str, around: &Around, t: &Theme) -> Preview {
                     linked(&mut style, around.color(&text[span.outer.clone()], t));
                     style
                 }
-                Mark::Effect(_) | Mark::Footnote | Mark::Tag => color(t.accent_text),
+                Mark::Effect(_) | Mark::Footnote | Mark::Tag | Mark::Note => color(t.accent_text),
                 Mark::Comment => HighlightStyle {
                     background_color: Some(commented(t)),
                     ..Default::default()
