@@ -727,6 +727,19 @@ pub const ALL: &[Feature] = &[
             "Pulsa una celda de la relación para abrir la nota enlazada.",
         ]),
     },
+    Feature {
+        icon: "search",
+        title: "Consultas vivas",
+        about: "Un bloque dentro de la nota que lista las notas que cumplen unos filtros y \
+                se mantiene al día solo.",
+        since: "1.7.0",
+        control: Control::Tour(&[
+            "Escribe «/» y elige «Consulta»: sale un bloque con file.hasTag(\"\").",
+            "Pon una etiqueta entre las comillas y sal del bloque: ves la lista de notas.",
+            "Añade más filtros, uno por línea, como estado != \"hecho\" o file.hasText(\"idea\").",
+            "Pulsa una nota de la lista para abrirla, o el recuadro para editar la consulta.",
+        ]),
+    },
     #[cfg(any(windows, target_os = "macos"))]
     Feature {
         icon: "link",

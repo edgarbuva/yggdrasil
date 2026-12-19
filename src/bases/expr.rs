@@ -36,6 +36,8 @@ pub struct Note<'a> {
     pub tags: Option<&'a [String]>,
     /// Destinos de los `[[enlaces]]`, si se leyeron.
     pub links: Option<&'a [String]>,
+    /// El texto de la nota (hasta 256 KB), si se leyó.
+    pub text: Option<&'a str>,
     pub size: u64,
     pub mtime: Option<DateTime>,
     pub ctime: Option<DateTime>,
@@ -311,7 +313,7 @@ impl Parser<'_> {
                 let call = self.eat("(");
                 partial = match (partial, call) {
                     (Partial::File, true) => {
-                        let Some(f) = ["inFolder", "hasTag", "hasLink", "hasProperty"]
+                        let Some(f) = ["inFolder", "hasTag", "hasLink", "hasProperty", "hasText"]
                             .into_iter()
                             .find(|f| *f == name)
                         else {
@@ -511,6 +513,10 @@ fn eval(node: &Node, note: &Note) -> Result<Val, String> {
                         target == want || crate::links::name(&target) == want
                     })
                 }
+                "hasText" => {
+                    let want = fold(wanted[0].trim());
+                    !want.is_empty() && note.text.is_some_and(|t| fold(t).contains(&want))
+                }
                 _ => note.props.iter().any(|p| p.key == wanted[0]),
             })
         }
@@ -616,7 +622,7 @@ impl Expr {
         walk(&self.0, &mut |n| {
             matches!(
                 n,
-                Node::File("tags") | Node::FileFn("hasTag" | "hasLink", _)
+                Node::File("tags") | Node::FileFn("hasTag" | "hasLink" | "hasText", _)
             )
         })
     }
@@ -714,6 +720,7 @@ mod tests {
             props,
             tags: Some(tags),
             links: Some(links),
+            text: Some("Un texto con Ñandú dentro."),
             size: 10,
             mtime: None,
             ctime: None,
@@ -776,6 +783,7 @@ mod tests {
             "file.hasTag(\"a\", \"#novela/negra\")",
             "file.hasLink(\"Plan\")",
             "file.hasProperty(\"estado\")",
+            "file.hasText(\"ñandú DENTRO\")",
             "estado.contains(\"ech\")",
             "autores.contains(\"ana\")",
             "!estado.isEmpty()",
@@ -786,6 +794,8 @@ mod tests {
             assert!(is(yes, &n), "{yes}");
         }
         assert!(!is("file.hasTag(\"nove\")", &n));
+        assert!(!is("file.hasText(\"\")", &n) && !is("file.hasText(\"otro\")", &n));
+        assert!(Expr::parse("file.hasText(\"x\")").unwrap().needs_body());
         let sub = Note {
             path: "Libros/Sub/x.md",
             ..note(&p, &tags, &links)

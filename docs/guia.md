@@ -176,6 +176,10 @@ Una propiedad que enlaza con otra nota, como `proyecto: "[[Alfa]]"`, deja leer l
 
 El archivo sigue el formato de las Bases de Obsidian. Lo que Yggdrasil entiende está en [Bases](bases.md); lo demás se conserva.
 
+### Consultas en una nota
+
+Escribe «/» y elige **Consulta**: sale un bloque `consulta` con `file.hasTag("")`. Pon la etiqueta entre las comillas y sal del bloque: se ve la lista de notas que la llevan, y se rehace sola al guardar cualquier nota. Puedes poner más filtros, uno por línea, como `estado != "hecho"` o `file.hasText("palabra")`, o el YAML entero de una Base. Pulsa una nota para abrirla, o el recuadro para volver a editar la consulta. Al exportar, sale la lista tal como estaba.
+
 ### Menciones sin enlazar
 
 Al final de cada nota, bajo «Enlazada desde», pulsa **Buscar menciones sin enlazar**. Salen las notas que escriben el nombre de esta sin `[[ ]]`, sin distinguir mayúsculas ni tildes y solo como palabra entera; no cuentan el código, los enlaces ni las direcciones web. Las notas que ya la enlazan no salen.

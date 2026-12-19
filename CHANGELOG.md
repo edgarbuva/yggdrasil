@@ -6,6 +6,9 @@ Cada apartado encabeza la página de su versión en GitHub. El proyecto sigue el
 
 - Relaciones en las Bases: una propiedad que enlaza con otra nota (`proyecto: "[[Alfa]]"`) deja leer las propiedades de esa nota con `proyecto.estado`, o con la forma de Obsidian `proyecto.asFile().properties.estado`, en columnas, filtros y orden. Una lista de enlaces da la lista de valores. La columna de una relación abre la nota enlazada.
 - Servidor MCP: `set_property` rechaza un enlace a una nota que no existe, y `query_base` sigue las relaciones.
+- Consultas vivas: un bloque `consulta` dentro de una nota (con «/» › Consulta) lista las notas que cumplen sus filtros (por etiqueta, propiedad, carpeta o texto) y se rehace solo al guardar cualquier nota. Es una Base en línea: admite también su YAML entero. Al exportar sale como la lista de ese momento.
+- Bases: `file.hasText("palabra")` filtra por el texto de la nota.
+- Servidor MCP: la `definition` de `query_base` se lee como un bloque `consulta`, para probarlo antes de escribirlo.
 
 ## [1.6.0] - 2026-12-18
 

@@ -57,6 +57,7 @@ enum Insert {
     Footnote,
     Formula,
     InlineFormula,
+    Query,
 }
 
 const CATALOG: &[(Insert, &str, &str, &str)] = &[
@@ -135,6 +136,12 @@ const CATALOG: &[(Insert, &str, &str, &str)] = &[
         "sigma",
         "Fórmula en línea",
         "ecuacion matematicas latex math dolar",
+    ),
+    (
+        Insert::Query,
+        "search",
+        "Consulta",
+        "lista notas filtro base buscar etiqueta",
     ),
 ];
 
@@ -681,6 +688,15 @@ impl TextInput {
                 // `$$$$` en su propio párrafo, con el cursor entre las dos parejas.
                 let edit = typing::place(&text, &blocks(&text), at, Kind::Other, Some("$$$$"));
                 self.commit(Edit::new(edit.text, edit.caret + 2), window, cx);
+                return;
+            }
+            Insert::Query => {
+                // Un bloque ```consulta con el cursor entre las comillas de la etiqueta.
+                let eol = visual::eol(&text);
+                let raw = format!("```consulta{eol}file.hasTag(\"\"){eol}```");
+                let inside = raw.find("(\"").map_or(0, |i| i + 2);
+                let edit = typing::place(&text, &blocks(&text), at, Kind::Other, Some(&raw));
+                self.commit(Edit::new(edit.text, edit.caret + inside), window, cx);
                 return;
             }
             Insert::InlineFormula => {

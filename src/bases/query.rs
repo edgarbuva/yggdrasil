@@ -349,6 +349,7 @@ pub fn query(root: &Path, base: &Base, view: Option<&str>) -> Result<Table, Stri
             props: &props,
             tags: whole.then_some(tags.as_slice()),
             links: whole.then_some(links.as_slice()),
+            text: whole.then_some(text.as_str()),
             size: meta.as_ref().map_or(0, |m| m.len()),
             mtime: meta.as_ref().and_then(|m| local(m.modified())),
             ctime: meta.as_ref().and_then(|m| local(m.created())),
@@ -878,6 +879,22 @@ mod tests {
             Base::parse("filters: file.inFolder(\"Tareas\")\nviews:\n  - type: table\n").unwrap();
         let table = query(root, &plain, None).unwrap();
         assert!(!table.follows && table.rows.iter().all(|r| r.targets.is_empty()));
+    }
+
+    /// Un bloque `consulta` busca también por texto y sale por nombre.
+    #[test]
+    fn an_inline_query_finds_by_text_and_sorts_by_name() {
+        let dir = vault();
+        let by_text = crate::bases::inline("file.hasText(\"uno\")").unwrap();
+        assert_eq!(
+            names(&query(dir.path(), &by_text, None).unwrap()),
+            ["Año ñandú"]
+        );
+        let in_books = crate::bases::inline("file.inFolder(\"Libros\")").unwrap();
+        assert_eq!(
+            names(&query(dir.path(), &in_books, None).unwrap()),
+            ["Año ñandú", "B", "C", "D"]
+        );
     }
 
     #[test]

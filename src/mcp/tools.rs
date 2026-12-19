@@ -580,7 +580,12 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
         &[
             VAULT,
             ("path", "Ruta del archivo .base", false),
-            ("definition", "YAML de la Base, si no se da path", false),
+            (
+                "definition",
+                "Si no se da path: el YAML de una Base, o filtros sueltos (uno por línea, se \
+                 cumplen todos), igual que dentro de un bloque ```consulta de una nota",
+                false,
+            ),
             ("view", "Nombre de la vista; si no, la primera", false),
             ("limit", "Filas por página (50 si no se dice)", false),
             ("cursor", "next_cursor de la página anterior", false),

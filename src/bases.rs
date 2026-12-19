@@ -21,6 +21,172 @@ pub fn new_base_yaml(folder: &str) -> String {
     query::to_yaml(&definition).unwrap_or_else(|_| "views:\n  - type: table\n".to_owned())
 }
 
+/// El lenguaje de un bloque de código que es una consulta viva: una Base en línea.
+pub const QUERY_LANGUAGE: &str = "consulta";
+
+/// Claves de arriba de una Base: con alguna, el bloque es el YAML de una Base.
+const BASE_KEYS: [&str; 5] = ["filters", "properties", "views", "formulas", "summaries"];
+
+/// Una consulta en línea (bloque `consulta`): el YAML de una Base, o uno o varios
+/// filtros, uno por línea, que tienen que cumplirse todos. Sin vistas, una lista por
+/// nombre.
+pub fn inline(text: &str) -> Result<Base, String> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Err("Escribe un filtro, como file.hasTag(\"idea\"), o el YAML de una Base.".into());
+    }
+    let yaml = Yaml::load_from_str(text).ok();
+    let is_base = yaml
+        .as_ref()
+        .and_then(|docs| {
+            docs.first()?
+                .as_mapping()
+                .map(|m| m.keys().any(|k| text_is_key(k)))
+        })
+        .unwrap_or(false);
+    let mut base = if is_base {
+        Base::parse(text)?
+    } else {
+        let lines: Vec<Filter> = text
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty() && !l.starts_with('#'))
+            .map(|line| match expr::Expr::parse(line) {
+                Ok(e) => Filter::Expr(e),
+                Err(error) => Filter::Bad {
+                    text: line.to_owned(),
+                    error,
+                },
+            })
+            .collect();
+        Base {
+            filters: Some(Filter::And(lines)),
+            ..Base::default()
+        }
+    };
+    if base.views.is_empty() {
+        base.views.push(View {
+            kind: "table".into(),
+            name: "Lista".into(),
+            order: vec!["file.name".into()],
+            sort: vec![("file.name".into(), false)],
+            ..View::default()
+        });
+    }
+    Ok(base)
+}
+
+/// Una nota de la lista.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Hit {
+    /// Ruta desde la bóveda, sin `.md`.
+    pub id: String,
+    pub name: String,
+    /// Las demás columnas, ya con su título: «Estado: hecho · Páginas: 320».
+    pub rest: String,
+}
+
+/// Lo que se enseña de una consulta.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Found {
+    pub hits: Vec<Hit>,
+    /// Cuántas cumplen, sin contar la propia nota.
+    pub total: usize,
+}
+
+/// Las filas de una tabla como lista, sin la nota que contiene la consulta.
+pub fn found_of(table: query::Table, root: &Path, me: &Path, most: usize) -> Found {
+    let mine = table.rows.iter().filter(|r| r.path == me).count();
+    let titles: Vec<String> = table.columns.iter().map(|c| c.title.clone()).collect();
+    let hits = table
+        .rows
+        .into_iter()
+        .filter(|r| r.path != me)
+        .take(most)
+        .filter_map(|row| {
+            let id = crate::links::id(root, &row.path)?.to_string();
+            let mut cells = row.cells.into_iter();
+            let name = cells.next().unwrap_or_default();
+            let rest = cells
+                .zip(titles.iter().skip(1))
+                .filter(|(cell, _)| !cell.trim().is_empty())
+                .map(|(cell, title)| format!("{title}: {cell}"))
+                .collect::<Vec<_>>()
+                .join(" · ");
+            Some(Hit { id, name, rest })
+        })
+        .collect();
+    Found {
+        hits,
+        total: table.total - mine,
+    }
+}
+
+/// Notas que se escriben de cada consulta al exportar.
+const EXPORTED: usize = 200;
+
+/// Cambia cada bloque `consulta` por la lista de notas que cumplen, para exportar: lo
+/// que se ve en la app, fijado en ese momento. `me` es la nota, que no se lista.
+pub fn expand_queries(text: &str, root: &Path, me: &Path) -> String {
+    use pulldown_cmark::{CodeBlockKind, Event, Parser, Tag, TagEnd};
+    if !text.contains(QUERY_LANGUAGE) {
+        return text.to_owned();
+    }
+    let (mut out, mut last) = (String::new(), 0);
+    let mut events = Parser::new(text).into_offset_iter();
+    while let Some((event, range)) = events.next() {
+        let Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(info))) = event else {
+            continue;
+        };
+        if info.split_whitespace().next() != Some(QUERY_LANGUAGE) {
+            continue;
+        }
+        let mut inner = String::new();
+        for (event, _) in events.by_ref() {
+            match event {
+                Event::Text(part) => inner.push_str(&part),
+                Event::End(TagEnd::CodeBlock) => break,
+                _ => {}
+            }
+        }
+        out.push_str(&text[last..range.start]);
+        out.push_str(&listed(&inner, root, me));
+        last = range.end;
+    }
+    out.push_str(&text[last..]);
+    out
+}
+
+/// Una consulta como lista Markdown.
+fn listed(source: &str, root: &Path, me: &Path) -> String {
+    let found = inline(source)
+        .and_then(|base| query::query(root, &base, None))
+        .map(|table| found_of(table, root, me, EXPORTED));
+    match found {
+        Err(why) => format!("*Consulta: {why}*\n"),
+        Ok(found) if found.hits.is_empty() => "*Ninguna nota cumple la consulta.*\n".into(),
+        Ok(found) => {
+            let mut out = String::new();
+            for hit in &found.hits {
+                out.push_str(&format!("- {}", hit.name));
+                if !hit.rest.is_empty() {
+                    out.push_str(&format!(" ({})", hit.rest));
+                }
+                out.push('\n');
+            }
+            let more = found.total.saturating_sub(found.hits.len());
+            if more > 0 {
+                out.push_str(&format!("- … y {more} más\n"));
+            }
+            out
+        }
+    }
+}
+
+fn text_is_key(node: &Yaml) -> bool {
+    text(node).is_some_and(|k| BASE_KEYS.contains(&k.as_str()))
+}
+
 /// Si la ruta es la de una Base.
 pub fn is_base(path: &Path) -> bool {
     path.extension()
@@ -228,6 +394,45 @@ fn view(node: &Yaml) -> View {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_inline_query_is_filters_or_a_base() {
+        let lines = inline("file.hasTag(\"idea\")\n\n# comentario\nestado != \"hecho\"\n").unwrap();
+        assert!(
+            matches!(&lines.filters, Some(Filter::And(l)) if l.len() == 2
+            && l.iter().all(|f| matches!(f, Filter::Expr(_))))
+        );
+        assert_eq!(lines.views.len(), 1);
+        assert_eq!(lines.views[0].order, ["file.name"]);
+        let base = inline("filters: file.inFolder(\"Ñu\")\nviews:\n  - type: table\n    order: [file.name, estado]\n").unwrap();
+        assert_eq!(base.views[0].order, ["file.name", "estado"]);
+        let no_views = inline("filters: estado == 1\n").unwrap();
+        assert_eq!(no_views.views[0].name, "Lista");
+        // Lo que no es un filtro no da una lista de toda la bóveda: da el error.
+        let bad = inline("estado: hecho").unwrap();
+        assert!(matches!(&bad.filters, Some(Filter::And(l)) if matches!(l[0], Filter::Bad { .. })));
+        assert!(inline("  \n").is_err());
+    }
+
+    #[test]
+    fn exporting_fixes_each_query_as_a_list() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::write(root.join("Una.md"), "---\nestado: hecho\n---\n#idea").unwrap();
+        std::fs::write(root.join("Dos.md"), "#idea").unwrap();
+        let me = root.join("Índice.md");
+        let text = "# Ideas\n\n```consulta\nfilters: file.hasTag(\"idea\")\nviews:\n  - type: table\n    order: [file.name, estado]\n```\n\n```consulta\nfile.hasTag(\"nada\")\n```\n\n```consulta\nestado >\n```\n\n```rust\nconsulta\n```\n";
+        std::fs::write(&me, text).unwrap();
+        let out = expand_queries(text, root, &me);
+        assert!(
+            out.starts_with("# Ideas\n\n- Dos\n- Una (estado: hecho)\n"),
+            "{out}"
+        );
+        assert!(out.contains("*Ninguna nota cumple la consulta.*"), "{out}");
+        assert!(out.contains("*Consulta: El filtro «estado >»"), "{out}");
+        assert!(out.contains("```rust\nconsulta\n```"), "{out}");
+        assert_eq!(expand_queries("sin nada", root, &me), "sin nada");
+    }
 
     const EXAMPLE: &str = r#"filters:
   and:

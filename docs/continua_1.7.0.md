@@ -9,7 +9,7 @@ La rama sigue los pendientes del nivel 4 de [continua_1.6.0.md](continua_1.6.0.m
 | Punto | Qué | Estado |
 | --- | --- | --- |
 | 4 | Relaciones entre notas | Hecho, con pruebas. Sin probar en la app ni medir la RAM |
-| 5 | Consultas vivas (bloque `consulta`) | Sin empezar |
+| 5 | Consultas vivas (bloque `consulta`) | Hecho, con pruebas. Sin probar en la app ni medir la RAM |
 | 6 | Tipos o «supertags» | Sin empezar |
 | 7 | Bases: kanban, tarjetas y calendario | Sin empezar |
 | 8 | Tableros: JSON Canvas | Sin empezar |
@@ -30,10 +30,25 @@ La rama sigue los pendientes del nivel 4 de [continua_1.6.0.md](continua_1.6.0.m
 
 *Pendiente:* probarlo en la app (columna de relación, clic que abre la nota, cambiar el estado del proyecto y ver la tabla rehacerse) y medir la RAM con una Base de 1 000 tareas que enlazan a 50 proyectos. Coste esperado: los nombres de la bóveda y el principio de las notas enlazadas, solo mientras dura la consulta.
 
+## 5. Consultas vivas
+
+**Hecho (2026-12-19):**
+
+- `bases::inline` lee el cuerpo de un bloque `consulta`: si es un mapa YAML con alguna clave de Base (`filters`, `properties`, `views`, `formulas`, `summaries`), es una Base; si no, cada línea (sin las vacías ni las que empiezan por `#`) es un filtro y se cumplen todas. Sin vistas, una vista «Lista» por `file.name`. Lo que no es un filtro (`estado: hecho`) da su error, nunca la bóveda entera.
+- `file.hasText("…")` en las expresiones: lee el texto (hasta 256 KB, como etiquetas y enlaces), sin mayúsculas; vacío no cumple.
+- `bases::found_of` pasa una tabla a lista (`Found`/`Hit`: ruta, nombre y el resto de columnas como «título: valor»), sin la nota que contiene la consulta y con un tope de filas.
+- `src/input/queries.rs`: en el editor, mientras el cursor no está en el bloque, se pinta la lista (como las incrustaciones). Como mucho 8 consultas en caché, solo las pintadas en el último cuadro (`sweep`), 50 filas cada una; se suelta todo con `rest`. Cada guardado de cualquier nota (`embed_changed`) las marca para repetir y se repiten al volver a pintarse, con la lista vieja a la vista. Pulsar una nota emite `NoteLink` con `/ruta`; pulsar el recuadro lleva el cursor al bloque.
+- «/» › **Consulta** inserta el bloque con el cursor en `file.hasTag("|")`.
+- Exportar: `bases::expand_queries` cambia cada bloque por la lista Markdown (hasta 200 notas, «… y N más», o el error en cursiva) antes de `doc::parse_with`.
+- MCP: sin herramienta propia; `query_base` lee `definition` con `bases::inline`, igual que el bloque.
+- Pruebas: `an_inline_query_is_filters_or_a_base`, `exporting_fixes_each_query_as_a_list`, `an_inline_query_finds_by_text_and_sorts_by_name`, `the_list_leaves_out_its_own_note_and_names_the_columns` y `file.hasText` en `functions`.
+
+*Pendiente:* probarlo en la app (insertar con «/», ver la lista, abrir una nota, guardar otra nota que entra o sale de la lista, varias consultas en una nota larga) y medir la RAM. La exclusión de la propia nota al exportar usa la carpeta y el título: una nota con `title` propio podría salir en su propia lista exportada.
+
 ## Para retomar
 
-1. Probar el punto 4 en la app y medir la RAM; anotar las cifras arriba.
-2. Seguir con el punto 5 (consultas vivas): un bloque `` ```consulta `` es una Base en línea y comparte `bases::query`.
+1. Probar los puntos 4 y 5 en la app y medir la RAM; anotar las cifras arriba.
+2. Seguir con el punto 6 (tipos o «supertags»).
 3. Cada función, al terminar: reglas de memoria y rendimiento (con su medida), `src/features.rs`, `CHANGELOG.md`, la guía (`docs/guia.md`) y, si aplica, el MCP.
 
 ## Comprobar

@@ -51,7 +51,25 @@ Se conservan sin usarse: `formulas`, `summaries`, `groupBy` y las claves que Ygg
 - Valores: números (`3`, `2.5`), textos entre comillas (`"hecho"` o `'hecho'`), `true`, `false`, `null`, `date("2026-03-01")`, `date("2026-03-01 10:00")`, `today()` y `now()`.
 - Comparar: `==`, `!=`, `>`, `>=`, `<`, `<=`. El texto se compara sin mayúsculas. Una propiedad que la nota no tiene no cumple ninguna comparación salvo `!=`.
 - Combinar: `!`, `&&`, `||` y paréntesis.
-- Funciones: `file.inFolder("Libros")` (también sus subcarpetas), `file.hasTag("idea")` (también `idea/sub`; admite varias), `file.hasLink("Nota")`, `file.hasProperty("estado")`, `x.contains("y")` (en texto y en listas) y `x.isEmpty()`.
+- Funciones: `file.inFolder("Libros")` (también sus subcarpetas), `file.hasTag("idea")` (también `idea/sub`; admite varias), `file.hasLink("Nota")`, `file.hasProperty("estado")`, `file.hasText("palabra")` (el texto de la nota contiene eso, sin mayúsculas; propia de Yggdrasil), `x.contains("y")` (en texto y en listas) y `x.isEmpty()`.
+
+## Consultas en una nota
+
+Un bloque de código `consulta` dentro de una nota es una Base en línea: mientras no se edita, se ve como la lista de notas que cumplen, y se rehace sola al guardar cualquier nota.
+
+````markdown
+```consulta
+file.hasTag("idea")
+estado != "hecho"
+```
+````
+
+- Dentro va uno o varios filtros, uno por línea, que tienen que cumplirse todos (las líneas que empiezan por `#` no cuentan), o el YAML entero de una Base (con `filters`, `views`, `order`, `sort`, `limit`, relaciones…).
+- Sin vistas, salen todas por nombre. Con `order`, cada nota enseña también esas columnas: «Una — estado: hecho».
+- La nota que tiene la consulta no sale en su propia lista.
+- Se ven las 50 primeras y cuántas más hay. Al pulsar una nota se abre; al pulsar el resto del recuadro se edita el bloque.
+- Se inserta con «/» › **Consulta**.
+- Al exportar a HTML, Word o PDF, el bloque sale como la lista que se veía en ese momento (hasta 200 notas).
 
 ## Relaciones
 
@@ -75,4 +93,4 @@ Aún no: aritmética (`precio * 2`), fórmulas, `if()`, `this` y las demás func
 
 ## Desde la IA
 
-El servidor MCP tiene `query_base` (las filas de una Base, guardada o al vuelo, por páginas) y `create_base` (crea un `.base` sin pisar ninguno; se deshace con `undo_change`). Para cambiar una celda, `set_property` en esa nota; si el valor es un enlace (`[[Nota]]`, solo o en una lista), tiene que llevar a una nota que exista. `query_base` sigue las relaciones igual que la tabla.
+El servidor MCP tiene `query_base` (las filas de una Base, guardada o al vuelo, por páginas) y `create_base` (crea un `.base` sin pisar ninguno; se deshace con `undo_change`). Para cambiar una celda, `set_property` en esa nota; si el valor es un enlace (`[[Nota]]`, solo o en una lista), tiene que llevar a una nota que exista. `query_base` sigue las relaciones igual que la tabla, y su `definition` se lee como un bloque `consulta` (filtros sueltos o YAML): la IA puede probar una consulta antes de escribirla en la nota con `edit_note`.
