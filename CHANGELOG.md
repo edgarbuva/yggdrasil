@@ -2,7 +2,7 @@
 
 Cada apartado encabeza la página de su versión en GitHub. El proyecto sigue el [versionado semántico](https://semver.org/lang/es/).
 
-## [1.6.0] - sin publicar
+## [1.6.0] - 2026-12-18
 
 - Al dividir la ventana, los paneles ya no se ven blanquecinos con las ventanas translúcidas: la línea que los separa ocupa solo 1 px.
 - Markdown puro con la vista previa al lado: al desplazar uno, el otro le sigue en la misma proporción, así siempre se ve lo que se edita.
