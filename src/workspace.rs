@@ -10,6 +10,7 @@ pub(crate) mod explorer;
 mod exporting;
 pub(crate) mod header;
 mod journal_view;
+mod keyboard;
 pub(crate) mod kit;
 use yggdrasil::memory::{Change, confirmed};
 mod lookup;
@@ -399,6 +400,8 @@ pub(super) struct Workspace {
     tagging: tagging::Tagging,
     /// La nota que se está presentando, si hay una.
     slides: Option<presenting::Slides>,
+    /// Moverse por la ventana con el teclado: qué región y qué fila.
+    keys: keyboard::Keys,
 }
 
 impl Workspace {
@@ -436,6 +439,7 @@ impl Workspace {
             kit: Default::default(),
             tagging: Default::default(),
             slides: None,
+            keys: Default::default(),
         }
     }
     /// Hay un diálogo u operación que debe terminar antes de empezar otra cosa.
@@ -672,6 +676,7 @@ impl Render for Workspace {
             window.request_animation_frame();
         }
         self.covers.sweep();
+        self.light_region(window, cx);
         // Bloqueada, la ventana solo enseña la pantalla de bloqueo: ni notas ni atajos.
         if crate::lockscreen::is_locked(cx) {
             return crate::lockscreen::view(window, cx).into_any_element();
@@ -747,6 +752,7 @@ impl Render for Workspace {
                     .role(Role::Group)
                     .aria_label("Notas de la bóveda")
                     .overflow_y_scroll()
+                    .track_scroll(&self.keys.scroll)
                     .min_h_0()
                     .flex_1()
                     .px(px(8.))

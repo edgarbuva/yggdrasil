@@ -28,7 +28,12 @@ pub(super) enum Command {
     Today,
     Unique,
     FromTemplate,
+    NewTemplate,
+    SaveAsTemplate,
+    EditTemplate,
+    DeleteTemplate,
     Random,
+    CustomTitle,
     Focus,
     Outline,
     Bookmark,
@@ -45,7 +50,7 @@ pub(super) enum Command {
     DeleteSpace,
 }
 
-const COMMANDS: [(Command, &str, &str, &str); 35] = [
+const COMMANDS: [(Command, &str, &str, &str); 40] = [
     (Command::NewNote, "note-plus", "Nueva nota", "N"),
     (Command::Today, "calendar", "Nota de hoy", "Mayús+D"),
     (Command::Journal, "calendar", "Diario continuo", "Mayús+J"),
@@ -57,7 +62,22 @@ const COMMANDS: [(Command, &str, &str, &str); 35] = [
         "Nueva nota desde plantilla",
         "",
     ),
+    (Command::NewTemplate, "note-plus", "Nueva plantilla", ""),
+    (
+        Command::SaveAsTemplate,
+        "copy",
+        "Convertir la nota en plantilla",
+        "",
+    ),
+    (Command::EditTemplate, "pencil", "Editar una plantilla", ""),
+    (Command::DeleteTemplate, "trash", "Borrar una plantilla", ""),
     (Command::Random, "shuffle", "Abrir una nota al azar", ""),
+    (
+        Command::CustomTitle,
+        "pencil",
+        "Poner un título propio a la nota",
+        "",
+    ),
     (
         Command::NewFolder,
         "folder-plus",
@@ -157,7 +177,10 @@ struct Doc {
     path: PathBuf,
     name: String,
     folder: String,
+    /// El nombre del archivo, sin tildes ni mayúsculas.
     folded: Vec<char>,
+    /// El título propio, si lo tiene, igual: también se busca por él.
+    folded_title: Option<Vec<char>>,
     text: String,
     folded_text: String,
     modified: Option<std::time::SystemTime>,
@@ -179,6 +202,19 @@ enum Hit {
     Space(usize),
     /// Guardar la disposición de ahora con este nombre.
     SaveSpace(String),
+    /// Crear una plantilla vacía con este nombre.
+    NewTemplate(String),
+}
+
+/// Para qué se elige una plantilla en la paleta.
+#[derive(Clone)]
+pub(super) enum TemplateUse {
+    /// Crear una nota con ella en esta carpeta.
+    Create(PathBuf),
+    /// Abrirla para cambiarla.
+    Edit,
+    /// Enviarla a la papelera.
+    Delete,
 }
 
 pub(super) struct Palette {
@@ -188,8 +224,8 @@ pub(super) struct Palette {
     hits: Vec<Hit>,
     selected: usize,
     scroll: ScrollHandle,
-    /// Eligiendo plantilla: la carpeta donde nacerá la nota y las plantillas que hay.
-    templates: Option<(PathBuf, Vec<crate::journal::Template>)>,
+    /// Eligiendo plantilla: para qué y las plantillas que hay.
+    templates: Option<(TemplateUse, Vec<crate::journal::Template>)>,
     /// Eligiendo con qué fusionar una nota, o el nombre de la que saldrá de una selección.
     pub(super) pick: Option<super::reshaping::Pick>,
     _edits: Subscription,
@@ -295,13 +331,15 @@ fn scan(root: &Path) -> Vec<Doc> {
                 entry.path.file_stem()
             };
             let name = name.unwrap_or_default().to_string_lossy().into_owned();
+            let title = crate::workspace::header::title_of(&text).map(|t| t.to_string());
             docs.push(Doc {
                 folder: crumbs(root, &entry.path).join(" / "),
                 folded: name.chars().map(fold).collect(),
+                folded_title: title.as_ref().map(|t| t.chars().map(fold).collect()),
                 folded_text: text.chars().map(fold).collect(),
                 modified: meta.and_then(|m| m.modified().ok()),
                 path: entry.path,
-                name,
+                name: title.unwrap_or(name),
                 text,
             });
         }
@@ -344,7 +382,10 @@ fn search(docs: &[Doc], query: &str) -> Vec<Hit> {
     let mut named: Vec<_> = docs
         .iter()
         .enumerate()
-        .filter_map(|(i, doc)| Some((score(&folded, &doc.folded)?, i)))
+        .filter_map(|(i, doc)| {
+            let by_title = doc.folded_title.as_ref().and_then(|t| score(&folded, t));
+            Some((score(&folded, &doc.folded).max(by_title)?, i))
+        })
         .collect();
     named.sort_by_key(|(points, i)| (std::cmp::Reverse(*points), *i));
     let mut hits: Vec<_> = named
@@ -447,6 +488,16 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.pick_template(TemplateUse::Create(dir), window, cx);
+    }
+
+    /// La paleta con las plantillas de la bóveda, para crear con una, abrirla o borrarla.
+    pub(super) fn pick_template(
+        &mut self,
+        purpose: TemplateUse,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.blocked() {
             return;
         }
@@ -459,7 +510,12 @@ impl Workspace {
             crate::journal::templates(&self.vault.path, &crate::journal::Kit::current());
         let field = cx.new(|cx| {
             let mut field = input::new(cx);
-            field.placeholder = "Elige una plantilla".into();
+            field.placeholder = match purpose {
+                TemplateUse::Create(_) => "Elige una plantilla",
+                TemplateUse::Edit => "Plantilla que abrir para cambiarla",
+                TemplateUse::Delete => "Plantilla que enviar a la papelera",
+            }
+            .into();
             field.bare = true;
             field
         });
@@ -475,7 +531,7 @@ impl Workspace {
             hits: Vec::new(),
             selected: 0,
             scroll: ScrollHandle::new(),
-            templates: Some((dir, templates)),
+            templates: Some((purpose, templates)),
             pick: None,
             _edits: edits,
         });
@@ -577,6 +633,13 @@ impl Workspace {
                     let name = query.trim();
                     palette.hits = (!name.is_empty())
                         .then(|| Hit::SaveSpace(name.to_owned()))
+                        .into_iter()
+                        .collect();
+                }
+                Some(super::reshaping::Pick::NewTemplate) => {
+                    let name = query.trim();
+                    palette.hits = (!name.is_empty())
+                        .then(|| Hit::NewTemplate(name.to_owned()))
                         .into_iter()
                         .collect();
                 }
@@ -704,12 +767,21 @@ impl Workspace {
                 self.run(command, window, cx);
             }
             Some(Hit::Template(i)) => {
-                let Some((dir, templates)) = &palette.templates else {
+                let Some((purpose, templates)) = &palette.templates else {
                     return;
                 };
-                let (dir, template) = (dir.clone(), templates[*i].path.clone());
+                let (purpose, template) = (purpose.clone(), templates[*i].path.clone());
                 self.close_palette(window, cx);
-                self.create_from(dir, template, window, cx);
+                match purpose {
+                    TemplateUse::Create(dir) => self.create_from(dir, template, window, cx),
+                    TemplateUse::Edit => self.open_in_tab(template, window, cx),
+                    TemplateUse::Delete => self.ask_trash(vec![template], window, cx),
+                }
+            }
+            Some(Hit::NewTemplate(name)) => {
+                let name = name.clone();
+                self.close_palette(window, cx);
+                self.new_template(name, window, cx);
             }
             Some(Hit::Create(name)) => {
                 let name = name.clone();
@@ -814,7 +886,15 @@ impl Workspace {
             Command::Today => self.open_today(window, cx),
             Command::Unique => self.new_unique(window, cx),
             Command::FromTemplate => self.choose_template(root, window, cx),
+            Command::NewTemplate => self.open_pick(super::reshaping::Pick::NewTemplate, window, cx),
+            Command::SaveAsTemplate => match self.panes.current().path().map(Path::to_owned) {
+                Some(path) => self.save_as_template(path, window, cx),
+                None => self.announce("Abre la nota que quieras convertir en plantilla.", cx),
+            },
+            Command::EditTemplate => self.pick_template(TemplateUse::Edit, window, cx),
+            Command::DeleteTemplate => self.pick_template(TemplateUse::Delete, window, cx),
             Command::Random => self.open_random(window, cx),
+            Command::CustomTitle => self.start_custom_title(window, cx),
             Command::Focus => self.toggle_focus(window, cx),
             Command::Outline => self.toggle_outline(cx),
             Command::Bookmark => self.bookmark_current(cx),
@@ -950,6 +1030,12 @@ impl Workspace {
                     String::new(),
                     None,
                 ),
+                Hit::NewTemplate(name) => (
+                    "note-plus",
+                    format!("Crear la plantilla «{name}»"),
+                    String::new(),
+                    None,
+                ),
                 Hit::Rename(name) => (
                     "pencil",
                     format!("Renombrar a «{name}» en todas las notas"),
@@ -1023,11 +1109,7 @@ impl Workspace {
                 if palette.hits.is_empty() {
                     let text = if let Some((_, all)) = &palette.templates {
                         if all.is_empty() {
-                            let kit = crate::journal::Kit::current();
-                            format!(
-                                "No hay plantillas. Crea la carpeta «{}» y pon dentro las notas que quieras usar como modelo.",
-                                kit.templates
-                            )
+                            "No hay plantillas. Crea una con «Nueva plantilla» o convierte una nota con «Convertir la nota en plantilla».".to_owned()
                         } else {
                             format!("Ninguna plantilla se llama «{query}».")
                         }

@@ -31,6 +31,8 @@ pub(super) struct Title {
     /// El de la cabecera de la nota, y no el de la barra.
     pub large: bool,
     submitted: bool,
+    /// Se edita el título propio (`title`) y no el nombre del archivo.
+    custom: bool,
     pub field: Entity<input::TextInput>,
     pub error: Option<String>,
 }
@@ -663,18 +665,30 @@ impl Workspace {
         if self.editing.renaming {
             return;
         }
-        let Some(name) = self
+        let Some(path) = self
             .panes
             .tabs()
             .find(|t| t.id == tab)
             .and_then(Tab::path)
-            .map(note_drag::name)
+            .map(Path::to_owned)
         else {
             return;
         };
+        // Con título propio se cambia el título; si no, el nombre del archivo.
+        let title = self
+            .note_text(&path, cx)
+            .ok()
+            .and_then(|text| header::title_of(&text));
+        let custom = title.is_some();
+        let name = title.map_or_else(|| note_drag::name(&path), |t| t.to_string());
         let field = cx.new(|cx| {
             let mut field = input::with_name(cx, name);
-            field.placeholder = "Nombre de la nota".into();
+            field.placeholder = if custom {
+                "Título de la nota (vacío: el nombre del archivo)"
+            } else {
+                "Nombre de la nota"
+            }
+            .into();
             field.bare = large;
             field.large = large;
             field
@@ -684,6 +698,7 @@ impl Workspace {
             tab,
             large,
             submitted: false,
+            custom,
             field,
             error: None,
         });
@@ -715,6 +730,16 @@ impl Workspace {
         else {
             return;
         };
+        if edit.custom {
+            let typed = edit.field.read(cx).content.trim().to_owned();
+            self.editing.title = None;
+            window.focus(&self.focus, cx);
+            if let Err(error) = self.set_title(&old, &typed, window, cx) {
+                self.announce(error, cx);
+            }
+            cx.notify();
+            return;
+        }
         if self.editing.saving.contains(&old) {
             edit.submitted = true;
             window.focus(&self.focus, cx);
@@ -913,7 +938,7 @@ impl Workspace {
     fn document_bar(&self, tab: &Tab, path: &Path, cx: &Context<Self>) -> Div {
         let t = theme::of(cx);
         let id = tab.id;
-        let title = note_drag::name(path);
+        let title = self.shown_name(path);
         let bar = div()
             .flex_none()
             .flex()

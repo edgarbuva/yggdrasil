@@ -51,23 +51,52 @@ pub struct Key {
     pub kind: Kind,
 }
 
-/// Las claves de toda la bóveda, por orden alfabético.
+/// Las claves de toda la bóveda, por orden alfabético. Lee el disco: la app usa el índice
+/// (`links::Graph::properties`) y esto queda para el servidor MCP y las pruebas.
 pub fn summary(root: &Path) -> Vec<Key> {
-    let mut keys: BTreeMap<String, (usize, BTreeMap<Kind, usize>)> = BTreeMap::new();
-    for path in notes(root) {
-        for prop in parse(&head(&path)) {
-            let entry = keys.entry(prop.key).or_default();
+    let all: Vec<Vec<(String, Kind)>> = notes(root)
+        .into_iter()
+        .map(|path| keys_of(&head(&path)))
+        .collect();
+    tally(
+        all.iter()
+            .map(|keys| keys.iter().map(|(k, kind)| (k.as_str(), *kind))),
+    )
+}
+
+/// Las claves de una nota con su tipo, sin los valores.
+pub fn keys_of(text: &str) -> Vec<(String, Kind)> {
+    parse(text)
+        .into_iter()
+        .map(|prop| {
+            let kind = prop.value.kind();
+            (prop.key, kind)
+        })
+        .collect()
+}
+
+/// Cuenta las claves de varias notas: en cuántas sale cada una y con qué tipos.
+pub fn tally<'a, N, K>(notes: N) -> Vec<Key>
+where
+    N: IntoIterator<Item = K>,
+    K: IntoIterator<Item = (&'a str, Kind)>,
+{
+    let mut keys: BTreeMap<&'a str, (usize, BTreeMap<Kind, usize>)> = BTreeMap::new();
+    for note in notes {
+        for (key, kind) in note {
+            let entry = keys.entry(key).or_default();
             entry.0 += 1;
-            *entry.1.entry(prop.value.kind()).or_default() += 1;
+            *entry.1.entry(kind).or_default() += 1;
         }
     }
     keys.into_iter()
         .map(|(key, (notes, kinds))| Key {
-            key,
+            key: key.to_owned(),
             notes,
+            // En un empate gana el primer tipo del orden de `Kind`, siempre el mismo.
             kind: kinds
                 .iter()
-                .max_by_key(|(_, n)| **n)
+                .max_by_key(|(kind, n)| (**n, std::cmp::Reverse(**kind)))
                 .map_or(Kind::Text, |(k, _)| *k),
             kinds: kinds.into_iter().map(|(k, n)| (k.name(), n)).collect(),
         })
@@ -82,8 +111,8 @@ pub fn with_key(root: &Path, key: &str) -> Vec<PathBuf> {
         .collect()
 }
 
-/// Claves que la cabecera ya muestra a su manera.
-pub const HIDDEN: [&str; 2] = ["icon", "cover"];
+/// Claves que la cabecera ya muestra a su manera: el icono, la portada y el título propio.
+pub const HIDDEN: [&str; 3] = ["icon", "cover", "title"];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash, PartialOrd, Ord)]
 pub enum Kind {

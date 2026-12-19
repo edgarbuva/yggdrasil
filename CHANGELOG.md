@@ -8,7 +8,7 @@ Cada apartado encabeza la página de su versión en GitHub. El proyecto sigue el
 - Markdown puro con la vista previa al lado: al desplazar uno, el otro le sigue en la misma proporción, así siempre se ve lo que se edita.
 - Menos memoria: al cerrar notas, la vista previa o una bóveda, y al pasar a otro programa, Yggdrasil suelta las imágenes y lecturas guardadas que ya no se ven y devuelve al sistema la memoria libre.
 - Nota de hoy (Ctrl/⌘ + Mayús + D): una nota por día en la carpeta del diario, creada con su plantilla. La carpeta, el nombre de cada día y la plantilla se eligen en Configuración › Escritura.
-- Plantillas de nota: las notas de la carpeta Plantillas sirven de modelo, con {{titulo}}, {{fecha}} y {{hora}}. Desde la paleta o el menú de una carpeta.
+- Plantillas de nota: notas modelo con {{titulo}}, {{fecha}} y {{hora}}, guardadas en la carpeta de sistema `.yggdrasil/templates` de cada bóveda, que se crea con ella y no sale en la barra lateral. «Nueva plantilla», «Editar una plantilla» y «Borrar una plantilla» en la paleta, y «Convertir en plantilla» en el menú de una nota guarda una copia. Las de una carpeta Plantillas antigua se siguen ofreciendo.
 - Notas únicas, tituladas con la fecha y la hora, y una orden para abrir una nota al azar.
 - Modo foco (Ctrl/⌘ + Mayús + M): solo la nota, sin barra lateral ni pestañas, con el renglón que se escribe en el centro.
 - Esquema de la nota (Ctrl/⌘ + Mayús + O): un panel con sus títulos que lleva a cada uno.
@@ -53,6 +53,10 @@ Cada apartado encabeza la página de su versión en GitHub. El proyecto sigue el
 - Servidor MCP: `block_ref` le pone nombre al bloque que contiene un texto y devuelve la referencia; `read_note` con `block` lee solo ese bloque.
 - Bases: un archivo `.base` (el formato de Obsidian) se abre como una tabla de notas con sus propiedades como columnas, filtros (`file.inFolder`, `file.hasTag`, comparaciones…), orden y varias vistas. Pulsar una celda cambia la propiedad en su nota; pulsar un título ordena. «Nueva Base» en la paleta o en el menú de una carpeta. El formato está en [docs/bases.md](docs/bases.md).
 - Servidor MCP: `query_base` devuelve las filas de una Base (guardada o al vuelo) por páginas y `create_base` crea una sin pisar ninguna.
+- Servidor MCP: `save_template` guarda una plantilla nueva, desde un texto o desde una nota, sin pisar ninguna; `list_templates` dice en qué carpeta están.
+- Títulos propios: la propiedad `title` da a una nota un nombre con espacios distinto del de su archivo, y se ve en la cabecera, la pestaña, la barra lateral, la paleta y la búsqueda. «Poner un título propio a la nota» en la paleta; al editar el título se cambia esa propiedad y no se renombra el archivo. Los enlaces siguen usando el nombre del archivo.
+- Todo con el teclado: F6 y Mayús + F6 pasan entre el árbol de notas, las pestañas y la nota, y ⌘/Ctrl + 0 va al árbol. En el árbol, las flechas eligen, abren y cierran carpetas, Intro abre la nota (Espacio sin dejar el árbol, ⌘ + Intro en otra pestaña), las letras saltan a un nombre, F2 renombra, Supr manda a la papelera y Mayús + F10 abre el menú de la fila. En las pestañas, ← → cambian de una a otra y Supr la cierra. Los menús se recorren con las flechas y, fuera de la nota y de los campos, Tab recorre los botones.
+- «Propiedades de la bóveda» sale al instante: las claves, sus tipos y en cuántas notas está cada una se leen del índice de la bóveda, sin volver a abrir las notas.
 - Un tablero abierto ya no se queda a la vista por encima de la pantalla de bloqueo.
 - Novedades y Configuración ya no se salen de una ventana pequeña: con muchos pasos, Novedades muestra una barra con «3 de 36» en lugar de los puntos, y en Configuración los controles bajan bajo su texto si no caben.
 

@@ -148,6 +148,64 @@ impl Workspace {
         }
     }
 
+    /// «Nueva plantilla»: la crea vacía en la carpeta de sistema y la abre para escribirla.
+    pub(super) fn new_template(
+        &mut self,
+        name: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let root = self.vault.path.clone();
+        let job = cx
+            .background_executor()
+            .spawn(async move { journal::save_template(&root, &name, "") });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = job.await;
+            this.update_in(cx, |view, window, cx| match result {
+                Ok(path) => view.open_in_tab(path, window, cx),
+                Err(error) => view.announce(error.to_string(), cx),
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// «Convertir en plantilla»: guarda una copia de la nota (con lo aún no guardado) en la
+    /// carpeta de sistema. La nota se queda donde estaba.
+    pub(super) fn save_as_template(
+        &mut self,
+        path: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if path.extension().is_none_or(|e| e != "md") {
+            self.announce("Solo una nota puede ser una plantilla.", cx);
+            return;
+        }
+        let text = match self.note_text(&path, cx) {
+            Ok(text) => text,
+            Err(error) => {
+                self.announce(error.to_string(), cx);
+                return;
+            }
+        };
+        let root = self.vault.path.clone();
+        let base = stem(&path);
+        let job = cx.background_executor().spawn(async move {
+            let name = journal::free_template_name(&root, &base);
+            journal::save_template(&root, &name, &text).map(|_| name)
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = job.await;
+            this.update_in(cx, |view, _, cx| match result {
+                Ok(name) => view.announce(format!("Guardada como plantilla «{name}»."), cx),
+                Err(error) => view.announce(error.to_string(), cx),
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     /// Abre una nota cualquiera, para volver a lo que se escribió hace tiempo.
     pub(super) fn open_random(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let root = self.vault.path.clone();

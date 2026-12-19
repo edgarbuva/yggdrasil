@@ -144,10 +144,12 @@ pub fn excerpt(text: &str, link: &Found) -> String {
 pub struct Names {
     all: HashMap<Box<str>, Vec<Id>>,
     icons: HashMap<Id, SharedString>,
+    /// Títulos propios (`title`), solo de las notas que lo tienen.
+    titles: HashMap<Id, SharedString>,
 }
 
 impl Names {
-    fn insert(&mut self, id: &Id, icon: Option<SharedString>) {
+    fn insert(&mut self, id: &Id, icon: Option<SharedString>, title: Option<SharedString>) {
         let same = self.all.entry(name(id).to_lowercase().into()).or_default();
         if let Err(at) = same.binary_search(id) {
             same.insert(at, id.clone());
@@ -155,6 +157,10 @@ impl Names {
         match icon {
             Some(icon) => self.icons.insert(id.clone(), icon),
             None => self.icons.remove(id),
+        };
+        match title {
+            Some(title) => self.titles.insert(id.clone(), title),
+            None => self.titles.remove(id),
         };
     }
 
@@ -167,10 +173,16 @@ impl Names {
             }
         }
         self.icons.remove(id);
+        self.titles.remove(id);
     }
 
     pub fn icon(&self, id: &str) -> Option<&SharedString> {
         self.icons.get(id)
+    }
+
+    /// El título propio de la nota (`title`), si lo tiene.
+    pub fn title(&self, id: &str) -> Option<&SharedString> {
+        self.titles.get(id)
     }
 
     /// Nota con ese nombre o esa ruta. Entre varias gana la de la misma carpeta y, si no hay,
@@ -279,6 +291,15 @@ struct Note {
     links: Arc<[Box<str>]>,
     /// Etiquetas de la nota, del texto y de la propiedad `tags`.
     tags: Arc<[Box<str>]>,
+    /// Claves de sus propiedades con su tipo, sin los valores: bastan para contar.
+    props: Arc<[(Box<str>, crate::properties::Kind)]>,
+}
+
+fn props_of(text: &str) -> Arc<[(Box<str>, crate::properties::Kind)]> {
+    crate::properties::keys_of(text)
+        .into_iter()
+        .map(|(key, kind)| (key.into_boxed_str(), kind))
+        .collect()
 }
 
 fn tags_of(text: &str) -> Arc<[Box<str>]> {
@@ -341,7 +362,11 @@ impl Graph {
                     .and_then(|old| Some((old, old.notes.get(&id)?)))
                     .filter(|(_, note)| stamp.is_some() && note.stamp == stamp);
                 if let Some((old, note)) = known {
-                    names.insert(&id, old.names.icon(&id).cloned());
+                    names.insert(
+                        &id,
+                        old.names.icon(&id).cloned(),
+                        old.names.title(&id).cloned(),
+                    );
                     notes.insert(id, note.clone());
                     continue;
                 }
@@ -350,10 +375,19 @@ impl Graph {
                 } else {
                     String::new()
                 };
-                names.insert(&id, header::icon_of(&text));
+                names.insert(&id, header::icon_of(&text), header::title_of(&text));
                 let links = targets(&text);
                 let tags = tags_of(&text);
-                notes.insert(id, Note { stamp, links, tags });
+                let props = props_of(&text);
+                notes.insert(
+                    id,
+                    Note {
+                        stamp,
+                        links,
+                        tags,
+                        props,
+                    },
+                );
             }
         }
         let names = match old {
@@ -366,21 +400,26 @@ impl Graph {
     /// Apunta lo que dice ahora una nota. Devuelve si pudo cambiar algo que se vea.
     pub fn learn(&mut self, id: &Id, text: &str) -> bool {
         let (icon, links, tags) = (header::icon_of(text), targets(text), tags_of(text));
+        let (props, title) = (props_of(text), header::title_of(text));
         let known = self.notes.get(id);
-        let renamed = known.is_none() || self.names.icon(id) != icon.as_ref();
+        let renamed = known.is_none()
+            || self.names.icon(id) != icon.as_ref()
+            || self.names.title(id) != title.as_ref();
         if renamed {
-            Arc::make_mut(&mut self.names).insert(id, icon);
+            Arc::make_mut(&mut self.names).insert(id, icon, title);
         }
         // Con enlaces puede haber cambiado la línea que se enseña en otra nota.
         let linked = !links.is_empty();
         let changed = known.is_none_or(|note| note.links != links || note.tags != tags);
-        if changed {
+        let reshaped = known.is_none_or(|note| note.props != props);
+        if changed || reshaped {
             self.notes.insert(
                 id.clone(),
                 Note {
                     stamp: None,
                     links,
                     tags,
+                    props,
                 },
             );
         }
@@ -396,6 +435,27 @@ impl Graph {
     /// Árbol de las etiquetas de la bóveda, con cuántas notas lleva cada rama.
     pub fn tag_tree(&self) -> Vec<crate::tags::Node> {
         crate::tags::tree(self.notes.values().map(|note| &*note.tags))
+    }
+
+    /// Las claves de propiedades de la bóveda, por orden alfabético, sin leer el disco.
+    pub fn properties(&self) -> Vec<crate::properties::Key> {
+        crate::properties::tally(
+            self.notes
+                .values()
+                .map(|note| note.props.iter().map(|(key, kind)| (&**key, *kind))),
+        )
+    }
+
+    /// Notas que tienen la propiedad `key`, por nombre.
+    pub fn with_property(&self, key: &str) -> Vec<Id> {
+        let mut all: Vec<_> = self
+            .notes
+            .iter()
+            .filter(|(_, note)| note.props.iter().any(|(k, _)| &**k == key))
+            .map(|(id, _)| id.clone())
+            .collect();
+        all.sort_by_cached_key(|id| (name(id).to_lowercase(), id.clone()));
+        all
     }
 
     /// Notas con la etiqueta `tag` o una de sus subetiquetas, por nombre.
@@ -471,8 +531,9 @@ impl Move {
     pub fn new(old: Id, new: Id, after: Arc<Names>) -> Self {
         let mut before = (*after).clone();
         let icon = before.icon(&new).cloned();
+        let title = before.title(&new).cloned();
         before.remove(&new);
-        before.insert(&old, icon);
+        before.insert(&old, icon, title);
         Self {
             old,
             new,
@@ -550,7 +611,7 @@ impl Relocate {
     /// Nace la nota `new` con un trozo de otra.
     pub fn extract(new: Id, before: Arc<Names>) -> Self {
         let mut after = (*before).clone();
-        after.insert(&new, None);
+        after.insert(&new, None, None);
         Self {
             gone: None,
             into: new,
@@ -624,7 +685,7 @@ mod tests {
     fn names(ids: &[&str]) -> Names {
         let mut names = Names::default();
         for id in ids {
-            names.insert(&Id::from(*id), None);
+            names.insert(&Id::from(*id), None, None);
         }
         names
     }
@@ -634,6 +695,62 @@ mod tests {
             .into_iter()
             .map(|link| (&text[link.target], &text[link.label]))
             .collect()
+    }
+
+    /// Las propiedades de la bóveda salen del índice, igual que leyendo el disco, y siguen a
+    /// lo que cambia en una nota sin volver a leer las demás.
+    #[test]
+    fn property_keys_come_from_the_index() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::create_dir_all(root.join("Libros")).unwrap();
+        std::fs::write(
+            root.join("a.md"),
+            "---\npaginas: 300\nestado: leído\n---\nx",
+        )
+        .unwrap();
+        std::fs::write(root.join("Libros/b.md"), "---\npaginas: mucho\n---\n").unwrap();
+        std::fs::write(root.join("c.md"), "sin propiedades").unwrap();
+        let mut graph = Graph::scan(root, None);
+        assert_eq!(graph.properties(), crate::properties::summary(root));
+        let paginas = &graph.properties()[1];
+        assert_eq!((paginas.key.as_str(), paginas.notes), ("paginas", 2));
+        assert_eq!(graph.with_property("estado"), [Id::from("a")]);
+        graph.learn(&Id::from("c"), "---\nestado: pendiente\n---\n");
+        assert_eq!(graph.properties()[0].notes, 2);
+        assert_eq!(graph.with_property("estado").len(), 2);
+        // Una vuelta nueva aprovecha lo leído y no cambia el resultado.
+        let again = Graph::scan(root, Some(&graph));
+        assert_eq!(again.properties(), crate::properties::summary(root));
+    }
+
+    /// El título propio (`title`) sale del índice y sigue a lo que cambia en la nota.
+    #[test]
+    fn custom_titles_come_from_the_index() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::write(
+            root.join("plan-q3.md"),
+            "---\ntitle: \"Plan del tercer trimestre\"\n---\nx",
+        )
+        .unwrap();
+        std::fs::write(root.join("Otra.md"), "sin título").unwrap();
+        let mut graph = Graph::scan(root, None);
+        let title = |g: &Graph, id: &str| g.names.title(id).map(|t| t.to_string());
+        assert_eq!(
+            title(&graph, "plan-q3").as_deref(),
+            Some("Plan del tercer trimestre")
+        );
+        assert_eq!(title(&graph, "Otra"), None);
+        assert!(graph.learn(&Id::from("Otra"), "---\ntitle:   Mi otra nota  \n---\n"));
+        assert_eq!(title(&graph, "Otra").as_deref(), Some("Mi otra nota"));
+        graph.learn(&Id::from("Otra"), "---\ntitle:\n---\n");
+        assert_eq!(title(&graph, "Otra"), None);
+        // Los enlaces siguen usando el nombre del archivo.
+        assert_eq!(
+            graph.names.resolve("plan-q3", "").as_deref(),
+            Some("plan-q3")
+        );
     }
 
     #[test]

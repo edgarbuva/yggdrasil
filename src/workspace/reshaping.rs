@@ -25,6 +25,8 @@ pub(super) enum Pick {
     Spaces(std::rc::Rc<Vec<crate::spaces::Space>>, bool),
     /// El nombre con el que guardar la disposición de ahora.
     SaveSpace,
+    /// El nombre de una plantilla nueva.
+    NewTemplate,
 }
 
 impl Workspace {
@@ -90,6 +92,53 @@ impl Workspace {
         Ok(())
     }
 
+    /// Pone el título propio de una nota (`title`), en su editor si está abierta. Vacío lo
+    /// quita y vuelve a enseñarse el nombre del archivo, que nunca cambia.
+    pub(super) fn set_title(
+        &mut self,
+        path: &Path,
+        title: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        let text = self.note_text(path, cx).map_err(|e| e.to_string())?;
+        let title = title.trim();
+        let new = crate::input::visual::set_property(
+            &text,
+            "title",
+            (!title.is_empty()).then_some(title),
+        );
+        if new == text {
+            return Ok(());
+        }
+        self.put_text(path, &text, new, window, cx)
+            .map_err(|e| e.to_string())
+    }
+
+    /// «Poner un título propio»: lo empieza con el nombre del archivo y abre la cabecera para
+    /// escribirlo.
+    pub(super) fn start_custom_title(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let tab = self.panes.current();
+        let Some(path) = tab.path().filter(|p| is_note(p)).map(Path::to_owned) else {
+            self.announce("Abre la nota a la que quieras poner un título.", cx);
+            return;
+        };
+        let id = tab.id;
+        let has = self
+            .note_text(&path, cx)
+            .ok()
+            .and_then(|text| super::header::title_of(&text))
+            .is_some();
+        if !has {
+            let name = super::note_drag::name(&path);
+            if let Err(error) = self.set_title(&path, &name, window, cx) {
+                self.announce(error, cx);
+                return;
+            }
+        }
+        self.edit_title(id, true, window, cx);
+    }
+
     /// Elegir en la paleta con qué fusionar la nota abierta, o el nombre para la selección.
     pub(super) fn open_pick(&mut self, pick: Pick, window: &mut Window, cx: &mut Context<Self>) {
         if self.palette.is_some() {
@@ -106,6 +155,7 @@ impl Workspace {
             Pick::Spaces(_, false) => "Cambiar al espacio de trabajo…".to_owned(),
             Pick::Spaces(_, true) => "Borrar el espacio de trabajo…".to_owned(),
             Pick::SaveSpace => "Nombre del espacio (paneles y pestañas de ahora)".to_owned(),
+            Pick::NewTemplate => "Nombre de la plantilla nueva".to_owned(),
         };
         if let Some(palette) = &mut self.palette {
             palette

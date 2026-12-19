@@ -53,6 +53,7 @@ enum Action {
     Absolute,
     Reveal,
     Rename,
+    Template,
     Delete,
     MoveVault,
     Export(crate::export::Format),
@@ -324,6 +325,10 @@ impl Workspace {
             self.export(path, format, cx);
             return;
         }
+        if matches!(action, Action::Template) {
+            self.save_as_template(path, w, cx);
+            return;
+        }
         if matches!(action, Action::Tab) {
             self.panes.add(self.panes.active);
             self.select(path, w, cx);
@@ -417,6 +422,45 @@ impl Workspace {
             .ok();
         })
         .detach();
+    }
+
+    /// F2 en el árbol: renombrar la nota o la carpeta elegida.
+    pub(super) fn rename_entry(
+        &mut self,
+        path: PathBuf,
+        folder: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.act_on(path, folder, Action::Rename, w, cx);
+    }
+
+    /// Supr en el árbol: preguntar si enviar a la papelera lo elegido.
+    pub(super) fn trash_entry(
+        &mut self,
+        path: PathBuf,
+        folder: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.act_on(path, folder, Action::Delete, w, cx);
+    }
+
+    fn act_on(
+        &mut self,
+        path: PathBuf,
+        folder: bool,
+        action: Action,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.explorer.context = Some(NoteMenu {
+            path,
+            folder,
+            pos: Default::default(),
+            many: vec![],
+        });
+        self.act(action, w, cx);
     }
 
     pub(super) fn open_in_tab(&mut self, path: PathBuf, w: &mut Window, cx: &mut Context<Self>) {
@@ -1095,7 +1139,7 @@ impl Workspace {
         if !m.many.is_empty() {
             return self.many_menu(m, cx).into_any_element();
         }
-        let menu = ui::menu(t)
+        let menu = ui::keyboard_menu("note-menu", self.keys.menu.as_ref(), t)
             .w(px(262.))
             .when(m.folder || !is_canvas(&m.path), |d| {
                 d.child(self.source_actions(&m.path, cx))
@@ -1129,6 +1173,9 @@ impl Workspace {
                 } else {
                     menu.child(option("plus", "Abrir en pestaña nueva", Action::Tab))
                         .child(option("pencil", "Renombrar", Action::Rename))
+                        .when(m.path.extension().is_some_and(|e| e == "md"), |d| {
+                            d.child(option("copy", "Convertir en plantilla", Action::Template))
+                        })
                         .child(ui::separator(t))
                         .child(option("copy", "Copiar ruta relativa", Action::Relative))
                         .child(option("copy", "Copiar ruta completa", Action::Absolute))
@@ -1164,7 +1211,7 @@ impl Workspace {
             ui::menu_item(id, icon, text, t)
                 .on_click(cx.listener(move |v, _, w, cx| v.act(action, w, cx)))
         };
-        let menu = ui::menu(t)
+        let menu = ui::keyboard_menu("many-menu", self.keys.menu.as_ref(), t)
             .w(px(262.))
             .on_mouse_down_out(cx.listener(|v, _, _, cx| {
                 v.explorer.context = None;

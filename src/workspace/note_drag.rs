@@ -203,7 +203,11 @@ impl Workspace {
             let folder = entry.folder;
             let source = drag.is_some_and(|d| d.all.contains(path));
             let target = drag.is_some_and(|d| d.target.as_ref() == Some(path));
-            let title = if folder { label(path) } else { name(path) };
+            let title = if folder {
+                label(path)
+            } else {
+                self.shown_name(path)
+            };
             let open = matches!(branch, Some(Branch::Open(_))) && !self.closing(path);
             let unfolded = if matches!(branch, Some(Branch::Open(_))) {
                 self.motion.fold(path)
@@ -240,6 +244,14 @@ impl Workspace {
                 .when(chosen, |d| {
                     d.text_color(t.text).font_weight(FontWeight::MEDIUM)
                 })
+                // La fila elegida con el teclado lleva un borde, como un botón enfocado.
+                .border_1()
+                .border_color(transparent_black())
+                .when(
+                    self.keys.lit == super::keyboard::Region::Tree
+                        && self.keys.cursor.as_ref() == Some(path),
+                    |d| d.border_color(t.text),
+                )
                 .when(source, |d| d.opacity(0.45))
                 .when(target, |d| d.text_color(t.accent_text))
                 .child(match branch {

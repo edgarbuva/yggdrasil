@@ -398,11 +398,50 @@ impl Session {
             .map(|t| json!({ "name": t.name, "path": inside(&vault.root, &t.path) }))
             .collect();
         Ok(json!({
-            "folder": kit.templates,
+            "folder": journal::TEMPLATES_DIR.join("/"),
             "templates": found,
             "variables": ["{{titulo}}", "{{fecha}}", "{{hora}}", "{{fecha:%d/%m/%Y}}"],
         })
         .to_string())
+    }
+
+    /// Guarda una plantilla en la carpeta de sistema: con el texto dado o como copia de una
+    /// nota, que se queda donde estaba. No pisa ninguna y se puede deshacer.
+    pub(super) fn save_template(&mut self, args: &Value) -> io::Result<String> {
+        let vault = self.vault(args, true)?;
+        let (name, text) = match args["from"].as_str() {
+            Some(_) => {
+                let path = self.note(&vault, args, "from")?;
+                let name = args["name"]
+                    .as_str()
+                    .filter(|n| !n.trim().is_empty())
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| {
+                        let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+                        journal::free_template_name(&vault.root, &stem)
+                    });
+                (name, read_note(&path)?)
+            }
+            None => (
+                arg(args, "name")?.to_owned(),
+                args["content"].as_str().unwrap_or_default().to_owned(),
+            ),
+        };
+        if text.len() > MAX_NOTE {
+            return fail("El texto es demasiado grande para una plantilla.");
+        }
+        let target = journal::template_dir(&vault.root)
+            .join(format!("{}.md", name.trim().trim_end_matches(".md").trim()));
+        let mut change = self.change(&vault, &target, Action::Create);
+        change.after = Some(text.clone());
+        let (id, path) = change.run(&self.data, |_| {
+            journal::save_template(&vault.root, &name, &text)
+        })?;
+        Ok(format!(
+            "Guardada la plantilla «{}» en {}. Cambio {id}.",
+            path.file_stem().unwrap_or_default().to_string_lossy(),
+            inside(&vault.root, &path)
+        ))
     }
 
     /// Ruta y texto de inicio de una nota nueva, según `unique` y `template`.

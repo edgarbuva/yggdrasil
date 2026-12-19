@@ -197,7 +197,7 @@ La página solo está viva mientras la ves: al cambiar de pestaña se suelta de 
 ## Diario, plantillas y notas únicas
 
 - **Nota de hoy** (⌘⇧D): abre la nota del día, `Diario/AAAA-MM-DD.md`, y la crea si aún no existe. En Configuración › Escritura eliges la carpeta, el nombre de cada día (`%Y` año, `%m` mes, `%d` día; con «/» se reparte en carpetas, como `%Y/%m-%d`) y la plantilla con la que nace.
-- **Plantillas**: cada nota de la carpeta `Plantillas` es un modelo. «Nueva nota desde plantilla», en la paleta o en el menú de una carpeta, pide el nombre y crea la nota con ese texto. Estas variables se rellenan solas:
+- **Plantillas**: se guardan en la carpeta de sistema `.yggdrasil/templates` de la bóveda, que nace con ella y no sale en la barra lateral. «Nueva plantilla» en la paleta crea una vacía; «Convertir en plantilla», en el menú de una nota, guarda una copia y la nota se queda donde estaba. «Editar una plantilla» y «Borrar una plantilla» están en la paleta. «Nueva nota desde plantilla», en la paleta o en el menú de una carpeta, pide el nombre y crea la nota con ese texto. Las notas de una carpeta `Plantillas` antigua se siguen ofreciendo. Estas variables se rellenan solas:
 
 | En la plantilla | Queda |
 | --- | --- |
@@ -272,6 +272,8 @@ Por $\eqref{suma}$, …
 ## Icono y cabecera
 
 Cada nota puede llevar un emoji y un color, un degradado o una imagen. Se guardan en las propiedades `icon` y `cover` del archivo. Las imágenes se copian en la carpeta `adjuntos` de la bóveda.
+
+**Título propio**: «Poner un título propio a la nota», en la paleta, le da un nombre con espacios o signos distinto del de su archivo. Se guarda en la propiedad `title` y se ve en la cabecera, la pestaña, la barra lateral, la paleta y la búsqueda. Con un título propio, al pulsar el título se cambia esa propiedad y el archivo no se renombra; vacío, la nota vuelve a llamarse como su archivo. Los enlaces `[[…]]` siguen usando el nombre del archivo.
 
 ## Espacios de trabajo
 
@@ -354,3 +356,12 @@ En Linux y Windows usa Ctrl en lugar de ⌘.
 | Sangrar o reducir un elemento de lista | Tab / ⇧Tab |
 | Enlazar otra nota | `[[` |
 | Abrir un enlace | ⌘ + clic |
+| Pasar entre el árbol, las pestañas y la nota | F6 / ⇧F6 |
+| Ir al árbol de notas | ⌘0 |
+
+### Con el teclado, sin ratón
+
+- **Árbol de notas** (F6 o ⌘0): ↑ ↓ eligen una fila (Inicio, Fin y Av Pág / Re Pág también); → abre una carpeta o entra en ella y ← la cierra o sube a la de arriba. Intro abre la nota y pasa a ella, Espacio la abre sin dejar el árbol y ⌘ + Intro la abre en otra pestaña. Escribe las primeras letras de un nombre para saltar a él. F2 renombra, Supr manda a la papelera y ⇧F10 abre el menú de la fila. Escape vuelve a la nota.
+- **Pestañas** (F6 desde el árbol): ← → cambian de una a otra, Inicio y Fin van a la primera y la última, Supr cierra la pestaña e Intro o ↓ vuelven a la nota.
+- **Menús**: ↑ ↓ recorren las opciones, Intro elige y Escape cierra.
+- **Botones**: fuera de la nota y de los campos de texto, Tab y ⇧Tab pasan de un botón a otro; Intro o Espacio lo pulsan.

@@ -170,6 +170,23 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
         &[VAULT],
     ),
     (
+        "save_template",
+        Add,
+        "Guarda una plantilla en la carpeta de sistema de la bóveda (.yggdrasil/templates): \
+         con el texto de content, o como copia de la nota from, que se queda donde estaba. \
+         Admite {{titulo}}, {{fecha}} y {{hora}}. No pisa ninguna.",
+        &[
+            VAULT,
+            (
+                "name",
+                "Nombre de la plantilla. Con from, por defecto el de la nota",
+                false,
+            ),
+            ("content", "Texto en Markdown de la plantilla", false),
+            ("from", "Ruta de una nota que copiar como plantilla", false),
+        ],
+    ),
+    (
         "random_note",
         Read,
         "Una nota cualquiera de la bóveda o de una carpeta, para proponer repasar algo olvidado.",

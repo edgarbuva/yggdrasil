@@ -189,6 +189,8 @@ pub fn icon_button(
         .justify_center()
         .rounded(t.round(6.))
         .cursor_pointer()
+        .tab_index(0)
+        .focus_visible(move |s| s.bg(active))
         .child(motion::hover(hover, 6.))
         .active(move |s| s.bg(active))
         .on_mouse_down(MouseButton::Left, |_, window, cx| {
@@ -274,6 +276,16 @@ pub fn menu(t: &Theme) -> Div {
         .text_color(t.text)
 }
 
+/// Un menú que se recorre con las flechas. `focus` es su punto de entrada: enfocarlo y pedir
+/// el siguiente lleva a la primera opción, porque las opciones forman un grupo propio.
+pub fn keyboard_menu(id: &'static str, focus: Option<&FocusHandle>, t: &Theme) -> Stateful<Div> {
+    let menu = menu(t).id(id);
+    match focus {
+        Some(focus) => menu.track_focus(focus).tab_group(),
+        None => menu,
+    }
+}
+
 /// Título de un grupo dentro de un menú: separa por tema sin gastar una línea de más.
 pub fn menu_label(text: impl Into<SharedString>, t: &Theme) -> Div {
     div()
@@ -297,6 +309,10 @@ pub fn menu_item(
     div()
         .id(id)
         .role(Role::MenuItem)
+        .tab_index(0)
+        .focus_visible(move |s| s.bg(active))
+        // Pulsar con el ratón no le quita el foco a lo que lo tenía.
+        .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
         .aria_label(label.clone())
         .flex()
         .items_center()

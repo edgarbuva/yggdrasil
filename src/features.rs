@@ -397,12 +397,14 @@ pub const ALL: &[Feature] = &[
     Feature {
         icon: "note-plus",
         title: "Plantillas de nota",
-        about: "Las notas de la carpeta Plantillas sirven de modelo: la nota nueva empieza con \
-                su texto, y {{titulo}}, {{fecha}} y {{hora}} se rellenan solos.",
+        about: "Notas modelo guardadas aparte, en la carpeta de sistema de cada bóveda: la \
+                nota nueva empieza con su texto, y {{titulo}}, {{fecha}} y {{hora}} se rellenan solos.",
         since: "1.6.0",
         control: Control::Tour(&[
-            "Crea la carpeta «Plantillas» y escribe dentro una nota modelo.",
+            "Busca «Nueva plantilla» en la paleta, dale un nombre y escribe el modelo.",
+            "O abre el menú de una nota y elige «Convertir en plantilla»: se guarda una copia.",
             "Busca «Nueva nota desde plantilla» en la paleta, o usa el menú de una carpeta.",
+            "«Editar una plantilla» y «Borrar una plantilla» están también en la paleta.",
         ]),
     },
     Feature {
@@ -671,6 +673,32 @@ pub const ALL: &[Feature] = &[
             "Pégala en otra nota para enlazar ese bloque; ⌘ + clic lleva justo a él.",
             "Ponle ! delante, en su propia línea (![[Nota#^id]]), y se ve el bloque incrustado.",
             "Pulsa la incrustación para editar el enlace, o «Ir al original» para cambiar el texto.",
+        ]),
+    },
+    Feature {
+        icon: "heading",
+        title: "Títulos propios",
+        about: "Una nota puede llamarse con espacios, tildes o lo que quieras sin cambiar el \
+                nombre de su archivo. Los enlaces siguen usando el archivo.",
+        since: "1.6.0",
+        control: Control::Tour(&[
+            "Busca «Poner un título propio a la nota» en la paleta y escríbelo.",
+            "Se ve en la cabecera, la pestaña, la barra lateral y la búsqueda.",
+            "Se guarda en la propiedad title; déjalo vacío para volver al nombre del archivo.",
+        ]),
+    },
+    Feature {
+        icon: "enter",
+        title: "Todo con el teclado",
+        about: "Muévete por la ventana sin el ratón: el árbol de notas, las pestañas, los \
+                botones y los menús responden a las flechas, Tab e Intro.",
+        since: "1.6.0",
+        control: Control::Tour(&[
+            "Pulsa F6 para pasar del árbol a las pestañas y a la nota; ⌘/Ctrl + 0 va directo al árbol.",
+            "En el árbol, ↑ ↓ eligen, → abre una carpeta, ← la cierra e Intro abre la nota.",
+            "Escribe las primeras letras de un nombre para saltar a él; F2 lo renombra y Supr lo borra.",
+            "Mayús + F10 abre el menú de la fila: recórrelo con las flechas e Intro.",
+            "En las pestañas, ← → cambian de una a otra; fuera de la nota, Tab recorre los botones.",
         ]),
     },
     Feature {

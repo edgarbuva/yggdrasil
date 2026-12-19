@@ -468,6 +468,9 @@ impl Workspace {
                     format!("No se pudo crear la bóveda. {e}")
                 }
             })?;
+            // La carpeta de sistema de las plantillas nace con la bóveda.
+            crate::journal::ensure_template_dir(&path)
+                .map_err(|e| format!("No se pudo crear la carpeta de plantillas. {e}"))?;
             let vault = Vault::new(path.clone(), Scope::Global);
             storage::registry()
                 .and_then(|file| storage::register(&file, &vault))

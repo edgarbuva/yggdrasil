@@ -557,6 +557,7 @@ impl Session {
             "list_snapshots" => self.list_snapshots(args),
             "read_snapshot" => self.read_snapshot(args),
             "list_templates" => self.list_templates(args),
+            "save_template" => self.save_template(args),
             "random_note" => self.random_note(args),
             "list_bookmarks" => self.list_bookmarks(args),
             "add_bookmark" => self.add_bookmark(args),

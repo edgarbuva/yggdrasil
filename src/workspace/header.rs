@@ -62,6 +62,37 @@ pub(crate) fn icon_of(text: &str) -> Option<SharedString> {
         .map(Into::into)
 }
 
+impl Workspace {
+    /// El nombre que se enseña de una nota: su título propio si lo tiene (del índice, sin leer
+    /// el disco) y, si no, el nombre del archivo.
+    pub(super) fn shown_name(&self, path: &Path) -> String {
+        self.links
+            .graph()
+            .and_then(|graph| {
+                let id = crate::links::id(&self.vault.path, path)?;
+                graph.names.title(&id).map(ToString::to_string)
+            })
+            .unwrap_or_else(|| note_drag::name(path))
+    }
+}
+
+/// Lo más largo que se enseña de un título propio.
+const MAX_TITLE: usize = 200;
+
+/// El título propio de una nota (`title`), distinto del nombre del archivo. Vacío es ninguno.
+pub(crate) fn title_of(text: &str) -> Option<SharedString> {
+    let title = property(text, "title")?;
+    let title = title.trim();
+    if title.is_empty() {
+        return None;
+    }
+    let end = title
+        .char_indices()
+        .nth(MAX_TITLE)
+        .map_or(title.len(), |(at, _)| at);
+    Some(title[..end].to_owned().into())
+}
+
 /// Icono de una nota sin abrirla entera. No descarga las que solo están en la nube.
 pub(crate) fn peek(path: &Path) -> Option<SharedString> {
     use std::io::Read;
@@ -440,7 +471,7 @@ impl Workspace {
                 d.opacity(0.).group_hover(group.clone(), |s| s.opacity(1.))
             })
         };
-        let title = note_drag::name(path);
+        let title = self.shown_name(path);
         let editing = self
             .editing
             .title

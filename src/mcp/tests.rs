@@ -1496,3 +1496,44 @@ fn searches_inside_formulas() -> io::Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn templates_are_saved_in_the_system_folder() -> io::Result<()> {
+    let mut b = setup()?;
+    fs::write(
+        b.root.join("Reunión del lunes.md"),
+        "# {{titulo}}\n\n## Acuerdos\n",
+    )?;
+    let made = b
+        .run(
+            "save_template",
+            json!({ "name": "Año ñandú", "content": "## {{fecha}}" }),
+        )
+        .unwrap();
+    assert!(
+        made.contains("Año ñandú") && made.contains("Cambio"),
+        "{made}"
+    );
+    let dir = b.root.join(".yggdrasil").join("templates");
+    assert_eq!(
+        fs::read_to_string(dir.join("Año ñandú.md"))?,
+        "## {{fecha}}"
+    );
+    // Desde una nota: una copia, y la nota se queda donde estaba.
+    let copied = b
+        .run("save_template", json!({ "from": "Reunión del lunes" }))
+        .unwrap();
+    assert!(copied.contains("Reunión del lunes"), "{copied}");
+    assert!(b.root.join("Reunión del lunes.md").is_file());
+    assert!(dir.join("Reunión del lunes.md").is_file());
+    let again = json!({ "name": "año ñandú", "content": "x" });
+    assert!(
+        b.run("save_template", again)
+            .unwrap_err()
+            .contains("Ya hay")
+    );
+    let listed: Value = serde_json::from_str(&b.run("list_templates", json!({})).unwrap())?;
+    assert_eq!(listed["folder"], ".yggdrasil/templates");
+    assert_eq!(listed["templates"].as_array().map(Vec::len), Some(2));
+    Ok(())
+}

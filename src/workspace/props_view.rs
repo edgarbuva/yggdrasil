@@ -328,10 +328,15 @@ impl Workspace {
 
     /// «Propiedades de la bóveda»: se leen fuera de la interfaz y se eligen en la paleta.
     pub(super) fn start_properties(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // Del índice de la memoria si ya está leído; si no, del disco, fuera de la interfaz.
         let root = self.vault.path.clone();
-        let job = cx
-            .background_executor()
-            .spawn(async move { properties::summary(&root) });
+        let graph = self.links.graph().cloned();
+        let job = cx.background_executor().spawn(async move {
+            match graph {
+                Some(graph) => graph.properties(),
+                None => properties::summary(&root),
+            }
+        });
         cx.spawn_in(window, async move |this, cx| {
             let keys = job.await;
             this.update_in(cx, |view, window, cx| {
@@ -358,9 +363,17 @@ impl Workspace {
     ) {
         let root = self.vault.path.clone();
         let key = from.clone();
-        let job = cx
-            .background_executor()
-            .spawn(async move { properties::with_key(&root, &key) });
+        let graph = self.links.graph().cloned();
+        let job = cx.background_executor().spawn(async move {
+            match graph {
+                Some(graph) => graph
+                    .with_property(&key)
+                    .iter()
+                    .map(|id| crate::links::path(&root, id))
+                    .collect(),
+                None => properties::with_key(&root, &key),
+            }
+        });
         cx.spawn_in(window, async move |this, cx| {
             let paths = job.await;
             this.update_in(cx, |view, window, cx| {

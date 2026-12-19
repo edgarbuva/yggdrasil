@@ -15,8 +15,12 @@ pub const DAILY_FOLDER: &str = "daily_folder";
 pub const DAILY_FORMAT: &str = "daily_format";
 /// Plantilla con la que nace cada nota diaria: su nombre, sin `.md`.
 pub const DAILY_TEMPLATE: &str = "daily_template";
-/// Carpeta de las plantillas, desde la raíz de la bóveda.
+/// Carpeta de plantillas de antes, desde la raíz de la bóveda. Ya no se ofrece en
+/// Configuración: sus plantillas se siguen leyendo, junto a las de la carpeta de sistema.
 pub const TEMPLATES: &str = "templates_folder";
+/// La carpeta de sistema de las plantillas, desde la raíz de la bóveda. Empieza por un punto:
+/// no sale en el explorador, ni en la búsqueda, ni en el índice.
+pub const TEMPLATES_DIR: [&str; 2] = [".yggdrasil", "templates"];
 /// Carpeta de las notas únicas, desde la raíz de la bóveda. Vacía: la raíz.
 pub const UNIQUE_FOLDER: &str = "unique_folder";
 
@@ -168,20 +172,50 @@ pub struct Template {
     pub path: PathBuf,
 }
 
-/// Las plantillas de la carpeta de plantillas, por nombre. Solo esa carpeta, sin bajar.
-pub fn templates(root: &Path, kit: &Kit) -> Vec<Template> {
-    let Ok(parts) = folder(&kit.templates) else {
-        return Vec::new();
-    };
-    let dir = join(root, &parts);
-    // Una carpeta que sea un enlace podría llevar fuera de la bóveda.
+/// La carpeta de sistema de las plantillas de la bóveda `root`.
+pub fn template_dir(root: &Path) -> PathBuf {
+    TEMPLATES_DIR
+        .iter()
+        .fold(root.to_owned(), |path, part| path.join(part))
+}
+
+/// Crea la carpeta de sistema de las plantillas si falta, sin seguir enlaces.
+pub fn ensure_template_dir(root: &Path) -> io::Result<PathBuf> {
+    let dir = template_dir(root);
+    fs::create_dir_all(&dir)?;
     if !real_folder(root, &dir) {
+        return Err(io::Error::other(
+            "La carpeta de plantillas no es una carpeta de la bóveda.",
+        ));
+    }
+    Ok(dir)
+}
+
+/// Las plantillas por nombre: las de la carpeta de sistema y las de la carpeta de antes
+/// (`kit.templates`). Si dos se llaman igual, gana la de sistema. Sin bajar a subcarpetas.
+pub fn templates(root: &Path, kit: &Kit) -> Vec<Template> {
+    let mut found = templates_in(root, &template_dir(root));
+    if let Ok(parts) = folder(&kit.templates) {
+        for old in templates_in(root, &join(root, &parts)) {
+            let name = old.name.to_lowercase();
+            if !found.iter().any(|t| t.name.to_lowercase() == name) {
+                found.push(old);
+            }
+        }
+    }
+    found.sort_by_key(|template| template.name.to_lowercase());
+    found
+}
+
+fn templates_in(root: &Path, dir: &Path) -> Vec<Template> {
+    // Una carpeta que sea un enlace podría llevar fuera de la bóveda.
+    if !real_folder(root, dir) {
         return Vec::new();
     }
-    let Ok(entries) = fs::read_dir(&dir) else {
+    let Ok(entries) = fs::read_dir(dir) else {
         return Vec::new();
     };
-    let mut found: Vec<Template> = entries
+    entries
         .flatten()
         .filter(|entry| fs::symlink_metadata(entry.path()).is_ok_and(|meta| meta.is_file()))
         .map(|entry| entry.path())
@@ -193,9 +227,68 @@ pub fn templates(root: &Path, kit: &Kit) -> Vec<Template> {
             let name = path.file_stem()?.to_string_lossy().into_owned();
             Some(Template { name, path })
         })
+        .collect()
+}
+
+/// El nombre de una plantilla escrito a mano, sin `.md` ni espacios de los lados.
+fn template_name(name: &str) -> io::Result<String> {
+    let name = name.trim();
+    let name = name.strip_suffix(".md").unwrap_or(name).trim();
+    if !crate::storage::valid(name) || name.starts_with('.') {
+        return Err(io::Error::other(format!(
+            "«{name}» no sirve como nombre de plantilla."
+        )));
+    }
+    Ok(name.to_owned())
+}
+
+/// Guarda `text` como la plantilla `name` en la carpeta de sistema, sin pisar ninguna.
+pub fn save_template(root: &Path, name: &str, text: &str) -> io::Result<PathBuf> {
+    let name = template_name(name)?;
+    let wanted = name.to_lowercase();
+    if templates_in(root, &template_dir(root))
+        .iter()
+        .any(|t| t.name.to_lowercase() == wanted)
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            format!("Ya hay una plantilla «{name}»."),
+        ));
+    }
+    let path = ensure_template_dir(root)?.join(format!("{name}.md"));
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&path)
+        .map_err(|e| {
+            if e.kind() == io::ErrorKind::AlreadyExists {
+                io::Error::new(e.kind(), format!("Ya hay una plantilla «{name}»."))
+            } else {
+                e
+            }
+        })?;
+    io::Write::write_all(&mut file, text.as_bytes())?;
+    Ok(path)
+}
+
+/// `base` si no hay una plantilla con ese nombre en la carpeta de sistema; si la hay,
+/// «base 2», «base 3»…
+pub fn free_template_name(root: &Path, base: &str) -> String {
+    let taken: Vec<String> = templates_in(root, &template_dir(root))
+        .into_iter()
+        .map(|t| t.name.to_lowercase())
         .collect();
-    found.sort_by_key(|template| template.name.to_lowercase());
-    found
+    let base = base.trim();
+    (1..)
+        .map(|n| {
+            if n == 1 {
+                base.to_owned()
+            } else {
+                format!("{base} {n}")
+            }
+        })
+        .find(|name| !taken.contains(&name.to_lowercase()))
+        .unwrap_or_else(|| base.to_owned())
 }
 
 /// La plantilla que se llama `name` (sin distinguir mayúsculas), o un error que lo explica.
@@ -206,8 +299,8 @@ pub fn template(root: &Path, kit: &Kit, name: &str) -> io::Result<Template> {
         .find(|template| template.name.to_lowercase() == wanted)
         .ok_or_else(|| {
             io::Error::other(format!(
-                "No hay una plantilla «{name}» en la carpeta «{}».",
-                kit.templates
+                "No hay una plantilla «{name}». Se guardan en la carpeta de sistema {}.",
+                TEMPLATES_DIR.join("/")
             ))
         })
 }
@@ -445,8 +538,8 @@ mod tests {
     #[test]
     fn templates_are_listed_by_name_and_found_without_case() -> io::Result<()> {
         let dir = tempfile::tempdir()?;
-        let folder = dir.path().join("Plantillas");
-        fs::create_dir(&folder)?;
+        let folder = template_dir(dir.path());
+        fs::create_dir_all(&folder)?;
         fs::write(folder.join("Reunión.md"), "# {{titulo}}")?;
         fs::write(folder.join("diario.md"), "{{fecha}}")?;
         fs::write(folder.join("nota.txt"), "no")?;
@@ -470,6 +563,40 @@ mod tests {
             daily_text(dir.path(), &daily, "x", &moment())?,
             "2026-12-17"
         );
+        Ok(())
+    }
+
+    /// Las plantillas viven en la carpeta de sistema; las de la carpeta de antes se siguen
+    /// leyendo, y si se llaman igual gana la de sistema.
+    #[test]
+    fn templates_live_in_the_system_folder() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path();
+        let kit = Kit::default();
+        assert!(templates(root, &kit).is_empty());
+        let saved = save_template(root, "Reunión", "# {{titulo}}")?;
+        assert_eq!(
+            saved,
+            root.join(".yggdrasil").join("templates").join("Reunión.md")
+        );
+        assert_eq!(fs::read_to_string(&saved)?, "# {{titulo}}");
+        // No pisa una que ya existe y rechaza nombres que saldrían de la carpeta.
+        let error = save_template(root, "reunión.md", "otra").unwrap_err();
+        assert!(
+            error.to_string().contains("Ya hay una plantilla"),
+            "{error}"
+        );
+        assert!(save_template(root, "../fuera", "x").is_err());
+        assert!(save_template(root, "  ", "x").is_err());
+        assert_eq!(free_template_name(root, "Reunión"), "Reunión 2");
+        assert_eq!(free_template_name(root, "Libro"), "Libro");
+        fs::create_dir(root.join("Plantillas"))?;
+        fs::write(root.join("Plantillas/Reunión.md"), "vieja")?;
+        fs::write(root.join("Plantillas/Diario.md"), "{{fecha}}")?;
+        let found = templates(root, &kit);
+        let names: Vec<_> = found.iter().map(|t| t.name.as_str()).collect();
+        assert_eq!(names, ["Diario", "Reunión"]);
+        assert_eq!(found[1].path, saved);
         Ok(())
     }
 

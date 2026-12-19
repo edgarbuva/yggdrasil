@@ -318,6 +318,7 @@ impl Workspace {
         }
         if self.scope_key(key, window, cx)
             || self.palette_key(key, window, cx)
+            || self.keyboard_key(key, window, cx)
             || self.dress_key(key, window, cx)
             || self.explorer_key(key, window, cx)
             || self.edit_key(key, window, cx)
@@ -344,7 +345,11 @@ impl Workspace {
             {
                 self.save(window, cx)
             }
-            "tab" if self.blocked() => {
+            // Fuera de la nota y de los campos de texto, Tab recorre los botones.
+            "tab" if !key.modifiers.control && !key.modifiers.secondary(cx) => {
+                if self.keys.region != keyboard::Region::None {
+                    self.keys.region = keyboard::Region::None;
+                }
                 if key.modifiers.shift {
                     window.focus_prev(cx)
                 } else {
@@ -392,7 +397,7 @@ impl Workspace {
         window.prevent_default();
     }
 
-    fn show_tab(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn show_tab(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         let pane = self.panes.items.get_mut(&self.panes.active).unwrap();
         if index < pane.tabs.len() {
             pane.activate(index);
@@ -460,7 +465,7 @@ impl Workspace {
         ui::modal("create-entry", title, card, t)
     }
 
-    fn split_menu(&self, id: usize, cx: &Context<Self>) -> Div {
+    fn split_menu(&self, id: usize, cx: &Context<Self>) -> Stateful<Div> {
         let t = theme::of(cx);
         let option = |icon, name: &'static str, direction| {
             ui::menu_item(name, icon, name, t).on_click(cx.listener(move |v, _, _, cx| {
@@ -469,7 +474,7 @@ impl Workspace {
                 cx.notify();
             }))
         };
-        ui::menu(t)
+        ui::keyboard_menu("split-menu", self.keys.menu.as_ref(), t)
             .w(px(210.))
             .on_mouse_down_out(cx.listener(|v, _, _, cx| {
                 v.menu = None;
@@ -553,7 +558,7 @@ impl Workspace {
             .track_scroll(&pane.strip);
         for (index, item) in pane.tabs.iter().enumerate() {
             let title = match item.shown() {
-                Some(path) => note_drag::name(path),
+                Some(path) => self.shown_name(path),
                 None if item.map.is_some() => "Mapa de notas".into(),
                 None if item.journal.is_some() => "Diario".into(),
                 #[cfg(any(windows, target_os = "macos"))]
@@ -564,6 +569,8 @@ impl Workspace {
             };
             let failed = item.path().is_some_and(|path| self.editing.failed(path));
             let current = index == pane.current;
+            let keyed =
+                current && id == self.panes.active && self.keys.lit == keyboard::Region::Tabs;
             let icon = item
                 .editor
                 .as_ref()
@@ -623,6 +630,8 @@ impl Workspace {
                     .when(current, |d| {
                         d.border_color(t.line).font_weight(FontWeight::MEDIUM)
                     })
+                    // Elegida con el teclado (F6): se marca como el resto de lo enfocado.
+                    .when(keyed, |d| d.border_color(t.text))
                     .child(motion::glow("current", t.raised, 7., current))
                     .when(!current, |d| {
                         d.child(motion::hover(hover, 7.))
@@ -638,7 +647,9 @@ impl Workspace {
                         ui::icon_button("close", "close", "Cerrar pestaña", Some(ui::keys("W")), t)
                             .size(px(20.))
                             .when(!current, |d| {
-                                d.opacity(0.).group_hover(group, |s| s.opacity(1.))
+                                d.opacity(0.)
+                                    .group_hover(group, |s| s.opacity(1.))
+                                    .tab_stop(false)
                             })
                             .on_click(cx.listener(move |v, _, window, cx| {
                                 cx.stop_propagation();
@@ -683,7 +694,7 @@ impl Workspace {
             }))
         };
         let alone = tabs.len() == 1;
-        let menu = ui::menu(t)
+        let menu = ui::keyboard_menu("tab-menu", self.keys.menu.as_ref(), t)
             .w(px(230.))
             .child(option("Cerrar", |pane, index, _| {
                 Navigation::Close(pane, index)

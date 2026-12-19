@@ -744,10 +744,6 @@ impl Settings {
                             "Plantilla del diario",
                             "Nombre de la plantilla con la que nace cada día. Vacío, ninguna.",
                         ),
-                        crate::journal::TEMPLATES => (
-                            "Carpeta de plantillas",
-                            "Sus notas son los modelos. Admiten {{titulo}}, {{fecha}} y {{hora}}.",
-                        ),
                         _ => (
                             "Carpeta de notas únicas",
                             "Donde nacen las notas con fecha y hora por nombre. Vacío, la raíz.",
@@ -765,7 +761,14 @@ impl Settings {
                             .overflow_hidden()
                             .child(field.clone()),
                     )
-                }),
+                })
+                .chain(std::iter::once(row(
+                    "Plantillas",
+                    "Se guardan en la carpeta de sistema .yggdrasil/templates de cada bóveda. \
+                     Créalas, cámbialas o bórralas desde la paleta; admiten {{titulo}}, \
+                     {{fecha}} y {{hora}}.",
+                    t,
+                ))),
             ))
             .child(title("Comentarios", t))
             .child(group(
@@ -1558,16 +1561,13 @@ impl Render for Settings {
 fn journal_fields(
     cx: &mut Context<Settings>,
 ) -> Vec<(&'static str, Entity<crate::input::TextInput>, Subscription)> {
-    use crate::journal::{
-        DAILY_FOLDER, DAILY_FORMAT, DAILY_TEMPLATE, Kit, TEMPLATES, UNIQUE_FOLDER,
-    };
+    use crate::journal::{DAILY_FOLDER, DAILY_FORMAT, DAILY_TEMPLATE, Kit, UNIQUE_FOLDER};
     let kit = Kit::current();
     let defaults = Kit::default();
     [
         (DAILY_FOLDER, kit.daily_folder, defaults.daily_folder),
         (DAILY_FORMAT, kit.daily_format, defaults.daily_format),
         (DAILY_TEMPLATE, kit.daily_template, "Ninguna".into()),
-        (TEMPLATES, kit.templates, defaults.templates),
         (UNIQUE_FOLDER, kit.unique_folder, "La raíz".into()),
     ]
     .into_iter()

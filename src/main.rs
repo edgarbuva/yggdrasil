@@ -288,7 +288,12 @@ impl Home {
         let task = cx.background_executor().spawn(async move {
             let vault = match created {
                 Some(vault) => vault,
-                None => Vault::new(storage::create(&parent, &name)?, scope),
+                None => {
+                    let root = storage::create(&parent, &name)?;
+                    // La carpeta de sistema de las plantillas nace con la bóveda.
+                    journal::ensure_template_dir(&root)?;
+                    Vault::new(root, scope)
+                }
             };
             let result = storage::registry().and_then(|file| storage::register(&file, &vault));
             Ok::<_, std::io::Error>((vault, result))
