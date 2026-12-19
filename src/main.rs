@@ -2,6 +2,7 @@
 
 mod access;
 mod assets;
+mod bases;
 mod blocks;
 mod bookmarks;
 mod budget;
