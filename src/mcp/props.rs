@@ -14,7 +14,7 @@ pub(super) fn json_of(text: &str) -> Value {
 }
 
 /// Un valor JSON leído como propiedad. Con `kind`, se valida contra ese tipo.
-fn value_of(value: &Value, kind: Option<Kind>) -> Result<Prop, String> {
+pub(super) fn value_of(value: &Value, kind: Option<Kind>) -> Result<Prop, String> {
     let text = match value {
         Value::Bool(on) => return check(Prop::Check(*on), kind),
         Value::Number(n) => return check(Prop::Number(n.to_string()), kind),
@@ -100,7 +100,7 @@ impl Session {
     }
 
     /// Los destinos de los enlaces de un valor que no llevan a ninguna nota.
-    fn missing_links(
+    pub(super) fn missing_links(
         &mut self,
         vault: &super::Vault,
         path: &std::path::Path,

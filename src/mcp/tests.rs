@@ -1202,6 +1202,76 @@ fn a_locked_app_answers_nothing() -> io::Result<()> {
 }
 
 #[test]
+fn types_are_listed_and_notes_are_created_with_their_fields() -> io::Result<()> {
+    let mut b = setup()?;
+    let types = b.root.join(".yggdrasil/types");
+    fs::create_dir_all(&types)?;
+    fs::write(
+        types.join("persona.md"),
+        "---\nempresa: texto\ncumpleaños: fecha\nestado: pendiente\n---\n## Sobre {{titulo}}\n",
+    )?;
+    fs::write(b.root.join("Acme.md"), "")?;
+    let listed: Value = serde_json::from_str(&b.run("list_types", json!({})).unwrap())?;
+    assert_eq!(listed["types"][0]["tag"], "#persona");
+    assert_eq!(listed["types"][0]["fields"][1]["type"], "fecha");
+    assert_eq!(listed["types"][0]["fields"][2]["default"], "pendiente");
+
+    b.run(
+        "create_note",
+        json!({
+            "path": "Gente/Ana.md",
+            "type": "Persona",
+            "properties": { "cumpleaños": "1990-05-01", "trabajo": "[[Acme]]" },
+            "content": "Conocida en 2024.",
+        }),
+    )
+    .unwrap();
+    let text = fs::read_to_string(b.root.join("Gente/Ana.md"))?;
+    assert_eq!(
+        text,
+        "---\ntags: [persona]\ncumpleaños: 1990-05-01\nestado: pendiente\ntrabajo: \"[[Acme]]\"\n---\n## Sobre Ana\n\nConocida en 2024."
+    );
+    // El campo se valida con su tipo, y nada se crea.
+    let error = b
+        .run(
+            "create_note",
+            json!({ "path": "Luis.md", "type": "persona", "properties": { "cumpleaños": "ayer" } }),
+        )
+        .unwrap_err();
+    assert!(error.contains("cumpleaños"), "{error}");
+    assert!(!b.root.join("Luis.md").exists());
+    let error = b
+        .run(
+            "create_note",
+            json!({ "path": "Luis.md", "properties": { "jefe": "[[Nadie]]" } }),
+        )
+        .unwrap_err();
+    assert!(error.contains("«Nadie»"), "{error}");
+    assert!(
+        b.run("create_note", json!({ "path": "X.md", "type": "nada" }))
+            .is_err()
+    );
+    assert!(
+        b.run(
+            "create_note",
+            json!({ "path": "X.md", "type": "persona", "template": "otra" })
+        )
+        .is_err()
+    );
+    // Sin tipo, las propiedades se escriben como vienen.
+    b.run(
+        "create_note",
+        json!({ "path": "Libre.md", "properties": { "horas": 3 } }),
+    )
+    .unwrap();
+    assert_eq!(
+        fs::read_to_string(b.root.join("Libre.md"))?,
+        "---\nhoras: 3\n---\n"
+    );
+    Ok(())
+}
+
+#[test]
 fn links_in_properties_must_exist_and_bases_follow_them() -> io::Result<()> {
     let mut b = setup()?;
     fs::create_dir(b.root.join("Proyectos"))?;

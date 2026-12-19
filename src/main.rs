@@ -53,6 +53,7 @@ mod tags;
 mod theme;
 mod themes;
 mod trim;
+mod types;
 mod ui;
 use storage::{Scope, Vault};
 use yggdrasil::storage;

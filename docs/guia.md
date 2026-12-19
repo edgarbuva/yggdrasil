@@ -66,6 +66,10 @@ Se guardan en el principio YAML de la nota (`---` … `---`), así que otros pro
 
 **Propiedades de la bóveda** (en la paleta) lista cada nombre con cuántas notas lo usan y su tipo. Elige uno para renombrarlo en todas las notas; las que ya tienen el nombre nuevo no se tocan.
 
+### Tipos
+
+Un tipo es una etiqueta, como `#persona`, que declara los campos de sus notas. Elige **Nuevo tipo** en la paleta y escribe la etiqueta: se abre el tipo para que pongas sus campos, uno por línea en el principio (`empresa: texto`, `cumpleaños: fecha`, o un valor de partida como `estado: pendiente`), y debajo el texto con el que nacen sus notas. Desde entonces, cualquier nota con `#persona` enseña bajo el título los campos que le faltan, en gris, para rellenarlos con un clic. **Nueva nota de un tipo** crea una ya con su etiqueta y su plantilla, y **Abrir la Base de un tipo** enseña todas sus notas en una tabla. El formato está en [Tipos](tipos.md).
+
 ### Notas al pie
 
 Escribe `[^1]` donde va la marca y `[^1]: el texto de la nota` en su propia línea, normalmente al final. Las líneas sangradas que siguen a una nota son parte de ella. En el editor la marca se ve como un número volado y, al pasar el ratón por encima, aparece el texto de la nota. Pulsar el número lleva a la nota. Las definiciones se leen juntas en un recuadro «Notas al pie»: pulsa una para editarla en Markdown, o ↩ para volver a su marca en el texto.

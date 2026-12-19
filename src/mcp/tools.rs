@@ -170,6 +170,15 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
         &[VAULT],
     ),
     (
+        "list_types",
+        Read,
+        "Tipos («supertags») de la bóveda: etiquetas como #persona que declaran sus campos \
+         (clave, tipo y valor por defecto) y su plantilla. Para guardar personas, libros o \
+         reuniones con la forma que la persona definió, usa create_note con type y \
+         properties.",
+        &[VAULT],
+    ),
+    (
         "save_template",
         Add,
         "Guarda una plantilla en la carpeta de sistema de la bóveda (.yggdrasil/templates): \
@@ -513,6 +522,18 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
                 false,
             ),
             ("unique", "true para una nota única con fecha y hora", false),
+            (
+                "type",
+                "Nombre de un tipo de list_types: la nota nace con su etiqueta, sus valores por \
+                 defecto y su plantilla. No con template",
+                false,
+            ),
+            (
+                "properties",
+                "Objeto con propiedades del principio, p. ej. { \"empresa\": \"Acme\" }. Con \
+                 type, los campos del tipo se validan con su tipo; un [[enlace]] tiene que existir",
+                false,
+            ),
             ICON,
             COVER,
         ],
@@ -686,6 +707,9 @@ pub fn all() -> Vec<Value> {
             let mut properties = Map::new();
             for (field, about, _) in *fields {
                 let shape = match *field {
+                    "properties" if *name == "create_note" => {
+                        json!({ "type": "object", "description": about })
+                    }
                     "memory" | "diff" | "unique" | "create" => {
                         json!({ "type": "boolean", "description": about })
                     }

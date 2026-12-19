@@ -234,8 +234,16 @@ impl Workspace {
             } else if let Some(template) = template {
                 let path = dir.join(note_name(&name)?);
                 let title = path.file_stem().unwrap_or_default().to_string_lossy();
-                let text =
-                    crate::journal::starting_text(Some(&template), &title, &jiff::Zoned::now())?;
+                let now = jiff::Zoned::now();
+                // Un tipo da su etiqueta, sus valores por defecto y su plantilla.
+                let text = if crate::types::is_type_file(&root, &template) {
+                    let name = template.file_stem().unwrap_or_default().to_string_lossy();
+                    let ty = crate::types::get(&root, &name)?;
+                    crate::types::note_text(&ty, &title, &now, Vec::new())
+                        .map_err(io::Error::other)?
+                } else {
+                    crate::journal::starting_text(Some(&template), &title, &now)?
+                };
                 write_new(&path, &text)?;
                 Ok((path, text))
             } else {

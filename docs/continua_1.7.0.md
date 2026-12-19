@@ -10,7 +10,7 @@ La rama sigue los pendientes del nivel 4 de [continua_1.6.0.md](continua_1.6.0.m
 | --- | --- | --- |
 | 4 | Relaciones entre notas | Hecho, con pruebas. Sin probar en la app ni medir la RAM |
 | 5 | Consultas vivas (bloque `consulta`) | Hecho, con pruebas. Sin probar en la app ni medir la RAM |
-| 6 | Tipos o «supertags» | Sin empezar |
+| 6 | Tipos o «supertags» | Hecho, con pruebas. Sin probar en la app ni medir la RAM |
 | 7 | Bases: kanban, tarjetas y calendario | Sin empezar |
 | 8 | Tableros: JSON Canvas | Sin empezar |
 | 9 | Tableros: notas, PDFs y webs | Sin empezar |
@@ -45,10 +45,23 @@ La rama sigue los pendientes del nivel 4 de [continua_1.6.0.md](continua_1.6.0.m
 
 *Pendiente:* probarlo en la app (insertar con «/», ver la lista, abrir una nota, guardar otra nota que entra o sale de la lista, varias consultas en una nota larga) y medir la RAM. La exclusión de la propia nota al exportar usa la carpeta y el título: una nota con `title` propio podría salir en su propia lista exportada.
 
+## 6. Tipos o «supertags»
+
+**Hecho (2026-12-19)**, formato en [tipos.md](tipos.md):
+
+- `src/types.rs` (sin GPUI): un tipo es `.yggdrasil/types/<etiqueta>.md`. Cada clave del principio es un campo: con un nombre de tipo de propiedad como valor (`Kind::parse`), nace vacío; con otro valor, ese es su valor por defecto y su tipo. `tags`, `aliases`, `icon`, `cover` y `title` no son campos. El cuerpo es la plantilla (`journal::fill`). `list` lee como mucho 200 tipos de hasta 256 KB, sin seguir enlaces (`journal::real_folder`). `fields_for` junta los campos de los tipos de una nota (su etiqueta o una hija, sin mayúsculas). `note_text` escribe `tags: [tipo]`, los valores dados (validados con `validate`) o por defecto, y la plantilla; los campos sin valor no se escriben. `create` (sin pisar, nombre de etiqueta válido), `ensure_base` (la Base junto al tipo, solo la primera vez).
+- `properties::body`: el texto tras el principio.
+- App (`src/workspace/typed.rs`): `Workspace::types` se lee en segundo plano en cada `survey_links` (abrir la bóveda, cambios de fuera) y al guardar un archivo de la carpeta de tipos (`learn`). `props_block` pinta, tras las propiedades, los campos que faltan en gris; al pulsar uno se edita con su tipo (una casilla se marca con un clic) y vacío no se escribe. Cambio de conducta: vaciar una propiedad ya escrita la quita.
+- Paleta: «Nuevo tipo» (`Pick::NewType`), «Nueva nota de un tipo», «Editar un tipo», «Abrir la Base de un tipo» y «Borrar un tipo» reutilizan la elección de plantillas (`TemplateUse::Type*`). Crear la nota pasa por el borrador normal: `controls.rs` ve que la «plantilla» es un archivo de tipo y usa `types::note_text`.
+- MCP: `list_types` y `create_note` con `type` (no con `template`) y `properties` (objeto; con tipo se validan sus campos; los enlaces tienen que existir; sin tipo se escriben como vienen, también tras una plantilla).
+- Pruebas: cuatro en `types::tests` y `types_are_listed_and_notes_are_created_with_their_fields`.
+
+*Pendiente:* probarlo en la app (crear un tipo, ver los campos en una nota con la etiqueta, rellenarlos, nota de un tipo, Base del tipo, borrar) y medir la RAM. Sin hacer: cambiar el nombre de un tipo no cambia la etiqueta en las notas (es «Renombrar etiqueta»); un campo de un tipo no se puede declarar obligatorio.
+
 ## Para retomar
 
-1. Probar los puntos 4 y 5 en la app y medir la RAM; anotar las cifras arriba.
-2. Seguir con el punto 6 (tipos o «supertags»).
+1. Probar los puntos 4, 5 y 6 en la app y medir la RAM; anotar las cifras arriba.
+2. Seguir con el punto 7 (Bases: kanban, tarjetas y calendario).
 3. Cada función, al terminar: reglas de memoria y rendimiento (con su medida), `src/features.rs`, `CHANGELOG.md`, la guía (`docs/guia.md`) y, si aplica, el MCP.
 
 ## Comprobar

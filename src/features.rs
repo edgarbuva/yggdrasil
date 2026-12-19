@@ -740,6 +740,19 @@ pub const ALL: &[Feature] = &[
             "Pulsa una nota de la lista para abrirla, o el recuadro para editar la consulta.",
         ]),
     },
+    Feature {
+        icon: "hash",
+        title: "Tipos",
+        about: "Una etiqueta como #persona declara los campos de sus notas: al ponerla, \
+                aparecen bajo el título para rellenarlos.",
+        since: "1.7.0",
+        control: Control::Tour(&[
+            "Elige «Nuevo tipo» en la paleta y escribe una etiqueta, como persona.",
+            "En el tipo, pon un campo por línea: «empresa: texto», «cumpleaños: fecha».",
+            "Pon #persona en una nota: sus campos salen bajo el título para rellenarlos.",
+            "«Abrir la Base de un tipo» enseña todas sus notas en una tabla.",
+        ]),
+    },
     #[cfg(any(windows, target_os = "macos"))]
     Feature {
         icon: "link",

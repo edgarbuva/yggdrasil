@@ -27,6 +27,8 @@ pub(super) enum Pick {
     SaveSpace,
     /// El nombre de una plantilla nueva.
     NewTemplate,
+    /// El nombre (la etiqueta) de un tipo nuevo.
+    NewType,
 }
 
 impl Workspace {
@@ -156,6 +158,7 @@ impl Workspace {
             Pick::Spaces(_, true) => "Borrar el espacio de trabajo…".to_owned(),
             Pick::SaveSpace => "Nombre del espacio (paneles y pestañas de ahora)".to_owned(),
             Pick::NewTemplate => "Nombre de la plantilla nueva".to_owned(),
+            Pick::NewType => "Etiqueta del tipo nuevo, como persona o libro".to_owned(),
         };
         if let Some(palette) = &mut self.palette {
             palette

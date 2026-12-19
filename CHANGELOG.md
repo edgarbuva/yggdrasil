@@ -9,6 +9,9 @@ Cada apartado encabeza la página de su versión en GitHub. El proyecto sigue el
 - Consultas vivas: un bloque `consulta` dentro de una nota (con «/» › Consulta) lista las notas que cumplen sus filtros (por etiqueta, propiedad, carpeta o texto) y se rehace solo al guardar cualquier nota. Es una Base en línea: admite también su YAML entero. Al exportar sale como la lista de ese momento.
 - Bases: `file.hasText("palabra")` filtra por el texto de la nota.
 - Servidor MCP: la `definition` de `query_base` se lee como un bloque `consulta`, para probarlo antes de escribirlo.
+- Tipos («supertags»): una etiqueta como `#persona` declara sus campos y su plantilla en `.yggdrasil/types/persona.md`. Las notas con esa etiqueta enseñan bajo el título los campos que les faltan, para rellenarlos. En la paleta: «Nuevo tipo», «Nueva nota de un tipo», «Editar un tipo», «Borrar un tipo» y «Abrir la Base de un tipo», una tabla de sus notas con sus campos como columnas.
+- Vaciar el valor de una propiedad bajo el título la quita de la nota.
+- Servidor MCP: `list_types`; `create_note` acepta `type` y `properties`, valida los campos del tipo y aplica su plantilla.
 
 ## [1.6.0] - 2026-12-18
 

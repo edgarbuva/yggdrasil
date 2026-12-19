@@ -465,18 +465,77 @@ impl Session {
             }
             (false, None) => return fail("Falta la ruta de la nota, o pide unique."),
         };
+        let kind = args["type"].as_str().filter(|t| !t.trim().is_empty());
+        let given = given_properties(&args["properties"], kind.map(|k| (vault.root.as_path(), k)))?;
+        if let Some(kind) = kind {
+            if args["template"]
+                .as_str()
+                .is_some_and(|t| !t.trim().is_empty())
+            {
+                return fail("Da type o template, no los dos: el tipo ya trae su plantilla.");
+            }
+            let ty = crate::types::get(&vault.root, kind)?;
+            let title = path.file_stem().unwrap_or_default().to_string_lossy();
+            let start =
+                crate::types::note_text(&ty, &title, &now, given).map_err(io::Error::other)?;
+            let text = if content.is_empty() {
+                start
+            } else {
+                format!("{}\n\n{content}", start.trim_end())
+            };
+            return Ok((path, text));
+        }
         let Some(name) = args["template"].as_str().filter(|t| !t.trim().is_empty()) else {
-            return Ok((path, content));
+            let mut text = content;
+            for (key, value) in &given {
+                text = crate::properties::set(&text, key, Some(value)).map_err(io::Error::other)?;
+            }
+            return Ok((path, text));
         };
         let template = journal::template(&vault.root, &kit, name)?;
         let title = path.file_stem().unwrap_or_default().to_string_lossy();
         let start = journal::starting_text(Some(&template.path), &title, &now)?;
-        let text = match (start.is_empty(), content.is_empty()) {
+        let mut text = match (start.is_empty(), content.is_empty()) {
             (_, true) => start,
             (true, false) => content,
             (false, false) => format!("{}\n\n{content}", start.trim_end()),
         };
+        for (key, value) in &given {
+            text = crate::properties::set(&text, key, Some(value)).map_err(io::Error::other)?;
+        }
         Ok((path, text))
+    }
+
+    /// Los tipos de la bóveda con sus campos, para crear notas con create_note y type.
+    pub(super) fn list_types(&self, args: &Value) -> io::Result<String> {
+        let vault = self.vault(args, false)?;
+        let found: Vec<_> = crate::types::list(&vault.root)
+            .into_iter()
+            .map(|t| {
+                let fields: Vec<_> = t
+                    .fields
+                    .iter()
+                    .map(|f| {
+                        let mut out = json!({ "key": f.key, "type": f.kind.name() });
+                        if let Some(default) = &f.default {
+                            out["default"] = default.json();
+                        }
+                        out
+                    })
+                    .collect();
+                json!({
+                    "name": t.name,
+                    "tag": format!("#{}", t.name.to_lowercase()),
+                    "path": inside(&vault.root, &t.path),
+                    "fields": fields,
+                })
+            })
+            .collect();
+        Ok(json!({
+            "folder": crate::types::TYPES_DIR.join("/"),
+            "types": found,
+        })
+        .to_string())
     }
 
     pub(super) fn random_note(&self, args: &Value) -> io::Result<String> {
@@ -565,6 +624,31 @@ impl Session {
             vault.name
         ))
     }
+}
+
+/// Las propiedades que se dan al crear una nota (un objeto JSON). Con un tipo, cada valor
+/// de uno de sus campos se lee con el tipo de ese campo.
+fn given_properties(
+    value: &Value,
+    kind: Option<(&std::path::Path, &str)>,
+) -> io::Result<Vec<(String, crate::properties::Value)>> {
+    let map = match value {
+        Value::Null => return Ok(Vec::new()),
+        Value::Object(map) => map,
+        _ => return fail("properties es un objeto: { \"clave\": valor }."),
+    };
+    let ty = match kind {
+        Some((root, name)) => Some(crate::types::get(root, name)?),
+        None => None,
+    };
+    let mut out = Vec::new();
+    for (key, value) in map {
+        let field = ty.as_ref().and_then(|t| t.field(key));
+        let parsed = super::props::value_of(value, field.map(|f| f.kind))
+            .map_err(|e| io::Error::other(format!("{key}: {e}")))?;
+        out.push((field.map_or_else(|| key.clone(), |f| f.key.clone()), parsed));
+    }
+    Ok(out)
 }
 
 #[cfg(test)]

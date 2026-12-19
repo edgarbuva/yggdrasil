@@ -557,6 +557,7 @@ impl Session {
             "list_snapshots" => self.list_snapshots(args),
             "read_snapshot" => self.read_snapshot(args),
             "list_templates" => self.list_templates(args),
+            "list_types" => self.list_types(args),
             "save_template" => self.save_template(args),
             "random_note" => self.random_note(args),
             "list_bookmarks" => self.list_bookmarks(args),
@@ -807,6 +808,23 @@ impl Session {
             return fail("El texto es demasiado grande para una nota.");
         }
         let (path, text) = self.new_note(&vault, args, text)?;
+        // Un enlace en las propiedades dadas tiene que llevar a una nota que exista.
+        if !args["properties"].is_null() {
+            let mut missing = Vec::new();
+            for prop in crate::properties::parse(&text) {
+                missing.extend(self.missing_links(&vault, &path, &prop.value)?);
+            }
+            if !missing.is_empty() {
+                return fail(format!(
+                    "No existe ninguna nota {} en la bóveda.",
+                    missing
+                        .iter()
+                        .map(|m| format!("«{m}»"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ));
+            }
+        }
         let text = self.dress(&vault, text, args)?;
         let id = self.create_at(&vault, &path, text)?;
         Ok(format!(

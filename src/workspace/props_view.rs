@@ -85,6 +85,7 @@ impl Workspace {
         let typed = edit.field.read(cx).content.to_string();
         let (tab, kind) = (edit.tab, edit.kind);
         let parsed = match &edit.key {
+            Some(key) if typed.trim().is_empty() => Ok((key.clone(), None)),
             Some(key) => properties::read(kind, &typed).map(|v| (key.clone(), Some(v))),
             None => match typed.split_once(':') {
                 _ if typed.trim().is_empty() => Ok((String::new(), None)),
@@ -107,6 +108,10 @@ impl Workspace {
             }
             let editor = self.tab_editor(tab).ok_or("La nota ya no está abierta.")?;
             let exists = properties::get(&editor.read(cx).content, &key).is_some();
+            // Un campo de su tipo que se deja vacío sigue sin escribirse.
+            if !exists && typed.trim().is_empty() {
+                return Ok(());
+            }
             if self.editing.prop.as_ref().is_some_and(|e| e.key.is_none()) && exists {
                 return Err(format!("Ya hay una propiedad «{key}»."));
             }
@@ -318,6 +323,75 @@ impl Workspace {
                                 }
                             })),
                     ),
+            );
+        }
+        // Los campos de sus tipos que la nota aún no tiene: vacíos, para rellenarlos.
+        for field in self.missing_fields(text) {
+            let key = field.key.clone();
+            let editing = edit.filter(|e| e.key.as_deref() == Some(key.as_str()));
+            let empty = Prop {
+                key: key.clone(),
+                value: match field.kind {
+                    Kind::Number => Value::Number(String::new()),
+                    Kind::Date => Value::Date(String::new()),
+                    Kind::Check => Value::Check(false),
+                    Kind::List => Value::List(Vec::new()),
+                    Kind::Link => Value::Link(String::new()),
+                    Kind::Text => Value::Text(String::new()),
+                },
+                lines: 0..0,
+            };
+            let value: AnyElement = match editing {
+                Some(edit) => field_of(edit).into_any_element(),
+                None => div()
+                    .id(SharedString::from(format!("type-field-{key}")))
+                    .role(Role::Button)
+                    .aria_label(SharedString::from(format!(
+                        "{key}: vacío. Pulsa para rellenarlo"
+                    )))
+                    .flex_1()
+                    .min_w_0()
+                    .px(px(6.))
+                    .py(px(2.))
+                    .rounded(t.round(6.))
+                    .cursor_text()
+                    .text_color(t.faint)
+                    .child(motion::hover(t.hover, 6.))
+                    .child("Vacío")
+                    .on_click(cx.listener(move |v, _, w, cx| {
+                        if field.kind == Kind::Check {
+                            let key = empty.key.clone();
+                            if let Err(why) =
+                                v.put_prop(tab, &key, Some(&Value::Check(true)), w, cx)
+                            {
+                                v.announce(why, cx);
+                            }
+                        } else {
+                            v.edit_prop(tab, Some(&empty), w, cx);
+                        }
+                    }))
+                    .into_any_element(),
+            };
+            list = list.child(
+                div()
+                    .flex()
+                    .items_start()
+                    .gap(px(8.))
+                    .min_h(px(28.))
+                    .py(px(2.))
+                    .child(
+                        div()
+                            .flex_none()
+                            .w(px(150.))
+                            .flex()
+                            .items_center()
+                            .gap(px(6.))
+                            .pt(px(3.))
+                            .text_color(t.faint)
+                            .child(ui::icon(field.kind.icon(), 14., t.faint))
+                            .child(div().truncate().child(key)),
+                    )
+                    .child(value),
             );
         }
         match edit.filter(|e| e.key.is_none()) {

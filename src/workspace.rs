@@ -32,6 +32,7 @@ mod spacing;
 mod sql_files;
 mod tagging;
 mod timeline;
+mod typed;
 pub(crate) mod web;
 use super::*;
 use crate::pictures::{Look, Pictures, Want};
@@ -402,6 +403,8 @@ pub(super) struct Workspace {
     slides: Option<presenting::Slides>,
     /// Moverse por la ventana con el teclado: qué región y qué fila.
     keys: keyboard::Keys,
+    /// Los tipos («supertags») de la bóveda.
+    types: std::sync::Arc<[crate::types::Type]>,
 }
 
 impl Workspace {
@@ -440,6 +443,7 @@ impl Workspace {
             tagging: Default::default(),
             slides: None,
             keys: Default::default(),
+            types: std::sync::Arc::new([]),
         }
     }
     /// Hay un diálogo u operación que debe terminar antes de empezar otra cosa.
