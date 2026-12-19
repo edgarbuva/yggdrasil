@@ -1,0 +1,633 @@
+//! Ejecutar una vista de una Base: recorrer las notas, filtrar, sacar las columnas,
+//! ordenar y cortar. De cada nota solo se guarda la ruta y el texto de sus celdas.
+use super::{
+    Base, Filter,
+    expr::{Expr, Note, Val, compare},
+};
+use crate::properties::{self, Kind, Value};
+use jiff::civil::DateTime;
+use saphyr::{Scalar, Yaml};
+use std::{
+    cmp::Ordering,
+    io::Read,
+    path::{Path, PathBuf},
+};
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Column {
+    /// `file.name`, `estado`…
+    pub key: String,
+    pub title: String,
+    pub editable: bool,
+    pub kind: Kind,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Row {
+    pub path: PathBuf,
+    pub cells: Vec<String>,
+}
+
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct Table {
+    pub view: String,
+    pub views: Vec<String>,
+    pub columns: Vec<Column>,
+    pub rows: Vec<Row>,
+    /// Cuántas notas cumplen, antes de `limit`.
+    pub total: usize,
+    pub warnings: Vec<String>,
+}
+
+/// Lo más que se lee de una nota cuando hacen falta sus etiquetas o enlaces.
+const BODY: u64 = 256 * 1024;
+/// Columnas de propiedades que se ponen solas cuando la vista no dice `order`.
+const DEFAULT_COLUMNS: usize = 8;
+
+/// Una nota que cumple, mientras se ordena.
+struct Hit {
+    path: PathBuf,
+    cells: Vec<String>,
+    keys: Vec<Val>,
+    /// Todas sus propiedades, solo si la vista no dice qué columnas quiere.
+    props: Vec<(String, Value)>,
+}
+
+fn read(path: &Path, whole: bool) -> String {
+    if !whole {
+        return properties::head(path);
+    }
+    let mut bytes = Vec::new();
+    if let Ok(file) = std::fs::File::open(path) {
+        let _ = file.take(BODY).read_to_end(&mut bytes);
+    }
+    String::from_utf8_lossy(&bytes).into_owned()
+}
+
+fn local(time: std::io::Result<std::time::SystemTime>) -> Option<DateTime> {
+    let stamp = jiff::Timestamp::try_from(time.ok()?).ok()?;
+    Some(stamp.to_zoned(jiff::tz::TimeZone::system()).datetime())
+}
+
+/// Lo que se ve en la celda de `key`.
+fn cell(key: &str, expr: Option<&Expr>, note: &Note) -> String {
+    if key == "file.name" {
+        // Como Obsidian, el nombre se lee sin la extensión.
+        let name = note.path.rsplit('/').next().unwrap_or(note.path);
+        return name.strip_suffix(".md").unwrap_or(name).to_owned();
+    }
+    if let Some(prop) = note.props.iter().find(|p| p.key == key) {
+        return prop.value.plain();
+    }
+    match expr.and_then(|e| e.eval(note).ok()) {
+        Some(Val::Date(d)) => d.strftime("%Y-%m-%d %H:%M").to_string(),
+        Some(Val::Num(n)) => n.to_string(),
+        Some(Val::Text(t)) => t,
+        Some(Val::List(items)) => items
+            .iter()
+            .map(|v| match v {
+                Val::Text(t) => t.clone(),
+                other => format!("{other:?}"),
+            })
+            .collect::<Vec<_>>()
+            .join(", "),
+        Some(Val::Bool(b)) => if b { "sí" } else { "no" }.to_owned(),
+        _ => String::new(),
+    }
+}
+
+/// La expresión de una columna o de una clave de orden.
+fn column_expr(key: &str) -> Option<Expr> {
+    let source = if key.starts_with("file.") {
+        key.to_owned()
+    } else {
+        format!(
+            "note[\"{}\"]",
+            key.replace('\\', "\\\\").replace('"', "\\\"")
+        )
+    };
+    Expr::parse(&source).ok()
+}
+
+/// El primer error de un filtro, o si cumple la nota.
+fn check(filter: &Filter, note: &Note) -> Result<bool, String> {
+    match filter {
+        Filter::And(list) => {
+            for f in list {
+                if !check(f, note)? {
+                    return Ok(false);
+                }
+            }
+            Ok(true)
+        }
+        Filter::Or(list) => {
+            for f in list {
+                if check(f, note)? {
+                    return Ok(true);
+                }
+            }
+            Ok(list.is_empty())
+        }
+        Filter::Not(list) => {
+            for f in list {
+                if check(f, note)? {
+                    return Ok(false);
+                }
+            }
+            Ok(true)
+        }
+        Filter::Expr(e) => e.truthy(note),
+        Filter::Bad { text, error } => Err(format!("El filtro «{text}» no se entiende. {error}")),
+    }
+}
+
+/// El primer filtro roto, para no recorrer la bóveda en balde.
+fn broken(filter: &Filter) -> Option<String> {
+    match filter {
+        Filter::And(l) | Filter::Or(l) | Filter::Not(l) => l.iter().find_map(broken),
+        Filter::Bad { text, error } => Some(format!("El filtro «{text}» no se entiende. {error}")),
+        Filter::Expr(_) => None,
+    }
+}
+
+fn needs_body(filter: &Filter) -> bool {
+    match filter {
+        Filter::And(l) | Filter::Or(l) | Filter::Not(l) => l.iter().any(needs_body),
+        Filter::Expr(e) => e.needs_body(),
+        Filter::Bad { .. } => false,
+    }
+}
+
+/// La carpeta a la que se puede limitar el recorrido: un `file.inFolder("X")` del nivel
+/// `and` de arriba.
+pub(super) fn walk_root(filter: Option<&Filter>) -> Option<String> {
+    match filter? {
+        Filter::Expr(e) => e.folder(),
+        Filter::And(list) => list.iter().find_map(|f| walk_root(Some(f))),
+        _ => None,
+    }
+}
+
+/// Puesto de un valor al ordenar: el tipo de la mayoría primero, luego los demás, y los
+/// vacíos al final, en los dos sentidos.
+fn rank(v: &Val, main: u8) -> u8 {
+    match v {
+        Val::Null => 2,
+        v if kind_of(v) == main => 0,
+        _ => 1,
+    }
+}
+
+fn kind_of(v: &Val) -> u8 {
+    match v {
+        Val::Null => 0,
+        Val::Bool(_) => 1,
+        Val::Num(_) => 2,
+        Val::Date(_) => 3,
+        Val::Text(_) => 4,
+        Val::List(_) => 5,
+    }
+}
+
+fn order(a: &Val, b: &Val, main: u8, descending: bool) -> Ordering {
+    let (ra, rb) = (rank(a, main), rank(b, main));
+    if ra != rb {
+        return ra.cmp(&rb);
+    }
+    let by = compare(a, b).unwrap_or_else(|| {
+        let text = |v: &Val| format!("{v:?}").to_lowercase();
+        text(a).cmp(&text(b))
+    });
+    if descending && ra == 0 {
+        by.reverse()
+    } else {
+        by
+    }
+}
+
+pub fn query(root: &Path, base: &Base, view: Option<&str>) -> Result<Table, String> {
+    let chosen = base.view(view).ok_or_else(|| match view {
+        Some(name) => format!("La Base no tiene ninguna vista «{name}»."),
+        None => "La Base no tiene vistas.".to_owned(),
+    })?;
+    let parts: Vec<Filter> = base
+        .filters
+        .iter()
+        .chain(chosen.filters.iter())
+        .cloned()
+        .collect();
+    let filter = Filter::And(parts);
+    if let Some(error) = broken(&filter) {
+        return Err(error);
+    }
+    let whole = needs_body(&filter);
+    let start = walk_root(Some(&filter)).map_or_else(|| root.to_owned(), |f| root.join(f));
+    let chosen_order: Vec<String> = chosen.order.iter().map(|k| super::key(k)).collect();
+    let column_exprs: Vec<Option<Expr>> = chosen_order.iter().map(|k| column_expr(k)).collect();
+    let sort_exprs: Vec<(Option<Expr>, bool)> = chosen
+        .sort
+        .iter()
+        .map(|(k, d)| (column_expr(k), *d))
+        .collect();
+    let mut hits = Vec::new();
+    let paths = if start.is_dir() {
+        properties::notes(&start)
+    } else {
+        Vec::new()
+    };
+    for path in paths {
+        let Ok(inner) = path.strip_prefix(root) else {
+            continue;
+        };
+        let rel = inner.to_string_lossy().replace('\\', "/");
+        let text = read(&path, whole);
+        let props = properties::parse(&text);
+        let (tags, links) = if whole {
+            let links = crate::links::find(&text)
+                .into_iter()
+                .map(|l| text[l.target].to_owned())
+                .collect();
+            (crate::tags::all(&text), links)
+        } else {
+            (Vec::new(), Vec::new())
+        };
+        let meta = std::fs::metadata(&path).ok();
+        let note = Note {
+            path: &rel,
+            props: &props,
+            tags: whole.then_some(tags.as_slice()),
+            links: whole.then_some(links.as_slice()),
+            size: meta.as_ref().map_or(0, |m| m.len()),
+            mtime: meta.as_ref().and_then(|m| local(m.modified())),
+            ctime: meta.as_ref().and_then(|m| local(m.created())),
+        };
+        if !check(&filter, &note)? {
+            continue;
+        }
+        let cells = chosen_order
+            .iter()
+            .zip(&column_exprs)
+            .map(|(k, e)| cell(k, e.as_ref(), &note))
+            .collect();
+        let keys = sort_exprs
+            .iter()
+            .map(|(e, _)| {
+                e.as_ref()
+                    .and_then(|e| e.eval(&note).ok())
+                    .unwrap_or(Val::Null)
+            })
+            .collect();
+        let all = if chosen_order.is_empty() {
+            props
+                .iter()
+                .map(|p| (p.key.clone(), p.value.clone()))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        hits.push(Hit {
+            path,
+            cells,
+            keys,
+            props: all,
+        });
+    }
+    // El tipo que más sale en cada clave de orden.
+    let mains: Vec<u8> = (0..sort_exprs.len())
+        .map(|i| {
+            let mut count = [0usize; 6];
+            for h in &hits {
+                count[kind_of(&h.keys[i]) as usize] += 1;
+            }
+            count[0] = 0;
+            (0..6).max_by_key(|k| count[*k]).unwrap_or(0) as u8
+        })
+        .collect();
+    hits.sort_by(|a, b| {
+        for (i, (_, descending)) in sort_exprs.iter().enumerate() {
+            let o = order(&a.keys[i], &b.keys[i], mains[i], *descending);
+            if o != Ordering::Equal {
+                return o;
+            }
+        }
+        Ordering::Equal
+    });
+    let total = hits.len();
+    if let Some(limit) = chosen.limit {
+        hits.truncate(limit);
+    }
+    // Sin `order`: el nombre y las propiedades en el orden en que aparecen.
+    let keys: Vec<String> = if chosen_order.is_empty() {
+        let mut keys = vec!["file.name".to_owned()];
+        for h in &hits {
+            for (k, _) in &h.props {
+                if keys.len() <= DEFAULT_COLUMNS && !keys.contains(k) {
+                    keys.push(k.clone());
+                }
+            }
+        }
+        keys
+    } else {
+        chosen_order
+    };
+    let columns = keys
+        .iter()
+        .enumerate()
+        .map(|(i, key)| {
+            let mut count = std::collections::HashMap::<Kind, usize>::new();
+            for h in &hits {
+                let value = h
+                    .props
+                    .iter()
+                    .find(|(k, _)| k == key)
+                    .map(|(_, v)| v.kind())
+                    .or_else(|| {
+                        let cell = h.cells.get(i)?;
+                        (!cell.is_empty()).then(|| properties::infer(cell).kind())
+                    });
+                if let Some(kind) = value {
+                    *count.entry(kind).or_default() += 1;
+                }
+            }
+            Column {
+                key: key.clone(),
+                title: base.names.get(key).cloned().unwrap_or_else(|| {
+                    key.strip_prefix("file.").map_or_else(
+                        || key.clone(),
+                        |f| {
+                            if f == "name" {
+                                "Nombre".into()
+                            } else {
+                                f.to_owned()
+                            }
+                        },
+                    )
+                }),
+                editable: !key.starts_with("file.") && !key.starts_with("formula."),
+                kind: count
+                    .into_iter()
+                    .max_by_key(|(_, n)| *n)
+                    .map_or(Kind::Text, |(k, _)| k),
+            }
+        })
+        .collect::<Vec<_>>();
+    let rows = hits
+        .into_iter()
+        .map(|h| {
+            let cells = if h.cells.is_empty() {
+                keys.iter()
+                    .map(|k| {
+                        if k == "file.name" {
+                            let name = h.path.file_stem().map(|s| s.to_string_lossy().into_owned());
+                            name.unwrap_or_default()
+                        } else {
+                            h.props
+                                .iter()
+                                .find(|(key, _)| key == k)
+                                .map(|(_, v)| v.plain())
+                                .unwrap_or_default()
+                        }
+                    })
+                    .collect()
+            } else {
+                h.cells
+            };
+            Row {
+                path: h.path,
+                cells,
+            }
+        })
+        .collect();
+    let mut warnings = base.warnings.clone();
+    warnings.extend(chosen.warnings.iter().cloned());
+    Ok(Table {
+        view: chosen.name.clone(),
+        views: base.views.iter().map(|v| v.name.clone()).collect(),
+        columns,
+        rows,
+        total,
+        warnings,
+    })
+}
+
+/// Ordena por una columna al pulsar su título: números como números, texto sin
+/// mayúsculas, vacíos al final.
+pub fn sort_rows(rows: &mut [Row], column: usize, descending: bool) {
+    let val = |r: &Row| {
+        let cell = r.cells.get(column).map_or("", |c| c.trim());
+        if cell.is_empty() {
+            Val::Null
+        } else {
+            cell.replace(',', ".")
+                .parse::<f64>()
+                .map_or_else(|_| Val::Text(cell.to_owned()), Val::Num)
+        }
+    };
+    let mut count = [0usize; 6];
+    for r in rows.iter() {
+        count[kind_of(&val(r)) as usize] += 1;
+    }
+    count[0] = 0;
+    let main = (0..6).max_by_key(|k| count[*k]).unwrap_or(0) as u8;
+    rows.sort_by(|a, b| order(&val(a), &val(b), main, descending));
+}
+
+fn yaml_of(value: &serde_json::Value) -> Yaml<'static> {
+    use serde_json::Value as J;
+    match value {
+        J::Null => Yaml::Value(Scalar::Null),
+        J::Bool(b) => Yaml::Value(Scalar::Boolean(*b)),
+        J::Number(n) => match n.as_i64() {
+            Some(i) => Yaml::Value(Scalar::Integer(i)),
+            None => Yaml::Value(Scalar::FloatingPoint(n.as_f64().unwrap_or(0.).into())),
+        },
+        J::String(s) => Yaml::Value(Scalar::String(s.clone().into())),
+        J::Array(items) => Yaml::Sequence(items.iter().map(yaml_of).collect()),
+        J::Object(map) => {
+            let mut out = saphyr::Mapping::new();
+            for (k, v) in map {
+                out.insert(Yaml::Value(Scalar::String(k.clone().into())), yaml_of(v));
+            }
+            Yaml::Mapping(out)
+        }
+    }
+}
+
+/// Una definición en JSON, escrita como YAML. Se vuelve a leer para no escribir nada que
+/// luego no se entienda.
+pub fn to_yaml(definition: &serde_json::Value) -> Result<String, String> {
+    if !definition.is_object() {
+        return Err("La definición es un objeto con filters, properties y views.".into());
+    }
+    let mut out = String::new();
+    saphyr::YamlEmitter::new(&mut out)
+        .dump(&yaml_of(definition))
+        .map_err(|e| format!("No se pudo escribir el YAML: {e}"))?;
+    let out = out.strip_prefix("---\n").unwrap_or(&out).to_owned() + "\n";
+    Base::parse(&out)?;
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    fn vault() -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        for (path, text) in [
+            (
+                "Libros/Año ñandú.md",
+                "---\npaginas: 320\nestado: pendiente\n---\nUno",
+            ),
+            ("Libros/B.md", "---\npaginas: 120\n---\n"),
+            ("Libros/C.md", "---\npaginas: mucho\n---\n"),
+            ("Libros/Sub/D.md", "Sin propiedades #novela/negra"),
+            ("Otra/E.md", "---\npaginas: 900\ntags: [novela]\n---\n"),
+        ] {
+            let path = root.join(path);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
+        }
+        dir
+    }
+
+    fn names(table: &Table) -> Vec<&str> {
+        table.rows.iter().map(|r| r.cells[0].as_str()).collect()
+    }
+
+    fn base(direction: &str, limit: &str) -> Base {
+        Base::parse(&format!(
+            "filters: file.inFolder(\"Libros\")\nviews:\n  - type: table\n    order: [file.name, paginas]\n    sort:\n      - property: paginas\n        direction: {direction}\n{limit}"
+        ))
+        .unwrap()
+    }
+
+    #[test]
+    fn filters_sorts_and_limits() {
+        let dir = vault();
+        let table = query(dir.path(), &base("DESC", ""), None).unwrap();
+        assert_eq!(names(&table), ["Año ñandú", "B", "C", "D"]);
+        assert_eq!(table.total, 4);
+        assert_eq!(table.rows[0].cells[1], "320");
+        assert!(table.rows[0].path.ends_with("Libros/Año ñandú.md"));
+        let cut = query(dir.path(), &base("DESC", "    limit: 2\n"), None).unwrap();
+        assert_eq!(cut.rows.len(), 2);
+        assert_eq!(cut.total, 4);
+    }
+
+    #[test]
+    fn missing_values_go_last_both_ways() {
+        let dir = vault();
+        let table = query(dir.path(), &base("ASC", ""), None).unwrap();
+        assert_eq!(names(&table), ["B", "Año ñandú", "C", "D"]);
+    }
+
+    #[test]
+    fn a_bad_expression_lists_nothing() {
+        let dir = vault();
+        let bad = Base::parse("views:\n  - type: table\n    filters: 'paginas >'\n").unwrap();
+        let error = query(dir.path(), &bad, None).unwrap_err();
+        assert!(
+            error.contains("paginas >") && error.contains("posición"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn tags_come_from_text_and_properties() {
+        let dir = vault();
+        let tagged =
+            Base::parse("filters: file.hasTag(\"novela\")\nviews:\n  - type: table\n").unwrap();
+        let mut found = names(&query(dir.path(), &tagged, None).unwrap())
+            .into_iter()
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
+        found.sort();
+        assert_eq!(found, ["D", "E"]);
+    }
+
+    #[test]
+    fn default_columns() {
+        let dir = vault();
+        let plain = Base::parse(
+            "filters: file.inFolder(\"Libros\")\nproperties:\n  paginas:\n    displayName: Páginas\nviews:\n  - type: table\n",
+        )
+        .unwrap();
+        let table = query(dir.path(), &plain, None).unwrap();
+        let keys: Vec<_> = table.columns.iter().map(|c| c.key.as_str()).collect();
+        assert_eq!(keys, ["file.name", "paginas", "estado"]);
+        assert_eq!(table.columns[1].title, "Páginas");
+        assert_eq!(table.columns[1].kind, Kind::Number);
+        assert!(!table.columns[0].editable && table.columns[1].editable);
+    }
+
+    #[test]
+    fn only_the_named_folder_is_walked() {
+        let only = |yaml: &str| walk_root(Base::parse(yaml).unwrap().filters.as_ref());
+        assert_eq!(
+            only("filters: file.inFolder(\"Libros\")\n"),
+            Some("Libros".into())
+        );
+        assert_eq!(
+            only("filters:\n  and:\n    - estado == 1\n    - file.inFolder(\"Ñu/Sub\")\n"),
+            Some("Ñu/Sub".into())
+        );
+        assert_eq!(only("filters:\n  or:\n    - file.inFolder(\"Ñu\")\n"), None);
+        assert_eq!(only("filters: '!file.inFolder(\"Ñu\")'\n"), None);
+        // Una carpeta que no existe da una tabla vacía, no un error.
+        let dir = vault();
+        let missing =
+            Base::parse("filters: file.inFolder(\"Nada\")\nviews:\n  - type: table\n").unwrap();
+        assert_eq!(query(dir.path(), &missing, None).unwrap().total, 0);
+    }
+
+    #[test]
+    fn a_view_by_name_and_a_missing_one() {
+        let dir = vault();
+        let two = Base::parse(
+            "views:\n  - type: table\n    name: Una\n  - type: table\n    name: Dos\n    filters: file.inFolder(\"Otra\")\n",
+        )
+        .unwrap();
+        let table = query(dir.path(), &two, Some("Dos")).unwrap();
+        assert_eq!((table.view.as_str(), table.total), ("Dos", 1));
+        assert_eq!(table.views, ["Una", "Dos"]);
+        assert!(query(dir.path(), &two, Some("Tres")).is_err());
+    }
+
+    #[test]
+    fn clicking_a_title_sorts_numbers_as_numbers() {
+        let row = |cells: [&str; 2]| Row {
+            path: PathBuf::new(),
+            cells: cells.map(str::to_owned).to_vec(),
+        };
+        let mut rows = vec![
+            row(["a", "10"]),
+            row(["b", ""]),
+            row(["c", "9"]),
+            row(["d", "x"]),
+        ];
+        sort_rows(&mut rows, 1, false);
+        let order: Vec<_> = rows.iter().map(|r| r.cells[0].as_str()).collect();
+        assert_eq!(order, ["c", "a", "d", "b"]);
+        sort_rows(&mut rows, 1, true);
+        let order: Vec<_> = rows.iter().map(|r| r.cells[0].as_str()).collect();
+        assert_eq!(order, ["a", "c", "d", "b"]);
+    }
+
+    #[test]
+    fn to_yaml_round_trips() {
+        let definition = serde_json::json!({
+            "filters": { "and": ["file.inFolder(\"Ñu\")"] },
+            "views": [{ "type": "table", "name": "T", "order": ["file.name"], "limit": 5 }]
+        });
+        let yaml = to_yaml(&definition).unwrap();
+        let base = Base::parse(&yaml).unwrap();
+        assert!(matches!(&base.filters, Some(Filter::And(list)) if list.len() == 1));
+        assert_eq!(base.views[0].name, "T");
+        assert_eq!(base.views[0].order, ["file.name"]);
+        assert_eq!(base.views[0].limit, Some(5));
+        assert!(to_yaml(&serde_json::json!("texto")).is_err());
+    }
+}

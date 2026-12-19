@@ -7,6 +7,7 @@ use saphyr::{LoadableYamlNode, Yaml};
 use std::collections::BTreeMap;
 
 pub mod expr;
+pub mod query;
 
 /// Una Base: filtro común, nombres visibles de las columnas y sus vistas.
 #[derive(Debug, Default, PartialEq)]
