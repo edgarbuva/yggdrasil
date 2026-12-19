@@ -128,7 +128,9 @@ fn finish(key: usize, cx: &mut App) {
     }
 }
 
-/// Si hay un panel encima de esta ventana.
+/// Si hay un panel encima de esta ventana. Solo lo piden las vistas nativas incrustadas,
+/// que existen en Windows y macOS.
+#[cfg(any(windows, target_os = "macos"))]
 pub fn covers(window: &Window, cx: &App) -> bool {
     cx.try_global::<Host>()
         .and_then(|host| host.slot.as_ref())
