@@ -20,6 +20,9 @@ pub(super) struct Tab {
     /// Vista previa con formato junto al Markdown puro, en la misma pestaña.
     pub preview: Option<Entity<input::TextInput>>,
     pub preview_scroll: ScrollHandle,
+    /// Desplazamiento del Markdown y de la vista previa en el último cuadro: el que cambió
+    /// arrastra al otro.
+    pub scrolled: std::cell::Cell<(Pixels, Pixels)>,
     pub read_id: u64,
     pub loading: Option<Loading>,
     /// Notas abiertas en esta pestaña: cada una entra con su propio gesto.
@@ -31,18 +34,64 @@ pub(super) struct Tab {
     pub map: Option<(Entity<mapping::NoteMap>, Subscription)>,
     /// El archivo SQL de la pestaña se ve como diagrama en vez de como código.
     pub schema: Option<(Entity<schema_map::SchemaMap>, Subscription)>,
+    /// La Base de la pestaña se ve como tabla en vez de como YAML.
+    pub base: Option<(Entity<super::bases_view::BasesView>, Subscription)>,
     /// La pestaña enseña el diagrama de todas las tablas de la bóveda.
     pub tables: Option<sql_files::VaultTables>,
     /// La pestaña enseña una vista de un plugin.
     pub plugin: Option<super::plugin_ui::PluginTab>,
+    /// La pestaña enseña el diario continuo.
+    pub journal: Option<(Entity<super::journal_view::JournalView>, Subscription)>,
+    /// La pestaña enseña una página web.
+    #[cfg(any(windows, target_os = "macos"))]
+    pub web: Option<super::web::WebTab>,
 }
 
 impl Tab {
+    /// Con la vista previa abierta, los dos lados van a la par: se desplaza el que no se
+    /// movió hasta la misma proporción que el que sí, para ver siempre lo que se edita.
+    pub fn sync_scroll(&self) {
+        if self.preview.is_none() {
+            return;
+        }
+        let (source, preview) = (&self.scroll, &self.preview_scroll);
+        let (most_source, most_preview) = (source.max_offset().y, preview.max_offset().y);
+        if most_source <= px(0.) || most_preview <= px(0.) {
+            return;
+        }
+        let (at_source, at_preview) = (source.offset().y, preview.offset().y);
+        let (was_source, was_preview) = self.scrolled.get();
+        if at_source != was_source {
+            let to = at_source * (most_preview / most_source);
+            preview.set_offset(point(preview.offset().x, to));
+            self.scrolled.set((at_source, to));
+        } else if at_preview != was_preview {
+            let to = at_preview * (most_source / most_preview);
+            source.set_offset(point(source.offset().x, to));
+            self.scrolled.set((to, at_preview));
+        }
+    }
+
     /// Si `field` es el editor o la vista previa de esta pestaña.
     pub fn owns(&self, field: &Entity<input::TextInput>) -> bool {
         self.editor.as_ref() == Some(field) || self.preview.as_ref() == Some(field)
     }
+    /// No enseña nada todavía: se puede usar para lo siguiente que se abra.
+    pub fn blank(&self) -> bool {
+        #[cfg(any(windows, target_os = "macos"))]
+        if self.web.is_some() {
+            return false;
+        }
+        self.shown().is_none()
+            && self.map.is_none()
+            && self.journal.is_none()
+            && self.tables.is_none()
+            && self.plugin.is_none()
+    }
     /// La pestaña tiene abierto un archivo SQL.
+    pub fn is_base(&self) -> bool {
+        self.path().is_some_and(crate::bases::is_base)
+    }
     pub fn is_sql(&self) -> bool {
         self.path().is_some_and(crate::sql::is_sql)
     }
@@ -75,12 +124,15 @@ impl Tab {
         match result {
             Ok(text) => {
                 self.map = None;
+                self.journal = None;
                 self.schema = None;
+                self.base = None;
                 self.tables = None;
                 self.plugin = None;
                 self.board = None;
                 #[cfg(any(windows, target_os = "macos"))]
                 {
+                    self.web = None;
                     self.surface = Default::default();
                 }
                 self.opened += 1;
@@ -221,6 +273,11 @@ impl Panes {
         });
         self.next += 1;
         tab
+    }
+
+    /// El primer panel de la disposición.
+    pub fn layout_first(&self) -> usize {
+        self.layout.first()
     }
 
     pub fn split(&mut self, id: usize, direction: Direction) {

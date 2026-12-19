@@ -1,6 +1,6 @@
 //! PDF en A4. Primero se compone cada página como una lista de dibujos, sin tocar el PDF;
 //! después `krilla` los escribe, con solo las letras usadas de cada fuente.
-use super::doc::{Align, Block, Document, List, Span, Style, Table};
+use super::doc::{Align, Block, Document, Formula, List, Span, Style, Table};
 use super::{Kind, Place};
 use krilla::{
     action::{Action, LinkAction},
@@ -14,7 +14,7 @@ use krilla::{
     paint::{Fill, Stroke},
     text::{Font, TextDirection},
 };
-use std::{collections::HashMap, sync::Arc};
+use std::{collections::HashMap, rc::Rc, sync::Arc};
 use unicode_segmentation::UnicodeSegmentation;
 
 /// A4, en puntos.
@@ -74,6 +74,14 @@ enum Draw {
         w: f32,
         h: f32,
         uri: String,
+    },
+    /// Fórmula en trazos, con su esquina de arriba en `x`, `y`, agrandada `zoom` veces.
+    Formula {
+        x: f32,
+        y: f32,
+        zoom: f32,
+        formula: Rc<Formula>,
+        color: Color,
     },
     /// Trazo abierto (`fill` vacío) o figura rellena.
     Path {
@@ -302,9 +310,21 @@ fn face(style: &Style) -> Face {
     }
 }
 
-/// El código en línea se ve un poco más pequeño, como en el editor.
+/// El código en línea se ve un poco más pequeño, como en el editor, y el número de una nota
+/// al pie, mucho más.
 fn scale(style: &Style) -> f32 {
-    if style.code { 0.9 } else { 1. }
+    if style.note.is_some() {
+        0.68
+    } else if style.code {
+        0.9
+    } else {
+        1.
+    }
+}
+
+/// Cuánto sube un tramo sobre la línea base: solo los números de nota, que van volados.
+fn rise(style: &Style, size: f32) -> f32 {
+    if style.note.is_some() { size * 0.4 } else { 0. }
 }
 
 // --- Composición -----------------------------------------------------------------------
@@ -362,6 +382,12 @@ fn compose(doc: &Document, place: &Place, fonts: &mut Fonts) -> Vec<Vec<Draw>> {
     composer.text(&title, 24., 1.25, &bold, all, Align::Left);
     composer.y += 12.;
     composer.blocks(&doc.blocks, all);
+    if !doc.notes.items.is_empty() {
+        // Las notas al pie van al final, tras una raya, numeradas como en el texto.
+        composer.y += 8.;
+        composer.blocks(&[Block::Rule], all);
+        composer.list(&doc.notes, all);
+    }
     composer.pages
 }
 
@@ -431,6 +457,10 @@ impl Composer<'_> {
                 }
                 Block::Code { text, .. } => self.code(text, cx),
                 Block::Figure(figure) => self.figure(figure, cx),
+                Block::Math(formula) => {
+                    self.formula(formula, cx);
+                    self.y += after;
+                }
                 Block::Table(table) => {
                     self.table(table, cx);
                     self.y += 10.;
@@ -500,11 +530,29 @@ impl Composer<'_> {
         let height = size * leading;
         let mut first = None;
         for line in lines {
-            self.need(height);
-            let baseline = self.y + (height - size) / 2. + size * 0.8;
+            // Como en TeX: una fórmula más alta que el renglón lo separa de sus vecinos en
+            // lugar de pisarlos.
+            let ascent = (height - size) / 2. + size * 0.8;
+            let (above, below) = line
+                .frags
+                .iter()
+                .filter_map(|f| f.style.math.as_ref())
+                .map(|f| {
+                    let zoom = zoom(size);
+                    (
+                        f.made.baseline * zoom,
+                        (f.made.height - f.made.baseline) * zoom,
+                    )
+                })
+                .fold((0f32, 0f32), |(a, b), (x, y)| (a.max(x), b.max(y)));
+            let gap = 1.;
+            let extra_above = (above + gap - ascent).max(0.);
+            let extra_below = (below + gap - (height - ascent)).max(0.);
+            self.need(height + extra_above + extra_below);
+            let baseline = self.y + extra_above + ascent;
             first.get_or_insert((self.pages.len() - 1, baseline));
             self.emit(&line, cx.x, baseline, size, cx.width, align, cx.color, true);
-            self.y += height;
+            self.y += height + extra_above + extra_below;
         }
         first
     }
@@ -529,6 +577,19 @@ impl Composer<'_> {
                 code: span.style.code || base.code,
                 ..span.style.clone()
             };
+            // Una fórmula es una pieza entera, del ancho que le da TeX.
+            if let Some(formula) = &style.math {
+                let width = formula.made.width * zoom(size);
+                push(
+                    &mut word,
+                    Frag {
+                        text: OBJECT.into(),
+                        style,
+                        width,
+                    },
+                );
+                continue;
+            }
             let mut rest = span.text.as_str();
             while !rest.is_empty() {
                 let c = rest.chars().next().unwrap_or(' ');
@@ -589,7 +650,7 @@ impl Composer<'_> {
             lines.push(std::mem::take(line));
         }
         for frag in word.drain(..) {
-            if line.width + frag.width <= width + 0.01 {
+            if line.width + frag.width <= width + 0.01 || frag.style.math.is_some() {
                 line.width += frag.width;
                 push(&mut line.frags, frag);
                 continue;
@@ -669,6 +730,19 @@ impl Composer<'_> {
         };
         for frag in &line.frags {
             let style = &frag.style;
+            if let Some(formula) = &style.math {
+                let zoom = zoom(size);
+                self.page().push(Draw::Formula {
+                    x,
+                    y: baseline - formula.made.baseline * zoom,
+                    zoom,
+                    formula: formula.clone(),
+                    color,
+                });
+                x += frag.width;
+                continue;
+            }
+            let baseline = baseline - rise(style, size);
             let size = size * scale(style);
             let color = if style.link.is_some() { LINK } else { color };
             if style.code && backgrounds {
@@ -1166,6 +1240,27 @@ impl Composer<'_> {
         self.y += height + 10.;
     }
 
+    /// Fórmula de bloque, centrada y a la medida del texto; si no cabe, se reduce.
+    fn formula(&mut self, formula: &Rc<Formula>, cx: Context) {
+        let made = &formula.made;
+        let mut zoom = zoom(BODY);
+        if made.width * zoom > cx.width {
+            zoom = cx.width / made.width;
+        }
+        let (width, height) = (made.width * zoom, made.height * zoom);
+        self.need(height + 8.);
+        self.y += 4.;
+        let (x, y) = (cx.x + (cx.width - width) / 2., self.y);
+        self.page().push(Draw::Formula {
+            x,
+            y,
+            zoom,
+            formula: formula.clone(),
+            color: cx.color,
+        });
+        self.y += height + 4.;
+    }
+
     fn image(&mut self, src: &str, alt: &str, cx: Context) {
         // Solo se lee para saber su tamaño; al escribir el PDF se vuelve a leer y se suelta.
         let found = self
@@ -1221,10 +1316,78 @@ fn copy(line: &Line) -> Line {
     }
 }
 
-/// Junta el tramo con el anterior si tiene el mismo formato.
+/// Lo que ocupa el sitio de una fórmula en el texto de una línea.
+const OBJECT: &str = "\u{fffc}";
+
+/// Cuánto se agranda una fórmula, compuesta a `math::SIZE`, para un texto de `size`.
+fn zoom(size: f32) -> f32 {
+    size * crate::math::MATCH / crate::math::SIZE as f32
+}
+
+/// Pinta los trazos de una fórmula, ya pasada a árbol, movidos y agrandados con `place`.
+fn draw_formula(
+    surface: &mut krilla::surface::Surface,
+    group: &resvg::usvg::Group,
+    place: resvg::tiny_skia::Transform,
+) {
+    use resvg::{tiny_skia::PathSegment, usvg};
+    for node in group.children() {
+        match node {
+            usvg::Node::Group(group) => draw_formula(surface, group, place),
+            usvg::Node::Path(path) => {
+                let Some(paint) = path.fill() else { continue };
+                let usvg::Paint::Color(c) = paint.paint() else {
+                    continue;
+                };
+                let moved = path.abs_transform().post_concat(place);
+                let at = |mut p: resvg::tiny_skia::Point| {
+                    moved.map_point(&mut p);
+                    (p.x, p.y)
+                };
+                let mut out = PathBuilder::new();
+                for segment in path.data().segments() {
+                    match segment {
+                        PathSegment::MoveTo(p) => {
+                            let (x, y) = at(p);
+                            out.move_to(x, y);
+                        }
+                        PathSegment::LineTo(p) => {
+                            let (x, y) = at(p);
+                            out.line_to(x, y);
+                        }
+                        PathSegment::QuadTo(a, b) => {
+                            let ((ax, ay), (bx, by)) = (at(a), at(b));
+                            out.quad_to(ax, ay, bx, by);
+                        }
+                        PathSegment::CubicTo(a, b, c) => {
+                            let ((ax, ay), (bx, by), (cx, cy)) = (at(a), at(b), at(c));
+                            out.cubic_to(ax, ay, bx, by, cx, cy);
+                        }
+                        PathSegment::Close => out.close(),
+                    }
+                }
+                let Some(out) = out.finish() else { continue };
+                surface.set_stroke(None);
+                surface.set_fill(Some(Fill {
+                    paint: rgb::Color::new(c.red, c.green, c.blue).into(),
+                    opacity: NormalizedF32::new(paint.opacity().get())
+                        .unwrap_or(NormalizedF32::ONE),
+                    rule: match paint.rule() {
+                        usvg::FillRule::EvenOdd => krilla::paint::FillRule::EvenOdd,
+                        usvg::FillRule::NonZero => krilla::paint::FillRule::NonZero,
+                    },
+                }));
+                surface.draw_path(&out);
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Junta el tramo con el anterior si tiene el mismo formato. Las fórmulas, nunca.
 fn push(frags: &mut Vec<Frag>, frag: Frag) {
     match frags.last_mut() {
-        Some(last) if last.style == frag.style => {
+        Some(last) if last.style == frag.style && frag.style.math.is_none() => {
             last.text.push_str(&frag.text);
             last.width += frag.width;
         }
@@ -1420,6 +1583,23 @@ fn render(
                     surface.draw_path(&path);
                     surface.set_stroke(None);
                 }
+                Draw::Formula {
+                    x,
+                    y,
+                    zoom,
+                    formula,
+                    color: c,
+                } => {
+                    let ink = format!("#{:02x}{:02x}{:02x}", c.0, c.1, c.2);
+                    let svg = formula.made.svg.replace(super::doc::INK_SVG, &ink);
+                    if let Ok(tree) = resvg::usvg::Tree::from_str(&svg, &Default::default()) {
+                        // El SVG mide en puntos y `usvg` lo lee en píxeles: se deshace.
+                        let zoom = zoom * formula.made.width / tree.size().width().max(0.01);
+                        let place =
+                            resvg::tiny_skia::Transform::from_row(zoom, 0., 0., zoom, *x, *y);
+                        draw_formula(&mut surface, tree.root(), place);
+                    }
+                }
                 Draw::Link { x, y, w, h, uri } => {
                     if let Some(rect) = Rect::from_xywh(*x, *y, *w, *h) {
                         links.push((rect, uri.clone()));
@@ -1469,6 +1649,32 @@ mod tests {
             }
         }
         out
+    }
+
+    #[test]
+    fn footnote_numbers_are_raised_and_notes_go_last() {
+        let Some(mut fonts) = fonts() else { return };
+        let pages = compose(
+            &parse("N", "Dato[^1] final.\n\n[^1]: La fuente.\n"),
+            &place(),
+            &mut fonts,
+        );
+        let draws: Vec<_> = pages.iter().flatten().collect();
+        let (mut word, mut mark) = (None, None);
+        for draw in &draws {
+            if let Draw::Text { text, y, size, .. } = draw {
+                match text.trim() {
+                    "Dato" => word = Some((*y, *size)),
+                    "1" if mark.is_none() => mark = Some((*y, *size)),
+                    _ => {}
+                }
+            }
+        }
+        let ((word_y, word_size), (mark_y, mark_size)) = (word.unwrap(), mark.unwrap());
+        assert!(mark_y < word_y && mark_size < word_size);
+        let all = texts(&pages);
+        let last = all.last().map(|(_, t)| t.as_str());
+        assert_eq!(last, Some("La fuente."));
     }
 
     #[test]

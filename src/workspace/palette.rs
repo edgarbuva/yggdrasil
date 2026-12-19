@@ -12,6 +12,7 @@ const MAX_HITS: usize = 40;
 pub(super) enum Command {
     NewNote,
     NewFolder,
+    NewBase,
     NewTab,
     Map,
     Schema,
@@ -24,10 +25,59 @@ pub(super) enum Command {
     Memory,
     Sketch,
     Export(crate::export::Format),
+    Today,
+    Unique,
+    FromTemplate,
+    NewTemplate,
+    SaveAsTemplate,
+    EditTemplate,
+    DeleteTemplate,
+    Random,
+    CustomTitle,
+    Focus,
+    Outline,
+    Bookmark,
+    Merge,
+    Extract,
+    BlockRef,
+    Present,
+    Lock,
+    Properties,
+    Journal,
+    Timeline,
+    SaveSpace,
+    Spaces,
+    DeleteSpace,
 }
 
-const COMMANDS: [(Command, &str, &str, &str); 16] = [
+const COMMANDS: [(Command, &str, &str, &str); 40] = [
     (Command::NewNote, "note-plus", "Nueva nota", "N"),
+    (Command::Today, "calendar", "Nota de hoy", "Mayús+D"),
+    (Command::Journal, "calendar", "Diario continuo", "Mayús+J"),
+    (Command::Timeline, "clock", "Historial de la nota", ""),
+    (Command::Unique, "stamp", "Nueva nota única", ""),
+    (
+        Command::FromTemplate,
+        "note-plus",
+        "Nueva nota desde plantilla",
+        "",
+    ),
+    (Command::NewTemplate, "note-plus", "Nueva plantilla", ""),
+    (
+        Command::SaveAsTemplate,
+        "copy",
+        "Convertir la nota en plantilla",
+        "",
+    ),
+    (Command::EditTemplate, "pencil", "Editar una plantilla", ""),
+    (Command::DeleteTemplate, "trash", "Borrar una plantilla", ""),
+    (Command::Random, "shuffle", "Abrir una nota al azar", ""),
+    (
+        Command::CustomTitle,
+        "pencil",
+        "Poner un título propio a la nota",
+        "",
+    ),
     (
         Command::NewFolder,
         "folder-plus",
@@ -37,6 +87,7 @@ const COMMANDS: [(Command, &str, &str, &str); 16] = [
     (Command::NewTab, "plus", "Nueva pestaña", "T"),
     (Command::Map, "graph", "Mapa de notas", "G"),
     (Command::Schema, "table", "Diagrama SQL", "Mayús+G"),
+    (Command::NewBase, "table", "Nueva Base", ""),
     (
         Command::SplitRight,
         "split-right",
@@ -57,6 +108,28 @@ const COMMANDS: [(Command, &str, &str, &str); 16] = [
         "",
     ),
     (Command::Memory, "tree", "Consultar memorias", "Mayús+F"),
+    (Command::Outline, "outline", "Esquema de la nota", "Mayús+O"),
+    (
+        Command::Bookmark,
+        "bookmark",
+        "Añadir a marcadores",
+        "Mayús+B",
+    ),
+    (Command::Focus, "focus", "Modo foco", "Mayús+M"),
+    (Command::Present, "monitor", "Presentar la nota", ""),
+    (Command::Merge, "note", "Fusionar con otra nota…", ""),
+    (
+        Command::Extract,
+        "note-plus",
+        "Extraer la selección a otra nota",
+        "Mayús+E",
+    ),
+    (
+        Command::BlockRef,
+        "link",
+        "Copiar referencia del bloque",
+        "",
+    ),
     (Command::Sketch, "pencil", "Insertar dibujo", ""),
     (
         Command::Export(crate::export::Format::Pdf),
@@ -76,6 +149,26 @@ const COMMANDS: [(Command, &str, &str, &str); 16] = [
         "Exportar la nota a HTML",
         "",
     ),
+    (Command::Lock, "key", "Bloquear ahora", ""),
+    (Command::Properties, "list", "Propiedades de la bóveda", ""),
+    (
+        Command::Spaces,
+        "split-right",
+        "Cambiar de espacio de trabajo",
+        "",
+    ),
+    (
+        Command::SaveSpace,
+        "split-right",
+        "Guardar espacio de trabajo…",
+        "",
+    ),
+    (
+        Command::DeleteSpace,
+        "trash",
+        "Borrar un espacio de trabajo",
+        "",
+    ),
     (Command::Vaults, "vault", "Administrar bóvedas", ""),
     (Command::Settings, "settings", "Configuración", ","),
 ];
@@ -84,7 +177,10 @@ struct Doc {
     path: PathBuf,
     name: String,
     folder: String,
+    /// El nombre del archivo, sin tildes ni mayúsculas.
     folded: Vec<char>,
+    /// El título propio, si lo tiene, igual: también se busca por él.
+    folded_title: Option<Vec<char>>,
     text: String,
     folded_text: String,
     modified: Option<std::time::SystemTime>,
@@ -94,8 +190,31 @@ enum Hit {
     Note(usize, Option<String>),
     Command(usize),
     Create(String),
+    /// Una plantilla con la que crear una nota.
+    Template(usize),
     /// Orden de un plugin: plugin, id, etiqueta y atajo.
     Plugin(String, String, String, Option<String>),
+    /// Una propiedad de la bóveda (índice en la lista de la elección).
+    Property(usize),
+    /// Renombrar la propiedad elegida a este nombre.
+    Rename(String),
+    /// Un espacio de trabajo guardado (índice en la lista de la elección).
+    Space(usize),
+    /// Guardar la disposición de ahora con este nombre.
+    SaveSpace(String),
+    /// Crear una plantilla vacía con este nombre.
+    NewTemplate(String),
+}
+
+/// Para qué se elige una plantilla en la paleta.
+#[derive(Clone)]
+pub(super) enum TemplateUse {
+    /// Crear una nota con ella en esta carpeta.
+    Create(PathBuf),
+    /// Abrirla para cambiarla.
+    Edit,
+    /// Enviarla a la papelera.
+    Delete,
 }
 
 pub(super) struct Palette {
@@ -105,6 +224,10 @@ pub(super) struct Palette {
     hits: Vec<Hit>,
     selected: usize,
     scroll: ScrollHandle,
+    /// Eligiendo plantilla: para qué y las plantillas que hay.
+    templates: Option<(TemplateUse, Vec<crate::journal::Template>)>,
+    /// Eligiendo con qué fusionar una nota, o el nombre de la que saldrá de una selección.
+    pub(super) pick: Option<super::reshaping::Pick>,
     _edits: Subscription,
 }
 
@@ -194,7 +317,7 @@ fn scan(root: &Path) -> Vec<Doc> {
             // Esperar a la nube dejaría la búsqueda en blanco: esas notas salen por nombre.
             let here = meta.as_ref().is_some_and(|meta| !storage::remote(meta));
             // Un SQL sale por su nombre (con la extensión, para buscar «.sql»): no se lee.
-            let sql = crate::sql::is_sql(&entry.path);
+            let sql = crate::sql::is_sql(&entry.path) || crate::bases::is_base(&entry.path);
             let text =
                 if here && !sql && !is_canvas(&entry.path) && size <= MAX_NOTE_BYTES.min(budget) {
                     budget -= size;
@@ -208,13 +331,15 @@ fn scan(root: &Path) -> Vec<Doc> {
                 entry.path.file_stem()
             };
             let name = name.unwrap_or_default().to_string_lossy().into_owned();
+            let title = crate::workspace::header::title_of(&text).map(|t| t.to_string());
             docs.push(Doc {
                 folder: crumbs(root, &entry.path).join(" / "),
                 folded: name.chars().map(fold).collect(),
+                folded_title: title.as_ref().map(|t| t.chars().map(fold).collect()),
                 folded_text: text.chars().map(fold).collect(),
                 modified: meta.and_then(|m| m.modified().ok()),
                 path: entry.path,
-                name,
+                name: title.unwrap_or(name),
                 text,
             });
         }
@@ -235,12 +360,32 @@ fn search(docs: &[Doc], query: &str) -> Vec<Hit> {
             .chain((0..COMMANDS.len()).map(Hit::Command))
             .collect();
     }
+    // «#etiqueta» busca las notas que la llevan, subetiquetas incluidas.
+    if let Some(tag) = query
+        .strip_prefix('#')
+        .filter(|tag| crate::tags::valid(tag))
+    {
+        return docs
+            .iter()
+            .enumerate()
+            .filter(|(_, doc)| {
+                crate::tags::all(&doc.text)
+                    .iter()
+                    .any(|t| crate::tags::within(t, tag))
+            })
+            .take(MAX_HITS)
+            .map(|(i, _)| Hit::Note(i, Some(format!("#{tag}"))))
+            .collect();
+    }
     let folded: Vec<char> = query.chars().map(fold).collect();
     let needle: String = folded.iter().collect();
     let mut named: Vec<_> = docs
         .iter()
         .enumerate()
-        .filter_map(|(i, doc)| Some((score(&folded, &doc.folded)?, i)))
+        .filter_map(|(i, doc)| {
+            let by_title = doc.folded_title.as_ref().and_then(|t| score(&folded, t));
+            Some((score(&folded, &doc.folded).max(by_title)?, i))
+        })
         .collect();
     named.sort_by_key(|(points, i)| (std::cmp::Reverse(*points), *i));
     let mut hits: Vec<_> = named
@@ -280,7 +425,7 @@ impl Workspace {
     }
 
     /// Abre la paleta con `query` ya escrito (y seleccionado, para teclear encima).
-    pub(super) fn open_palette_with(
+    pub(crate) fn open_palette_with(
         &mut self,
         query: &str,
         window: &mut Window,
@@ -316,6 +461,8 @@ impl Workspace {
             hits: search(&[], query),
             selected: 0,
             scroll: ScrollHandle::new(),
+            templates: None,
+            pick: None,
             _edits: edits,
         });
         cx.notify();
@@ -334,7 +481,90 @@ impl Workspace {
         .detach();
     }
 
-    fn refresh_palette(&mut self, cx: &mut Context<Self>) {
+    /// La paleta en modo plantilla: elegir una y la nota nace en `dir` con su texto.
+    pub(super) fn choose_template(
+        &mut self,
+        dir: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.pick_template(TemplateUse::Create(dir), window, cx);
+    }
+
+    /// La paleta con las plantillas de la bóveda, para crear con una, abrirla o borrarla.
+    pub(super) fn pick_template(
+        &mut self,
+        purpose: TemplateUse,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.blocked() {
+            return;
+        }
+        if self.palette.is_some() {
+            self.close_palette(window, cx);
+        }
+        self.menu = None;
+        self.explorer.dismiss();
+        let templates =
+            crate::journal::templates(&self.vault.path, &crate::journal::Kit::current());
+        let field = cx.new(|cx| {
+            let mut field = input::new(cx);
+            field.placeholder = match purpose {
+                TemplateUse::Create(_) => "Elige una plantilla",
+                TemplateUse::Edit => "Plantilla que abrir para cambiarla",
+                TemplateUse::Delete => "Plantilla que enviar a la papelera",
+            }
+            .into();
+            field.bare = true;
+            field
+        });
+        let edits = cx.subscribe(&field, |view, _, _: &input::Edited, cx| {
+            view.refresh_palette(cx)
+        });
+        let previous = window.focused(cx);
+        window.focus(&field.read(cx).focus_handle(cx), cx);
+        self.palette = Some(Palette {
+            field,
+            previous,
+            docs: None,
+            hits: Vec::new(),
+            selected: 0,
+            scroll: ScrollHandle::new(),
+            templates: Some((purpose, templates)),
+            pick: None,
+            _edits: edits,
+        });
+        self.refresh_palette(cx);
+    }
+
+    pub(super) fn refresh_palette(&mut self, cx: &mut Context<Self>) {
+        if let Some(palette) = &mut self.palette
+            && let Some((_, templates)) = &palette.templates
+        {
+            let query: Vec<char> = palette
+                .field
+                .read(cx)
+                .content
+                .trim()
+                .chars()
+                .map(fold)
+                .collect();
+            let mut found: Vec<_> = templates
+                .iter()
+                .enumerate()
+                .filter_map(|(i, t)| {
+                    let name: Vec<char> = t.name.chars().map(fold).collect();
+                    Some((score(&query, &name)?, i))
+                })
+                .collect();
+            found.sort_by_key(|(points, i)| (std::cmp::Reverse(*points), *i));
+            palette.hits = found.into_iter().map(|(_, i)| Hit::Template(i)).collect();
+            palette.selected = 0;
+            palette.scroll.scroll_to_item(0);
+            cx.notify();
+            return;
+        }
         let has_sql = self.palette.is_some() && self.vault_has_sql(cx);
         if let Some(palette) = &mut self.palette {
             let query = palette.field.read(cx).content.clone();
@@ -366,6 +596,100 @@ impl Workspace {
             // Hasta leer la bóveda no se sabe si la nota ya existe.
             if palette.docs.is_none() {
                 palette.hits.retain(|hit| !matches!(hit, Hit::Create(_)));
+            }
+            // Eligiendo para fusionar, solo otras notas; para extraer, solo el nombre escrito.
+            match &palette.pick {
+                Some(super::reshaping::Pick::Properties(keys)) => {
+                    let needle: String = query.trim().chars().map(fold).collect();
+                    palette.hits = keys
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, k)| {
+                            k.key
+                                .chars()
+                                .map(fold)
+                                .collect::<String>()
+                                .contains(&needle)
+                        })
+                        .map(|(i, _)| Hit::Property(i))
+                        .collect();
+                }
+                Some(super::reshaping::Pick::Spaces(list, _)) => {
+                    let needle: String = query.trim().chars().map(fold).collect();
+                    palette.hits = list
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, s)| {
+                            s.name
+                                .chars()
+                                .map(fold)
+                                .collect::<String>()
+                                .contains(&needle)
+                        })
+                        .map(|(i, _)| Hit::Space(i))
+                        .collect();
+                }
+                Some(super::reshaping::Pick::SaveSpace) => {
+                    let name = query.trim();
+                    palette.hits = (!name.is_empty())
+                        .then(|| Hit::SaveSpace(name.to_owned()))
+                        .into_iter()
+                        .collect();
+                }
+                Some(super::reshaping::Pick::NewTemplate) => {
+                    let name = query.trim();
+                    palette.hits = (!name.is_empty())
+                        .then(|| Hit::NewTemplate(name.to_owned()))
+                        .into_iter()
+                        .collect();
+                }
+                Some(super::reshaping::Pick::RenameProperty(key)) => {
+                    let name = query.trim();
+                    palette.hits = (!name.is_empty() && name != key)
+                        .then(|| Hit::Rename(name.to_owned()))
+                        .into_iter()
+                        .collect();
+                }
+                Some(super::reshaping::Pick::Merge(gone)) => {
+                    let docs = palette.docs.as_deref().unwrap_or_default();
+                    palette.hits.retain(|hit| {
+                        matches!(hit, Hit::Note(doc, _)
+                            if docs[*doc].path != *gone
+                                && docs[*doc].path.extension().is_some_and(|e| e == "md"))
+                    });
+                }
+                Some(super::reshaping::Pick::Extract(source, _)) => {
+                    // Una nota nueva con ese nombre o, si ya hay notas que se llaman así,
+                    // cualquiera de ellas: el trozo se añade al final.
+                    let name = query.trim();
+                    let docs = palette.docs.as_deref().unwrap_or_default();
+                    let folded: Vec<char> = name.chars().map(fold).collect();
+                    let mut named: Vec<_> = docs
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, doc)| {
+                            doc.path != *source && doc.path.extension().is_some_and(|e| e == "md")
+                        })
+                        .filter_map(|(i, doc)| Some((score(&folded, &doc.folded)?, i)))
+                        .collect();
+                    named.sort_by_key(|(points, i)| (std::cmp::Reverse(*points), *i));
+                    let dir = source.parent();
+                    let taken = docs.iter().any(|doc| {
+                        doc.path.parent() == dir
+                            && doc.name.chars().map(fold).eq(name.chars().map(fold))
+                    });
+                    palette.hits = (!name.is_empty() && !taken)
+                        .then(|| Hit::Create(name.to_owned()))
+                        .into_iter()
+                        .chain(
+                            named
+                                .into_iter()
+                                .take(if name.is_empty() { 0 } else { 8 })
+                                .map(|(_, i)| Hit::Note(i, None)),
+                        )
+                        .collect();
+                }
+                None => {}
             }
             palette.selected = 0;
             palette.scroll.scroll_to_item(0);
@@ -415,6 +739,21 @@ impl Workspace {
         match palette.hits.get(index) {
             Some(Hit::Note(doc, _)) => {
                 let path = palette.docs.as_ref().unwrap()[*doc].path.clone();
+                match &palette.pick {
+                    Some(super::reshaping::Pick::Merge(gone)) => {
+                        let gone = gone.clone();
+                        self.close_palette(window, cx);
+                        self.merge_notes(gone, path, window, cx);
+                        return;
+                    }
+                    Some(super::reshaping::Pick::Extract(source, range)) => {
+                        let (source, range) = (source.clone(), range.clone());
+                        self.close_palette(window, cx);
+                        self.extract_into(source, range, path, window, cx);
+                        return;
+                    }
+                    _ => {}
+                }
                 self.close_palette(window, cx);
                 if tab {
                     self.open_in_tab(path, window, cx);
@@ -427,8 +766,31 @@ impl Workspace {
                 self.close_palette(window, cx);
                 self.run(command, window, cx);
             }
+            Some(Hit::Template(i)) => {
+                let Some((purpose, templates)) = &palette.templates else {
+                    return;
+                };
+                let (purpose, template) = (purpose.clone(), templates[*i].path.clone());
+                self.close_palette(window, cx);
+                match purpose {
+                    TemplateUse::Create(dir) => self.create_from(dir, template, window, cx),
+                    TemplateUse::Edit => self.open_in_tab(template, window, cx),
+                    TemplateUse::Delete => self.ask_trash(vec![template], window, cx),
+                }
+            }
+            Some(Hit::NewTemplate(name)) => {
+                let name = name.clone();
+                self.close_palette(window, cx);
+                self.new_template(name, window, cx);
+            }
             Some(Hit::Create(name)) => {
                 let name = name.clone();
+                if let Some(super::reshaping::Pick::Extract(source, range)) = &palette.pick {
+                    let (source, range) = (source.clone(), range.clone());
+                    self.close_palette(window, cx);
+                    self.extract_to(source, range, name, window, cx);
+                    return;
+                }
                 self.close_palette(window, cx);
                 self.create_named(name, window, cx);
             }
@@ -437,6 +799,39 @@ impl Workspace {
                 self.close_palette(window, cx);
                 let context = self.plugin_context();
                 self.run_plugin_command(plugin, id, context, window, cx);
+            }
+            Some(Hit::Property(i)) => {
+                if let Some(super::reshaping::Pick::Properties(keys)) = &palette.pick
+                    && let Some(key) = keys.get(*i)
+                {
+                    let key = key.key.clone();
+                    self.open_pick(super::reshaping::Pick::RenameProperty(key), window, cx);
+                }
+            }
+            Some(Hit::Space(i)) => {
+                if let Some(super::reshaping::Pick::Spaces(list, delete)) = &palette.pick
+                    && let Some(space) = list.get(*i)
+                {
+                    let (space, delete) = (space.clone(), *delete);
+                    self.close_palette(window, cx);
+                    if delete {
+                        self.remove_space(space.name, cx);
+                    } else {
+                        self.navigate(Navigation::Space(Box::new(space.shape)), window, cx);
+                    }
+                }
+            }
+            Some(Hit::SaveSpace(name)) => {
+                let name = name.clone();
+                self.close_palette(window, cx);
+                self.save_space(name, cx);
+            }
+            Some(Hit::Rename(to)) => {
+                if let Some(super::reshaping::Pick::RenameProperty(from)) = &palette.pick {
+                    let (from, to) = (from.clone(), to.clone());
+                    self.close_palette(window, cx);
+                    self.rename_property(from, to, window, cx);
+                }
             }
             None => {}
         }
@@ -448,6 +843,7 @@ impl Workspace {
         match command {
             Command::NewNote => self.start_create(pane, root, false, window, cx),
             Command::NewFolder => self.start_create(pane, root, true, window, cx),
+            Command::NewBase => self.new_base(root, window, cx),
             Command::NewTab => {
                 self.panes.add(pane);
                 window.focus(&self.focus, cx);
@@ -487,6 +883,56 @@ impl Workspace {
             Command::Vaults => self.manage(window, cx),
             Command::Settings => crate::settings::open(cx),
             Command::Export(format) => self.export_current(format, cx),
+            Command::Today => self.open_today(window, cx),
+            Command::Unique => self.new_unique(window, cx),
+            Command::FromTemplate => self.choose_template(root, window, cx),
+            Command::NewTemplate => self.open_pick(super::reshaping::Pick::NewTemplate, window, cx),
+            Command::SaveAsTemplate => match self.panes.current().path().map(Path::to_owned) {
+                Some(path) => self.save_as_template(path, window, cx),
+                None => self.announce("Abre la nota que quieras convertir en plantilla.", cx),
+            },
+            Command::EditTemplate => self.pick_template(TemplateUse::Edit, window, cx),
+            Command::DeleteTemplate => self.pick_template(TemplateUse::Delete, window, cx),
+            Command::Random => self.open_random(window, cx),
+            Command::CustomTitle => self.start_custom_title(window, cx),
+            Command::Focus => self.toggle_focus(window, cx),
+            Command::Outline => self.toggle_outline(cx),
+            Command::Bookmark => self.bookmark_current(cx),
+            Command::Merge => self.start_merge(window, cx),
+            Command::Extract => self.start_extract(window, cx),
+            Command::BlockRef => self.copy_block_ref(window, cx),
+            Command::Present => self.start_slides(window, cx),
+            Command::Properties => self.start_properties(window, cx),
+            Command::Journal => self.open_journal(pane, window, cx),
+            Command::Timeline => self.open_timeline(cx),
+            Command::SaveSpace => self.open_pick(super::reshaping::Pick::SaveSpace, window, cx),
+            Command::Spaces | Command::DeleteSpace => {
+                let list = self.saved_spaces();
+                if list.is_empty() {
+                    self.announce(
+                        "Aún no hay espacios guardados: usa «Guardar espacio de trabajo…».",
+                        cx,
+                    );
+                } else {
+                    let delete = matches!(command, Command::DeleteSpace);
+                    let pick = super::reshaping::Pick::Spaces(std::rc::Rc::new(list), delete);
+                    self.open_pick(pick, window, cx);
+                }
+            }
+            Command::Lock => {
+                let set = storage::data()
+                    .ok()
+                    .and_then(|d| crate::lock::load(&d))
+                    .is_some();
+                if set {
+                    crate::lockscreen::lock_now(cx);
+                } else {
+                    self.announce(
+                        "Aún no hay contraseña: ponla en Configuración › Bóvedas y rendimiento.",
+                        cx,
+                    );
+                }
+            }
         }
         cx.notify();
     }
@@ -525,6 +971,16 @@ impl Workspace {
                         (!key.is_empty()).then(|| ui::keys(key)),
                     )
                 }
+                Hit::Template(i) => (
+                    "note-plus",
+                    palette
+                        .templates
+                        .as_ref()
+                        .map(|(_, all)| all[*i].name.clone())
+                        .unwrap_or_default(),
+                    "Plantilla".to_owned(),
+                    None,
+                ),
                 Hit::Create(name) => (
                     "note-plus",
                     format!("Crear la nota «{name}»"),
@@ -534,6 +990,58 @@ impl Workspace {
                 Hit::Plugin(plugin, _, label, keys) => {
                     ("spark", label.clone(), plugin.clone(), keys.clone())
                 }
+                Hit::Property(i) => match &palette.pick {
+                    Some(super::reshaping::Pick::Properties(keys)) => {
+                        let k = &keys[*i];
+                        let mixed = if k.kinds.len() > 1 {
+                            " · tipos mezclados"
+                        } else {
+                            ""
+                        };
+                        (
+                            k.kind.icon(),
+                            k.key.clone(),
+                            format!(
+                                "{} {} · {}{mixed}",
+                                k.notes,
+                                if k.notes == 1 { "nota" } else { "notas" },
+                                k.kind.name()
+                            ),
+                            None,
+                        )
+                    }
+                    _ => ("list", String::new(), String::new(), None),
+                },
+                Hit::Space(i) => match &palette.pick {
+                    Some(super::reshaping::Pick::Spaces(list, delete)) => {
+                        let space = &list[*i];
+                        (
+                            if *delete { "trash" } else { "split-right" },
+                            space.name.clone(),
+                            crate::spaces::summary(&space.shape),
+                            None,
+                        )
+                    }
+                    _ => ("split-right", String::new(), String::new(), None),
+                },
+                Hit::SaveSpace(name) => (
+                    "split-right",
+                    format!("Guardar como «{name}»"),
+                    String::new(),
+                    None,
+                ),
+                Hit::NewTemplate(name) => (
+                    "note-plus",
+                    format!("Crear la plantilla «{name}»"),
+                    String::new(),
+                    None,
+                ),
+                Hit::Rename(name) => (
+                    "pencil",
+                    format!("Renombrar a «{name}» en todas las notas"),
+                    String::new(),
+                    None,
+                ),
             };
             let hover = t.hover;
             list = list.child(
@@ -548,7 +1056,7 @@ impl Workspace {
                     .gap(px(11.))
                     .h(px(38.))
                     .px(px(10.))
-                    .rounded_md()
+                    .rounded(t.round(6.))
                     .cursor_pointer()
                     .when(on, |d| d.bg(t.accent_soft))
                     .when(!on, |d| d.child(motion::hover(hover, 6.)))
@@ -581,7 +1089,7 @@ impl Workspace {
             .p_0()
             .w(px(600.))
             .max_w_full()
-            .rounded_xl()
+            .rounded(t.round(12.))
             .overflow_hidden()
             .on_mouse_down_out(cx.listener(|v, _, w, cx| v.close_palette(w, cx)))
             .child(
@@ -599,7 +1107,13 @@ impl Workspace {
             )
             .map(|d| {
                 if palette.hits.is_empty() {
-                    let text = if palette.docs.is_none() {
+                    let text = if let Some((_, all)) = &palette.templates {
+                        if all.is_empty() {
+                            "No hay plantillas. Crea una con «Nueva plantilla» o convierte una nota con «Convertir la nota en plantilla».".to_owned()
+                        } else {
+                            format!("Ninguna plantilla se llama «{query}».")
+                        }
+                    } else if palette.docs.is_none() {
                         "Leyendo las notas…".to_owned()
                     } else {
                         format!("Nada coincide con «{query}».")

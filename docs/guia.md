@@ -53,6 +53,69 @@ El archivo completo admite hasta 32 MiB, incluidos los adjuntos codificados. Si 
 
 Escribe sin ver los símbolos de Markdown. Con `+` o `/` añades títulos, listas, tareas, citas, código, separadores e imágenes. Arrastra `⠿` para reordenar o púlsalo para convertir, duplicar o eliminar el bloque. Las tablas también se editan como se ven.
 
+### Propiedades
+
+Pasa el ratón por el título de una nota y pulsa **Añadir propiedad**. Escribe el nombre, dos puntos y el valor (`estado: en curso`, `precio: 12.50`, `entrega: 2026-03-14`, `invitados: Ana, Luis`, `autor: [[Ana]]`) y pulsa Intro: el tipo se deduce de lo que escribes. Cada propiedad queda en una fila bajo el título:
+
+- Pulsa el valor para cambiarlo. Intro guarda y Escape cancela. Si no vale para su tipo (una fecha que no es AAAA-MM-DD, un número con letras), te lo dice y no se guarda.
+- Una casilla se marca con un clic, y un enlace abre su nota.
+- Pulsa el nombre para pasar al siguiente tipo en el que se pueda leer el valor.
+- La × de la derecha la quita.
+
+Se guardan en el principio YAML de la nota (`---` … `---`), así que otros programas las leen igual. Solo se reescribe la línea de la propiedad que cambias: lo que no se sabe mostrar (bloques anidados, comentarios) se queda tal cual.
+
+**Propiedades de la bóveda** (en la paleta) lista cada nombre con cuántas notas lo usan y su tipo. Elige uno para renombrarlo en todas las notas; las que ya tienen el nombre nuevo no se tocan.
+
+### Notas al pie
+
+Escribe `[^1]` donde va la marca y `[^1]: el texto de la nota` en su propia línea, normalmente al final. Las líneas sangradas que siguen a una nota son parte de ella. En el editor la marca se ve como un número volado y, al pasar el ratón por encima, aparece el texto de la nota. Pulsar el número lleva a la nota. Las definiciones se leen juntas en un recuadro «Notas al pie»: pulsa una para editarla en Markdown, o ↩ para volver a su marca en el texto.
+
+Con `/` › **Nota al pie** se pone la marca con el siguiente número libre y el cursor salta a la nota para escribirla. El nombre puede ser cualquier palabra sin espacios (`[^fuente]`); solo los números se ven volados.
+
+### Bloqueo con contraseña
+
+En **Configuración › Bóvedas y rendimiento › Bloqueo**, pulsa **Poner contraseña…** y escríbela dos veces (al menos 4 caracteres). Desde entonces, Yggdrasil la pide cada vez que se abre. Puedes elegir que también se bloquee tras 5, 15 o 60 minutos sin teclas ni clics, y **Bloquear ahora** (también en la paleta) la bloquea al momento.
+
+Mientras está bloqueada, la ventana solo muestra la pantalla de la contraseña, y el servidor MCP no responde a nada: la IA no puede leer ni cambiar notas hasta que la desbloquees. Con contraseña puesta, el servidor MCP solo responde mientras la app está abierta y desbloqueada.
+
+El botón con el ojo enseña lo escrito mientras lo mantienes pulsado. Tras tres contraseñas equivocadas hay que esperar unos segundos antes de probar otra vez.
+
+De la contraseña solo se guarda una huella lenta de calcular, no la contraseña. El bloqueo protege la app de quien se siente delante, pero no cifra las notas: siguen siendo archivos Markdown en su carpeta. Si la olvidas, no hay forma de recuperarla desde la app; quien tenga acceso a tu usuario puede quitarla borrando la clave `lock` de `settings.json` en la carpeta de datos.
+
+### Diapositivas
+
+Cualquier nota se puede presentar. Separa las diapositivas con `---` en una línea sola (dentro de un bloque de código no cuenta) y elige **Presentar la nota** en la paleta (⌘K). La ventana pasa a pantalla completa.
+
+- → , ↓, la barra espaciadora, Intro o un clic en la mitad derecha: siguiente.
+- ←, ↑ o un clic en la mitad izquierda: anterior. Inicio y Fin van a la primera y la última.
+- Escape termina y vuelve a la nota.
+
+### Fusionar y dividir notas
+
+**Fusionar:** con una nota abierta, elige **Fusionar con otra nota…** en la paleta (⌘K) y luego la nota que la recibirá. Su texto pasa al final de esa otra, bajo un título con su nombre si no empezaba por uno, y sus etiquetas se suman. La nota absorbida va a la papelera, y los enlaces que llevaban a ella, en toda la bóveda, pasan a llevar a la que la recibió.
+
+**Dividir:** selecciona un trozo y pulsa **⌘⇧E** (Ctrl+Mayús+E en Windows y Linux), o elige **Extraer la selección a otra nota** en la paleta. Escribe un nombre nuevo y la nota nace en la misma carpeta con ese trozo; o elige una de las notas que ya existen y el trozo se añade al final de ella. En su lugar queda un `[[enlace]]`. Los enlaces que había en el trozo siguen llevando a las mismas notas.
+
+### Vista previa de enlaces
+
+Deja el ratón quieto sobre un `[[enlace]]` y, tras una pausa corta, aparece una tarjeta con el principio de esa nota, ya con formato. Si el enlace apunta a un título (`[[Nota#Título]]`), la tarjeta empieza en él y termina en el siguiente título de su nivel. Al mover el ratón fuera del enlace, o al hacer clic, la tarjeta desaparece.
+
+Si prefieres que no salga sola, activa **Configuración › Escritura › Vista previa de enlaces solo con una tecla**: entonces aparece solo mientras pulsas ⌘ (Ctrl en Windows y Linux).
+
+### Plegar listas y entrar en una viñeta
+
+Pasa el ratón por una viñeta que tiene sub-viñetas: a su izquierda aparece un triángulo. Púlsalo para plegarlas; mientras está plegada, el triángulo se queda a la vista. Lo plegado se recuerda en cada nota, en la carpeta de datos de la app: el archivo no cambia.
+
+En el menú ⠿ de una viñeta, **Entrar en la viñeta** deja a la vista solo ella y su rama. Arriba se ve la ruta: pulsa una viñeta de la ruta para subir a ella, o **Nota entera** para volver. Escape, o llevar el cursor fuera de la rama, también vuelve.
+
+### Etiquetas
+
+Escribe `#idea` o `#proyecto/casa` en cualquier parte del texto, o ponlas en la propiedad `tags` del principio (`tags: [idea, proyecto/casa]`). Una etiqueta lleva al menos una letra (`#1` no lo es) y no cuenta dentro de código ni de enlaces. Mayúsculas y minúsculas dan igual.
+
+- En el editor se ven como píldoras. Al pulsar una, la paleta busca las notas que la llevan; también puedes escribir `#etiqueta` en la paleta (⌘K). `#proyecto` incluye `#proyecto/casa`.
+- **Etiquetas** en la barra lateral: el árbol de todas, con cuántas notas lleva cada una. Pulsa el triángulo para ver las subetiquetas y el nombre para buscarlas.
+- En el **Mapa de notas** cada etiqueta es un nodo unido a sus notas. El botón «Etiquetas» las oculta.
+
 ## Tablas
 
 Añade una con «Tabla» en el menú `/`. Cada celda se escribe como un párrafo corto, con negritas y enlaces.
@@ -86,6 +149,7 @@ Escribe `[[` y elige una nota, o crea la que falte sin salir de donde estás. En
 | `[[Nota]]` | Lleva a la nota |
 | `[[Nota\|otro texto]]` | Se lee «otro texto» |
 | `[[Nota#Título]]` | Va a ese título |
+| `[[Nota#^id]]` | Va a un bloque concreto (ver abajo) |
 | `[[carpeta/Nota]]` | Elige entre notas con el mismo nombre |
 
 Ábrelos con ⌘ + clic. Un enlace apagado lleva a una nota que aún no existe: al abrirlo, se crea junto a la nota en la que estás.
@@ -95,6 +159,68 @@ Si varias notas se llaman igual, gana la de la misma carpeta y, si no hay, la me
 Al final de cada nota aparece **Enlazada desde**, con las notas que la mencionan y la línea en que lo hacen. Incluye también las notas excluidas de Memorias.
 
 Cuando renombras o mueves una nota desde Yggdrasil, los enlaces que llevan a ella se corrigen solos. Si la renombra otro programa o un asistente de IA, sus enlaces quedan apagados.
+
+### Referencias e incrustaciones de bloque
+
+Un párrafo o una viñeta pueden llevar un nombre al final, como `Una idea clave ^idea`. Abre el menú ⠿ del bloque y elige **Copiar referencia** (o «Copiar referencia del bloque» en la paleta, con el cursor en él): si no tiene nombre, se le pone uno y se copia `[[Nota#^idea]]`. Pégalo en otra nota y ⌘ + clic lleva justo a ese bloque; al pasar el ratón se ve solo ese texto. En un título, se copia `[[Nota#Título]]`.
+
+Con `!` delante y en su propia línea, el bloque se **incrusta**: `![[Nota#^idea]]` se ve como una tarjeta con su texto, de solo lectura. Funciona igual con `![[Nota#Título]]` (ese apartado) y con `![[Nota]]` (el principio de la nota). Pulsa la tarjeta para editar el enlace, o **Ir al original** para cambiar el texto; al guardar el original, la tarjeta se actualiza. Los nombres de bloque son letras, cifras y guiones, como en Obsidian.
+
+### Bases
+
+Una Base es una tabla de notas con sus propiedades como columnas. Elige **Nueva Base** en la paleta o en el menú de una carpeta: se crea `Sin título.base` con las notas de esa carpeta y se abre como tabla. Arriba a la derecha, el botón de código enseña su YAML para cambiar qué notas entran (`filters`), qué columnas salen (`order`) y en qué orden (`sort`); al escribir, la tabla se rehace sola.
+
+En la tabla, pulsa el nombre para abrir la nota y una celda para cambiar esa propiedad: Intro guarda en la nota y Escape cancela. Si el valor no vale para el tipo de la columna, te lo dice y no se guarda. Pulsa el título de una columna para ordenar por ella (otro clic, al revés). Con varias vistas, se eligen arriba.
+
+El archivo sigue el formato de las Bases de Obsidian. Lo que Yggdrasil entiende está en [Bases](bases.md); lo demás se conserva.
+
+### Menciones sin enlazar
+
+Al final de cada nota, bajo «Enlazada desde», pulsa **Buscar menciones sin enlazar**. Salen las notas que escriben el nombre de esta sin `[[ ]]`, sin distinguir mayúsculas ni tildes y solo como palabra entera; no cuentan el código, los enlaces ni las direcciones web. Las notas que ya la enlazan no salen.
+
+**Enlazar** convierte esa mención en un enlace en su sitio. Si lo escrito no es el nombre exacto, se queda como texto del enlace: «ñandu» pasa a `[[Ñandú|ñandu]]`.
+
+Para que cuenten otros nombres, ponlos en la propiedad `aliases`: `aliases: [Ana, Ana María]`.
+
+### Notas parecidas
+
+Debajo, **Ver notas parecidas** busca las notas que tratan lo mismo que esta y aún no están enlazadas con ella, en ninguna dirección. Se comparan las palabras que más usa cada nota, pesando más las que salen en pocas notas, y las etiquetas en común; junto a cada una se ve el motivo («pampa, plumas · #aves»). Todo se calcula en tu equipo.
+
+**Enlazar** añade la parecida al apartado «Relacionado» del final de la nota, y lo crea si no existe.
+
+### Enlaces a webs
+
+En Windows y macOS, un enlace a una página web se abre en una pestaña de Yggdrasil, con atrás, adelante, recargar y la dirección arriba. El último botón la abre en tu navegador. Para ir siempre al navegador, apaga **Abrir los enlaces web en una pestaña** en Configuración › Escritura. En Linux se abren siempre en el navegador.
+
+La página solo está viva mientras la ves: al cambiar de pestaña se suelta de la memoria y al volver se carga de nuevo, así que termina los formularios antes de irte.
+
+## Diario, plantillas y notas únicas
+
+- **Nota de hoy** (⌘⇧D): abre la nota del día, `Diario/AAAA-MM-DD.md`, y la crea si aún no existe. En Configuración › Escritura eliges la carpeta, el nombre de cada día (`%Y` año, `%m` mes, `%d` día; con «/» se reparte en carpetas, como `%Y/%m-%d`) y la plantilla con la que nace.
+- **Plantillas**: se guardan en la carpeta de sistema `.yggdrasil/templates` de la bóveda, que nace con ella y no sale en la barra lateral. «Nueva plantilla» en la paleta crea una vacía; «Convertir en plantilla», en el menú de una nota, guarda una copia y la nota se queda donde estaba. «Editar una plantilla» y «Borrar una plantilla» están en la paleta. «Nueva nota desde plantilla», en la paleta o en el menú de una carpeta, pide el nombre y crea la nota con ese texto. Las notas de una carpeta `Plantillas` antigua se siguen ofreciendo. Estas variables se rellenan solas:
+
+| En la plantilla | Queda |
+| --- | --- |
+| `{{titulo}}` | El nombre de la nota |
+| `{{fecha}}` | La fecha, `2026-12-17` |
+| `{{hora}}` | La hora, `09:05` |
+| `{{fecha:%d/%m/%Y}}` | La fecha con el formato que pongas |
+
+- **Nota única**: se titula con la fecha y la hora (`202612170905`) y nace en la carpeta de notas únicas, para apuntar una idea sin pensar el nombre.
+- **Nota al azar**: «Abrir una nota al azar» en la paleta, para volver a lo que escribiste hace tiempo.
+
+
+### Diario continuo
+
+**⌘⇧J** (Ctrl+Mayús+J en Windows y Linux), o **Diario continuo** en la paleta, abre una pestaña con todos los días del diario uno tras otro, del más reciente al más antiguo. Pulsa la fecha de un día para abrirlo y editarlo en otra pestaña; lo que cambies se ve enseguida en el diario. Si hoy aún no tiene nota, **Escribir hoy** la crea.
+
+Cuentan las notas de la carpeta del diario cuyo nombre sigue el formato de Configuración › Escritura. Solo se leen los días que están cerca de la vista: los que se alejan se sueltan de la memoria.
+
+## Escribir con calma
+
+- **Modo foco** (⌘⇧M): esconde la barra lateral, las pestañas y los demás paneles, y deja el renglón que escribes en el centro. Esc lo deshace.
+- **Esquema** (⌘⇧O, o su botón arriba a la derecha): los títulos de la nota en un panel al lado. Marca dónde está el cursor y lleva a cada título con un clic.
+- **Marcadores** (⌘⇧B, o su botón): la nota queda arriba en la barra lateral. Para quitarla, pasa el cursor por ella y pulsa la ×. Se guardan en la carpeta de datos, no en la bóveda.
 
 ## Diagramas
 
@@ -106,9 +232,56 @@ Un bloque de código ```` ```mermaid ```` se ve dibujado. Al pulsarlo aparece su
 
 Lo que no se entiende, o un diagrama de más de 150 nodos, se queda como código, con un aviso debajo que dice por qué. Al exportar, los diagramas salen dibujados en PDF, Word y HTML.
 
+## Fórmulas
+
+Una fórmula en LaTeX entre `$$` y `$$`, en su propio párrafo, o un bloque de código ```` ```math ````, se ve compuesta como en un documento de LaTeX: con el algoritmo de TeX y la letra New Computer Modern Math, la de LaTeX. Al pulsarla aparece su LaTeX para cambiarlo, y al salir se vuelve a componer. Se inserta con «/» › «Fórmula», o «/» › «Fórmula en línea» dentro de una frase; con texto seleccionado, el botón Σ de la barra de formato lo envuelve en `$…$` (y lo vuelve a sacar).
+
+```
+$$
+\int_0^\infty e^{-x^2}\,dx = \frac{\sqrt{\pi}}{2}
+$$
+```
+
+Entiende el modo matemático de LaTeX y AMS: fracciones, raíces, sumas e integrales con límites, matrices (`pmatrix`, `bmatrix`…), `cases`, `aligned`, acentos, flechas extensibles, `\operatorname`, `\text`, `\mathbb`, `\mathcal`, `\mathfrak`, `\boldsymbol` y colores. Lo que no entiende se queda como texto, con un aviso debajo que dice por qué. En el archivo queda el LaTeX tal cual, así que Obsidian y GitHub lo leen igual.
+
+Dentro de una frase, una fórmula va entre dos `$`: «la energía `$E=mc^2$` se conserva». Se ve compuesta en su renglón, sentada en la misma línea que las letras, y al llevar el cursor encima vuelve a ser LaTeX. Para que los precios no se lean como fórmulas, tras el `$` que abre y antes del que cierra no puede haber un espacio, y el que cierra no puede ir seguido de una cifra: «cuesta 5 $ o 10 $» se queda como texto. Un dólar suelto se escribe `\$`.
+
+Al exportar, las fórmulas salen compuestas igual que en el editor. En PDF van en trazos, nítidas a cualquier tamaño; en HTML, como dibujos que toman el color del texto, también con el tema oscuro, y que se leen en voz alta por su LaTeX; en Word, como imágenes a la medida de la letra. Word todavía no las recibe como ecuaciones que se puedan editar. Una fórmula que no se compone sale tal como está escrita.
+
+En el modo de Markdown puro se ve el LaTeX, y la vista previa de al lado las muestra compuestas.
+
+### Macros
+
+Una macro se define como en LaTeX, dentro de cualquier fórmula de la nota, y vale para todas: `$\newcommand{\R}{\mathbb{R}}$`. También `\renewcommand`, `\providecommand`, `\def` y `\DeclareMathOperator{\sen}{sen}`, con argumentos (`\newcommand{\abs}[1]{\left|#1\right|}`) y con un primer argumento opcional. La fórmula que solo define no se ve. Para que una macro valga en todas las notas de la bóveda, escríbela en el archivo `.yggdrasil/macros.tex` de su carpeta, una por línea. `\DeclareMathOperator*` pone los límites al lado, no debajo: el motor todavía no los pone debajo de un operador propio.
+
+### Ecuaciones numeradas
+
+Las ecuaciones de `equation`, `align`, `gather` y `multline` llevan su número, contado a lo largo de la nota; `\nonumber` lo quita a una fila y `\tag{…}` pone el que quieras. Con `\label{nombre}` en una ecuación, `$\eqref{nombre}$` escribe su número entre paréntesis en cualquier parte de la nota, antes o después, y `\ref{nombre}` sin ellos. Una etiqueta que no existe se ve como «(??)», igual que en LaTeX. El número va justo a la derecha de la ecuación, no en el margen.
+
+```
+$$
+\begin{align}
+a &= b + c \label{suma} \\
+d &= e - f
+\end{align}
+$$
+
+Por $\eqref{suma}$, …
+```
+
 ## Icono y cabecera
 
 Cada nota puede llevar un emoji y un color, un degradado o una imagen. Se guardan en las propiedades `icon` y `cover` del archivo. Las imágenes se copian en la carpeta `adjuntos` de la bóveda.
+
+**Título propio**: «Poner un título propio a la nota», en la paleta, le da un nombre con espacios o signos distinto del de su archivo. Se guarda en la propiedad `title` y se ve en la cabecera, la pestaña, la barra lateral, la paleta y la búsqueda. Con un título propio, al pulsar el título se cambia esa propiedad y el archivo no se renombra; vacío, la nota vuelve a llamarse como su archivo. Los enlaces `[[…]]` siguen usando el nombre del archivo.
+
+## Espacios de trabajo
+
+Abre las notas que uses juntas y divide los paneles como te guste. En la paleta, **Guardar espacio de trabajo…** pide un nombre («Escribir», «Repasar») y recuerda esa disposición: los paneles, sus pestañas (notas, el mapa de notas y el diario) y cuál se ve en cada uno.
+
+**Cambiar de espacio de trabajo** vuelve a uno guardado. Antes se guardan los cambios pendientes; después se cierra lo que no está en el espacio y se abre lo que falta. Las notas que ya no existen se saltan. **Borrar un espacio de trabajo** lo olvida.
+
+Cada bóveda tiene sus espacios, hasta 20, y se guardan en la carpeta de datos, no en las notas.
 
 ## Paleta
 
@@ -122,15 +295,42 @@ Desde la paleta («Exportar la nota a…») o con clic derecho sobre la nota, el
 - **Word**: un `.docx` con títulos, listas, tablas e imágenes como los de Word, que también abren Pages y LibreOffice.
 - **HTML**: un solo archivo con los estilos y las imágenes dentro. No carga nada de internet al abrirlo.
 
+Las notas al pie salen numeradas por orden de aparición: en Word como notas al pie de Word, al pie de cada página; en HTML como enlaces que van a la nota y vuelven; en PDF con el número volado y las notas en una lista al final.
+
 Los enlaces a otras notas quedan como texto. Las imágenes de internet no se descargan: en su lugar aparece su descripción.
 
 ## Cambios de otros programas
 
 Las notas y carpetas que cambian fuera de Yggdrasil se actualizan solas. Si editas una nota a la vez que otro programa, se reúnen los dos textos. Si ambos tocaron el mismo párrafo, o párrafos pegados, la otra versión queda al lado como `Nota (otra versión).md`. Si la nota está excluida de la memoria o no se puede comprobar su participación, la copia termina en `.md.bak` para que el índice no la incorpore.
 
+## Historial de la nota
+
+Antes de guardar lo que escribes, Yggdrasil copia cómo estaba la nota, como mucho una vez cada cinco minutos. **Historial de la nota**, en la paleta, enseña esas copias por fecha y qué cambió desde cada una: con − lo que estaba entonces y ya no, con + lo que se escribió después. **Restaurar esta copia** devuelve la nota a ese texto; lo que tenía hasta entonces queda en otra copia, así que se puede volver atrás.
+
+En **Configuración › Historial** eliges cuánto duran (30 días de fábrica; «No» deja de hacer copias) y cuánto ocupan entre todas (100 MB). Al llenarse se quitan las más antiguas.
+
+Las copias se guardan sin cifrar en la carpeta `instantaneas` de la carpeta de datos, no en la bóveda. Siguen a la nota si la renombras o la mueves desde Yggdrasil; si la mueves con otro programa, se quedan con su ruta anterior. Al borrar una nota, sus copias duran hasta que caducan.
+
 ## Tema
 
 Elige claro, oscuro o el del sistema en la portada o en Configuración.
+
+En **Configuración › Apariencia › Colores** puedes usar un tema propio. **Crear** hace un archivo con los colores de fábrica en la carpeta `temas` de la carpeta de datos; ábrelo con cualquier editor de texto, cambia lo que quieras y elígelo. Si lo cambias después, vuelve a abrir Configuración para que se lea otra vez.
+
+```json
+{
+  "radius": 1,
+  "font": null,
+  "light": { "accent": "#2f6f4f" },
+  "dark": { "accent": "#7fd1a0", "canvas": "#101412" }
+}
+```
+
+- `light` y `dark`: los colores de cada tono, como `#rrggbb` o `#rrggbbaa`. Lo que falte se queda como de fábrica.
+- `radius`: de 0 (esquinas rectas) a 3; 1 es lo normal.
+- `font`: el nombre de una letra instalada, o `null` para la de siempre.
+
+Si algo está mal escrito, Configuración dice qué clave es y la app sigue con el tema anterior.
 
 ## Atajos
 
@@ -140,6 +340,10 @@ En Linux y Windows usa Ctrl en lugar de ⌘.
 | --- | --- |
 | Buscar notas, texto y órdenes | ⌘K o ⌘P |
 | Consultar memorias | ⌘⇧F |
+| Nota de hoy | ⌘⇧D |
+| Modo foco | ⌘⇧M |
+| Esquema de la nota | ⌘⇧O |
+| Añadir o quitar de marcadores | ⌘⇧B |
 | Nueva nota / nueva carpeta | ⌘N / ⌘⇧N |
 | Configuración | ⌘, |
 | Nueva pestaña / cerrar pestaña | ⌘T / ⌘W |
@@ -152,3 +356,12 @@ En Linux y Windows usa Ctrl en lugar de ⌘.
 | Sangrar o reducir un elemento de lista | Tab / ⇧Tab |
 | Enlazar otra nota | `[[` |
 | Abrir un enlace | ⌘ + clic |
+| Pasar entre el árbol, las pestañas y la nota | F6 / ⇧F6 |
+| Ir al árbol de notas | ⌘0 |
+
+### Con el teclado, sin ratón
+
+- **Árbol de notas** (F6 o ⌘0): ↑ ↓ eligen una fila (Inicio, Fin y Av Pág / Re Pág también); → abre una carpeta o entra en ella y ← la cierra o sube a la de arriba. Intro abre la nota y pasa a ella, Espacio la abre sin dejar el árbol y ⌘ + Intro la abre en otra pestaña. Escribe las primeras letras de un nombre para saltar a él. F2 renombra, Supr manda a la papelera y ⇧F10 abre el menú de la fila. Escape vuelve a la nota.
+- **Pestañas** (F6 desde el árbol): ← → cambian de una a otra, Inicio y Fin van a la primera y la última, Supr cierra la pestaña e Intro o ↓ vuelven a la nota.
+- **Menús**: ↑ ↓ recorren las opciones, Intro elige y Escape cierra.
+- **Botones**: fuera de la nota y de los campos de texto, Tab y ⇧Tab pasan de un botón a otro; Intro o Espacio lo pulsan.

@@ -50,16 +50,36 @@ pub fn radius(degree: u32, zoom: f32) -> f32 {
     base * zoom.sqrt().clamp(0.45, 1.6)
 }
 
-/// Carpeta de primer nivel de una nota.
+/// Carpeta de primer nivel de una nota. Las etiquetas van todas juntas, en «#».
 pub fn top(id: &str) -> &str {
+    if is_tag(id) {
+        return "#";
+    }
     id.split_once('/').map_or("", |(first, _)| first)
+}
+
+/// Los nodos de etiqueta se llaman como ella, con la almohadilla: ninguna nota empieza así.
+pub fn is_tag(id: &str) -> bool {
+    id.starts_with('#')
 }
 
 impl Model {
     pub fn build(graph: &Graph) -> Model {
         let mut ids: Vec<Id> = graph.ids().cloned().collect();
+        // Cada etiqueta es un nodo más, unido a las notas que la llevan.
+        let mut tags: HashMap<String, Id> = HashMap::new();
+        let mut edges = graph.edges();
+        for id in graph.ids() {
+            for tag in graph.tags_of(id) {
+                let node = tags
+                    .entry(tag.to_lowercase())
+                    .or_insert_with(|| Id::from(format!("#{tag}")))
+                    .clone();
+                edges.push((id.clone(), node));
+            }
+        }
+        ids.extend(tags.into_values());
         ids.sort_unstable();
-        let edges = graph.edges();
         let index: HashMap<&str, u32> = ids
             .iter()
             .enumerate()

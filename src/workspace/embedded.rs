@@ -9,6 +9,29 @@ use wry::{
     dpi::{LogicalPosition, LogicalSize},
 };
 
+/// Qué se enseña en la vista web.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Content {
+    Canvas,
+    Web,
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Step {
+    Back,
+    Forward,
+    Reload,
+}
+
+/// Lo que cuenta la página a la ventana.
+enum Signal {
+    Share,
+    Active,
+    Moved(String),
+    Title(String),
+    Open(String),
+}
+
 #[derive(Default)]
 pub(super) struct Surface {
     view: RefCell<Option<WebView>>,
@@ -18,6 +41,8 @@ pub(super) struct Surface {
     sharing: Cell<bool>,
     failed: Cell<bool>,
     bounds: Cell<Option<Bounds<Pixels>>>,
+    /// Cuándo se pulsó por última vez dentro de la página.
+    pressed: Cell<Option<Instant>>,
 }
 
 impl Surface {
@@ -29,10 +54,38 @@ impl Surface {
         }
     }
 
+    pub(super) fn failed(&self) -> bool {
+        self.failed.get()
+    }
+
+    /// Suelta la vista web. Si la pestaña vuelve a verse, se crea otra.
+    fn free(&self) {
+        self.showing.set(false);
+        self.bounds.set(None);
+        drop(self.view.take());
+    }
+
+    pub(super) fn load(&self, url: &str) {
+        if let Some(view) = self.view.borrow().as_ref() {
+            let _ = view.load_url(url);
+        }
+    }
+
+    pub(super) fn step(&self, step: Step) {
+        if let Some(view) = self.view.borrow().as_ref() {
+            let _ = match step {
+                Step::Back => view.go_back(),
+                Step::Forward => view.go_forward(),
+                Step::Reload => view.reload(),
+            };
+        }
+    }
+
     fn place(
         self: &Rc<Self>,
         bounds: Bounds<Pixels>,
         url: String,
+        content: Content,
         owner: WeakEntity<Workspace>,
         parent: raw_window_handle::WindowHandle<'_>,
         cx: &mut gpui::AsyncApp,
@@ -62,25 +115,59 @@ impl Surface {
             return;
         }
         let (tx, mut rx) = tokio::sync::mpsc::channel(8);
-        let mut context = WebContext::new(dirs::cache_dir().map(|p| p.join("Yggdrasil/Canvas")));
+        // Cada uso guarda lo suyo: las webs no ven nada de los tableros.
+        let folder = match content {
+            Content::Canvas => "Yggdrasil/Canvas",
+            Content::Web => "Yggdrasil/Web",
+        };
+        let mut context = WebContext::new(dirs::cache_dir().map(|p| p.join(folder)));
         let origin = url.split('#').next().unwrap().to_string();
-        let result = WebViewBuilder::new_with_web_context(&mut context)
+        let builder = WebViewBuilder::new_with_web_context(&mut context)
             .with_url(url)
-            .with_bounds(rect)
-            .with_navigation_handler(move |dest| {
-                dest.split('#').next() == Some(&origin) || dest.starts_with("blob:")
-            })
-            .with_new_window_req_handler(|_, _| wry::NewWindowResponse::Deny)
-            .with_ipc_handler(move |msg| match msg.body().as_str() {
-                "share" => {
-                    let _ = tx.try_send(true);
-                }
-                "active" => {
-                    let _ = tx.try_send(false);
-                }
-                _ => {}
-            })
-            .build_as_child(&parent);
+            .with_bounds(rect);
+        let builder = match content {
+            Content::Canvas => builder
+                .with_navigation_handler(move |dest| {
+                    dest.split('#').next() == Some(&origin) || dest.starts_with("blob:")
+                })
+                .with_new_window_req_handler(|_, _| wry::NewWindowResponse::Deny)
+                .with_ipc_handler(move |msg| match msg.body().as_str() {
+                    "share" => {
+                        let _ = tx.try_send(Signal::Share);
+                    }
+                    "active" => {
+                        let _ = tx.try_send(Signal::Active);
+                    }
+                    _ => {}
+                }),
+            Content::Web => {
+                let (open, moved, title) = (tx.clone(), tx.clone(), tx.clone());
+                builder
+                    .with_navigation_handler(|dest| web::allowed(&dest))
+                    // Lo que pide ventana nueva se abre en otra pestaña.
+                    .with_new_window_req_handler(move |dest, _| {
+                        let _ = open.try_send(Signal::Open(dest));
+                        wry::NewWindowResponse::Deny
+                    })
+                    .with_on_page_load_handler(move |_, at| {
+                        let _ = moved.try_send(Signal::Moved(at));
+                    })
+                    .with_document_title_changed_handler(move |name| {
+                        let _ = title.try_send(Signal::Title(name));
+                    })
+                    // Solo avisa de que se pulsó dentro, para que su panel sea el activo.
+                    .with_initialization_script_for_main_only(
+                        "for(const e of['pointerdown','keydown'])addEventListener(e,()=>window.ipc.postMessage('active'),true)",
+                        true,
+                    )
+                    .with_ipc_handler(move |msg| {
+                        if msg.body() == "active" {
+                            let _ = tx.try_send(Signal::Active);
+                        }
+                    })
+            }
+        };
+        let result = builder.build_as_child(&parent);
         self.creating.set(false);
         match result {
             Ok(view) => {
@@ -89,26 +176,10 @@ impl Surface {
                 *self.view.borrow_mut() = Some(view);
                 let weak = Rc::downgrade(self);
                 cx.spawn(async move |cx| {
-                    while let Some(share) = rx.recv().await {
+                    while let Some(signal) = rx.recv().await {
                         let Some(surface) = weak.upgrade() else { break };
                         if owner
-                            .update(cx, |v, cx| {
-                                if let Some((&id, _)) = v
-                                    .panes
-                                    .items
-                                    .iter()
-                                    .find(|(_, pane)| Rc::ptr_eq(&pane.tab().surface, &surface))
-                                {
-                                    if share {
-                                        surface.sharing.set(true);
-                                        surface.hide();
-                                    }
-                                    if share || v.panes.active != id {
-                                        v.panes.active = id;
-                                        cx.notify();
-                                    }
-                                }
-                            })
+                            .update(cx, |v, cx| v.signalled(&surface, signal, cx))
                             .is_err()
                         {
                             break;
@@ -127,25 +198,71 @@ impl Surface {
 }
 
 impl Workspace {
+    fn signalled(&mut self, surface: &Rc<Surface>, signal: Signal, cx: &mut Context<Self>) {
+        let Some(id) = self
+            .panes
+            .items
+            .iter()
+            .find(|(_, pane)| Rc::ptr_eq(&pane.tab().surface, surface))
+            .map(|(&id, _)| id)
+        else {
+            return;
+        };
+        match signal {
+            Signal::Moved(url) => self.web_moved(surface, Some(url), None, cx),
+            Signal::Title(title) => self.web_moved(surface, None, Some(title), cx),
+            Signal::Open(url) => {
+                // Solo si se acaba de pulsar dentro, y una vez: una página no llena la
+                // ventana de pestañas por su cuenta.
+                let pressed = surface.pressed.take();
+                if web::allowed(&url) && pressed.is_some_and(|at| at.elapsed().as_secs() < 2) {
+                    self.panes.active = id;
+                    self.open_web(url, cx);
+                }
+            }
+            Signal::Share => {
+                surface.sharing.set(true);
+                surface.hide();
+                self.panes.active = id;
+                cx.notify();
+            }
+            Signal::Active => {
+                surface.pressed.set(Some(Instant::now()));
+                crate::lockscreen::touch(cx);
+                if self.panes.active != id {
+                    self.panes.active = id;
+                    cx.notify();
+                }
+            }
+        }
+    }
+
     // Native children sit above the GPUI scene, including its dialogs.
-    pub(super) fn sync_surfaces(&self) {
+    pub(super) fn sync_surfaces(&self, window: &Window, cx: &App) {
         let blocked = self.blocked()
             || self.lookup.is_some()
             || self.palette.is_some()
             || self.prompt.is_some()
             || self.explorer.context.is_some()
             || self.explorer.batch.is_some()
-            || self.explorer.vaults.is_some();
+            || self.explorer.vaults.is_some()
+            || self.tab_menu.is_some()
+            || self.slides.is_some()
+            || crate::overlay::covers(window, cx)
+            || crate::lockscreen::is_locked(cx);
         for pane in self.panes.items.values() {
             for (i, tab) in pane.tabs.iter().enumerate() {
                 let surface = &tab.surface;
                 let hidden = blocked
                     || i != pane.current
-                    || tab.board.is_none()
+                    || (tab.board.is_none() && tab.web.is_none())
                     || tab.loading().is_some()
                     || surface.sharing.get();
                 surface.blocked.set(hidden);
-                if hidden {
+                // Una página fuera de la vista no se guarda: ocupa decenas de MB.
+                if tab.web.is_some() && i != pane.current {
+                    surface.free();
+                } else if hidden {
                     surface.hide();
                 }
             }
@@ -185,9 +302,19 @@ impl Workspace {
                 .child(self.canvas_panel(board, false, cx))
                 .into_any_element();
         }
-        let weak = Rc::downgrade(&surface);
+        self.native_page(tab, board.server.local_url(), Content::Canvas, cx)
+    }
+
+    /// El hueco donde va la vista web de la pestaña.
+    pub(super) fn native_page(
+        &self,
+        tab: &panes::Tab,
+        url: String,
+        content: Content,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let weak = Rc::downgrade(&tab.surface);
         let owner = cx.weak_entity();
-        let url = board.server.local_url();
         canvas(
             |_, _, _| (),
             move |bounds, _, w, cx| {
@@ -210,7 +337,7 @@ impl Workspace {
                         // SAFETY: resolved on this UI thread from the live parent above;
                         // there is no await or event dispatch before Wry takes the handle.
                         let parent = unsafe { raw_window_handle::WindowHandle::borrow_raw(raw) };
-                        surface.place(bounds, url, owner, parent, cx);
+                        surface.place(bounds, url, content, owner, parent, cx);
                     }
                 })
                 .detach();

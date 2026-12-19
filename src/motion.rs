@@ -220,7 +220,8 @@ impl Element for Glow {
         if value > 0. {
             let smooth = value * value * (3. - 2. * value);
             window.paint_quad(
-                fill(bounds, self.color.opacity(smooth)).corner_radii(Corners::all(self.radius)),
+                fill(bounds, self.color.opacity(smooth))
+                    .corner_radii(Corners::all(self.radius * crate::theme::of(cx).radius)),
             );
         }
         if let Some(hitbox) = hitbox.clone() {

@@ -31,14 +31,39 @@ Una aplicación de escritorio para escribir por bloques, encontrar lo que guarda
 
 | | |
 | :---: | --- |
-| ✍️ | **Escribir por bloques.** Títulos, listas, tareas, citas, código e imágenes con `+` o `/`, sin ver los símbolos de Markdown. Arrastra `⠿` para reordenar. |
+| ✍️ | **Escribir por bloques.** Títulos, listas, tareas, citas, tablas, código e imágenes con `+` o `/`, sin ver los símbolos de Markdown. Arrastra `⠿` para reordenar. |
 | 🗂️ | **Conservar tus archivos.** Una bóveda es una carpeta normal con archivos `.md`. Ábrela con cualquier otro programa cuando quieras. |
-| 🔗 | **Enlazar tus notas.** Escribe `[[` y elige una. Cada nota muestra cuáles la mencionan, y los enlaces se corrigen solos al renombrar. |
-| 🎨 | **Dar carácter a cada nota.** Un emoji y una cabecera de color, degradado o imagen. |
-| 🪟 | **Trabajar con varias notas.** Pestañas, paneles divididos y guardado automático. |
+| 🔗 | **Enlazar tus notas.** Escribe `[[` y elige una. Cada nota muestra cuáles la mencionan, las menciones aún sin enlazar y las notas parecidas, y los enlaces se corrigen solos al renombrar. |
+| 🏷️ | **Ordenar con propiedades y etiquetas.** Propiedades con tipo bajo el título, `#etiquetas` en árbol y Bases: tablas de notas que se editan en su sitio. |
+| 📅 | **Llevar un diario.** La nota de hoy con su plantilla, un diario continuo con todos los días seguidos y plantillas con fecha y hora. |
+| 🪟 | **Trabajar con varias notas.** Pestañas, paneles divididos, espacios de trabajo con nombre y guardado automático. |
 | 🌳 | **Consultar tus memorias.** Busca en todas las bóvedas globales y copia citas que llevan a su nota original. Las bóvedas aisladas quedan aparte. |
-| 🔀 | **Editar desde varios sitios.** Si otro programa cambia la misma nota, se reúnen los dos textos. Si chocan, se conservan ambos. |
 | 🤖 | **Conectar una IA.** Un asistente como Claude trabaja solo en las bóvedas que elijas. Viene apagado y sus cambios se pueden revertir. |
+
+## Novedades de la 1.6
+
+- **Fórmulas matemáticas** en LaTeX, compuestas con el algoritmo de TeX, en el editor y al exportar a PDF, Word y HTML.
+- **Referencias de bloque**: enlaza o incrusta un párrafo concreto de otra nota con `[[Nota#^id]]`.
+- **Bases**: una tabla de notas con sus propiedades como columnas, en el formato `.base` de Obsidian.
+- **Notas al pie, etiquetas, listas plegables, vista previa de enlaces, diapositivas** y fusionar o dividir notas.
+- **Historial de cada nota**, bloqueo con contraseña y temas propios.
+- **Todo con el teclado**: F6 para pasar entre el árbol, las pestañas y la nota, y flechas en el árbol y los menús.
+- **Títulos propios** con espacios, distintos del nombre del archivo, y plantillas guardadas aparte en cada bóveda.
+
+La lista completa está en el [registro de cambios](CHANGELOG.md).
+
+## En qué se diferencia
+
+Yggdrasil comparte la idea de otros editores de notas en Markdown, como Obsidian: tus notas son archivos que viven en una carpeta tuya, y muchos de sus formatos (enlaces, etiquetas, notas al pie, referencias de bloque, Bases) se leen igual en los dos. Algunas cosas lo hacen distinto:
+
+- **Es una aplicación nativa**, escrita en Rust con [GPUI], sin un navegador por dentro. Arranca rápido y suelta la memoria de lo que dejas de ver.
+- **Editas por bloques**, sin ver los símbolos de Markdown, y el archivo sigue siendo Markdown normal.
+- **La IA viene integrada y con límites.** Un servidor MCP propio da acceso solo a las bóvedas que elijas, con permisos por tipo de cambio, y cada cambio se puede deshacer.
+- **Memorias entre bóvedas**: una búsqueda que cruza tus bóvedas globales y deja fuera las aisladas.
+- **Convive con otros programas.** Si otro editor o una sincronización cambia una nota abierta, se reúnen los dos textos en lugar de pisarse.
+- **Trae de serie** lo que en otros sitios suele ser un complemento: diario, plantillas, exportar a PDF, Word y HTML, fórmulas, diagramas Mermaid, un canvas para dibujar y webs en una pestaña.
+
+[GPUI]: https://www.gpui.rs/
 
 <table>
   <tr>

@@ -231,6 +231,11 @@ impl Host {
                 let path = file(root, &path)?;
                 let saved = if path.exists() {
                     let disk = mcp::read_note(&path).map_err(failed)?;
+                    if !cfg!(test)
+                        && let Ok(data) = crate::storage::data()
+                    {
+                        crate::snapshots::keep(&data, &path, &disk);
+                    }
                     outside::save(None, &path, &disk, &text)
                 } else {
                     outside::restore(root, &path, &text)

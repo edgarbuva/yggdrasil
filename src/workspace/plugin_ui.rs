@@ -84,7 +84,7 @@ pub(super) fn plugin_button(
         .flex()
         .items_center()
         .justify_center()
-        .rounded_md()
+        .rounded(t.round(6.))
         .cursor_pointer()
         .child(motion::hover(hover, 6.))
         .active(move |s| s.bg(active))
@@ -364,11 +364,7 @@ impl Workspace {
         }
         let active = self.panes.active;
         let current = self.panes.items[&active].tab();
-        if current.shown().is_some()
-            || current.map.is_some()
-            || current.tables.is_some()
-            || current.plugin.is_some()
-        {
+        if !current.blank() {
             self.panes.add(active);
         }
         let tab = self.panes.current();
@@ -480,7 +476,7 @@ impl Workspace {
                     .h(px(30.))
                     .px(px(8.))
                     .mt(px(10.))
-                    .rounded_md()
+                    .rounded(t.round(6.))
                     .cursor_pointer()
                     .hover(|s| s.bg(t.hover))
                     .child(ui::icon(

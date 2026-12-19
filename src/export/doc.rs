@@ -3,10 +3,14 @@
 use crate::input::visual::{Effect, closes_effect};
 use pulldown_cmark::{Alignment, CodeBlockKind, Event, LinkType, Options, Parser, Tag, TagEnd};
 use std::iter::Peekable;
+use std::rc::Rc;
 
 pub struct Document {
     pub title: String,
     pub blocks: Vec<Block>,
+    /// Notas al pie, numeradas desde 1 en el orden en que se citan por primera vez. Cada
+    /// marca del texto es un tramo con `Style::note`.
+    pub notes: List,
 }
 
 #[derive(Debug, PartialEq)]
@@ -23,7 +27,52 @@ pub enum Block {
     /// Gráfico de la tabla que lo sigue, o diagrama Mermaid ya colocado.
     Figure(Figure),
     Image(Picture),
+    /// Fórmula de bloque ya compuesta; el LaTeX va en `formula` solo como descripción.
+    Math(Rc<Formula>),
     Rule,
+}
+
+/// Una fórmula compuesta para exportar, con su LaTeX para quien no ve la imagen.
+#[derive(Debug, PartialEq)]
+pub struct Formula {
+    pub latex: String,
+    pub display: bool,
+    pub made: crate::math::Formula,
+}
+
+/// Color de la tinta con que se componen las fórmulas exportadas. Cada formato lo cambia
+/// por el suyo: el HTML por el del texto, para que se vean también con el tema oscuro.
+pub const INK: u32 = 0x010203;
+
+/// `#010203`, tal como aparece en el SVG.
+pub const INK_SVG: &str = "#010203";
+
+/// Compone una fórmula para exportarla, con las macros y la numeración de la nota.
+/// `None` si no se puede: entonces sale como LaTeX.
+fn formula(latex: &str, display: bool) -> Option<Rc<Formula>> {
+    let applied = NOTATION.with(|n| {
+        let mut n = n.borrow_mut();
+        let (notation, displays, next) = n.as_mut()?;
+        let at = display.then(|| {
+            let at = displays.get(*next).copied();
+            *next += 1;
+            at
+        });
+        Some(notation.apply(latex, at.flatten()).into_owned())
+    });
+    let made = crate::math::compose(applied.as_deref().unwrap_or(latex), display, INK).ok()?;
+    Some(Rc::new(Formula {
+        latex: latex.trim().to_owned(),
+        display,
+        made,
+    }))
+}
+
+impl Formula {
+    /// La fórmula que solo define macros: no se ve.
+    pub fn is_empty(&self) -> bool {
+        self.made.svg.is_empty()
+    }
 }
 
 #[derive(Debug, PartialEq)]
@@ -66,6 +115,10 @@ pub struct Style {
     pub link: Option<String>,
     /// Animación del texto; solo el HTML la reproduce, los demás formatos la ignoran.
     pub effect: Option<Effect>,
+    /// Marca de una nota al pie: su número, que es también el texto del tramo.
+    pub note: Option<String>,
+    /// Fórmula en línea ya compuesta; el texto del tramo es su LaTeX.
+    pub math: Option<Rc<Formula>>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -111,18 +164,110 @@ pub struct Picture {
 }
 
 /// Lee `text`, sin sus propiedades del principio.
+#[cfg(test)]
 pub fn parse(title: &str, text: &str) -> Document {
+    parse_with(title, text, "")
+}
+
+/// Lee `text` con `macros`, las de la bóveda para sus fórmulas.
+pub fn parse_with(title: &str, text: &str, macros: &str) -> Document {
     let options = Options::ENABLE_TABLES
         | Options::ENABLE_TASKLISTS
         | Options::ENABLE_STRIKETHROUGH
-        | Options::ENABLE_WIKILINKS;
+        | Options::ENABLE_WIKILINKS
+        | Options::ENABLE_MATH;
     // Los comentarios son para quien edita: no salen en lo exportado.
     let text = &crate::comments::without(text);
     let body = &text[crate::input::visual::front(text)..];
+    let options = options | Options::ENABLE_FOOTNOTES;
     let mut events = Parser::new_ext(body, options).peekable();
+    DEFINITIONS.with(|d| d.borrow_mut().clear());
+    let notation = crate::math::Notation::read(body, macros);
+    let displays = crate::math::displays(body);
+    NOTATION.with(|n| *n.borrow_mut() = Some((notation, displays, 0)));
+    let mut blocks = blocks(&mut events);
+    NOTATION.with(|n| n.borrow_mut().take());
+    let definitions = DEFINITIONS.with(|d| std::mem::take(&mut *d.borrow_mut()));
+    let notes = number_notes(&mut blocks, definitions);
     Document {
         title: title.to_owned(),
-        blocks: blocks(&mut events),
+        blocks,
+        notes,
+    }
+}
+
+thread_local! {
+    /// Macros y numeración de la nota que se exporta, dónde empieza cada fórmula de bloque
+    /// y cuántas van.
+    static NOTATION: std::cell::RefCell<Option<(crate::math::Notation, Vec<usize>, usize)>> =
+        const { std::cell::RefCell::new(None) };
+    /// Definiciones de notas al pie que va encontrando `blocks`, estén donde estén.
+    static DEFINITIONS: std::cell::RefCell<Vec<(String, Vec<Block>)>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Numera las marcas por orden de aparición y devuelve las notas en ese orden. Las
+/// definiciones que nadie cita no salen; una marca sin definición sale con la nota vacía.
+fn number_notes(blocks: &mut [Block], mut definitions: Vec<(String, Vec<Block>)>) -> List {
+    fn walk(blocks: &mut [Block], order: &mut Vec<String>) {
+        for block in blocks {
+            match block {
+                Block::Heading(_, line) | Block::Paragraph(line) => mark(line, order),
+                Block::Quote(inner) => walk(inner, order),
+                Block::List(list) => {
+                    for item in &mut list.items {
+                        walk(&mut item.blocks, order);
+                    }
+                }
+                Block::Table(table) => {
+                    for cell in table.rows.iter_mut().flatten() {
+                        mark(cell, order);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    fn mark(line: &mut Inline, order: &mut Vec<String>) {
+        for span in line {
+            let Some(label) = span.style.note.take() else {
+                continue;
+            };
+            let number = match order.iter().position(|l| *l == label) {
+                Some(i) => i + 1,
+                None => {
+                    order.push(label);
+                    order.len()
+                }
+            };
+            span.text = number.to_string();
+            span.style.note = Some(span.text.clone());
+        }
+    }
+    let mut order = Vec::new();
+    walk(blocks, &mut order);
+    // Lo que se cita dentro de una nota también cuenta, después de lo del texto.
+    let mut i = 0;
+    while i < definitions.len() {
+        let (label, inner) = &mut definitions[i];
+        if order.contains(label) {
+            walk(inner, &mut order);
+        }
+        i += 1;
+    }
+    let items = order
+        .iter()
+        .map(|label| {
+            let found = definitions.iter().position(|(l, _)| l == label);
+            Item {
+                task: None,
+                blocks: found.map_or_else(Vec::new, |i| std::mem::take(&mut definitions[i].1)),
+            }
+        })
+        .collect();
+    List {
+        start: Some(1),
+        items,
     }
 }
 
@@ -182,6 +327,12 @@ fn blocks(events: &mut Events) -> Vec<Block> {
                     out.push(Block::Figure(Figure::Diagram(crate::sketch::scene(
                         &sketch,
                     ))));
+                } else if language == crate::math::LANGUAGE
+                    && let Some(made) = formula(&text, true)
+                {
+                    if !made.is_empty() {
+                        out.push(Block::Math(made));
+                    }
                 } else {
                     out.push(Block::Code { language, text });
                 }
@@ -222,7 +373,11 @@ fn blocks(events: &mut Events) -> Vec<Block> {
                     out.push(Block::Paragraph(vec![plain(text)]));
                 }
             }
-            // Notas al pie y demás: su contenido, sin más.
+            Event::Start(Tag::FootnoteDefinition(label)) => {
+                let inner = blocks(events);
+                DEFINITIONS.with(|d| d.borrow_mut().push((label.into_string(), inner)));
+            }
+            // Lo demás que no se conoce: su contenido, sin más.
             Event::Start(_) => out.extend(blocks(events)),
             _ => {}
         }
@@ -289,6 +444,7 @@ fn inline_event(event: &Event) -> bool {
         | Event::SoftBreak
         | Event::HardBreak
         | Event::InlineMath(_)
+        | Event::DisplayMath(_)
         | Event::FootnoteReference(_) => true,
         Event::Start(tag) => matches!(
             tag,
@@ -375,8 +531,26 @@ fn inline(events: &mut Events, end: Option<TagEnd>) -> Vec<Piece> {
             {
                 styles.pop();
             }
-            Event::Text(part) | Event::InlineHtml(part) | Event::InlineMath(part) => {
-                text(part.into_string(), style)
+            Event::Text(part) | Event::InlineHtml(part) => text(part.into_string(), style),
+            // Lo que no se compone se queda como estaba escrito.
+            event @ (Event::InlineMath(_) | Event::DisplayMath(_)) => {
+                let (display, part) = match event {
+                    Event::DisplayMath(part) => (true, part),
+                    Event::InlineMath(part) => (false, part),
+                    _ => unreachable!(),
+                };
+                let marks = if display { "$$" } else { "$" };
+                match formula(&part, display) {
+                    Some(made) if made.is_empty() => {}
+                    Some(made) => text(
+                        part.into_string(),
+                        Style {
+                            math: Some(made),
+                            ..style
+                        },
+                    ),
+                    None => text(format!("{marks}{part}{marks}"), style),
+                }
             }
             Event::Code(part) => text(
                 part.into_string(),
@@ -387,7 +561,14 @@ fn inline(events: &mut Events, end: Option<TagEnd>) -> Vec<Piece> {
             ),
             Event::SoftBreak => text(" ".into(), style),
             Event::HardBreak => text("\n".into(), style),
-            Event::FootnoteReference(name) => text(format!("[{name}]"), style),
+            // Se numera al final, cuando se sabe el orden de todas.
+            Event::FootnoteReference(name) => text(
+                name.to_string(),
+                Style {
+                    note: Some(name.into_string()),
+                    ..style
+                },
+            ),
             _ => {}
         }
     }
@@ -414,6 +595,15 @@ fn paragraph(pieces: Vec<Piece>) -> Vec<Block> {
     if line.iter().all(|span| span.text.trim().is_empty()) {
         return Vec::new();
     }
+    // Un párrafo `$$…$$` solo es una fórmula de bloque, como en el editor.
+    let mut formulas = line
+        .iter()
+        .filter(|span| span.style.math.is_some() || !span.text.trim().is_empty());
+    if let (Some(only), None) = (formulas.next(), formulas.next())
+        && let Some(made) = only.style.math.as_ref().filter(|m| m.display)
+    {
+        return vec![Block::Math(made.clone())];
+    }
     vec![Block::Paragraph(line)]
 }
 
@@ -429,7 +619,10 @@ fn flatten(pieces: Vec<Piece>) -> Inline {
             continue;
         }
         match out.last_mut() {
-            Some(last) if last.style == span.style => last.text.push_str(&span.text),
+            // Dos fórmulas seguidas son dos fórmulas.
+            Some(last) if last.style == span.style && span.style.math.is_none() => {
+                last.text.push_str(&span.text)
+            }
             _ => out.push(span),
         }
     }
@@ -549,6 +742,28 @@ mod tests {
     }
 
     #[test]
+    fn footnotes_are_numbered_in_the_order_they_are_cited() {
+        let doc = parse(
+            "x",
+            "Primero[^b] y luego[^a], otra vez[^b].\n\n[^a]: Nota A.\n[^b]: Nota B.\n[^c]: Nadie la cita.\n",
+        );
+        let Block::Paragraph(line) = &doc.blocks[0] else {
+            panic!("{:?}", doc.blocks);
+        };
+        let marks: Vec<_> = line
+            .iter()
+            .filter_map(|span| span.style.note.as_deref())
+            .collect();
+        assert_eq!(marks, ["1", "2", "1"]);
+        assert_eq!(doc.blocks.len(), 1, "las definiciones no van en el cuerpo");
+        assert_eq!(doc.notes.items.len(), 2);
+        assert_eq!(
+            doc.notes.items[0].blocks,
+            [Block::Paragraph(vec![text("Nota B.")])]
+        );
+    }
+
+    #[test]
     fn half_written_notes_never_fail() {
         for note in [
             "",
@@ -561,8 +776,48 @@ mod tests {
             "[[",
             "a  \nb",
             "1. a\n\n   b\n2. c",
+            "[^",
+            "a[^1]",
+            "[^1]:",
         ] {
             parse("x", note);
         }
+    }
+
+    #[test]
+    fn formulas_are_composed_or_kept_as_latex() {
+        let note = "Masa $E=mc^2$ y $\\frac{1}{$ y 5 $ o 10 $.\n\n$$\n\\int_0^1 x\\,dx\n$$\n\n\
+```math\na^2\n```\n\n```math\n\\frac{\n```\n";
+        let doc = parse("x", note);
+        let Block::Paragraph(line) = &doc.blocks[0] else {
+            panic!("{:?}", doc.blocks[0]);
+        };
+        let math: Vec<_> = line.iter().filter(|s| s.style.math.is_some()).collect();
+        assert_eq!(math.len(), 1);
+        assert_eq!(math[0].text, "E=mc^2");
+        // Lo que no se compone y los precios se quedan como estaban escritos.
+        assert!(words(line).contains("$\\frac{1}{$"));
+        assert!(words(line).contains("5 $ o 10 $"));
+        assert!(matches!(&doc.blocks[1], Block::Math(f) if f.display && f.latex.contains("int_0")));
+        assert!(matches!(&doc.blocks[2], Block::Math(f) if f.latex == "a^2"));
+        assert!(matches!(&doc.blocks[3], Block::Code { language, .. } if language == "math"));
+    }
+
+    #[test]
+    fn formulas_use_the_macros_and_numbers_of_the_note() {
+        let note = "$\\newcommand{\\R}{\\mathbb{R}}$Sea $x\\in\\R$, ver $\\eqref{e}$.\n\n\
+                    $$\\begin{equation}a\\label{e}\\end{equation}$$\n\n\
+                    $$\\V$$\n";
+        let doc = parse_with("x", note, "\\newcommand{\\V}{\\mathbf{v}}");
+        let Block::Paragraph(line) = &doc.blocks[0] else {
+            panic!("{:?}", doc.blocks[0]);
+        };
+        // La fórmula que solo define no deja nada; las otras se componen con la macro.
+        let math: Vec<_> = line.iter().filter_map(|s| s.style.math.as_ref()).collect();
+        assert_eq!(math.len(), 2, "{line:?}");
+        assert!(!words(line).contains("newcommand"), "{}", words(line));
+        assert!(matches!(&doc.blocks[1], Block::Math(_)));
+        // La macro de la bóveda: sin ella, `\\V` no se compondría y quedaría como texto.
+        assert!(matches!(&doc.blocks[2], Block::Math(f) if f.latex == "\\V"));
     }
 }

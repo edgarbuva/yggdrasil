@@ -254,7 +254,7 @@ impl TextInput {
             .flex_col()
             .gap(px(10.))
             .p(px(12.))
-            .rounded_lg()
+            .rounded(t.round(8.))
             .border_1()
             .border_color(t.line)
             .text_size(px(13.))
@@ -314,7 +314,7 @@ impl TextInput {
                         .gap(px(6.))
                         .px(px(8.))
                         .py(px(4.))
-                        .rounded_md()
+                        .rounded(t.round(6.))
                         .border_1()
                         .border_color(t.line_strong)
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -389,7 +389,13 @@ impl TextInput {
                 div()
                     .flex()
                     .gap(px(8.))
-                    .child(div().flex_none().w(px(3.)).rounded_full().bg(commented(t)))
+                    .child(
+                        div()
+                            .flex_none()
+                            .w(px(3.))
+                            .rounded(t.round(999.))
+                            .bg(commented(t)),
+                    )
                     .child(thread),
             );
         }
@@ -427,7 +433,7 @@ fn action(id: impl Into<ElementId>, label: &'static str, t: &'static Theme) -> S
         .relative()
         .px(px(8.))
         .py(px(2.))
-        .rounded_md()
+        .rounded(t.round(6.))
         .text_size(px(12.))
         .text_color(t.muted)
         .cursor_pointer()

@@ -299,7 +299,7 @@ impl TextInput {
             .relative()
             .w_full()
             .my(px(4.))
-            .rounded_lg()
+            .rounded(t.round(8.))
             .cursor_pointer()
             .when(empty, |d| d.border_1().border_color(t.line))
             .hover(|s| s.bg(t.hover))
@@ -374,11 +374,11 @@ impl TextInput {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded_full()
+                    .rounded(t.round(999.))
                     .cursor_pointer()
                     .when(on, |d| d.border_2().border_color(t.accent))
                     .hover(|s| s.bg(t.hover))
-                    .child(div().size(px(14.)).rounded_full().bg(fill))
+                    .child(div().size(px(14.)).rounded(t.round(999.)).bg(fill))
                     .on_click(cx.listener(move |input, _, _, cx| {
                         input.tweak(cx, |s| {
                             s.color = color;
@@ -397,11 +397,11 @@ impl TextInput {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded_md()
+                    .rounded(t.round(6.))
                     .cursor_pointer()
                     .when(on, |d| d.bg(t.active))
                     .hover(|s| s.bg(t.hover))
-                    .child(div().size(px(width + 2.)).rounded_full().bg(t.text))
+                    .child(div().size(px(width + 2.)).rounded(t.round(999.)).bg(t.text))
                     .on_click(
                         cx.listener(move |input, _, _, cx| input.tweak(cx, |s| s.width = width)),
                     ),
@@ -424,7 +424,7 @@ impl TextInput {
             .gap(px(6.))
             .my(px(4.))
             .p(px(8.))
-            .rounded_lg()
+            .rounded(t.round(8.))
             .border_1()
             .border_color(t.accent.opacity(0.6))
             .on_mouse_down(MouseButton::Left, stop)
@@ -446,7 +446,7 @@ impl TextInput {
                     .id("sketch-canvas")
                     .relative()
                     .w_full()
-                    .rounded_md()
+                    .rounded(t.round(6.))
                     .bg(t.canvas)
                     .cursor(if state.eraser {
                         CursorStyle::PointingHand

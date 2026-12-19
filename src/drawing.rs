@@ -211,12 +211,12 @@ type Cache = (u64, HashMap<Still, (Picture, u64)>);
 /// Imágenes que se pueden ver a la vez sin rehacerlas.
 const KEEP: usize = 48;
 
+thread_local! {
+    static PICTURES: RefCell<Cache> = RefCell::new((0, HashMap::new()));
+}
+
 fn remember(id: Still, window: &mut Window, make: impl FnOnce() -> Picture) -> Picture {
-    thread_local! {
-        static CACHE: RefCell<Cache> =
-            RefCell::new((0, HashMap::new()));
-    }
-    CACHE.with(|cache| {
+    PICTURES.with(|cache| {
         let mut cache = cache.borrow_mut();
         let (clock, pictures) = &mut *cache;
         *clock += 1;
@@ -366,4 +366,20 @@ pub fn key(parts: &[&str]) -> u64 {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     parts.hash(&mut hasher);
     hasher.finish()
+}
+
+/// Suelta las imágenes de esta ventana: se vuelven a pintar si hacen falta.
+pub fn forget(window: &mut Window) {
+    let me = window.window_handle().window_id().as_u64();
+    let images: Vec<_> = PICTURES.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        let mine: Vec<_> = cache.1.keys().filter(|k| k.window == me).copied().collect();
+        mine.into_iter()
+            .filter_map(|k| cache.1.remove(&k))
+            .filter_map(|((image, _), _)| image)
+            .collect()
+    });
+    for image in images {
+        let _ = window.drop_image(image);
+    }
 }
