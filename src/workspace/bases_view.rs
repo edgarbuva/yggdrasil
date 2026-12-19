@@ -32,11 +32,23 @@ pub(super) enum BaseEvent {
 /// La celda que se está escribiendo.
 struct CellEdit {
     path: PathBuf,
-    column: usize,
+    /// La propiedad, no la posición: la consulta puede cambiar las columnas mientras se
+    /// escribe.
+    key: String,
     field: Entity<input::TextInput>,
 }
 
 impl EventEmitter<BaseEvent> for BasesView {}
+
+/// Si el texto de una celda es el de una casilla, y cuál. Vacío cuenta como sin marcar.
+fn checked(cell: &str) -> Option<bool> {
+    match cell.trim() {
+        "" => Some(false),
+        c if c == Value::Check(true).plain() => Some(true),
+        c if c == Value::Check(false).plain() => Some(false),
+        _ => None,
+    }
+}
 
 pub(super) struct BasesView {
     root: PathBuf,
@@ -52,6 +64,8 @@ pub(super) struct BasesView {
     /// La consulta en marcha; la siguiente la sustituye y esta se cancela al soltarla.
     query: Option<Task<()>>,
     wait: Option<Task<()>>,
+    /// Algo cambió mientras se consultaba: hay que repetir al acabar.
+    stale: bool,
     editing: Option<CellEdit>,
     /// Por qué no se guardó la última celda.
     problem: Option<String>,
@@ -70,6 +84,7 @@ impl BasesView {
             focus: cx.focus_handle(),
             query: None,
             wait: None,
+            stale: false,
             editing: None,
             problem: None,
         };
@@ -92,7 +107,8 @@ impl BasesView {
 
     /// Una nota se guardó: las filas pueden haber cambiado.
     pub(super) fn changed(&mut self, path: &Path, cx: &mut Context<Self>) {
-        if path.extension().is_some_and(|e| e == "md") && path.starts_with(&self.root) {
+        let scope = self.table.as_ref().map_or(&self.root, |t| &t.scope);
+        if path.extension().is_some_and(|e| e == "md") && path.starts_with(scope) {
             self.later(cx);
         }
     }
@@ -100,7 +116,15 @@ impl BasesView {
     fn later(&mut self, cx: &mut Context<Self>) {
         self.wait = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(PAUSE).await;
-            this.update(cx, |view, cx| view.run(cx)).ok();
+            this.update(cx, |view, cx| {
+                // Con una consulta en marcha no se lanza otra: se repite una vez al acabar.
+                if view.query.is_some() {
+                    view.stale = true;
+                } else {
+                    view.run(cx);
+                }
+            })
+            .ok();
         }));
     }
 
@@ -114,6 +138,9 @@ impl BasesView {
             let result = job.await;
             this.update(cx, |view, cx| {
                 view.query = None;
+                if std::mem::take(&mut view.stale) {
+                    view.run(cx);
+                }
                 match result {
                     Ok(mut table) => {
                         if let Some((column, back)) = view.sort
@@ -164,13 +191,16 @@ impl BasesView {
         let path = row.path.clone();
         let text = row.cells.get(column).cloned().unwrap_or_default();
         self.problem = None;
-        if col.kind == Kind::Check {
-            let on = text == Value::Check(true).plain();
+        // Una casilla cambia con un clic, salvo que su valor no sea de casilla: entonces se
+        // escribe, para no perder lo que diga.
+        if col.kind == Kind::Check
+            && let Some(on) = checked(&text)
+        {
             let (key, value) = (col.key.clone(), Some(Value::Check(!on)));
             cx.emit(BaseEvent::Edit { path, key, value });
             return;
         }
-        let kind = col.kind;
+        let (kind, key) = (col.kind, col.key.clone());
         let field = cx.new(|cx| {
             let mut field = input::with_name(cx, text);
             field.placeholder = match kind {
@@ -182,11 +212,7 @@ impl BasesView {
             field
         });
         window.focus(&field.read(cx).focus_handle(cx), cx);
-        self.editing = Some(CellEdit {
-            path,
-            column,
-            field,
-        });
+        self.editing = Some(CellEdit { path, key, field });
         cx.notify();
     }
 
@@ -194,14 +220,18 @@ impl BasesView {
     /// la propiedad.
     fn commit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(edit) = &self.editing else { return };
-        let Some(col) = self.table.as_ref().and_then(|t| t.columns.get(edit.column)) else {
+        let found = self.table.as_ref().and_then(|t| {
+            let column = t.columns.iter().position(|c| c.key == edit.key)?;
+            Some((column, &t.columns[column]))
+        });
+        let Some((column, col)) = found else {
             self.editing = None;
             return;
         };
         let typed = edit.field.read(cx).content.trim().to_owned();
         let before = self.table.as_ref().and_then(|t| {
             let row = t.rows.iter().find(|r| r.path == edit.path)?;
-            row.cells.get(edit.column).map(|c| c.trim().to_owned())
+            row.cells.get(column).map(|c| c.trim().to_owned())
         });
         // Sin cambios no se escribe: la nota queda tal cual, con su forma de escribir el valor.
         if before.as_deref() == Some(typed.as_str()) {
@@ -267,7 +297,10 @@ impl BasesView {
             .editing
             .as_ref()
             .filter(|e| e.path == row.path)
-            .map(|e| (e.column, e.field.clone()));
+            .and_then(|e| {
+                let column = table.columns.iter().position(|c| c.key == e.key)?;
+                Some((column, e.field.clone()))
+            });
         let cells = row.cells.iter().enumerate().map(|(i, cell)| {
             let first = i == 0;
             let editable = table.columns.get(i).is_some_and(|c| c.editable);
@@ -493,5 +526,18 @@ impl Render for BasesView {
             .bg(t.canvas)
             .child(bar)
             .child(body)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::checked;
+
+    #[test]
+    fn only_a_real_checkbox_toggles_with_one_click() {
+        assert_eq!(checked("sí"), Some(true));
+        assert_eq!(checked("no"), Some(false));
+        assert_eq!(checked(""), Some(false));
+        assert_eq!(checked("a medias"), None);
     }
 }

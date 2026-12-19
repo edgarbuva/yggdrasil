@@ -37,6 +37,8 @@ pub struct Table {
     /// Cuántas notas cumplen, antes de `limit`.
     pub total: usize,
     pub warnings: Vec<String>,
+    /// La carpeta que se recorrió: una nota de fuera no cambia la tabla.
+    pub scope: PathBuf,
 }
 
 /// Lo más que se lee de una nota cuando hacen falta sus etiquetas o enlaces.
@@ -223,7 +225,22 @@ pub fn query(root: &Path, base: &Base, view: Option<&str>) -> Result<Table, Stri
         return Err(error);
     }
     let whole = needs_body(&filter);
-    let start = walk_root(Some(&filter)).map_or_else(|| root.to_owned(), |f| root.join(f));
+    let start = match walk_root(Some(&filter)) {
+        None => root.to_owned(),
+        Some(folder) => {
+            // Solo nombres de carpeta: ni «..», ni rutas absolutas, ni unidades.
+            let inside = Path::new(&folder).components().all(|c| {
+                matches!(
+                    c,
+                    std::path::Component::Normal(_) | std::path::Component::CurDir
+                )
+            });
+            if !inside {
+                return Err(format!("La carpeta «{folder}» está fuera de la bóveda."));
+            }
+            root.join(folder)
+        }
+    };
     let chosen_order: Vec<String> = chosen.order.iter().map(|k| super::key(k)).collect();
     let column_exprs: Vec<Option<Expr>> = chosen_order.iter().map(|k| column_expr(k)).collect();
     let sort_exprs: Vec<(Option<Expr>, bool)> = chosen
@@ -415,6 +432,7 @@ pub fn query(root: &Path, base: &Base, view: Option<&str>) -> Result<Table, Stri
         rows,
         total,
         warnings,
+        scope: start,
     })
 }
 
@@ -520,6 +538,10 @@ mod tests {
         assert_eq!(table.total, 4);
         assert_eq!(table.rows[0].cells[1], "320");
         assert!(table.rows[0].path.ends_with("Libros/Año ñandú.md"));
+        // Guardar una nota fuera de esa carpeta no tiene por qué repetir la consulta.
+        assert_eq!(table.scope, dir.path().join("Libros"));
+        let all = Base::parse("views:\n  - type: table\n").unwrap();
+        assert_eq!(query(dir.path(), &all, None).unwrap().scope, dir.path());
         let cut = query(dir.path(), &base("DESC", "    limit: 2\n"), None).unwrap();
         assert_eq!(cut.rows.len(), 2);
         assert_eq!(cut.total, 4);
@@ -608,6 +630,31 @@ mod tests {
         let missing =
             Base::parse("filters: file.inFolder(\"Nada\")\nviews:\n  - type: table\n").unwrap();
         assert_eq!(query(dir.path(), &missing, None).unwrap().total, 0);
+    }
+
+    /// Una Base no lee nada fuera de la bóveda, la escriba quien la escriba.
+    #[test]
+    fn a_folder_outside_the_vault_is_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let (root, outside) = (dir.path().join("v"), dir.path().join("fuera"));
+        fs::create_dir_all(&root).unwrap();
+        fs::create_dir_all(&outside).unwrap();
+        fs::write(outside.join("secreto.md"), "---\nclave: 1\n---\n").unwrap();
+        for folder in ["../fuera", "Libros/../../fuera", "./../fuera", "/../fuera"] {
+            let base = Base::parse(&format!(
+                "filters: file.inFolder(\"{folder}\")\nviews:\n  - type: table\n"
+            ))
+            .unwrap();
+            let error = query(&root, &base, None).unwrap_err();
+            assert!(error.contains("fuera de la bóveda"), "{folder}: {error}");
+        }
+        // Una ruta que empieza por «/» se lee dentro de la bóveda, no en la raíz del disco.
+        let absolute = outside.to_string_lossy().into_owned();
+        let base = Base::parse(&format!(
+            "filters: file.inFolder(\"{absolute}\")\nviews:\n  - type: table\n"
+        ))
+        .unwrap();
+        assert_eq!(query(&root, &base, None).unwrap().total, 0);
     }
 
     #[test]

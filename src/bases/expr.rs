@@ -61,10 +61,14 @@ enum Partial {
     NoteObj,
 }
 
+/// Cuántos paréntesis o «!» seguidos se admiten: más agotaría la pila.
+const MAX_DEPTH: usize = 64;
+
 struct Parser<'a> {
     chars: Vec<char>,
     at: usize,
     source: &'a str,
+    depth: usize,
 }
 
 impl Parser<'_> {
@@ -102,6 +106,21 @@ impl Parser<'_> {
     }
 
     fn or(&mut self) -> Result<Node, String> {
+        self.deeper()?;
+        let node = self.or_inner();
+        self.depth -= 1;
+        node
+    }
+
+    fn deeper(&mut self) -> Result<(), String> {
+        if self.depth == MAX_DEPTH {
+            return self.error("Demasiados niveles de paréntesis o «!»", self.at);
+        }
+        self.depth += 1;
+        Ok(())
+    }
+
+    fn or_inner(&mut self) -> Result<Node, String> {
         let mut left = self.and()?;
         while self.eat("||") {
             left = Node::Or(Box::new(left), Box::new(self.and()?));
@@ -121,7 +140,10 @@ impl Parser<'_> {
         self.skip();
         if self.peek() == Some('!') && self.chars.get(self.at + 1) != Some(&'=') {
             self.at += 1;
-            return Ok(Node::Not(Box::new(self.unary()?)));
+            self.deeper()?;
+            let inner = self.unary();
+            self.depth -= 1;
+            return Ok(Node::Not(Box::new(inner?)));
         }
         self.comparison()
     }
@@ -237,6 +259,12 @@ impl Parser<'_> {
             let want = usize::from(global == "date");
             if args.len() != want {
                 return self.error(&format!("«{name}» lleva {want} valores"), start);
+            }
+            // Una fecha escrita a mano que no se lee es un error al escribirla.
+            if let [Node::Lit(Val::Text(text))] = args.as_slice()
+                && date(text).is_none()
+            {
+                return self.error(&format!("«{text}» no es una fecha AAAA-MM-DD"), start);
             }
             return Ok(Partial::Value(Node::Global(global, args)));
         }
@@ -440,10 +468,9 @@ fn eval(node: &Node, note: &Note) -> Result<Val, String> {
             ),
             "now" => Val::Date(jiff::Zoned::now().datetime()),
             _ => {
+                // La de una propiedad que falta o no se lee no cumple nada, como un vacío.
                 let text = plain(&eval(&args[0], note)?);
-                Val::Date(
-                    date(&text).ok_or_else(|| format!("«{text}» no es una fecha AAAA-MM-DD."))?,
-                )
+                date(&text).map_or(Val::Null, Val::Date)
             }
         },
         Node::Not(inner) => Val::Bool(!truthy(&eval(inner, note)?)),
@@ -451,8 +478,10 @@ fn eval(node: &Node, note: &Note) -> Result<Val, String> {
         Node::Or(a, b) => Val::Bool(truthy(&eval(a, note)?) || truthy(&eval(b, note)?)),
         Node::Cmp(op, a, b) => {
             let (a, b) = (eval(a, note)?, eval(b, note)?);
-            if matches!(a, Val::Null) || matches!(b, Val::Null) {
-                return Ok(Val::Bool(*op == "!=" && a != b));
+            match (&a, &b) {
+                (Val::Null, Val::Null) => return Ok(Val::Bool(*op == "==")),
+                (Val::Null, _) | (_, Val::Null) => return Ok(Val::Bool(*op == "!=")),
+                _ => {}
             }
             let order = compare(&a, &b);
             Val::Bool(match *op {
@@ -486,6 +515,7 @@ impl Expr {
             chars: text.chars().collect(),
             at: 0,
             source: text,
+            depth: 0,
         };
         let node = parser.or()?;
         parser.skip();
@@ -722,6 +752,43 @@ mod tests {
             Some(Ordering::Equal)
         );
         assert_eq!(compare(&Val::Num(1.), &Val::Text("1".into())), None);
+    }
+
+    /// Una nota sin la fecha, o con una que no se lee, no cumple; no rompe la tabla.
+    #[test]
+    fn a_date_that_cannot_be_read_is_null() {
+        let e = Expr::parse("date(fecha) < today()").unwrap();
+        for text in ["", "fecha: pronto", "fecha: 2020-01-01"] {
+            let p = props(text);
+            let n = note(&p, &[], &[]);
+            assert_eq!(e.truthy(&n), Ok(text.contains("2020")), "{text}");
+        }
+        let error = Expr::parse("fecha > date(\"ayer\")").unwrap_err();
+        assert!(error.contains("posición"), "{error}");
+    }
+
+    #[test]
+    fn null_compares_with_null() {
+        let p = props("estado: hecho");
+        let full = note(&p, &[], &[]);
+        let empty = note(&[], &[], &[]);
+        assert!(is("estado == null", &empty));
+        assert!(!is("estado != null", &empty));
+        assert!(!is("estado == null", &full));
+        assert!(is("estado != null", &full));
+    }
+
+    /// Miles de paréntesis o de «!» dan un error, no acaban con la pila.
+    #[test]
+    fn deep_nesting_is_an_error() {
+        for text in [
+            format!("{}1{}", "(".repeat(20_000), ")".repeat(20_000)),
+            format!("{}a", "!".repeat(20_000)),
+        ] {
+            let error = Expr::parse(&text).unwrap_err();
+            assert!(error.contains("posición"), "{error}");
+        }
+        assert!(Expr::parse(&format!("{}1{}", "(".repeat(30), ")".repeat(30))).is_ok());
     }
 
     /// Todo estado intermedio de lo que se escribe es una entrada válida (observación
