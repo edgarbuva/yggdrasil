@@ -326,7 +326,8 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
         "set_property",
         Add,
         "Cambia o quita una propiedad del principio de una nota, sin tocar el resto. El tipo se \
-         valida: si ya existía, se mantiene salvo que des otro.",
+         valida: si ya existía, se mantiene salvo que des otro. Un enlace («[[Nota]]», solo o en \
+         una lista) tiene que llevar a una nota que exista: así las Bases pueden seguirlo.",
         &[
             VAULT,
             PATH,
@@ -572,7 +573,10 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
          Da path (un archivo .base) o definition (su YAML al vuelo, para probar una consulta \
          antes de guardarla). Filtros como en Obsidian: and/or/not con expresiones como \
          estado == \"hecho\", paginas > 300, file.inFolder(\"Libros\"), file.hasTag(\"x\"), \
-         campo.contains(\"x\"). Para cambiar una celda usa set_property en esa nota.",
+         campo.contains(\"x\"). Sigue relaciones de un nivel en columnas, filtros y orden: \
+         proyecto.estado (o proyecto.asFile().properties.estado) lee estado de la nota a la que \
+         enlaza la propiedad proyecto; una lista de enlaces da la lista de valores. Para \
+         cambiar una celda usa set_property en esa nota.",
         &[
             VAULT,
             ("path", "Ruta del archivo .base", false),

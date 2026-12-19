@@ -172,6 +172,8 @@ Una Base es una tabla de notas con sus propiedades como columnas. Elige **Nueva 
 
 En la tabla, pulsa el nombre para abrir la nota y una celda para cambiar esa propiedad: Intro guarda en la nota y Escape cancela. Si el valor no vale para el tipo de la columna, te lo dice y no se guarda. Pulsa el título de una columna para ordenar por ella (otro clic, al revés). Con varias vistas, se eligen arriba.
 
+Una propiedad que enlaza con otra nota, como `proyecto: "[[Alfa]]"`, deja leer las propiedades de esa nota: añade `proyecto.estado` a `order` para ver el estado del proyecto de cada tarea, o filtra con `proyecto.estado == "activo"`. Esa columna no se edita: pulsarla abre el proyecto.
+
 El archivo sigue el formato de las Bases de Obsidian. Lo que Yggdrasil entiende está en [Bases](bases.md); lo demás se conserva.
 
 ### Menciones sin enlazar

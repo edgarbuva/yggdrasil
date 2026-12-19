@@ -2,15 +2,21 @@
 //! ordenar y cortar. De cada nota solo se guarda la ruta y el texto de sus celdas.
 use super::{
     Base, Filter,
-    expr::{Expr, Note, Val, compare},
+    expr::{Expr, Follow, Linked, Note, Val, compare, targets},
 };
-use crate::properties::{self, Kind, Value};
+use crate::{
+    links::{self, Id, Names},
+    properties::{self, Kind, Value},
+};
 use jiff::civil::DateTime;
 use saphyr::{Scalar, Yaml};
 use std::{
+    cell::RefCell,
     cmp::Ordering,
+    collections::HashMap,
     io::Read,
     path::{Path, PathBuf},
+    rc::Rc,
 };
 
 #[derive(Debug, Clone, PartialEq)]
@@ -26,6 +32,8 @@ pub struct Column {
 pub struct Row {
     pub path: PathBuf,
     pub cells: Vec<String>,
+    /// La nota a la que lleva cada celda de una relación; vacío si no hay relaciones.
+    pub targets: Vec<Option<PathBuf>>,
 }
 
 #[derive(Debug, Default, Clone, PartialEq)]
@@ -39,6 +47,8 @@ pub struct Table {
     pub warnings: Vec<String>,
     /// La carpeta que se recorrió: una nota de fuera no cambia la tabla.
     pub scope: PathBuf,
+    /// Si sigue relaciones: entonces cualquier nota de la bóveda puede cambiarla.
+    pub follows: bool,
 }
 
 /// Lo más que se lee de una nota cuando hacen falta sus etiquetas o enlaces.
@@ -46,10 +56,45 @@ const BODY: u64 = 256 * 1024;
 /// Columnas de propiedades que se ponen solas cuando la vista no dice `order`.
 const DEFAULT_COLUMNS: usize = 8;
 
+/// Resuelve los enlaces de las relaciones durante una consulta. Lee solo el principio de
+/// cada nota enlazada, una vez, y lo suelta al acabar la consulta.
+struct Follower<'a> {
+    root: &'a Path,
+    names: Names,
+    read: RefCell<HashMap<Id, Rc<Linked>>>,
+}
+
+impl<'a> Follower<'a> {
+    fn new(root: &'a Path) -> Self {
+        Self {
+            root,
+            names: Names::of_paths(root, &properties::notes(root)),
+            read: RefCell::default(),
+        }
+    }
+
+    fn id(&self, target: &str, from: &str) -> Option<Id> {
+        let from = from.strip_suffix(".md").unwrap_or(from);
+        self.names.resolve(target, from)
+    }
+
+    fn follow(&self, target: &str, from: &str) -> Option<Rc<Linked>> {
+        let id = self.id(target, from)?;
+        let mut read = self.read.borrow_mut();
+        let linked = read.entry(id.clone()).or_insert_with(|| {
+            let path = links::path(self.root, &id);
+            let props = properties::parse(&properties::head(&path));
+            Rc::new(Linked { path, props })
+        });
+        Some(linked.clone())
+    }
+}
+
 /// Una nota que cumple, mientras se ordena.
 struct Hit {
     path: PathBuf,
     cells: Vec<String>,
+    targets: Vec<Option<PathBuf>>,
     keys: Vec<Val>,
     /// El tipo de la propiedad de cada celda, si la nota la tiene.
     kinds: Vec<Option<Kind>>,
@@ -102,6 +147,14 @@ fn cell(key: &str, expr: Option<&Expr>, note: &Note) -> String {
 
 /// La expresión de una columna o de una clave de orden.
 fn column_expr(key: &str) -> Option<Expr> {
+    // `proyecto.estado` o `proyecto.asFile().properties.estado`: una relación.
+    if !key.starts_with("file.")
+        && key.contains('.')
+        && let Ok(e) = Expr::parse(key)
+        && e.relation().is_some()
+    {
+        return Some(e);
+    }
     let source = if key.starts_with("file.") {
         key.to_owned()
     } else {
@@ -151,6 +204,14 @@ fn broken(filter: &Filter) -> Option<String> {
         Filter::And(l) | Filter::Or(l) | Filter::Not(l) => l.iter().find_map(broken),
         Filter::Bad { text, error } => Some(format!("El filtro «{text}» no se entiende. {error}")),
         Filter::Expr(_) => None,
+    }
+}
+
+fn follows(filter: &Filter) -> bool {
+    match filter {
+        Filter::And(l) | Filter::Or(l) | Filter::Not(l) => l.iter().any(follows),
+        Filter::Expr(e) => e.follows(),
+        Filter::Bad { .. } => false,
     }
 }
 
@@ -248,6 +309,18 @@ pub fn query(root: &Path, base: &Base, view: Option<&str>) -> Result<Table, Stri
         .iter()
         .map(|(k, d)| (column_expr(k), *d))
         .collect();
+    let relations: Vec<Option<&str>> = column_exprs
+        .iter()
+        .map(|e| e.as_ref().and_then(Expr::relation))
+        .collect();
+    let any_relation = follows(&filter)
+        || relations.iter().any(Option::is_some)
+        || sort_exprs
+            .iter()
+            .any(|(e, _)| e.as_ref().is_some_and(Expr::follows));
+    let follower = any_relation.then(|| Follower::new(root));
+    let follow_fn = |target: &str, from: &str| follower.as_ref()?.follow(target, from);
+    let follow: Option<Follow> = any_relation.then_some(&follow_fn);
     let mut hits = Vec::new();
     let paths = if start.is_dir() {
         properties::notes(&start)
@@ -279,6 +352,7 @@ pub fn query(root: &Path, base: &Base, view: Option<&str>) -> Result<Table, Stri
             size: meta.as_ref().map_or(0, |m| m.len()),
             mtime: meta.as_ref().and_then(|m| local(m.modified())),
             ctime: meta.as_ref().and_then(|m| local(m.created())),
+            follow,
         };
         if !check(&filter, &note)? {
             continue;
@@ -288,6 +362,18 @@ pub fn query(root: &Path, base: &Base, view: Option<&str>) -> Result<Table, Stri
             .zip(&column_exprs)
             .map(|(k, e)| cell(k, e.as_ref(), &note))
             .collect();
+        let targets = match &follower {
+            Some(follower) if relations.iter().any(Option::is_some) => relations
+                .iter()
+                .map(|link| {
+                    let prop = props.iter().find(|p| Some(p.key.as_str()) == *link)?;
+                    let target = targets(&prop.value).into_iter().next()?;
+                    let id = follower.id(&target, &rel)?;
+                    Some(links::path(root, &id))
+                })
+                .collect(),
+            _ => Vec::new(),
+        };
         let kinds = chosen_order
             .iter()
             .map(|k| props.iter().find(|p| p.key == *k).map(|p| p.value.kind()))
@@ -311,6 +397,7 @@ pub fn query(root: &Path, base: &Base, view: Option<&str>) -> Result<Table, Stri
         hits.push(Hit {
             path,
             cells,
+            targets,
             keys,
             kinds,
             props: all,
@@ -388,7 +475,9 @@ pub fn query(root: &Path, base: &Base, view: Option<&str>) -> Result<Table, Stri
                         },
                     )
                 }),
-                editable: !key.starts_with("file.") && !key.starts_with("formula."),
+                editable: !key.starts_with("file.")
+                    && !key.starts_with("formula.")
+                    && relations.get(i).copied().flatten().is_none(),
                 kind: count
                     .into_iter()
                     .max_by_key(|(_, n)| *n)
@@ -420,6 +509,7 @@ pub fn query(root: &Path, base: &Base, view: Option<&str>) -> Result<Table, Stri
             Row {
                 path: h.path,
                 cells,
+                targets: h.targets,
             }
         })
         .collect();
@@ -433,6 +523,7 @@ pub fn query(root: &Path, base: &Base, view: Option<&str>) -> Result<Table, Stri
         total,
         warnings,
         scope: start,
+        follows: any_relation,
     })
 }
 
@@ -680,6 +771,7 @@ mod tests {
         let row = |cells: [&str; 2]| Row {
             path: PathBuf::new(),
             cells: cells.map(str::to_owned).to_vec(),
+            targets: Vec::new(),
         };
         let mut rows = vec![
             row(["a", "10"]),
@@ -714,6 +806,78 @@ mod tests {
             walk_root(odd.filters.as_ref()),
             Some("Dice \"hola\"".into())
         );
+    }
+
+    /// Una relación sigue el enlace en columnas, filtros y orden; su columna no se edita
+    /// y lleva a la nota enlazada, que puede estar fuera de la carpeta recorrida.
+    #[test]
+    fn relations_in_columns_filters_and_sort() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        for (path, text) in [
+            (
+                "Proyectos/Alfa.md",
+                "---\nestado: activo\nprioridad: 2\n---\n",
+            ),
+            (
+                "Proyectos/Beta.md",
+                "---\nestado: parado\nprioridad: 1\n---\n",
+            ),
+            ("Tareas/Uno.md", "---\nproyecto: \"[[Alfa]]\"\n---\n"),
+            ("Tareas/Dos.md", "---\nproyecto: \"[[Beta]]\"\n---\n"),
+            ("Tareas/Tres.md", "---\nproyecto: \"[[No existe]]\"\n---\n"),
+            (
+                "Tareas/Cuatro.md",
+                "---\nproyecto: \"[[Proyectos/Alfa|A]]\"\n---\n",
+            ),
+        ] {
+            let path = root.join(path);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
+        }
+        let base = Base::parse(
+            "filters: file.inFolder(\"Tareas\")\nproperties:\n  proyecto.estado:\n    displayName: Estado\nviews:\n  - type: table\n    order: [file.name, proyecto.estado, proyecto]\n    sort:\n      - property: proyecto.asFile().properties.prioridad\n        direction: ASC\n      - property: file.name\n        direction: ASC\n",
+        )
+        .unwrap();
+        let table = query(root, &base, None).unwrap();
+        let rows: Vec<_> = table
+            .rows
+            .iter()
+            .map(|r| (r.cells[0].as_str(), r.cells[1].as_str()))
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                ("Dos", "parado"),
+                ("Cuatro", "activo"),
+                ("Uno", "activo"),
+                ("Tres", "")
+            ]
+        );
+        assert!(table.follows);
+        assert_eq!(table.columns[1].title, "Estado");
+        assert!(!table.columns[1].editable && table.columns[2].editable);
+        assert_eq!(
+            table.rows[0].targets[1],
+            Some(root.join("Proyectos/Beta.md"))
+        );
+        assert_eq!(table.rows[0].targets[2], None);
+        assert_eq!(table.rows[3].targets[1], None);
+        let active = Base::parse(
+            "filters:\n  and:\n    - file.inFolder(\"Tareas\")\n    - proyecto.estado == \"activo\"\nviews:\n  - type: table\n",
+        )
+        .unwrap();
+        let mut found = names(&query(root, &active, None).unwrap())
+            .into_iter()
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
+        found.sort();
+        assert_eq!(found, ["Cuatro", "Uno"]);
+        // Sin relaciones no se lee nada más ni cambia con notas de fuera.
+        let plain =
+            Base::parse("filters: file.inFolder(\"Tareas\")\nviews:\n  - type: table\n").unwrap();
+        let table = query(root, &plain, None).unwrap();
+        assert!(!table.follows && table.rows.iter().all(|r| r.targets.is_empty()));
     }
 
     #[test]

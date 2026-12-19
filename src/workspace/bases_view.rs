@@ -108,7 +108,9 @@ impl BasesView {
     /// Una nota se guardó: las filas pueden haber cambiado.
     pub(super) fn changed(&mut self, path: &Path, cx: &mut Context<Self>) {
         let scope = self.table.as_ref().map_or(&self.root, |t| &t.scope);
-        if path.extension().is_some_and(|e| e == "md") && path.starts_with(scope) {
+        // Con relaciones, la nota enlazada puede estar fuera de la carpeta que se recorre.
+        let follows = self.table.as_ref().is_some_and(|t| t.follows);
+        if path.extension().is_some_and(|e| e == "md") && (follows || path.starts_with(scope)) {
             self.later(cx);
         }
     }
@@ -333,6 +335,23 @@ impl BasesView {
                         .cursor_pointer()
                         .on_click(
                             cx.listener(move |_, _, _, cx| cx.emit(BaseEvent::Open(open.clone()))),
+                        )
+                        .child(div().truncate().child(cell.clone()))
+                }
+                _ if row.targets.get(i).is_some_and(Option::is_some) => {
+                    // Una relación no se edita aquí: lleva a la nota enlazada.
+                    let target = row.targets[i].clone().unwrap_or_default();
+                    let title = table.columns.get(i).map_or("", |c| c.title.as_str());
+                    cell_div
+                        .role(Role::Link)
+                        .aria_label(SharedString::from(format!("{title}: {cell}")))
+                        .text_color(t.muted)
+                        .cursor_pointer()
+                        .hover(|s| s.bg(t.hover).text_color(t.text))
+                        .on_click(
+                            cx.listener(move |_, _, _, cx| {
+                                cx.emit(BaseEvent::Open(target.clone()))
+                            }),
                         )
                         .child(div().truncate().child(cell.clone()))
                 }

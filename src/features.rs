@@ -714,6 +714,19 @@ pub const ALL: &[Feature] = &[
             "Pulsa el título de una columna para ordenar por ella; otro clic, al revés.",
         ]),
     },
+    Feature {
+        icon: "link",
+        title: "Relaciones en las Bases",
+        about: "Una propiedad que enlaza con otra nota deja ver las propiedades de esa nota \
+                en la tabla: el estado del proyecto de cada tarea, por ejemplo.",
+        since: "1.7.0",
+        control: Control::Tour(&[
+            "Pon en una nota una propiedad de enlace, como «proyecto: [[Alfa]]».",
+            "En el YAML de la Base, añade «proyecto.estado» a order: sale el estado de Alfa.",
+            "Filtra con «proyecto.estado == \"activo\"» u ordena por esa columna en sort.",
+            "Pulsa una celda de la relación para abrir la nota enlazada.",
+        ]),
+    },
     #[cfg(any(windows, target_os = "macos"))]
     Feature {
         icon: "link",

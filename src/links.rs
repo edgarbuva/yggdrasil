@@ -149,6 +149,17 @@ pub struct Names {
 }
 
 impl Names {
+    /// Los nombres de unas notas, sin leerlas: bastan para resolver enlaces.
+    pub fn of_paths(root: &Path, paths: &[PathBuf]) -> Self {
+        let mut names = Self::default();
+        for path in paths {
+            if let Some(id) = id(root, path) {
+                names.insert(&id, None, None);
+            }
+        }
+        names
+    }
+
     fn insert(&mut self, id: &Id, icon: Option<SharedString>, title: Option<SharedString>) {
         let same = self.all.entry(name(id).to_lowercase().into()).or_default();
         if let Err(at) = same.binary_search(id) {

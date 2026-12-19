@@ -1202,6 +1202,48 @@ fn a_locked_app_answers_nothing() -> io::Result<()> {
 }
 
 #[test]
+fn links_in_properties_must_exist_and_bases_follow_them() -> io::Result<()> {
+    let mut b = setup()?;
+    fs::create_dir(b.root.join("Proyectos"))?;
+    fs::create_dir(b.root.join("Tareas"))?;
+    fs::write(
+        b.root.join("Proyectos/Alfa.md"),
+        "---\nestado: activo\n---\n",
+    )?;
+    fs::write(b.root.join("Tareas/Uno.md"), "Sin propiedades.\n")?;
+    let set = |value: Value| json!({ "path": "Tareas/Uno.md", "key": "proyecto", "value": value });
+    let error = b.run("set_property", set(json!("[[Nadie]]"))).unwrap_err();
+    assert!(error.contains("«Nadie»"), "{error}");
+    let error = b
+        .run("set_property", set(json!(["[[Alfa]]", "[[Nadie]]"])))
+        .unwrap_err();
+    assert!(
+        error.contains("«Nadie»") && !error.contains("«Alfa»"),
+        "{error}"
+    );
+    assert!(!fs::read_to_string(b.root.join("Tareas/Uno.md"))?.contains("proyecto"));
+    b.run("set_property", set(json!("[[Alfa|el proyecto]]")))
+        .unwrap();
+    // El texto sin corchetes no es un enlace: no se valida.
+    b.run(
+        "set_property",
+        json!({ "path": "Tareas/Uno.md", "key": "cliente", "value": "Nadie" }),
+    )
+    .unwrap();
+
+    let table: Value = serde_json::from_str(
+        &b.run(
+            "query_base",
+            json!({ "definition": "filters:\n  and:\n    - file.inFolder(\"Tareas\")\n    - proyecto.estado == \"activo\"\nviews:\n  - type: table\n    order: [file.name, proyecto.estado]\n" }),
+        )
+        .unwrap(),
+    )?;
+    assert_eq!(table["total"], 1);
+    assert_eq!(table["rows"][0]["values"]["proyecto.estado"], "activo");
+    Ok(())
+}
+
+#[test]
 fn properties_are_read_typed_changed_listed_searched_and_renamed() -> io::Result<()> {
     let mut b = setup()?;
     let carpeta = b.root.join("Años");

@@ -73,6 +73,21 @@ impl Session {
             Value::Null => None,
             value => Some(value_of(value, kind).map_err(io::Error::other)?),
         };
+        // Un enlace tiene que llevar a una nota que exista: las Bases lo siguen.
+        if let Some(value) = &value {
+            let missing = self.missing_links(&vault, &path, value)?;
+            if !missing.is_empty() {
+                return fail(format!(
+                    "No existe ninguna nota {} en la bóveda. Créala antes o escribe el valor \
+                     como texto, sin [[ ]].",
+                    missing
+                        .iter()
+                        .map(|m| format!("«{m}»"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ));
+            }
+        }
         let new = properties::set(&disk, &key, value.as_ref()).map_err(io::Error::other)?;
         if new == disk {
             return Ok("La nota ya estaba así.".into());
@@ -82,6 +97,25 @@ impl Session {
             Some(v) => format!("{key} = {} ({}). {saved}", v.json(), v.kind().name()),
             None => format!("Se quitó {key}. {saved}"),
         })
+    }
+
+    /// Los destinos de los enlaces de un valor que no llevan a ninguna nota.
+    fn missing_links(
+        &mut self,
+        vault: &super::Vault,
+        path: &std::path::Path,
+        value: &Prop,
+    ) -> io::Result<Vec<String>> {
+        let wanted = crate::bases::expr::targets(value);
+        if wanted.is_empty() {
+            return Ok(Vec::new());
+        }
+        let from = crate::links::id(&vault.root, path).unwrap_or_default();
+        let names = self.graph(vault).names.clone();
+        Ok(wanted
+            .into_iter()
+            .filter(|t| names.resolve(t, &from).is_none())
+            .collect())
     }
 
     pub(super) fn list_properties(&mut self, args: &Value) -> io::Result<String> {

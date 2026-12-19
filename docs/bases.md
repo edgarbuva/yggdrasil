@@ -53,6 +53,17 @@ Se conservan sin usarse: `formulas`, `summaries`, `groupBy` y las claves que Ygg
 - Combinar: `!`, `&&`, `||` y paréntesis.
 - Funciones: `file.inFolder("Libros")` (también sus subcarpetas), `file.hasTag("idea")` (también `idea/sub`; admite varias), `file.hasLink("Nota")`, `file.hasProperty("estado")`, `x.contains("y")` (en texto y en listas) y `x.isEmpty()`.
 
+## Relaciones
+
+Una propiedad de tipo enlace (`proyecto: "[[Alfa]]"`) apunta a otra nota, y la Base puede leer las propiedades de esa nota: `proyecto.estado` es el `estado` de la nota a la que lleva `proyecto`. También vale la forma de Obsidian, `proyecto.asFile().properties.estado` (o `.properties["con espacio"]`).
+
+- Sirve en columnas (`order: [file.name, proyecto.estado]`), en filtros (`proyecto.estado == "activo"`) y en el orden (`sort`). En `properties.proyecto.estado.displayName` se le da título.
+- Una lista de enlaces (`proyectos: ["[[Alfa]]", "[[Beta]]"]`) da la lista de sus valores: `proyectos.estado.contains("parado")`.
+- Solo se sigue un nivel: `proyecto.cliente.estado` es un error.
+- Si el enlace no lleva a ninguna nota, o la nota no tiene esa propiedad, el valor es vacío (`null`).
+- La columna de una relación no se edita desde la tabla: pulsarla abre la nota enlazada, y ahí se cambia.
+- Los enlaces se resuelven como en el resto de la app: por nombre, prefiriendo la nota de la misma carpeta, o por ruta (`[[Proyectos/Alfa]]`). De cada nota enlazada solo se lee el principio, una vez por consulta.
+
 Aún no: aritmética (`precio * 2`), fórmulas, `if()`, `this` y las demás funciones de Obsidian. Una expresión con algo de eso no da una tabla a medias: da un error que dice qué no se entiende y en qué posición.
 
 ## Orden y edición
@@ -64,4 +75,4 @@ Aún no: aritmética (`precio * 2`), fórmulas, `if()`, `this` y las demás func
 
 ## Desde la IA
 
-El servidor MCP tiene `query_base` (las filas de una Base, guardada o al vuelo, por páginas) y `create_base` (crea un `.base` sin pisar ninguno; se deshace con `undo_change`). Para cambiar una celda, `set_property` en esa nota.
+El servidor MCP tiene `query_base` (las filas de una Base, guardada o al vuelo, por páginas) y `create_base` (crea un `.base` sin pisar ninguno; se deshace con `undo_change`). Para cambiar una celda, `set_property` en esa nota; si el valor es un enlace (`[[Nota]]`, solo o en una lista), tiene que llevar a una nota que exista. `query_base` sigue las relaciones igual que la tabla.
