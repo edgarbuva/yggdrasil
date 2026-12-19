@@ -660,6 +660,19 @@ pub const ALL: &[Feature] = &[
             "Las ecuaciones de equation y align se numeran solas; cítalas con \\label{…} y \\eqref{…}.",
         ]),
     },
+    Feature {
+        icon: "link",
+        title: "Referencias de bloque",
+        about: "Enlaza o incrusta un párrafo o una viñeta concretos de otra nota, no la nota \
+                entera. La incrustación se actualiza sola al cambiar el original.",
+        since: "1.6.0",
+        control: Control::Tour(&[
+            "Abre el menú ⠿ de un párrafo y elige «Copiar referencia»: se copia [[Nota#^id]].",
+            "Pégala en otra nota para enlazar ese bloque; ⌘ + clic lleva justo a él.",
+            "Ponle ! delante, en su propia línea (![[Nota#^id]]), y se ve el bloque incrustado.",
+            "Pulsa la incrustación para editar el enlace, o «Ir al original» para cambiar el texto.",
+        ]),
+    },
     #[cfg(any(windows, target_os = "macos"))]
     Feature {
         icon: "link",

@@ -33,6 +33,7 @@ pub(super) enum Command {
     Bookmark,
     Merge,
     Extract,
+    BlockRef,
     Present,
     Lock,
     Properties,
@@ -43,7 +44,7 @@ pub(super) enum Command {
     DeleteSpace,
 }
 
-const COMMANDS: [(Command, &str, &str, &str); 33] = [
+const COMMANDS: [(Command, &str, &str, &str); 34] = [
     (Command::NewNote, "note-plus", "Nueva nota", "N"),
     (Command::Today, "calendar", "Nota de hoy", "Mayús+D"),
     (Command::Journal, "calendar", "Diario continuo", "Mayús+J"),
@@ -100,6 +101,12 @@ const COMMANDS: [(Command, &str, &str, &str); 33] = [
         "note-plus",
         "Extraer la selección a otra nota",
         "Mayús+E",
+    ),
+    (
+        Command::BlockRef,
+        "link",
+        "Copiar referencia del bloque",
+        "",
     ),
     (Command::Sketch, "pencil", "Insertar dibujo", ""),
     (
@@ -810,6 +817,7 @@ impl Workspace {
             Command::Bookmark => self.bookmark_current(cx),
             Command::Merge => self.start_merge(window, cx),
             Command::Extract => self.start_extract(window, cx),
+            Command::BlockRef => self.copy_block_ref(window, cx),
             Command::Present => self.start_slides(window, cx),
             Command::Properties => self.start_properties(window, cx),
             Command::Journal => self.open_journal(pane, window, cx),

@@ -48,6 +48,9 @@ Cada apartado encabeza la página de su versión en GitHub. El proyecto sigue el
 - «/» › «Fórmula en línea» y el botón Σ de la barra de formato, que envuelve la selección en `$…$` o la saca.
 - Servidor MCP: `check_formula` compone una fórmula con el mismo motor que la app y dice si se puede pintar o por qué no, antes de escribirla en una nota. Con `vault`, usa las macros de la bóveda.
 - Servidor MCP: `search_notes` con `formulas: true` busca dentro de las fórmulas, como `\nabla`.
+- Referencias de bloque: «Copiar referencia» en el menú ⠿ de un párrafo o una viñeta (o en la paleta) le pone un nombre `^id` al final y copia `[[Nota#^id]]`, que lleva justo a ese bloque. En un título copia `[[Nota#Título]]`. Compatible con Obsidian.
+- Incrustaciones: `![[Nota#^id]]`, `![[Nota#Título]]` o `![[Nota]]` en su propia línea se ven como una tarjeta de solo lectura con ese bloque, ese apartado o el principio de la nota, con un botón para ir al original. Al guardar el original, la tarjeta se actualiza.
+- Servidor MCP: `block_ref` le pone nombre al bloque que contiene un texto y devuelve la referencia; `read_note` con `block` lee solo ese bloque.
 - Un tablero abierto ya no se queda a la vista por encima de la pantalla de bloqueo.
 - Novedades y Configuración ya no se salen de una ventana pequeña: con muchos pasos, Novedades muestra una barra con «3 de 36» en lugar de los puntos, y en Configuración los controles bajan bajo su texto si no caben.
 

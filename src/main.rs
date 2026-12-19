@@ -2,6 +2,7 @@
 
 mod access;
 mod assets;
+mod blocks;
 mod bookmarks;
 mod budget;
 mod change_scope;

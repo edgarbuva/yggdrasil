@@ -2,6 +2,7 @@
 mod chrome;
 mod comment;
 mod effects;
+mod embeds;
 mod fold;
 mod markdown;
 mod sketching;

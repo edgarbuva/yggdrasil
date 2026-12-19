@@ -1341,6 +1341,19 @@ impl TextInput {
                 )
                 .child(ui::separator(t));
         }
+        let start = block.range.start;
+        if block.heading > 0 || crate::blocks::at(&self.content, start).is_some() {
+            menu = menu.child(
+                ui::menu_item("block-ref", "link", "Copiar referencia", t)
+                    .h(px(28.))
+                    .on_click(cx.listener(move |input, _, window, cx| {
+                        input.body.as_mut().unwrap().menu = None;
+                        window.focus(&input.focus_handle, cx);
+                        input.copy_block_ref(start, window, cx).ok();
+                        cx.notify();
+                    })),
+            );
+        }
         type Act = fn(&mut TextInput, usize, &mut Window, &mut Context<TextInput>);
         let arrow = |key: &str| {
             if cfg!(target_os = "macos") {

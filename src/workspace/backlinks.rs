@@ -355,6 +355,15 @@ impl Workspace {
         for journal in journals {
             journal.update(cx, |j, cx| j.changed(path, text, cx));
         }
+        // Las notas abiertas que incrustan esta se rehacen con su texto nuevo.
+        let editors: Vec<_> = self
+            .panes
+            .tabs()
+            .flat_map(|t| t.editor.iter().chain(t.preview.iter()).cloned())
+            .collect();
+        for editor in editors {
+            editor.update(cx, |e, cx| e.embed_changed(path, text, cx));
+        }
         let Some(id) = self.id(path) else { return };
         if let Some(graph) = &mut self.links.graph
             && Arc::make_mut(graph).learn(&id, text)

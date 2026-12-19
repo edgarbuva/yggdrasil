@@ -50,7 +50,8 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
         "read_note",
         Read,
         "Texto completo de una nota, en Markdown. Con section, solo esa sección: desde su título \
-         hasta el siguiente de su nivel. Con item, solo esa viñeta con sus hijas. Pide antes \
+         hasta el siguiente de su nivel. Con item, solo esa viñeta con sus hijas. Con block, solo \
+         el bloque ^id que nombre una referencia [[Nota#^id]]. Pide antes \
          read_outline en notas largas. Con properties, devuelve JSON con las propiedades del \
          principio ya interpretadas (números, casillas, fechas, listas, enlaces) y el texto sin \
          ese principio.",
@@ -66,6 +67,11 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
             (
                 "item",
                 "Texto de la viñeta que leer, con sus sub-viñetas. Basta un trozo si es único",
+                false,
+            ),
+            (
+                "block",
+                "Nombre de un bloque (^id) que leer: solo ese párrafo o viñeta",
                 false,
             ),
         ],
@@ -184,6 +190,23 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
             ("path", "Nota que marcar", false),
             ("heading", "Título de esa nota", false),
             ("query", "Búsqueda que guardar, en lugar de una nota", false),
+        ],
+    ),
+    (
+        "block_ref",
+        Add,
+        "Referencia a un párrafo o una viñeta concretos, para citarlo en otra nota: busca el \
+         bloque que contiene text, le pone un nombre ^id al final si no lo tiene y devuelve \
+         [[Nota#^id]]. Con ! delante ( ![[Nota#^id]] en su propia línea) la app lo incrusta. \
+         read_note con block lee ese bloque.",
+        &[
+            VAULT,
+            PATH,
+            (
+                "text",
+                "Trozo exacto del bloque, que aparece una sola vez en la nota",
+                true,
+            ),
         ],
     ),
     (

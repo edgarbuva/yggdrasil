@@ -22,8 +22,12 @@ fn heading(line: &str) -> Option<(usize, &str)> {
 }
 
 /// El principio de `text` sin sus propiedades. Con `from`, desde ese título y hasta el
-/// siguiente de su nivel; si no existe, desde el principio.
+/// siguiente de su nivel; si no existe, desde el principio. Con `^id`, solo ese bloque, o
+/// nada si la nota no lo tiene.
 pub fn excerpt(text: &str, from: Option<&str>) -> String {
+    if let Some(id) = from.map(str::trim).filter(|f| f.starts_with('^')) {
+        return crate::blocks::excerpt(text, id).unwrap_or_default();
+    }
     let mut body = text;
     if let Some(rest) = text
         .strip_prefix("---\n")
@@ -90,6 +94,13 @@ mod tests {
             "## Ñandú\nCorre\n### Sub\nMás"
         );
         assert!(excerpt(text, Some("No existe")).starts_with("# Año"));
+    }
+
+    #[test]
+    fn a_block_reference_shows_only_that_block() {
+        let text = "# Notas\nAntes.\n\nLa idea clave ^clave\n\nDespués.\n";
+        assert_eq!(excerpt(text, Some("^clave")), "La idea clave");
+        assert_eq!(excerpt(text, Some("^otra")), "");
     }
 
     #[test]

@@ -6,7 +6,7 @@ use super::{
     same_breaks, split,
 };
 use crate::{
-    bookmarks, footnotes,
+    blocks, bookmarks, footnotes,
     history::Action,
     journal::{self, Kit},
     workspace::{children, kit::headings, outside, palette::fold},
@@ -31,6 +31,17 @@ fn parts(root: &Path, path: &Path) -> io::Result<Vec<String>> {
         .flat_map(Path::components)
         .map(|part| part.as_os_str().to_string_lossy().into_owned())
         .collect())
+}
+
+/// El bloque `^id` de `text`, sin su nombre.
+pub(super) fn block(text: &str, id: &str) -> io::Result<String> {
+    match blocks::excerpt(text, id) {
+        Some(found) => Ok(found),
+        None => fail(format!(
+            "La nota no tiene ningún bloque «^{}». block_ref le pone nombre a uno.",
+            id.trim().trim_start_matches('^')
+        )),
+    }
 }
 
 /// El trozo de `text` que va desde el título `name` hasta el siguiente de su nivel o mayor.
@@ -323,6 +334,44 @@ impl Session {
             Some(id) => format!("Creada la nota del día (cambio {id}). {saved}"),
             None => saved,
         })
+    }
+
+    /// Le pone nombre (`^id`) al bloque que contiene `text`, si no lo tiene, y devuelve la
+    /// referencia lista para pegar.
+    pub(super) fn block_ref(&mut self, args: &Value) -> io::Result<String> {
+        let vault = self.vault(args, true)?;
+        let path = self.note(&vault, args, "path")?;
+        let disk = read_note(&path)?;
+        let text = same_breaks(arg(args, "text")?, &disk);
+        let times = disk.matches(text.as_str()).count();
+        if times > 1 {
+            return fail(format!(
+                "«{text}» aparece {times} veces: da un trozo que salga una sola vez."
+            ));
+        }
+        let Some(block) = blocks::containing(&disk, &text) else {
+            return fail(format!(
+                "«{text}» no está en ningún párrafo ni viñeta de la nota (los títulos, el \
+                 código y las propiedades no tienen referencia de bloque)."
+            ));
+        };
+        let note = crate::links::id(&vault.root, &path)
+            .map(|id| id.to_string())
+            .unwrap_or_default();
+        let seed = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos() as u64);
+        let (changed, name) = blocks::ensure(&disk, &block, seed);
+        let reference = format!("[[{note}#^{name}]]");
+        match changed {
+            Some(new) => {
+                let saved = self.save(&vault, &path, &disk, new)?;
+                Ok(format!("Referencia: {reference}. {saved}"))
+            }
+            None => Ok(format!(
+                "Referencia: {reference}. El bloque ya tenía nombre: la nota no cambia."
+            )),
+        }
     }
 
     /// Pone una nota al pie tras un texto con el siguiente número libre, para que la IA no

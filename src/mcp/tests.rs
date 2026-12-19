@@ -876,6 +876,72 @@ fn footnotes_take_the_next_number_and_undo_at_once() -> io::Result<()> {
 }
 
 #[test]
+fn block_ref_names_a_block_once_and_read_note_reads_it() -> io::Result<()> {
+    let mut b = setup()?;
+    let note = b.root.join("Año ñandú.md");
+    fs::write(
+        &note,
+        "# Ideas\n\nUna idea suelta.\n\n- El ñandú corre ^nandu\n  - rápido\n",
+    )?;
+    let made = b
+        .run(
+            "block_ref",
+            json!({ "path": "Año ñandú", "text": "idea suelta" }),
+        )
+        .unwrap();
+    let name = made
+        .split("#^")
+        .nth(1)
+        .and_then(|rest| rest.split("]]").next())
+        .unwrap()
+        .to_owned();
+    assert!(made.contains(&format!("[[Año ñandú#^{name}]]")), "{made}");
+    assert!(fs::read_to_string(&note)?.contains(&format!("Una idea suelta. ^{name}\n")));
+    // Un bloque con nombre se devuelve tal cual, sin tocar la nota.
+    let again = b
+        .run(
+            "block_ref",
+            json!({ "path": "Año ñandú", "text": "ñandú corre" }),
+        )
+        .unwrap();
+    assert!(again.contains("[[Año ñandú#^nandu]]"), "{again}");
+    let read = b
+        .run(
+            "read_note",
+            json!({ "path": "Año ñandú", "block": "^nandu" }),
+        )
+        .unwrap();
+    assert_eq!(read, "- El ñandú corre\n  - rápido");
+    let by_id = b
+        .run("read_note", json!({ "path": "Año ñandú", "block": name }))
+        .unwrap();
+    assert_eq!(by_id, "Una idea suelta.");
+    assert!(
+        b.run(
+            "read_note",
+            json!({ "path": "Año ñandú", "block": "^nada" })
+        )
+        .unwrap_err()
+        .contains("^nada")
+    );
+    assert!(
+        b.run("block_ref", json!({ "path": "Año ñandú", "text": "Ideas" }))
+            .is_err(),
+        "un título no es un bloque"
+    );
+    assert!(
+        b.run(
+            "block_ref",
+            json!({ "path": "Año ñandú", "text": "avestruz" })
+        )
+        .is_err()
+    );
+    b.run("undo_change", json!({ "id": id(&made) })).unwrap();
+    assert!(!fs::read_to_string(&note)?.contains(&name));
+    Ok(())
+}
+
+#[test]
 fn tags_list_search_change_and_rename_at_once() -> io::Result<()> {
     let mut b = setup()?;
     fs::write(b.root.join("Japón.md"), "Templos #viaje/japón y #idea\n")?;

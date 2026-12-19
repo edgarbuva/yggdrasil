@@ -524,7 +524,9 @@ impl Session {
                 let section = args["section"].as_str().filter(|s| !s.trim().is_empty());
                 let item = args["item"].as_str().filter(|s| !s.trim().is_empty());
                 let props = args["properties"].as_bool() == Some(true);
+                let block = args["block"].as_str().filter(|s| !s.trim().is_empty());
                 let part = match (section, item) {
+                    _ if block.is_some() => kit::block(&text, block.unwrap_or_default()),
                     (Some(name), None) => kit::section(&text, name),
                     (None, Some(name)) => kit::item(&text, name),
                     (Some(name), Some(item)) => kit::item(&kit::section(&text, name)?, item),
@@ -558,6 +560,7 @@ impl Session {
             "list_bookmarks" => self.list_bookmarks(args),
             "add_bookmark" => self.add_bookmark(args),
             "add_footnote" => self.add_footnote(args),
+            "block_ref" => self.block_ref(args),
             "list_tags" => self.list_tags(args),
             "tag_note" => self.tag_note(args),
             "rename_tag" => self.rename_tag(args),

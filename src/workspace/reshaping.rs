@@ -111,6 +111,21 @@ impl Workspace {
         }
     }
 
+    /// «Copiar referencia del bloque»: el del cursor en la nota abierta.
+    pub(super) fn copy_block_ref(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(editor) = self.panes.current().editor.clone() else {
+            return self.announce("Abre antes una nota.", cx);
+        };
+        let done = editor.update(cx, |e, cx| {
+            let at = e.selection().end;
+            e.copy_block_ref(at, window, cx)
+        });
+        match done {
+            Ok(reference) => self.announce(format!("Copiado: {reference}"), cx),
+            Err(why) => self.announce(why, cx),
+        }
+    }
+
     /// «Extraer a otra nota» (⌘⇧E) para lo seleccionado en la nota abierta.
     pub(super) fn start_extract(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let current = self.panes.current();

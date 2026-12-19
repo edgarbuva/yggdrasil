@@ -78,8 +78,10 @@ pub(super) struct Body {
     pub(super) reveal: bool,
     /// Carpeta de la nota: de ella parten las rutas de las imágenes.
     base: PathBuf,
-    root: PathBuf,
+    pub(super) root: PathBuf,
     pub(super) pictures: Pictures,
+    /// Notas, apartados y bloques incrustados con `![[…]]`.
+    pub(super) embeds: super::embeds::Embeds,
     origin: Cell<Point<Pixels>>,
     /// Desplazamiento que había cuando se apuntó `origin`.
     scrolled: Cell<Pixels>,
@@ -908,6 +910,9 @@ pub(super) struct Block {
     pub gap: bool,
     /// LaTeX de un párrafo que es entero una fórmula `$$…$$`.
     pub math: Option<Range<usize>>,
+    /// Destino de un párrafo que es solo `![[Nota]]`, `![[Nota#Título]]` o
+    /// `![[Nota#^id]]`: se ve la nota, el apartado o el bloque incrustado.
+    pub embed: Option<String>,
 }
 
 // Accept compact ATX headings in ordinary paragraphs only. Keep the original
@@ -1098,6 +1103,7 @@ impl Blocks<'_> {
             && !block.rule
             && block.item.is_none()
             && block.rows.is_empty()
+            && block.embed.is_none()
             && self.text[block.range.clone()].contains('#')
         {
             paragraph_lines(&mut self.list, self.text, block.range);
@@ -1370,6 +1376,8 @@ pub(super) fn blocks(text: &str) -> Vec<Block> {
             let at = block.range.start;
             block.math = Some(at + inner.start..at + inner.end);
             block.literal = true;
+        } else if paragraph {
+            block.embed = embed(raw);
         }
         if block.heading > 0 && raw.trim().bytes().all(|b| b == b'#') && !raw.ends_with([' ', '\t'])
         {
@@ -1430,6 +1438,20 @@ fn code_inside(text: &str, span: Range<usize>) -> Option<Range<usize>> {
 }
 
 /// Imagen que ocupa todo el párrafo.
+/// Lo que nombra un párrafo que es solo `![[…]]` de una nota (no de una imagen ni de otro
+/// archivo).
+fn embed(raw: &str) -> Option<String> {
+    let raw = raw.trim();
+    let (target, _) = links::parts(raw).filter(|_| raw.starts_with("![["))?;
+    let target = raw[target].trim();
+    let name = target.split('#').next().unwrap_or(target);
+    let file = links::name(name);
+    let other = file
+        .rsplit_once('.')
+        .is_some_and(|(_, ext)| !ext.eq_ignore_ascii_case("md") && !ext.contains(' '));
+    (!other && !raw[3..].contains("[[")).then(|| target.to_owned())
+}
+
 fn image(raw: &str) -> Option<(String, String)> {
     let mut events = Parser::new(raw);
     let mut found = None;
@@ -1536,6 +1558,7 @@ impl TextInput {
             base: base.to_owned(),
             root: root.to_owned(),
             pictures: Pictures::default(),
+            embeds: Default::default(),
             origin: Cell::default(),
             scrolled: Cell::default(),
             keys: Rc::default(),
@@ -1590,6 +1613,7 @@ impl TextInput {
     pub fn rest(&self) {
         if let Some(body) = &self.body {
             body.pictures.rest();
+            body.embeds.rest();
         }
     }
 
@@ -1692,6 +1716,13 @@ impl TextInput {
 
     /// Lleva al encabezado que se llama así.
     pub fn go_to_heading(&mut self, title: &str, window: &Window, cx: &mut Context<Self>) {
+        // `#^id` lleva a un bloque, no a un título.
+        if title.trim().starts_with('^') {
+            if let Some(found) = crate::blocks::find(&self.content, title) {
+                self.highlight_fragment(found.whole, window, cx);
+            }
+            return;
+        }
         let wanted = fold(title.trim());
         let range = self.list().iter().find_map(|block| {
             let range = block.content(&self.content);
@@ -1906,7 +1937,11 @@ impl TextInput {
             );
         }
         if text.trim().is_empty() {
-            return Some(card.child(div().text_color(t.faint).child("La nota está vacía.")));
+            let why = match peek.target.split_once("#^") {
+                Some((_, id)) => format!("Esa nota no tiene ningún bloque «^{}».", id.trim()),
+                None => "La nota está vacía.".to_owned(),
+            };
+            return Some(card.child(div().text_color(t.faint).child(why)));
         }
         for line in render_static(text, 13., 10, t) {
             card = card.child(line);
@@ -2932,6 +2967,10 @@ impl TextInput {
                 row = row.child(self.formula_view(&latex, at, cx));
             } else if let Some((at, made, key)) = drawn {
                 row = row.child(self.diagram_view(made, at, key, cx));
+            } else if let Some(target) = block.embed.as_ref().filter(|_| !active) {
+                let card;
+                (card, settled) = self.embed_view(target, start, t, cx);
+                row = row.child(card);
             } else if !source
                 && !active
                 && self.content[block.range.clone()]
@@ -3145,6 +3184,7 @@ impl TextInput {
             measured.push(None);
         }
         self.body.as_ref().unwrap().pictures.sweep();
+        self.body.as_ref().unwrap().embeds.sweep();
         let body = body.on_children_prepainted(move |bounds, window, _| {
             let mut heights = heights.borrow_mut();
             let Some(width) = bounds.first().map(|b| b.size.width) else {
@@ -4718,6 +4758,14 @@ mod tests {
         assert!(formula.literal);
         assert_eq!(&text[formula.math.clone().unwrap()], "\n\\frac{a_1}{b}\n");
         assert_eq!(list.iter().filter(|b| b.math.is_some()).count(), 1);
+    }
+
+    #[test]
+    fn a_line_that_is_only_a_note_embed_is_an_embed() {
+        let text = "Antes ![[Nota]]\n\n![[Nota#^idea]]\n\n![[foto.png]]\n\n  ![[Otra#Título]]  \n";
+        let list = blocks(text);
+        let embeds: Vec<_> = list.iter().filter_map(|b| b.embed.clone()).collect();
+        assert_eq!(embeds, ["Nota#^idea", "Otra#Título"]);
     }
 
     #[test]

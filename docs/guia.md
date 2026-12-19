@@ -149,6 +149,7 @@ Escribe `[[` y elige una nota, o crea la que falte sin salir de donde estás. En
 | `[[Nota]]` | Lleva a la nota |
 | `[[Nota\|otro texto]]` | Se lee «otro texto» |
 | `[[Nota#Título]]` | Va a ese título |
+| `[[Nota#^id]]` | Va a un bloque concreto (ver abajo) |
 | `[[carpeta/Nota]]` | Elige entre notas con el mismo nombre |
 
 Ábrelos con ⌘ + clic. Un enlace apagado lleva a una nota que aún no existe: al abrirlo, se crea junto a la nota en la que estás.
@@ -158,6 +159,12 @@ Si varias notas se llaman igual, gana la de la misma carpeta y, si no hay, la me
 Al final de cada nota aparece **Enlazada desde**, con las notas que la mencionan y la línea en que lo hacen. Incluye también las notas excluidas de Memorias.
 
 Cuando renombras o mueves una nota desde Yggdrasil, los enlaces que llevan a ella se corrigen solos. Si la renombra otro programa o un asistente de IA, sus enlaces quedan apagados.
+
+### Referencias e incrustaciones de bloque
+
+Un párrafo o una viñeta pueden llevar un nombre al final, como `Una idea clave ^idea`. Abre el menú ⠿ del bloque y elige **Copiar referencia** (o «Copiar referencia del bloque» en la paleta, con el cursor en él): si no tiene nombre, se le pone uno y se copia `[[Nota#^idea]]`. Pégalo en otra nota y ⌘ + clic lleva justo a ese bloque; al pasar el ratón se ve solo ese texto. En un título, se copia `[[Nota#Título]]`.
+
+Con `!` delante y en su propia línea, el bloque se **incrusta**: `![[Nota#^idea]]` se ve como una tarjeta con su texto, de solo lectura. Funciona igual con `![[Nota#Título]]` (ese apartado) y con `![[Nota]]` (el principio de la nota). Pulsa la tarjeta para editar el enlace, o **Ir al original** para cambiar el texto; al guardar el original, la tarjeta se actualiza. Los nombres de bloque son letras, cifras y guiones, como en Obsidian.
 
 ### Menciones sin enlazar
 
