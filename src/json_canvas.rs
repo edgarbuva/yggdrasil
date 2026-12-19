@@ -162,12 +162,15 @@ pub fn to_ycanvas(text: &str) -> Result<Converted, String> {
                     continue;
                 };
                 object["file"] = file.into();
+                // Como una tarjeta hecha aquí: el nombre, sin carpetas ni «.md».
+                let name = file.rsplit('/').next().unwrap_or(file);
+                let title = name.strip_suffix(".md").unwrap_or(name);
                 match node["subpath"].as_str() {
                     Some(sub) => {
                         object["subpath"] = sub.into();
-                        format!("{file}{sub}")
+                        format!("{title}{sub}")
                     }
-                    None => file.to_owned(),
+                    None => title.to_owned(),
                 }
             }
             "link" => {
@@ -418,7 +421,7 @@ mod tests {
         assert!(o["a"]["z"].as_u64() > o["g"]["z"].as_u64());
         assert!(o["g"]["fill"].is_null());
         assert_eq!(o["f"]["file"], "Notas/Año.md");
-        assert_eq!(o["f"]["text"], "Notas/Año.md#Título");
+        assert_eq!(o["f"]["text"], "Año#Título");
         assert_eq!(o["l"]["url"], "https://jsoncanvas.org");
         assert_eq!(o["l"]["color"], "#00aa88");
         assert_eq!(o["e1"]["start"], "a");

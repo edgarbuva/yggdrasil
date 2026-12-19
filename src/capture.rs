@@ -209,7 +209,11 @@ pub fn open(alone: bool, cx: &mut App) {
         .find_map(|w| w.read(cx).ok().map(|v| v.vault_path().to_owned()));
     let bounds = Bounds::centered(None, size(px(520.), px(196.)), cx);
     let options = WindowOptions {
-        titlebar: Some(ui::titlebar("Captura rápida".into())),
+        // La barra del sistema, opaca: nada queda bajo sus botones y se puede arrastrar.
+        titlebar: Some(TitlebarOptions {
+            title: Some("Captura rápida".into()),
+            ..Default::default()
+        }),
         window_bounds: Some(WindowBounds::Windowed(bounds)),
         window_background: theme::background(cx),
         is_resizable: false,
@@ -337,9 +341,11 @@ impl Capture {
         cx.stop_propagation();
     }
 
-    fn choose(&mut self, target: Target, cx: &mut Context<Self>) {
+    fn choose(&mut self, target: Target, window: &mut Window, cx: &mut Context<Self>) {
         self.target = target;
         set_target(target, cx);
+        // Se sigue escribiendo sin volver a pulsar el campo.
+        window.focus(&self.field.focus_handle(cx), cx);
     }
 }
 
@@ -354,7 +360,7 @@ impl Render for Capture {
         let many = self.vaults.len() > 1;
         let targets = [Target::Journal, Target::Inbox].map(|target| {
             crate::settings::segment(target.label(), self.target == target, t)
-                .on_click(cx.listener(move |view, _, _, cx| view.choose(target, cx)))
+                .on_click(cx.listener(move |view, _, window, cx| view.choose(target, window, cx)))
         });
         div()
             .size_full()
@@ -391,8 +397,9 @@ impl Render for Capture {
                                 d.cursor_pointer()
                                     .hover(|s| s.bg(t.hover))
                                     .child(ui::icon("chevron-right", 12., t.faint))
-                                    .on_click(cx.listener(|view, _, _, cx| {
+                                    .on_click(cx.listener(|view, _, window, cx| {
                                         view.vault = (view.vault + 1) % view.vaults.len();
+                                        window.focus(&view.field.focus_handle(cx), cx);
                                         cx.notify();
                                     }))
                             })

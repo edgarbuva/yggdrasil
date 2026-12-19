@@ -8,14 +8,14 @@ La rama sigue los pendientes del nivel 4 de [continua_1.6.0.md](continua_1.6.0.m
 
 | Punto | Qué | Estado |
 | --- | --- | --- |
-| 4 | Relaciones entre notas | Hecho, con pruebas. Sin probar en la app ni medir la RAM |
-| 5 | Consultas vivas (bloque `consulta`) | Hecho, con pruebas. Sin probar en la app ni medir la RAM |
-| 6 | Tipos o «supertags» | Hecho, con pruebas. Sin probar en la app ni medir la RAM |
-| 7 | Bases: kanban, tarjetas y calendario | Hecho, con pruebas. Sin probar en la app ni medir la RAM |
-| 8 | Tableros: JSON Canvas | Hecho, con pruebas. Sin probar en la app ni medir la RAM |
-| 9 | Tableros: notas, PDFs y webs | Hecho, con pruebas. Sin probar en la app ni medir la RAM |
-| 10 | De tablero a nota | Hecho, con pruebas. Sin probar en la app ni medir la RAM |
-| 11 | Captura rápida | Hecho, con pruebas. Sin probar en la app ni medir la RAM |
+| 4 | Relaciones entre notas | Hecho y probado en la app (macOS), con la RAM medida |
+| 5 | Consultas vivas (bloque `consulta`) | Hecho y probado en la app (macOS) |
+| 6 | Tipos o «supertags» | Hecho y probado en la app (macOS) |
+| 7 | Bases: kanban, tarjetas y calendario | Hecho y probado en la app (macOS), con la RAM medida |
+| 8 | Tableros: JSON Canvas | Hecho y probado en la app (macOS) |
+| 9 | Tableros: notas, PDFs y webs | Hecho y probado en la app (macOS) |
+| 10 | De tablero a nota | Hecho y probado en la app (macOS) |
+| 11 | Captura rápida | Hecho y probado en la app (macOS), con la RAM medida. Sin probar en Windows |
 
 ## 4. Relaciones entre notas
 
@@ -28,7 +28,7 @@ La rama sigue los pendientes del nivel 4 de [continua_1.6.0.md](continua_1.6.0.m
 - Pruebas: `relations_follow_one_link`, `link_targets_of_a_value`, `relations_in_columns_filters_and_sort`, `links_in_properties_must_exist_and_bases_follow_them`; la prueba combinatoria del analizador suma las piezas `.asFile()` y `.properties`.
 - Documentado en `docs/bases.md` (apartado Relaciones), `docs/guia.md`, `CHANGELOG.md` y `src/features.rs`.
 
-*Pendiente:* probarlo en la app (columna de relación, clic que abre la nota, cambiar el estado del proyecto y ver la tabla rehacerse) y medir la RAM con una Base de 1 000 tareas que enlazan a 50 proyectos. Coste esperado: los nombres de la bóveda y el principio de las notas enlazadas, solo mientras dura la consulta.
+*Probado y medido* el 2026-12-19, con una Base de 1 000 tareas que enlazan a 50 proyectos (ver [Prueba en la app y RAM](#prueba-en-la-app-y-ram-2026-12-19)). La tabla con la relación suma 3,4 MB.
 
 ## 5. Consultas vivas
 
@@ -43,7 +43,7 @@ La rama sigue los pendientes del nivel 4 de [continua_1.6.0.md](continua_1.6.0.m
 - MCP: sin herramienta propia; `query_base` lee `definition` con `bases::inline`, igual que el bloque.
 - Pruebas: `an_inline_query_is_filters_or_a_base`, `exporting_fixes_each_query_as_a_list`, `an_inline_query_finds_by_text_and_sorts_by_name`, `the_list_leaves_out_its_own_note_and_names_the_columns` y `file.hasText` en `functions`.
 
-*Pendiente:* probarlo en la app (insertar con «/», ver la lista, abrir una nota, guardar otra nota que entra o sale de la lista, varias consultas en una nota larga) y medir la RAM. La exclusión de la propia nota al exportar usa la carpeta y el título: una nota con `title` propio podría salir en su propia lista exportada.
+*Pendiente:* lo básico ya se probó en la app (ver [Prueba en la app y RAM](#prueba-en-la-app-y-ram-2026-12-19)); falta probar lo demás de esta lista (insertar con «/», ver la lista, abrir una nota, guardar otra nota que entra o sale de la lista, varias consultas en una nota larga) y medir la RAM. La exclusión de la propia nota al exportar usa la carpeta y el título: una nota con `title` propio podría salir en su propia lista exportada.
 
 ## 6. Tipos o «supertags»
 
@@ -56,7 +56,7 @@ La rama sigue los pendientes del nivel 4 de [continua_1.6.0.md](continua_1.6.0.m
 - MCP: `list_types` y `create_note` con `type` (no con `template`) y `properties` (objeto; con tipo se validan sus campos; los enlaces tienen que existir; sin tipo se escriben como vienen, también tras una plantilla).
 - Pruebas: cuatro en `types::tests` y `types_are_listed_and_notes_are_created_with_their_fields`.
 
-*Pendiente:* probarlo en la app (crear un tipo, ver los campos en una nota con la etiqueta, rellenarlos, nota de un tipo, Base del tipo, borrar) y medir la RAM. Sin hacer: cambiar el nombre de un tipo no cambia la etiqueta en las notas (es «Renombrar etiqueta»); un campo de un tipo no se puede declarar obligatorio.
+*Pendiente:* lo básico ya se probó en la app (ver [Prueba en la app y RAM](#prueba-en-la-app-y-ram-2026-12-19)); falta probar lo demás de esta lista (crear un tipo, ver los campos en una nota con la etiqueta, rellenarlos, nota de un tipo, Base del tipo, borrar) y medir la RAM. Sin hacer: cambiar el nombre de un tipo no cambia la etiqueta en las notas (es «Renombrar etiqueta»); un campo de un tipo no se puede declarar obligatorio.
 
 ## 7. Bases: kanban, tarjetas y calendario
 
@@ -64,11 +64,11 @@ La rama sigue los pendientes del nivel 4 de [continua_1.6.0.md](continua_1.6.0.m
 
 - `src/bases.rs`: `View` lee `groupBy` (texto o `{ property }`), `groups`, `date` e `image`; `VIEW_KINDS` son los tipos que se ven. Un kanban sin `groupBy` avisa.
 - `src/bases/query.rs`: cada `Row` lleva `group` (el valor de la columna en un kanban; el día `AAAA-MM-DD` en un calendario, con `day_of`) y, solo en tarjetas, `icon` y `cover`. `Table` lleva `kind` y, en un kanban, `Group` (clave, tipo, si se puede mover, y las columnas en orden: `groups`, las demás alfabéticas sin distinguir mayúsculas, «» al final). Calendario sin `date`: la primera columna de fecha.
-- `src/workspace/bases_view/board.rs`: las tres vistas pintan de las filas ya consultadas, sin leer más (como mucho 200 tarjetas por columna o vista, 3 notas por día). Kanban: arrastrar (`CardDrag`) o las flechas de la tarjeta emiten `BaseEvent::Edit` con el valor leído con el tipo de la columna (vacío lo quita); `edited` cambia ya el grupo de la fila. Calendario: `BasesView::month` (sin guardar; `None` es el mes de hoy). Tarjetas: `header::paint` para colores y degradados; una imagen solo se marca.
+- `src/workspace/bases_view/board.rs`: las tres vistas pintan de las filas ya consultadas, sin leer más (como mucho 50 tarjetas por columna o vista, 3 notas por día; eran 200, bajado tras medir la RAM). Kanban: arrastrar (`CardDrag`) o las flechas de la tarjeta emiten `BaseEvent::Edit` con el valor leído con el tipo de la columna (vacío lo quita); `edited` cambia ya el grupo de la fila. Calendario: `BasesView::month` (sin guardar; `None` es el mes de hoy). Tarjetas: `header::paint` para colores y degradados; una imagen solo se marca.
 - MCP: `query_base` devuelve `type`, `group_by` (clave, si se mueve y cada columna con su número) y `group` en cada fila.
 - Pruebas: `a_kanban_groups_by_a_property_in_order`, `a_calendar_puts_each_note_on_its_day`, `cards_read_the_icon_and_cover` y `a_kanban_base_reports_its_columns_and_groups`.
 
-*Pendiente:* probarlo en la app (arrastrar entre columnas, flechas, meses, portadas) y medir la RAM. Sin hacer: reordenar tarjetas dentro de una columna (el orden es el de `sort`), crear una nota desde una columna o un día, cargar imágenes de portada en las tarjetas y la vista semanal.
+*Pendiente:* lo básico ya se probó en la app (ver [Prueba en la app y RAM](#prueba-en-la-app-y-ram-2026-12-19)); falta probar lo demás de esta lista (arrastrar entre columnas, flechas, meses, portadas) y medir la RAM. Sin hacer: reordenar tarjetas dentro de una columna (el orden es el de `sort`), crear una nota desde una columna o un día, cargar imágenes de portada en las tarjetas y la vista semanal.
 
 ## 8. Tableros: JSON Canvas
 
@@ -79,7 +79,7 @@ La rama sigue los pendientes del nivel 4 de [continua_1.6.0.md](continua_1.6.0.m
 - MCP: `create_canvas` con una ruta `.canvas` escribe JSON Canvas; `read_canvas` resume un `.canvas` como un tablero y añade cuántos elementos no tenían equivalente; `list_notes` los marca como tablero.
 - Pruebas: cuatro en `json_canvas::tests` (también que un tablero importado lo abre `CanvasServer`) y `json_canvas_boards_are_created_and_read`.
 
-*Pendiente:* probarlo en la app (abrir un `.canvas` de Obsidian, exportar y abrirlo en Obsidian) y medir la RAM. Sin hacer: un `.canvas` no se edita en su sitio ni se mantiene sincronizado con su `.ycanvas` (es importar y exportar, como pide el punto); las tarjetas de nota, PDF y web con su contenido son el punto 9.
+*Pendiente:* lo básico ya se probó en la app (ver [Prueba en la app y RAM](#prueba-en-la-app-y-ram-2026-12-19)); falta probar lo demás de esta lista (abrir un `.canvas` de Obsidian, exportar y abrirlo en Obsidian) y medir la RAM. Sin hacer: un `.canvas` no se edita en su sitio ni se mantiene sincronizado con su `.ycanvas` (es importar y exportar, como pide el punto); las tarjetas de nota, PDF y web con su contenido son el punto 9.
 
 ## 9. Tableros: notas, PDFs y webs
 
@@ -92,7 +92,7 @@ La rama sigue los pendientes del nivel 4 de [continua_1.6.0.md](continua_1.6.0.m
 - MCP: `create_canvas` con tarjetas `note` (path, `.md` añadido si falta), `file` (path) y `link` (url http(s)); lo de la bóveda tiene que existir. `read_canvas` las lista como «Tarjeta de nota/de archivo/web» y su descripción sugiere cómo resumir tarjetas en una nota (punto 10).
 - Pruebas: `the_app_adds_objects_beside_the_others`, `cards_point_inside_the_vault` y `canvas_cards_lead_to_notes_files_and_webs`. `node --check` del tablero web.
 
-*Pendiente:* probarlo en la app (añadir, abrir con doble clic y desde el menú, invitado por la red local) y medir la RAM. Sin hacer: la tarjeta no enseña el contenido de la nota ni una vista del PDF o de la web (para eso el servidor tendría que leer la bóveda, que hoy no hace a propósito); arrastrar una nota del explorador al tablero (la vista web nativa tapa la zona de soltar de GPUI); en Linux, con el editor en el navegador, las notas no se abren desde el tablero (no hay puente).
+*Pendiente:* lo básico ya se probó en la app (ver [Prueba en la app y RAM](#prueba-en-la-app-y-ram-2026-12-19)); falta probar lo demás de esta lista (añadir, abrir con doble clic y desde el menú, invitado por la red local) y medir la RAM. Sin hacer: la tarjeta no enseña el contenido de la nota ni una vista del PDF o de la web (para eso el servidor tendría que leer la bóveda, que hoy no hace a propósito); arrastrar una nota del explorador al tablero (la vista web nativa tapa la zona de soltar de GPUI); en Linux, con el editor en el navegador, las notas no se abren desde el tablero (no hay puente).
 
 ## 10. De tablero a nota
 
@@ -103,23 +103,49 @@ La rama sigue los pendientes del nivel 4 de [continua_1.6.0.md](continua_1.6.0.m
 - MCP: sin herramienta nueva, como pide el punto; la descripción de `read_canvas` ya sugiere `read_note` y `create_note`.
 - Prueba: `a_summary_links_each_card_in_reading_order`.
 
-*Pendiente:* probarlo en la app y medir la RAM. Sin hacer: flechas del tablero de la nota nueva a cada tarjeta, y un extracto del contenido de cada nota en el resumen.
+*Pendiente:* lo básico ya se probó en la app (ver [Prueba en la app y RAM](#prueba-en-la-app-y-ram-2026-12-19)); falta probar lo demás de esta lista y medir la RAM. Sin hacer: flechas del tablero de la nota nueva a cada tarjeta, y un extracto del contenido de cada nota en el resumen.
 
 ## 11. Captura rápida
 
 **Hecho (2026-12-19)**, explicado en la [guía](guia.md#captura-rápida):
 
-- `src/capture.rs`: la ventanita (`Capture`, 520×196, sin cambiar de tamaño), una sola a la vez (`Open`), con el destino (`Target`: nota del día o «Bandeja de entrada.md» en la raíz) y la bóveda (la de la ventana activa primero; un clic pasa a la siguiente del registro). Intro apunta en segundo plano y cierra; Esc cierra. `store` crea la nota si falta (la del día con `journal::daily_text`, sin pisar con `create_new`), sin salir de la bóveda (`journal::ensure_parent`, rechaza lo que no sea archivo normal), y guarda con `outside::save`, que junta los cambios si alguien la tocaba a la vez. `entry` hace la viñeta `- HH:MM texto` con las demás líneas dentro; `appended` la pega tras otra viñeta o deja una línea en blanco. Tope de 64 KB.
+- `src/capture.rs`: la ventanita (`Capture`, 520×196, sin cambiar de tamaño, con la barra de título del sistema), una sola a la vez (`Open`), con el destino (`Target`: nota del día o «Bandeja de entrada.md» en la raíz) y la bóveda (la de la ventana activa primero; un clic pasa a la siguiente del registro). Intro apunta en segundo plano y cierra; Esc cierra. `store` crea la nota si falta (la del día con `journal::daily_text`, sin pisar con `create_new`), sin salir de la bóveda (`journal::ensure_parent`, rechaza lo que no sea archivo normal), y guarda con `outside::save`, que junta los cambios si alguien la tocaba a la vez. `entry` hace la viñeta `- HH:MM texto` con las demás líneas dentro; `appended` la pega tras otra viñeta o deja una línea en blanco. Tope de 64 KB.
 - `src/capture/hotkey.rs`: el atajo sin bibliotecas nuevas. macOS, `RegisterEventHotKey` de Carbon (⌃⌥Espacio) en el hilo principal; Windows, `RegisterHotKey` (Ctrl+Alt+Espacio) en un hilo pequeño (64 KB de pila) que espera `WM_HOTKEY` y se acaba con `WM_QUIT`. Las pulsaciones llegan a la app por un canal de `tokio`. Linux no tiene uno común: `yggdrasil --captura` abre solo la ventanita (sin memoria, plugins ni bóveda) para ponerlo en un atajo del escritorio. Si otro programa ya tiene el atajo, se avisa por la consola y no pasa nada más.
 - Configuración › Escritura › Captura rápida: dónde se apunta y el interruptor del atajo (`capture_target`, `capture_hotkey`). Paleta: «Captura rápida».
 - MCP: sin herramienta nueva; es `daily_note` con `append` o `edit_note` sobre «Bandeja de entrada.md».
 - Pruebas: `an_entry_is_a_bullet_with_the_time`, `captures_go_to_the_day_or_the_inbox`. El código de Windows se comprobó con `cargo check` y `clippy` para `x86_64-pc-windows-gnu` en un proyecto aparte (GPUI no compila para Windows desde macOS); no se ha ejecutado en Windows.
 
-*Memoria:* la ventanita guarda solo el campo y la lista de rutas de bóvedas, y se destruye al apuntar o cerrar (`on_release` suelta `Open`). *Pendiente:* probar en la app (macOS y Windows) y medir la RAM; elegir otro atajo desde Configuración; en macOS el atajo solo funciona con Yggdrasil abierto.
+*Memoria:* la ventanita guarda solo el campo y la lista de rutas de bóvedas, y se destruye al apuntar o cerrar (`on_release` suelta `Open`). *Pendiente:* probar en Windows; elegir otro atajo desde Configuración; en macOS el atajo solo funciona con Yggdrasil abierto.
+
+## Prueba en la app y RAM (2026-12-19)
+
+Versión de lanzamiento en macOS, envuelta en una `.app` de prueba con su propia carpeta de datos y una bóveda de prueba. Huella física (`vmmap`, «Physical footprint»).
+
+- **4.** La columna `proyecto.estado` lee el estado de cada proyecto; pulsar la celda abre el proyecto; cambiar su estado en la app rehace la tabla. Un cambio hecho por fuera, con la ventana en segundo plano, no la rehace hasta que se guarda algo en la app.
+- **5.** El bloque `consulta` lista las tareas que cumplen sus filtros.
+- **6.** Una nota con `#persona` enseña en gris los campos del tipo; rellenar uno lo escribe en el principio de la nota. *Visto de paso, de antes de esta rama:* una etiqueta sola en su línea (`#persona`) se pinta como título, porque el editor acepta títulos sin espacio (`compact_level` en `src/input/markdown.rs`).
+- **7.** Kanban, tarjetas y calendario correctos; la flecha de una tarjeta escribe `estado: haciendo` en la nota.
+- **8.** Abrir el `.canvas` crea el `.ycanvas` y se ve con colores, tarjetas, grupo y flecha.
+- **9.** Doble clic en una tarjeta de nota la abre en otra pestaña (con la herramienta de selección; con la pluma dibuja).
+- **10.** «Crear nota con la selección» crea la nota, la abre y la pone en el tablero; la segunda vez, «… 2». **Corregido tras probar:** el grupo entraba como viñeta y una tarjeta importada de Obsidian, con la ruta por texto, daba `[[Alfa|Proyectos/Alfa.md]]`. Ahora el grupo no entra, el enlace sale `[[Alfa]]` y la importación pone el nombre de la nota como texto, igual que una tarjeta hecha aquí.
+- **11.** ⌃⌥Espacio abre la ventanita desde cualquier programa, también sin bóveda abierta; apunta en la nota del día y en la bandeja; con la nota abierta se ve al momento; `--captura` abre solo la ventanita y el proceso se cierra al apuntar. **Corregido tras probar:** los botones de la ventana tapaban «Nota del día» (ahora lleva la barra del sistema) y elegir el destino quitaba el foco del campo.
+
+**RAM:** bóveda de prueba con 1 000 tareas que enlazan a 50 proyectos (1 050 notas más).
+
+| Momento | Huella |
+| --- | --- |
+| Bóveda abierta, nada más | 41,8 MB |
+| Base de 1 000 tareas, tabla con la relación | +3,4 MB |
+| Kanban (50 tarjetas por columna) | 51,5 MB |
+| Tras el calendario y cerrar la pestaña | 53,3 MB; otro ciclo, 52,7 MB (no crece) |
+| Captura rápida abierta / cerrada | +3 MB / +0,9 MB |
+| `--captura` sola | 84 MB de RSS (proceso aparte, se cierra al apuntar) |
+
+Con 200 tarjetas por columna el kanban subía a 71 MB y quedaban 77 MB tras cerrarlo: GPUI construye cada tarjeta pintada y su arena de elementos (trozos de 1 MB) no encoge. Por eso el tope bajó a 50. Lo que queda tras cerrar (+11 MB, unos 7 MB vivos en el montón) es de GPUI y no crece al repetir. El tablero corre en WebKit, en otro proceso, y no se midió.
 
 ## Para retomar
 
-1. Probar los puntos 4 a 11 en la app y medir la RAM; anotar las cifras arriba.
+1. Probar la captura rápida en Windows. Decidir si una tabla de Base debe rehacerse con cambios de fuera de las notas enlazadas.
 2. El nivel 4 está completo. Lo siguiente es el nivel 5 de `continua_1.6.0.md` o publicar la 1.7.0 ([publicar.md](publicar.md)).
 3. Cada función, al terminar: reglas de memoria y rendimiento (con su medida), `src/features.rs`, `CHANGELOG.md`, la guía (`docs/guia.md`) y, si aplica, el MCP.
 

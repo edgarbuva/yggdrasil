@@ -107,7 +107,7 @@ views:
 - **Kanban**: una columna por cada valor de `groupBy`. Primero las de `groups`, aunque estén vacías; luego las demás por orden alfabético; al final «Sin valor», si alguna nota no lo tiene. Mayúsculas y minúsculas caen en la misma columna. Arrastrar una tarjeta a otra columna, o pulsar sus flechas, cambia la propiedad en su nota (en «Sin valor», la quita). No se mueven las tarjetas de una columna `file.*`, de una fórmula ni de una relación.
 - **Tarjetas**: una ficha por nota, con su portada (un color o degradado de `cover`; una imagen solo se marca, no se carga) y su icono.
 - **Calendario**: un mes, con cada nota en el día de su fecha (`AAAA-MM-DD`, con hora o sin ella). Se pasa de mes con las flechas; «Hoy» vuelve al actual. Arriba se cuentan las notas sin fecha.
-- En las tres, las tarjetas enseñan las columnas de `order` que tienen valor, y pulsar el nombre abre la nota. Como mucho se pintan 200 tarjetas por columna o vista, y 3 notas por día; el resto se cuenta.
+- En las tres, las tarjetas enseñan las columnas de `order` que tienen valor, y pulsar el nombre abre la nota. Como mucho se pintan 50 tarjetas por columna o vista, y 3 notas por día; el resto se cuenta.
 
 ## Orden y edición
 

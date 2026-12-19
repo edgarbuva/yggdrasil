@@ -9,8 +9,10 @@ use crate::bases::query::{Group, Row};
 use jiff::civil::Date;
 use std::collections::HashMap;
 
-/// Tarjetas que se pintan como mucho en una columna o en la vista de tarjetas.
-const MOST: usize = 200;
+/// Tarjetas que se pintan como mucho en una columna o en la vista de tarjetas. GPUI
+/// construye todas las que se pintan en cada cuadro y su arena no vuelve a encoger: con
+/// 200 por columna, un kanban de 1 000 notas dejaba 25 MB de más tras cerrarlo.
+const MOST: usize = 50;
 /// Notas que se ven en un día del calendario; el resto se cuenta.
 const DAY: usize = 3;
 const COLUMN: f32 = 264.;

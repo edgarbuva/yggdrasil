@@ -1097,7 +1097,7 @@ function openCard(o) {
 function summarize() {
   const keys = selected().filter((k) => {
     const o = objects[k];
-    return o && !lines.includes(o.type) && !scene(o) && !o.points && !o.data;
+    return o && !o.group && !lines.includes(o.type) && !scene(o) && !o.points && !o.data;
   });
   const items = keys
     .map((k) => objects[k])

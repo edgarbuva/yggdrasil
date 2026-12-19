@@ -149,7 +149,8 @@ pub(super) fn summary_text(
             (Some(file), _) if file.ends_with(".md") => {
                 let id = file.trim_end_matches(".md");
                 let to = link(id);
-                if first.is_empty() || first == links::name(id) {
+                // Un texto que solo repite el nombre o la ruta no hace falta como alias.
+                if first.is_empty() || [links::name(id), id, file.as_str()].contains(&first) {
                     format!("[[{to}]]")
                 } else {
                     format!("[[{to}|{first}]]")
@@ -681,6 +682,7 @@ mod tests {
     fn a_summary_links_each_card_in_reading_order() {
         let items = picked(&[
             json!({ "file": "Ñu/Año.md", "text": "Año" }),
+            json!({ "file": "Ñu/Año.md", "text": "Ñu/Año.md" }),
             json!({ "file": "Ñu/Plan.md", "text": "El plan\nde todo" }),
             json!({ "file": "adjuntos/foto 1.png", "text": "foto 1.png" }),
             json!({ "file": "Ñu/guía.pdf", "text": "" }),
@@ -690,14 +692,15 @@ mod tests {
             json!({ "text": "   " }),
         ]);
         // La web que no es http(s) y el texto en blanco no entran.
-        assert_eq!(items.len(), 6);
-        assert_eq!(items[4].url.as_deref(), Some("https://jsoncanvas.org"));
+        assert_eq!(items.len(), 7);
+        assert_eq!(items[5].url.as_deref(), Some("https://jsoncanvas.org"));
         let text = summary_text("Resumen de Mapa", "Ñu", &items, |id| {
             id.rsplit('/').next().unwrap().to_owned()
         });
         assert_eq!(
             text,
             "# Resumen de Mapa\n\n\
+             - [[Año]]\n\
              - [[Año]]\n\
              - [[Plan|El plan]]\n  de todo\n\
              - ![foto 1.png](<../adjuntos/foto 1.png>)\n\
