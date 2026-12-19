@@ -1,6 +1,8 @@
 //! Bases: vistas de notas y sus propiedades guardadas en archivos `.base`, con un
 //! subconjunto del formato de Obsidian (YAML). Sin GPUI: lo comparten la app y el MCP.
 //! El formato está en `docs/bases.md`.
+// Provisional: el MCP y la app lo usan desde las tareas 4 y 5 del plan, que lo quitan.
+#![allow(dead_code)]
 use saphyr::{LoadableYamlNode, Yaml};
 use std::collections::BTreeMap;
 
