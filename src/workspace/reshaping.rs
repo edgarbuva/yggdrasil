@@ -29,6 +29,8 @@ pub(super) enum Pick {
     NewTemplate,
     /// El nombre (la etiqueta) de un tipo nuevo.
     NewType,
+    /// La nota que poner como tarjeta en este tablero.
+    Card(PathBuf),
 }
 
 impl Workspace {
@@ -159,6 +161,7 @@ impl Workspace {
             Pick::SaveSpace => "Nombre del espacio (paneles y pestañas de ahora)".to_owned(),
             Pick::NewTemplate => "Nombre de la plantilla nueva".to_owned(),
             Pick::NewType => "Etiqueta del tipo nuevo, como persona o libro".to_owned(),
+            Pick::Card(board) => format!("Nota que añadir a «{}»", label(board)),
         };
         if let Some(palette) = &mut self.palette {
             palette

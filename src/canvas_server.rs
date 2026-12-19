@@ -632,6 +632,43 @@ impl CanvasServer {
             .map_or(true, |board| !board.pending.is_empty())
     }
 
+    /// Adds an object from the app itself (a note, file or web card). Without x and y it
+    /// goes to the right of what is already there, on top. Browsers receive it on their
+    /// next sync, like any other edit.
+    pub fn add(&self, mut object: Value) -> Result<String, String> {
+        let mut board = self.board.lock().map_err(|_| "Sesión no disponible")?;
+        let (mut right, mut top, mut z) = (None::<f64>, None::<f64>, 0f64);
+        for o in board.doc.objects.values() {
+            z = z.max(o["z"].as_f64().unwrap_or(0.));
+            if o["start"].is_string() || o["end"].is_string() || o["type"] == "Escena" {
+                continue;
+            }
+            if let (Some(x), Some(y)) = (o["x"].as_f64(), o["y"].as_f64()) {
+                let edge = x.max(x + o["w"].as_f64().unwrap_or(0.));
+                right = Some(right.map_or(edge, |r| r.max(edge)));
+                top = Some(top.map_or(y, |t| t.min(y)));
+            }
+        }
+        let fields = object.as_object_mut().ok_or("Objeto no válido")?;
+        fields
+            .entry("x")
+            .or_insert(json!(right.map_or(0., |r| r + 60.)));
+        fields.entry("y").or_insert(json!(top.unwrap_or(0.)));
+        fields.insert("z".into(), json!(z + 1.));
+        let key = Uuid::new_v4().to_string();
+        let op = Operation {
+            id: Uuid::new_v4().to_string(),
+            key: key.clone(),
+            value: object,
+            create: true,
+            base_text: None,
+        };
+        board
+            .apply("app", vec![op])
+            .map_err(|status| format!("No se pudo guardar el tablero ({status})."))?;
+        Ok(key)
+    }
+
     pub fn local_url(&self) -> String {
         self.local.url.clone()
     }
@@ -704,6 +741,43 @@ mod tests {
             delta: true,
             token: String::new(),
         }
+    }
+
+    #[test]
+    fn the_app_adds_objects_beside_the_others() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Tablero.ycanvas");
+        fs::write(
+            &path,
+            r#"{"version":1,"objects":{"a":{"type":"Nota","x":10,"y":-20,"w":100,"h":50,"z":7}}}"#,
+        )
+        .unwrap();
+        let server = CanvasServer::open(&path).unwrap();
+        let key = server
+            .add(json!({ "type": "Rectángulo", "file": "Ñu/Nota.md", "w": 200, "h": 60 }))
+            .unwrap();
+        let doc: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        let added = &doc["objects"][&key];
+        assert_eq!(added["file"], "Ñu/Nota.md");
+        assert_eq!(
+            (added["x"].as_f64(), added["y"].as_f64()),
+            (Some(170.), Some(-20.))
+        );
+        assert_eq!(added["z"].as_f64(), Some(8.));
+        // Con sitio dado, se respeta; en un tablero vacío empieza en el origen.
+        assert!(server.add(json!("texto")).is_err());
+        let empty = dir.path().join("Vacío.ycanvas");
+        create(&empty).unwrap();
+        let other = CanvasServer::open(&empty).unwrap();
+        let key = other.add(json!({ "type": "Rectángulo", "x": 5 })).unwrap();
+        let doc: Value = serde_json::from_slice(&fs::read(&empty).unwrap()).unwrap();
+        assert_eq!(
+            (
+                doc["objects"][&key]["x"].as_f64(),
+                doc["objects"][&key]["y"].as_f64()
+            ),
+            (Some(5.), Some(0.))
+        );
     }
 
     #[test]

@@ -715,6 +715,19 @@ pub const ALL: &[Feature] = &[
         ]),
     },
     Feature {
+        icon: "note",
+        title: "Notas, PDFs y webs en los tableros",
+        about: "Pon en un tablero tarjetas que llevan a una nota, a un PDF o a una web, y \
+                ábrelas con doble clic.",
+        since: "1.7.0",
+        control: Control::Tour(&[
+            "Abre un tablero y elige en la paleta «Añadir nota al tablero».",
+            "Elige la nota: sale como tarjeta a la derecha del tablero.",
+            "«Añadir PDF o imagen al tablero» trae un archivo; Herramientas › Enlace, una web.",
+            "Doble clic en una tarjeta la abre; Alt + doble clic cambia su texto.",
+        ]),
+    },
+    Feature {
         icon: "export",
         title: "Tableros de Obsidian",
         about: "Abre los tableros .canvas de Obsidian y exporta los tuyos a ese formato \

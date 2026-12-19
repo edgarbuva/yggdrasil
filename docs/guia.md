@@ -33,6 +33,18 @@ Con una nota o con varias, «Mover a otra bóveda…» lista las demás bóvedas
 2. En Windows y macOS dibuja directamente en la pestaña del canvas. En Linux, o si el motor integrado no está disponible, pulsa **Abrir editor en el navegador**. Mantén la pestaña de Yggdrasil abierta. Puedes trabajar sin internet y sin compartir.
 3. Dibuja con **Pluma** o toca la pluma inferior para elegir un instrumento. El color y el grosor permanecen visibles abajo. Para mover el lienzo usa **Mano**. Con **Seleccionar** y **Editar** puedes modificar objetos. En **Menú** puedes guardar el encuadre como escena, activar la cuadrícula o elegir **Solo lápiz**.
 
+### Tarjetas de notas, PDFs y webs
+
+Una tarjeta lleva a algo: una nota de la bóveda, un archivo (un PDF o una imagen) o una página web. Se ve como una ficha con un icono (📝 nota, 📕 PDF, 🖼️ imagen, 🔗 web) y su nombre, y se mueve, se une con flechas y se colorea como cualquier forma.
+
+- **Nota:** con el tablero abierto, elige **Añadir nota al tablero** en la paleta y luego la nota.
+- **PDF o imagen:** **Añadir PDF o imagen al tablero** abre el selector de archivos. Si el archivo está fuera de la bóveda, se copia a `adjuntos`.
+- **Web:** en el tablero, **Herramientas → Enlace** y escribe la dirección.
+
+Las tarjetas nuevas aparecen a la derecha de lo que ya hay. **Doble clic** abre la tarjeta: la nota en una pestaña nueva junto al tablero, el PDF con la app del sistema y la web en el visor. Con **Alt + doble clic** se cambia el texto que enseña. **Editar selección → Abrir en Yggdrasil** (o **Abrir web**) hace lo mismo que el doble clic.
+
+El tablero guarda solo la ruta o la dirección, no el contenido: quien entra por la red local ve la tarjeta pero no puede abrir notas de tu bóveda, solo las webs.
+
 ### Invitar desde una tablet o un teléfono
 
 Conecta los dispositivos a la misma red local. Desde el editor integrado abre **Compartir y exportar → Compartir en la red local**. En el panel de Yggdrasil confirma el acceso a la red y escanea el QR con la cámara del dispositivo o usa **Copiar enlace**. Abre la dirección completa en el navegador del invitado. Pulsa **Volver al lienzo** para seguir dibujando sin interrumpir la sesión. Si no conecta, comprueba que la red permita comunicación entre dispositivos y que el cortafuegos del anfitrión permita a Yggdrasil recibir conexiones en esa red privada.

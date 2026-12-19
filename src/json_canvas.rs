@@ -30,6 +30,53 @@ pub fn is_json_canvas(path: &std::path::Path) -> bool {
     path.extension().is_some_and(|x| x == "canvas")
 }
 
+/// Una tarjeta del tablero que lleva a una nota o archivo de la bóveda (`file`, la ruta
+/// desde la raíz, como en JSON Canvas). Enseña el nombre; el tablero web pone el icono y
+/// el aspecto de tarjeta.
+pub fn file_card(file: &str) -> Value {
+    let name = file.rsplit('/').next().unwrap_or(file);
+    let title = name.strip_suffix(".md").unwrap_or(name);
+    json!({ "type": "Rectángulo", "file": file, "text": title, "w": 260, "h": 72, "size": 1 })
+}
+
+/// Una tarjeta que lleva a una web.
+pub fn link_card(url: &str) -> Value {
+    let shown = url
+        .split_once("://")
+        .map_or(url, |(_, rest)| rest)
+        .trim_end_matches('/');
+    json!({ "type": "Rectángulo", "url": url, "text": shown, "w": 320, "h": 72, "size": 1 })
+}
+
+/// Si una dirección es una web que una tarjeta puede abrir.
+pub fn is_web(url: &str) -> bool {
+    let lower = url.trim().to_ascii_lowercase();
+    (lower.starts_with("https://") || lower.starts_with("http://")) && lower.len() > 8
+}
+
+/// La ruta de disco de la tarjeta `file`, sin salir de la bóveda ni por un enlace: un
+/// archivo que existe dentro de `root`.
+pub fn vault_file(root: &std::path::Path, file: &str) -> Result<std::path::PathBuf, String> {
+    let parts: Vec<&str> = file.split(['/', '\\']).filter(|p| !p.is_empty()).collect();
+    if parts.is_empty()
+        || parts
+            .iter()
+            .any(|p| matches!(*p, "." | "..") || p.contains(':'))
+    {
+        return Err(format!("«{file}» no es una ruta de la bóveda."));
+    }
+    let path = parts
+        .iter()
+        .fold(root.to_owned(), |dir, part| dir.join(part));
+    let missing = || format!("No existe «{file}» en la bóveda.");
+    let real = path.canonicalize().map_err(|_| missing())?;
+    let base = root.canonicalize().map_err(|_| missing())?;
+    if !real.starts_with(&base) || !real.is_file() {
+        return Err(missing());
+    }
+    Ok(path)
+}
+
 /// Un tablero convertido y cuántas piezas no tenían equivalente.
 #[derive(Debug)]
 pub struct Converted {
@@ -426,6 +473,24 @@ mod tests {
             (json!("arrow"), json!("none"))
         );
         assert_eq!(e2["color"], "#44cf6e");
+    }
+
+    #[test]
+    fn cards_point_inside_the_vault() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("Ñu")).unwrap();
+        std::fs::write(dir.path().join("Ñu/Año.md"), "").unwrap();
+        assert!(vault_file(dir.path(), "Ñu/Año.md").is_ok());
+        for bad in ["", "Ñu", "../x.md", "Ñu/../../x", "C:/x.md", "Ñu/Nada.md"] {
+            assert!(vault_file(dir.path(), bad).is_err(), "{bad}");
+        }
+        assert_eq!(file_card("Ñu/Año.md")["text"], "Año");
+        assert_eq!(file_card("doc.pdf")["text"], "doc.pdf");
+        assert_eq!(
+            link_card("https://jsoncanvas.org/")["text"],
+            "jsoncanvas.org"
+        );
+        assert!(is_web("HTTPS://a.b") && !is_web("javascript:alert(1)") && !is_web("https://"));
     }
 
     #[test]

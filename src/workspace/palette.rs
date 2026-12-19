@@ -38,6 +38,8 @@ pub(super) enum Command {
     TypeBase,
     DeleteType,
     ExportCanvas,
+    NoteCard,
+    FileCard,
     Random,
     CustomTitle,
     Focus,
@@ -56,7 +58,7 @@ pub(super) enum Command {
     DeleteSpace,
 }
 
-const COMMANDS: [(Command, &str, &str, &str); 46] = [
+const COMMANDS: [(Command, &str, &str, &str); 48] = [
     (Command::NewNote, "note-plus", "Nueva nota", "N"),
     (Command::Today, "calendar", "Nota de hoy", "Mayús+D"),
     (Command::Journal, "calendar", "Diario continuo", "Mayús+J"),
@@ -86,6 +88,13 @@ const COMMANDS: [(Command, &str, &str, &str); 46] = [
         Command::ExportCanvas,
         "export",
         "Exportar tablero a JSON Canvas (Obsidian)",
+        "",
+    ),
+    (Command::NoteCard, "note", "Añadir nota al tablero", ""),
+    (
+        Command::FileCard,
+        "image",
+        "Añadir PDF o imagen al tablero",
         "",
     ),
     (Command::Random, "shuffle", "Abrir una nota al azar", ""),
@@ -708,6 +717,12 @@ impl Workspace {
                         .into_iter()
                         .collect();
                 }
+                Some(super::reshaping::Pick::Card(board)) => {
+                    let docs = palette.docs.as_deref().unwrap_or_default();
+                    palette.hits.retain(
+                        |hit| matches!(hit, Hit::Note(doc, _) if docs[*doc].path != *board),
+                    );
+                }
                 Some(super::reshaping::Pick::Merge(gone)) => {
                     let docs = palette.docs.as_deref().unwrap_or_default();
                     palette.hits.retain(|hit| {
@@ -808,6 +823,11 @@ impl Workspace {
                         let (source, range) = (source.clone(), range.clone());
                         self.close_palette(window, cx);
                         self.extract_into(source, range, path, window, cx);
+                        return;
+                    }
+                    Some(super::reshaping::Pick::Card(_)) => {
+                        self.close_palette(window, cx);
+                        self.add_note_card(&path, cx);
                         return;
                     }
                     _ => {}
@@ -967,6 +987,8 @@ impl Workspace {
             Command::TypeBase => self.pick_template(TemplateUse::TypeBase, window, cx),
             Command::DeleteType => self.pick_template(TemplateUse::TypeDelete, window, cx),
             Command::ExportCanvas => self.export_canvas(cx),
+            Command::NoteCard => self.start_note_card(window, cx),
+            Command::FileCard => self.start_file_card(cx),
             Command::Random => self.open_random(window, cx),
             Command::CustomTitle => self.start_custom_title(window, cx),
             Command::Focus => self.toggle_focus(window, cx),

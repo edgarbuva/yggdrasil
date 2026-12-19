@@ -506,8 +506,9 @@ function render(g, o, Path = Path2D) {
       shape.lineTo(x, o.type === "Rombo" ? p.y : y + h);
       shape.closePath();
     } else shape.rect(x, y, w, h);
-    if (o.fill || o.type === "Nota") {
-      g.fillStyle = o.fill || "#ffeb95";
+    if (o.fill || o.type === "Nota" || card(o)) {
+      g.fillStyle =
+        o.fill || (o.type === "Nota" ? "#ffeb95" : o.url ? "#e8f1fb" : "#f4f1ea");
       g.fill(shape);
     }
     if (o.data) {
@@ -527,6 +528,13 @@ function render(g, o, Path = Path2D) {
       }
     }
     if (!["Texto", "Nota"].includes(o.type)) g.stroke(shape);
+    if (card(o)) {
+      g.save();
+      g.font = "16px sans-serif";
+      g.textAlign = "left";
+      g.fillText(cardIcon(o), x + 8, y + 21);
+      g.restore();
+    }
     if (o.text) {
       let sz = o.fontSize || 20;
       g.font =
@@ -536,7 +544,7 @@ function render(g, o, Path = Path2D) {
         "px " +
         (o.font || "sans-serif");
       g.textAlign = o.align || "center";
-      g.fillStyle = o.color;
+      g.fillStyle = o.color || (o.url ? "#165980" : "#222");
       g.clip(shape);
       let lines = String(o.text).split("\n");
       lines.forEach((l, i) =>
@@ -1054,10 +1062,42 @@ c.onwheel = (e) => {
   e.preventDefault();
   zoom(view.z * Math.exp(-e.deltaY * 0.001), e);
 };
+// Una tarjeta lleva a una nota o archivo de la bóveda (`file`) o a una web (`url`).
+function card(o) {
+  return !!o && !o.data && (typeof o.file === "string" || typeof o.url === "string");
+}
+function web(url) {
+  return /^https?:\/\//i.test(String(url));
+}
+function cardIcon(o) {
+  if (o.url) return "🔗";
+  const ext = String(o.file).split(".").pop().toLowerCase();
+  if (ext === "md") return "📝";
+  if (ext === "pdf") return "📕";
+  if (["png", "jpg", "jpeg", "gif", "webp", "svg"].includes(ext)) return "🖼️";
+  if (["canvas", "ycanvas"].includes(ext)) return "🧩";
+  return "📎";
+}
+// Las notas y archivos los abre Yggdrasil: el tablero no lee nada más de la bóveda.
+function openCard(o) {
+  // Lo pidió la persona (doble clic o el botón del menú): la app solo abre tras un clic.
+  window.ipc?.postMessage("active");
+  if (o.url) {
+    if (!web(o.url)) return;
+    if (window.ipc) window.ipc.postMessage(JSON.stringify({ web: o.url }));
+    else window.open(o.url, "_blank", "noopener,noreferrer");
+  } else if (window.ipc && host) {
+    window.ipc.postMessage(JSON.stringify({ open: o.file }));
+  } else {
+    alert("«" + o.file + "» está en la bóveda de quien comparte: ábrelo desde Yggdrasil.");
+  }
+}
 c.ondblclick = (e) => {
   let k = hit(pos(e));
-  if (tool === "Seleccionar" && k && !objects[k].locked)
-    editText(objects[k], k);
+  if (tool !== "Seleccionar" || !k) return;
+  // Doble clic abre la tarjeta; con Alt, edita su texto como en cualquier forma.
+  if (card(objects[k]) && !e.altKey) return openCard(objects[k]);
+  if (!objects[k].locked) editText(objects[k], k);
 };
 const menu = $("menu"),
   panel = $("panel");
@@ -1127,6 +1167,8 @@ function pickArrows() {
 }
 function edit() {
   page("Editar selección");
+  const target = selected().map((k) => objects[k]).find(card);
+  if (target) btn(target.url ? "Abrir web" : "Abrir en Yggdrasil", () => openCard(target));
   actions({
     Texto: () => {
       let k = selected()[0];
@@ -1527,17 +1569,19 @@ $("options").onclick = () => {
         );
     },
     Enlace: () => {
-      let text = prompt("URL");
-      if (text)
-        create({
-          type: "Texto",
-          text,
-          x: view.x - 160,
-          y: view.y - 32,
-          w: 320,
-          h: 64,
-          color: "#165980",
-        });
+      let url = String(prompt("Dirección web (https://…)") || "").trim();
+      if (!url) return;
+      if (!web(url)) url = "https://" + url;
+      create({
+        type: "Rectángulo",
+        url,
+        text: url.replace(/^https?:\/\//i, "").replace(/\/$/, ""),
+        x: view.x - 160,
+        y: view.y - 36,
+        w: 320,
+        h: 72,
+        size: 1,
+      });
     },
     "Captura o escaneo": () => {
       let camera = document.createElement("input");

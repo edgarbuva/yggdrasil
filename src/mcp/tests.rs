@@ -676,6 +676,82 @@ fn creates_and_reads_a_canvas() -> io::Result<()> {
 }
 
 #[test]
+fn canvas_cards_lead_to_notes_files_and_webs() -> io::Result<()> {
+    let mut b = setup()?;
+    fs::create_dir_all(b.root.join("Ñu"))?;
+    fs::write(b.root.join("Ñu/Año.md"), "")?;
+    fs::write(b.root.join("guía.pdf"), "%PDF-1.4")?;
+    b.run(
+        "create_canvas",
+        json!({
+            "path": "Mapa",
+            "items": [
+                { "id": "n", "type": "note", "path": "Ñu/Año" },
+                { "id": "f", "type": "file", "path": "guía.pdf", "text": "La guía" },
+                { "id": "w", "type": "link", "url": "https://jsoncanvas.org" },
+            ],
+            "links": [{ "from": "n", "to": "f" }],
+        }),
+    )
+    .unwrap();
+    let doc: Value = serde_json::from_str(&fs::read_to_string(b.root.join("Mapa.ycanvas"))?)?;
+    let objects: Vec<&Value> = doc["objects"].as_object().unwrap().values().collect();
+    assert!(
+        objects
+            .iter()
+            .any(|o| o["file"] == "Ñu/Año.md" && o["text"] == "Año")
+    );
+    assert!(
+        objects
+            .iter()
+            .any(|o| o["file"] == "guía.pdf" && o["text"] == "La guía")
+    );
+    assert!(objects.iter().any(|o| o["url"] == "https://jsoncanvas.org"));
+    let read = b.run("read_canvas", json!({ "path": "Mapa" })).unwrap();
+    assert!(
+        read.contains("Tarjeta de nota") && read.contains("Ñu/Año.md"),
+        "{read}"
+    );
+    assert!(
+        read.contains("Tarjeta de archivo") && read.contains("Tarjeta web"),
+        "{read}"
+    );
+    // En JSON Canvas son tarjetas file y link.
+    b.run(
+        "create_canvas",
+        json!({ "path": "Mapa.canvas", "items": [
+            { "type": "note", "path": "Ñu/Año.md" },
+            { "type": "link", "url": "https://a.b" },
+        ] }),
+    )
+    .unwrap();
+    let canvas: Value = serde_json::from_str(&fs::read_to_string(b.root.join("Mapa.canvas"))?)?;
+    assert_eq!(canvas["nodes"][0]["type"], "file");
+    assert_eq!(canvas["nodes"][0]["file"], "Ñu/Año.md");
+    assert!(canvas["nodes"][0]["color"].is_null());
+    assert_eq!(canvas["nodes"][1]["type"], "link");
+    // Lo que no existe o no es una web no entra, y no se crea nada.
+    for bad in [
+        json!({ "type": "note", "path": "Nadie" }),
+        json!({ "type": "note", "path": "guía.pdf" }),
+        json!({ "type": "file", "path": "../fuera.pdf" }),
+        json!({ "type": "link", "url": "javascript:alert(1)" }),
+        json!({ "type": "file" }),
+    ] {
+        assert!(
+            b.run(
+                "create_canvas",
+                json!({ "path": "Malo", "items": [bad.clone()] })
+            )
+            .is_err(),
+            "{bad}"
+        );
+    }
+    assert!(!b.root.join("Malo.ycanvas").exists());
+    Ok(())
+}
+
+#[test]
 fn json_canvas_boards_are_created_and_read() -> io::Result<()> {
     let mut b = setup()?;
     let made = b

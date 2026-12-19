@@ -157,7 +157,7 @@ fn split_canvas(path: &str) -> io::Result<(Vec<&str>, String)> {
 
 /// El JSON de un tablero nuevo. Cada elemento puede llevar un «id» propio para
 /// que las flechas lo nombren; los identificadores reales se generan aquí.
-fn canvas_text(items: &Value, links: &Value) -> io::Result<String> {
+fn canvas_text(root: &Path, items: &Value, links: &Value) -> io::Result<String> {
     let items = items.as_array().map(Vec::as_slice).unwrap_or_default();
     let links = links.as_array().map(Vec::as_slice).unwrap_or_default();
     if items.len() + links.len() > MAX_ITEMS {
@@ -169,9 +169,10 @@ fn canvas_text(items: &Value, links: &Value) -> io::Result<String> {
     let mut ids: HashMap<String, String> = HashMap::new();
     for (n, item) in items.iter().enumerate() {
         let kind = item["type"].as_str().unwrap_or("Nota");
-        if !CANVAS_SHAPES.contains(&kind) {
+        let card = canvas_card(root, kind, item, n + 1)?;
+        if card.is_none() && !CANVAS_SHAPES.contains(&kind) {
             return fail(format!(
-                "Tipo «{kind}» no válido. Usa: {}.",
+                "Tipo «{kind}» no válido. Usa: {}, note, file o link.",
                 CANVAS_SHAPES.join(", ")
             ));
         }
@@ -181,20 +182,21 @@ fn canvas_text(items: &Value, links: &Value) -> io::Result<String> {
                 .filter(|v| v.is_finite())
                 .unwrap_or(default)
         };
-        let (w, h) = match kind {
-            "Texto" => (200.0, 48.0),
-            "Nota" => (180.0, 120.0),
+        let (w, h) = match (&card, kind) {
+            (Some(card), _) => (
+                card["w"].as_f64().unwrap_or(260.0),
+                card["h"].as_f64().unwrap_or(72.0),
+            ),
+            (None, "Texto") => (200.0, 48.0),
+            (None, "Nota") => (180.0, 120.0),
             _ => (160.0, 90.0),
         };
-        let mut object = json!({
-            "type": kind,
-            "x": number("x", 220.0 * (n % 4) as f64),
-            "y": number("y", 160.0 * (n / 4) as f64),
-            "w": number("w", w).abs().max(8.0),
-            "h": number("h", h).abs().max(8.0),
-            "z": n + 1,
-            "size": 1,
-        });
+        let mut object = card.unwrap_or_else(|| json!({ "type": kind, "size": 1 }));
+        object["x"] = number("x", 220.0 * (n % 4) as f64).into();
+        object["y"] = number("y", 160.0 * (n / 4) as f64).into();
+        object["w"] = number("w", w).abs().max(8.0).into();
+        object["h"] = number("h", h).abs().max(8.0).into();
+        object["z"] = (n + 1).into();
         for key in ["text", "color", "fill"] {
             if let Some(value) = item[key].as_str() {
                 object[key] = value.into();
@@ -233,6 +235,49 @@ fn canvas_text(items: &Value, links: &Value) -> io::Result<String> {
     Ok(json!({ "version": 1, "objects": objects }).to_string())
 }
 
+/// Una tarjeta de `create_canvas`: `note` (ruta de una nota), `file` (ruta de un archivo,
+/// como un PDF) o `link` (una web). Lo de la bóveda tiene que existir. `None` si es una forma.
+fn canvas_card(root: &Path, kind: &str, item: &Value, n: usize) -> io::Result<Option<Value>> {
+    let vault_path = |note: bool| -> io::Result<String> {
+        let Some(path) = item["path"]
+            .as_str()
+            .map(str::trim)
+            .filter(|p| !p.is_empty())
+        else {
+            return fail(format!("La tarjeta {kind} {n} necesita path."));
+        };
+        let mut path = path.trim_start_matches('/').to_owned();
+        if note && Path::new(&path).extension().is_none() {
+            path.push_str(".md");
+        }
+        if note && !path.ends_with(".md") {
+            return fail(format!(
+                "La tarjeta note {n} es para notas (.md); usa file."
+            ));
+        }
+        crate::json_canvas::vault_file(root, &path).map_err(io::Error::other)?;
+        Ok(path.replace('\\', "/"))
+    };
+    let mut card = match kind {
+        "note" => crate::json_canvas::file_card(&vault_path(true)?),
+        "file" => crate::json_canvas::file_card(&vault_path(false)?),
+        "link" => {
+            let url = item["url"].as_str().unwrap_or_default().trim();
+            if !crate::json_canvas::is_web(url) {
+                return fail(format!(
+                    "La tarjeta link {n} necesita url que empiece por http(s)://."
+                ));
+            }
+            crate::json_canvas::link_card(url)
+        }
+        _ => return Ok(None),
+    };
+    if let Some(text) = item["text"].as_str().filter(|t| !t.trim().is_empty()) {
+        card["text"] = text.into();
+    }
+    Ok(Some(card))
+}
+
 /// Un resumen legible del tablero, sin las imágenes incrustadas.
 fn canvas_summary(text: &str) -> io::Result<String> {
     let doc: Value = serde_json::from_str(text)
@@ -246,6 +291,15 @@ fn canvas_summary(text: &str) -> io::Result<String> {
         let short = brief(id);
         if let (Some(a), Some(b)) = (o["start"].as_str(), o["end"].as_str()) {
             rows.push(format!("{kind} {short}: {} → {}", brief(a), brief(b)));
+        } else if let (Some(file), false) = (o["file"].as_str(), o["data"].is_string()) {
+            let card = if file.ends_with(".md") {
+                "Tarjeta de nota"
+            } else {
+                "Tarjeta de archivo"
+            };
+            rows.push(format!("{card} {short}: {file}"));
+        } else if let Some(url) = o["url"].as_str() {
+            rows.push(format!("Tarjeta web {short}: {url}"));
         } else if o["data"].is_string() {
             rows.push(format!("{kind} {short}: archivo adjunto"));
         } else if let Some(text) = o["text"].as_str() {
@@ -845,7 +899,7 @@ impl Session {
     fn create_canvas(&mut self, args: &Value) -> io::Result<String> {
         let vault = self.vault(args, true)?;
         let (parts, name) = split_canvas(arg(args, "path")?)?;
-        let mut text = canvas_text(&args["items"], &args["links"])?;
+        let mut text = canvas_text(&vault.root, &args["items"], &args["links"])?;
         // En JSON Canvas, cada forma es una tarjeta de texto.
         if crate::json_canvas::is_json_canvas(Path::new(&name)) {
             text = crate::json_canvas::from_ycanvas(&text)

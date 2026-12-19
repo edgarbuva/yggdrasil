@@ -638,8 +638,10 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
         Add,
         "Crea un tablero libre (.ycanvas), vacío o con elementos ya colocados; con una ruta \
          .canvas lo escribe en JSON Canvas, el formato de Obsidian (cada forma es una tarjeta \
-         de texto). items: lista de \
-         {id, type, text, x, y, w, h, color, fill}; type es Nota, Texto, Rectángulo, Óvalo, Rombo \
+         de texto). Tarjetas que llevan a algo: type note con path (una nota de la bóveda), \
+         file con path (un PDF, imagen u otro archivo de la bóveda) o link con url (una web); \
+         lo de la bóveda tiene que existir. items: lista de \
+         {id, type, text, x, y, w, h, color, fill, path, url}; type es Nota, Texto, Rectángulo, Óvalo, Rombo \
          o Triángulo, y x, y, w, h van en píxeles del tablero (separa los elementos unos 220 en \
          horizontal y 160 en vertical). links: flechas {from, to} con los id de items. Nunca \
          pisa un tablero que ya exista.",
@@ -657,9 +659,10 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
     (
         "read_canvas",
         Read,
-        "Textos, formas y flechas de un tablero .ycanvas, o de un .canvas de Obsidian (JSON \
-         Canvas: tarjetas de texto, de archivo y de enlace, grupos y aristas), sin las imágenes \
-         adjuntas.",
+        "Textos, formas, flechas y tarjetas (de nota, de archivo y web, con su ruta o dirección) \
+         de un tablero .ycanvas, o de un .canvas de Obsidian (JSON Canvas), sin las imágenes \
+         adjuntas. Para resumir varias tarjetas en una nota, léelas con read_note y crea la \
+         nota con create_note, enlazando cada una con [[...]].",
         &[VAULT, ("path", "Ruta del tablero", true)],
     ),
     (

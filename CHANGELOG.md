@@ -16,6 +16,8 @@ Cada apartado encabeza la página de su versión en GitHub. El proyecto sigue el
 - Servidor MCP: `query_base` dice el tipo de la vista y, en un kanban o un calendario, el grupo de cada fila.
 - Tableros de Obsidian (JSON Canvas, `.canvas`): salen en el explorador y al abrirlos se importan a un `.ycanvas` al lado. «Exportar tablero a JSON Canvas (Obsidian)» en la paleta escribe el `.canvas` del tablero abierto. El aviso dice cuántos elementos no tenían equivalente.
 - Servidor MCP: `create_canvas` y `read_canvas` aceptan rutas `.canvas`.
+- Tableros: tarjetas que llevan a una nota de la bóveda, a un PDF o imagen, o a una web. En la paleta, «Añadir nota al tablero» y «Añadir PDF o imagen al tablero»; en el tablero, la herramienta «Enlace» crea una tarjeta web. Doble clic abre la tarjeta. Van y vuelven como tarjetas `file` y `link` de JSON Canvas.
+- Servidor MCP: `create_canvas` acepta tarjetas `note`, `file` y `link`, y `read_canvas` las devuelve con su tipo.
 
 ## [1.6.0] - 2026-12-18
 

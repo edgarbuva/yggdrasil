@@ -186,6 +186,99 @@ impl Workspace {
         .detach();
     }
 
+    /// Abre la nota o el archivo de una tarjeta del tablero: lo que Yggdrasil sabe abrir, en
+    /// una pestaña nueva junto al tablero; lo demás (un PDF), con la app del sistema.
+    pub(super) fn open_card(&mut self, file: &str, w: &mut Window, cx: &mut Context<Self>) {
+        let path = match json_canvas::vault_file(&self.vault.path, file) {
+            Ok(path) => path,
+            Err(why) => return self.announce(why, cx),
+        };
+        let in_app = path.extension().is_some_and(|x| x == "md")
+            || is_canvas(&path)
+            || crate::bases::is_base(&path)
+            || crate::sql::is_sql(&path)
+            || crate::plugins::registry::claimed(&path);
+        if !in_app {
+            return cx.open_with_system(&path);
+        }
+        let pane = self.panes.active;
+        if !self.panes.current().blank() {
+            self.panes.add(pane);
+        }
+        self.navigate(Navigation::Open(path), w, cx);
+    }
+
+    /// El tablero de la pestaña de ahora, o un aviso si no hay ninguno.
+    fn current_board(&mut self, cx: &mut Context<Self>) -> Option<Rc<CanvasServer>> {
+        let server = self
+            .panes
+            .current()
+            .board
+            .as_ref()
+            .map(|b| b.server.clone());
+        if server.is_none() {
+            self.announce("Abre antes el tablero al que quieras añadirla.", cx);
+        }
+        server
+    }
+
+    /// Pone una tarjeta en el tablero abierto, a la derecha de lo que ya tiene.
+    pub(super) fn add_card(&mut self, card: serde_json::Value, cx: &mut Context<Self>) {
+        let Some(server) = self.current_board(cx) else {
+            return;
+        };
+        match server.add(card) {
+            Ok(_) => self.announce("Tarjeta añadida a la derecha del tablero.", cx),
+            Err(why) => {
+                self.explorer.error = Some(why);
+                cx.notify();
+            }
+        }
+    }
+
+    /// «Añadir nota al tablero»: elegirla en la paleta.
+    pub(super) fn start_note_card(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(board) = self.panes.current().board.as_ref().map(|b| b.path.clone()) {
+            self.open_pick(super::reshaping::Pick::Card(board), window, cx);
+        } else {
+            self.current_board(cx);
+        }
+    }
+
+    /// La nota elegida en la paleta, como tarjeta.
+    pub(super) fn add_note_card(&mut self, note: &Path, cx: &mut Context<Self>) {
+        let file = crate::mcp::inside(&self.vault.path, note);
+        self.add_card(json_canvas::file_card(&file), cx);
+    }
+
+    /// «Añadir PDF o imagen al tablero»: se elige en el sistema; si está fuera de la bóveda,
+    /// se copia a «adjuntos».
+    pub(super) fn start_file_card(&mut self, cx: &mut Context<Self>) {
+        if self.current_board(cx).is_none() {
+            return;
+        }
+        let root = self.vault.path.clone();
+        let chosen = crate::picker::file(cx, "Añadir al tablero");
+        cx.spawn(async move |this, cx| {
+            let Ok(Some(source)) = chosen.await else {
+                return;
+            };
+            let copied = cx
+                .background_executor()
+                .spawn(async move { header::copy_in(&root, &source) })
+                .await;
+            this.update(cx, |v, cx| match copied {
+                Ok(file) => v.add_card(json_canvas::file_card(&file), cx),
+                Err(e) => {
+                    v.explorer.error = Some(format!("No se pudo añadir el archivo: {e}"));
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     pub(super) fn pending_canvases(&self, action: &Navigation) -> Option<String> {
         let mut names = std::collections::BTreeSet::new();
         for tab in self.panes.tabs() {

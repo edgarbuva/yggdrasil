@@ -13,7 +13,7 @@ La rama sigue los pendientes del nivel 4 de [continua_1.6.0.md](continua_1.6.0.m
 | 6 | Tipos o «supertags» | Hecho, con pruebas. Sin probar en la app ni medir la RAM |
 | 7 | Bases: kanban, tarjetas y calendario | Hecho, con pruebas. Sin probar en la app ni medir la RAM |
 | 8 | Tableros: JSON Canvas | Hecho, con pruebas. Sin probar en la app ni medir la RAM |
-| 9 | Tableros: notas, PDFs y webs | Sin empezar |
+| 9 | Tableros: notas, PDFs y webs | Hecho, con pruebas. Sin probar en la app ni medir la RAM |
 | 10 | De tablero a nota | Sin empezar |
 | 11 | Captura rápida | Sin empezar |
 
@@ -81,10 +81,23 @@ La rama sigue los pendientes del nivel 4 de [continua_1.6.0.md](continua_1.6.0.m
 
 *Pendiente:* probarlo en la app (abrir un `.canvas` de Obsidian, exportar y abrirlo en Obsidian) y medir la RAM. Sin hacer: un `.canvas` no se edita en su sitio ni se mantiene sincronizado con su `.ycanvas` (es importar y exportar, como pide el punto); las tarjetas de nota, PDF y web con su contenido son el punto 9.
 
+## 9. Tableros: notas, PDFs y webs
+
+**Hecho (2026-12-19)**, explicado en la [guía](guia.md#tarjetas-de-notas-pdfs-y-webs):
+
+- Formato: una tarjeta es una forma (`Rectángulo`) con `file` (ruta desde la raíz de la bóveda, como en JSON Canvas) o `url`. Así los tableros viejos y las importaciones de Obsidian ya las tienen, y JSON Canvas las exporta como `file` y `link` sin color propio (el aspecto de tarjeta lo pone el tablero web).
+- **Seguridad:** el servidor del tablero no sirve nada de la bóveda: la guía promete que el enlace compartido no da acceso al resto. La tarjeta guarda la ruta y quien la abre es la app: el tablero web manda por el puente de la vista integrada `{"open": ruta}` o `{"web": dirección}` (`Signal::Card` y `Signal::Open` en `src/workspace/embedded.rs`), solo atendidos justo después de un clic. `json_canvas::vault_file` no deja salir de la bóveda (ni `..`, ni `C:`, ni enlaces simbólicos hacia fuera). En el navegador de un invitado, una nota avisa de que se abre desde Yggdrasil y una web se abre en otra pestaña.
+- Tablero web (`canvas-web/app.js`): `card`, `cardIcon` y `openCard`; fondo y texto por defecto para las tarjetas (y el texto sin color de cualquier forma ya no sale del color del relleno); doble clic abre, Alt + doble clic edita el texto, «Abrir» en Editar selección; la herramienta «Enlace» crea una tarjeta web en vez de un texto.
+- App (`src/workspace/canvases.rs`): `open_card` abre en una pestaña nueva lo que Yggdrasil sabe abrir y lo demás con la app del sistema (`open_with_system`). `CanvasServer::add` (en `src/canvas_server.rs`) pone un objeto como un cambio más, a la derecha y encima de lo que hay; los navegadores lo reciben al sincronizar. Paleta: «Añadir nota al tablero» (`Pick::Card`) y «Añadir PDF o imagen al tablero» (selector del sistema, `picker::file`; lo de fuera se copia con `header::copy_in`, la parte común de `adopt`).
+- MCP: `create_canvas` con tarjetas `note` (path, `.md` añadido si falta), `file` (path) y `link` (url http(s)); lo de la bóveda tiene que existir. `read_canvas` las lista como «Tarjeta de nota/de archivo/web» y su descripción sugiere cómo resumir tarjetas en una nota (punto 10).
+- Pruebas: `the_app_adds_objects_beside_the_others`, `cards_point_inside_the_vault` y `canvas_cards_lead_to_notes_files_and_webs`. `node --check` del tablero web.
+
+*Pendiente:* probarlo en la app (añadir, abrir con doble clic y desde el menú, invitado por la red local) y medir la RAM. Sin hacer: la tarjeta no enseña el contenido de la nota ni una vista del PDF o de la web (para eso el servidor tendría que leer la bóveda, que hoy no hace a propósito); arrastrar una nota del explorador al tablero (la vista web nativa tapa la zona de soltar de GPUI); en Linux, con el editor en el navegador, las notas no se abren desde el tablero (no hay puente).
+
 ## Para retomar
 
-1. Probar los puntos 4 a 8 en la app y medir la RAM; anotar las cifras arriba.
-2. Seguir con el punto 9 (tableros con notas, PDFs y webs).
+1. Probar los puntos 4 a 9 en la app y medir la RAM; anotar las cifras arriba.
+2. Seguir con el punto 10 (de tablero a nota).
 3. Cada función, al terminar: reglas de memoria y rendimiento (con su medida), `src/features.rs`, `CHANGELOG.md`, la guía (`docs/guia.md`) y, si aplica, el MCP.
 
 ## Comprobar
