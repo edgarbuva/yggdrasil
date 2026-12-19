@@ -472,9 +472,13 @@ impl BasesView {
                         }),
                 )
             });
+        // Un séptimo exacto por columna: con `flex_1`, el borde y el relleno de cada día se
+        // sumaban a su ancho y las semanas no cuadraban con las vacías.
+        let seventh = relative(1. / 7.);
         let names = div().flex().children(WEEKDAYS.iter().map(|d| {
             div()
-                .flex_1()
+                .w(seventh)
+                .flex_none()
                 .px(px(6.))
                 .text_size(px(12.))
                 .text_color(t.faint)
@@ -491,7 +495,7 @@ impl BasesView {
                     .filter(|k| *k < days)
                     .and_then(|k| Date::new(first.year(), first.month(), k as i8 + 1).ok())
                 else {
-                    return div().flex_1().min_w_0();
+                    return div().w(seventh).flex_none();
                 };
                 let key = day.strftime("%Y-%m-%d").to_string();
                 let notes = by_day.get(key.as_str()).cloned().unwrap_or_default();
@@ -514,15 +518,23 @@ impl BasesView {
                         )
                         .child(row.cells.first().cloned().unwrap_or_default())
                 });
+                // Cada línea una vez: derecha y abajo siempre; arriba e izquierda solo si
+                // ahí no hay otro día que ya la pinte.
+                let above = n < 7 || n - 7 < lead;
+                let left = d == 0 || n - 1 < lead;
                 div()
-                    .flex_1()
+                    .w(seventh)
+                    .flex_none()
                     .min_w_0()
                     .min_h(px(92.))
                     .p(px(4.))
                     .flex()
                     .flex_col()
                     .gap(px(3.))
-                    .border_1()
+                    .border_r_1()
+                    .border_b_1()
+                    .when(above, |d| d.border_t_1())
+                    .when(left, |d| d.border_l_1())
                     .border_color(t.line)
                     .child(
                         div()

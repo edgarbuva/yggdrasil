@@ -57,6 +57,8 @@ impl Workspace {
         };
         let field = cx.new(|cx| {
             let mut field = input::with_name(cx, text);
+            // El marco lo pone el bloque de propiedades: sin el suyo no hay dos bordes.
+            field.bare = true;
             field.placeholder = match (&key, kind) {
                 (None, _) => "nombre: valor".into(),
                 (_, Kind::Date) => "AAAA-MM-DD".into(),
