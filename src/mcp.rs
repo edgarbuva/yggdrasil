@@ -140,13 +140,19 @@ fn place(path: &str) -> io::Result<(Vec<&str>, String)> {
 const CANVAS_SHAPES: [&str; 6] = ["Nota", "Texto", "Rectángulo", "Óvalo", "Rombo", "Triángulo"];
 const MAX_ITEMS: usize = 300;
 
-/// Separa la ruta de un tablero; la extensión `.ycanvas` se añade si falta.
+/// Separa la ruta de un tablero. Un `.canvas` (JSON Canvas, de Obsidian) se queda así; a
+/// lo demás se le añade `.ycanvas` si falta.
 fn split_canvas(path: &str) -> io::Result<(Vec<&str>, String)> {
     let mut parts = split(path)?;
     let name = parts
         .pop()
         .ok_or_else(|| io::Error::other("Falta la ruta del tablero."))?;
-    Ok((parts, file_name(name, "ycanvas")?))
+    let ext = if name.trim().ends_with(".canvas") {
+        "canvas"
+    } else {
+        "ycanvas"
+    };
+    Ok((parts, file_name(name, ext)?))
 }
 
 /// El JSON de un tablero nuevo. Cada elemento puede llevar un «id» propio para
@@ -664,7 +670,9 @@ impl Session {
         while let Some(dir) = pending.pop() {
             for entry in fs::read_dir(&dir)?.flatten() {
                 let path = entry.path();
-                if path.extension().is_some_and(|x| x == "ycanvas")
+                if path
+                    .extension()
+                    .is_some_and(|x| x == "ycanvas" || x == "canvas")
                     && entry.file_type().is_ok_and(|t| t.is_file())
                     && rows.len() < MAX_ROWS
                 {
@@ -836,12 +844,14 @@ impl Session {
     /// Crea un tablero `.ycanvas`, vacío o con notas, formas y flechas ya colocadas.
     fn create_canvas(&mut self, args: &Value) -> io::Result<String> {
         let vault = self.vault(args, true)?;
-        let mut parts = split(arg(args, "path")?)?;
-        let name = parts
-            .pop()
-            .ok_or_else(|| io::Error::other("Falta la ruta del tablero."))?;
-        let name = file_name(name, "ycanvas")?;
-        let text = canvas_text(&args["items"], &args["links"])?;
+        let (parts, name) = split_canvas(arg(args, "path")?)?;
+        let mut text = canvas_text(&args["items"], &args["links"])?;
+        // En JSON Canvas, cada forma es una tarjeta de texto.
+        if crate::json_canvas::is_json_canvas(Path::new(&name)) {
+            text = crate::json_canvas::from_ycanvas(&text)
+                .map_err(io::Error::other)?
+                .text;
+        }
         let path = ensure(&vault.root, &parts)?.join(name);
         let mut change = self.change(&vault, &path, Action::Create);
         change.after = Some(text.clone());
@@ -861,7 +871,16 @@ impl Session {
     fn read_canvas(&self, args: &Value) -> io::Result<String> {
         let vault = self.vault(args, false)?;
         let (dirs, name) = split_canvas(arg(args, "path")?)?;
-        let text = read_note(&directory(&vault.root, &dirs)?.join(name))?;
+        let path = directory(&vault.root, &dirs)?.join(name);
+        let text = read_note(&path)?;
+        if crate::json_canvas::is_json_canvas(&path) {
+            let board = crate::json_canvas::to_ycanvas(&text).map_err(io::Error::other)?;
+            let summary = canvas_summary(&board.text)?;
+            return Ok(match crate::json_canvas::dropped_note(board.dropped) {
+                Some(note) => format!("{summary}\n{note}"),
+                None => summary,
+            });
+        }
         canvas_summary(&text)
     }
     fn create_folder(&self, args: &Value) -> io::Result<String> {

@@ -228,7 +228,7 @@ impl Workspace {
             if folder {
                 storage::create(&dir, name.trim()).map(|_| (dir.join(name.trim()), String::new()))
             } else if board {
-                let path = dir.join(canvases::filename(&name)?);
+                let path = dir.join(canvases::filename(&name, "ycanvas")?);
                 yggdrasil::canvas_server::create(&path).map_err(io::Error::other)?;
                 Ok((path, String::new()))
             } else if let Some(template) = template {

@@ -20,6 +20,7 @@ mod formula;
 mod history;
 mod input;
 mod journal;
+mod json_canvas;
 mod links;
 mod lock;
 mod lockscreen;

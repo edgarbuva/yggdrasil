@@ -1,5 +1,6 @@
 //! La última pestaña de un canvas es dueña de la sesión local.
 use super::*;
+use crate::json_canvas;
 use std::rc::Rc;
 use yggdrasil::canvas_server::{CanvasServer, qr};
 
@@ -8,13 +9,17 @@ pub(super) struct Board {
     pub server: Rc<CanvasServer>,
 }
 
+/// Un tablero: `.ycanvas`, o `.canvas` de Obsidian, que al abrirlo se importa a uno.
+/// Ninguno es una nota ni se lee como texto.
 pub(super) fn is_canvas(path: &Path) -> bool {
-    path.extension().is_some_and(|x| x == "ycanvas")
+    path.extension()
+        .is_some_and(|x| x == "ycanvas" || x == "canvas")
 }
 
-pub(super) fn filename(name: &str) -> io::Result<String> {
-    let stem = name.trim().trim_end_matches(".ycanvas");
-    let file = format!("{stem}.ycanvas");
+/// El nombre de un tablero con su extensión (`ycanvas` o `canvas`), que se añade si falta.
+pub(super) fn filename(name: &str, ext: &str) -> io::Result<String> {
+    let stem = name.trim().trim_end_matches(&format!(".{ext}"));
+    let file = format!("{stem}.{ext}");
     if stem.starts_with('.') || !storage::valid(stem) || !storage::valid(&file) {
         return Err(io::Error::other(
             "Escribe un nombre válido sin incluir una ruta.",
@@ -70,7 +75,117 @@ fn qr_image(url: &str) -> impl IntoElement + use<> {
     .flex_none()
 }
 
+/// El nombre de archivo de una ruta, para los avisos.
+fn shown(path: &Path) -> String {
+    path.file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned()
+}
+
+/// Lee un tablero sin pasar del tope ni seguir enlaces.
+fn read_board(path: &Path) -> io::Result<String> {
+    explorer::regular(path)?;
+    if fs::metadata(path)?.len() > json_canvas::MAX_BYTES as u64 {
+        return Err(io::Error::other("El tablero es demasiado grande."));
+    }
+    fs::read_to_string(path)
+}
+
+/// Lo que se avisa tras convertir: qué se escribió y qué no tenía equivalente.
+fn converted(mut text: String, dropped: usize) -> String {
+    if let Some(note) = json_canvas::dropped_note(dropped) {
+        text.push(' ');
+        text.push_str(&note);
+    }
+    text
+}
+
 impl Workspace {
+    /// Abre un `.canvas` de Obsidian: lo importa a un `.ycanvas` al lado y abre ese. Si ya
+    /// hay uno con su nombre, abre el que hay: nunca lo pisa ni hace copias.
+    pub(super) fn import_canvas(&mut self, path: PathBuf, w: &mut Window, cx: &mut Context<Self>) {
+        let target = path.with_extension("ycanvas");
+        let root = self.vault.path.clone();
+        let dest = target.clone();
+        let task = cx.background_executor().spawn(async move {
+            explorer::check_directory(&root, path.parent().unwrap_or(Path::new("")))?;
+            if fs::symlink_metadata(&dest).is_ok() {
+                return Ok(None);
+            }
+            let board = json_canvas::to_ycanvas(&read_board(&path)?).map_err(io::Error::other)?;
+            controls::write_new(&dest, &board.text)?;
+            Ok::<_, io::Error>(Some(board.dropped))
+        });
+        cx.spawn_in(w, async move |this, cx| {
+            let result = task.await;
+            this.update_in(cx, |v, w, cx| match result {
+                Ok(done) => {
+                    let name = shown(&target);
+                    let text = match done {
+                        None => format!(
+                            "Se abre «{name}», importado antes. Para importar de nuevo, bórralo o cámbiale el nombre."
+                        ),
+                        Some(dropped) => {
+                            if let Some(entries) = v.visible_entries(target.parent()) {
+                                explorer::insert_entry(entries, &target, false);
+                            }
+                            converted(format!("Importado a «{name}»."), dropped)
+                        }
+                    };
+                    v.open_canvas(target, w, cx);
+                    v.announce(text, cx);
+                }
+                Err(e) => {
+                    v.explorer.error = Some(format!("No se pudo importar el tablero: {e}"));
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Escribe el tablero abierto como JSON Canvas (`.canvas`) a su lado, para Obsidian.
+    /// Si ya había uno, el anterior va a la papelera.
+    pub(super) fn export_canvas(&mut self, cx: &mut Context<Self>) {
+        let Some(path) = self.panes.current().board.as_ref().map(|b| b.path.clone()) else {
+            return self.announce("Abre el tablero que quieras exportar.", cx);
+        };
+        let target = path.with_extension("canvas");
+        let dest = target.clone();
+        let task = cx.background_executor().spawn(async move {
+            let out = json_canvas::from_ycanvas(&read_board(&path)?).map_err(io::Error::other)?;
+            let replaced = fs::symlink_metadata(&dest).is_ok();
+            if replaced {
+                explorer::regular(&dest)?;
+                storage::recycle(&dest)?;
+            }
+            controls::write_new(&dest, &out.text)?;
+            Ok::<_, io::Error>((out.dropped, replaced))
+        });
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            this.update(cx, |v, cx| match result {
+                Ok((dropped, replaced)) => {
+                    let mut text = format!("Exportado a «{}».", shown(&target));
+                    if replaced {
+                        text.push_str(" El anterior está en la papelera.");
+                    } else if let Some(entries) = v.visible_entries(target.parent()) {
+                        explorer::insert_entry(entries, &target, false);
+                    }
+                    v.announce(converted(text, dropped), cx);
+                }
+                Err(e) => {
+                    v.explorer.error = Some(format!("No se pudo exportar el tablero: {e}"));
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     pub(super) fn pending_canvases(&self, action: &Navigation) -> Option<String> {
         let mut names = std::collections::BTreeSet::new();
         for tab in self.panes.tabs() {
@@ -277,10 +392,16 @@ mod tests {
         for name in [
             "", " ", ".ycanvas", ".oculto", "../otro", "/ruta", "a/b", "a\\b",
         ] {
-            assert!(filename(name).is_err(), "{name}");
+            assert!(filename(name, "ycanvas").is_err(), "{name}");
         }
-        assert_eq!(filename(" Mapa.ycanvas ").unwrap(), "Mapa.ycanvas");
-        assert_eq!(filename("Mapa.v2").unwrap(), "Mapa.v2.ycanvas");
+        assert_eq!(
+            filename(" Mapa.ycanvas ", "ycanvas").unwrap(),
+            "Mapa.ycanvas"
+        );
+        assert_eq!(filename("Mapa", "canvas").unwrap(), "Mapa.canvas");
+        assert!(super::is_canvas(std::path::Path::new("a.canvas")));
+        assert!(!super::is_canvas(std::path::Path::new("a.canvas.md")));
+        assert_eq!(filename("Mapa.v2", "ycanvas").unwrap(), "Mapa.v2.ycanvas");
     }
 
     #[test]
@@ -307,7 +428,7 @@ mod tests {
     fn canvas_creation_move_and_read_transition() -> io::Result<()> {
         let root = tempfile::tempdir()?;
         let dir = root.path();
-        let path = dir.join(filename("Mapa")?);
+        let path = dir.join(filename("Mapa", "ycanvas")?);
         yggdrasil::canvas_server::create(&path).map_err(io::Error::other)?;
         let bytes = fs::read(&path)?;
         assert!(yggdrasil::canvas_server::create(&path).is_err());

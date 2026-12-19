@@ -715,6 +715,19 @@ pub const ALL: &[Feature] = &[
         ]),
     },
     Feature {
+        icon: "export",
+        title: "Tableros de Obsidian",
+        about: "Abre los tableros .canvas de Obsidian y exporta los tuyos a ese formato \
+                abierto, JSON Canvas.",
+        since: "1.7.0",
+        control: Control::Tour(&[
+            "Copia un .canvas de Obsidian a tu bóveda: sale en el explorador.",
+            "Ábrelo: se importa a un tablero de Yggdrasil con el mismo nombre.",
+            "Con un tablero abierto, elige en la paleta «Exportar tablero a JSON Canvas».",
+            "Se escribe el .canvas a su lado, listo para abrir en Obsidian.",
+        ]),
+    },
+    Feature {
         icon: "table",
         title: "Kanban, tarjetas y calendario",
         about: "Una Base también se ve como columnas que se arrastran, como fichas con \

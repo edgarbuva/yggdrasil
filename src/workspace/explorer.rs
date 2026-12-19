@@ -500,7 +500,9 @@ impl Workspace {
         let new = if let Some(field) = &form.name {
             let content = &field.read(cx).content;
             match if is_canvas(&form.path) {
-                canvases::filename(content)
+                // Un .canvas sigue siendo .canvas al renombrarlo.
+                let ext = form.path.extension().unwrap_or_default().to_string_lossy();
+                canvases::filename(content, &ext)
             } else {
                 controls::note_name(content)
             } {

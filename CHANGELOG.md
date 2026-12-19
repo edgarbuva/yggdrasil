@@ -14,6 +14,8 @@ Cada apartado encabeza la página de su versión en GitHub. El proyecto sigue el
 - Servidor MCP: `list_types`; `create_note` acepta `type` y `properties`, valida los campos del tipo y aplica su plantilla.
 - Bases: vistas kanban (`groupBy`: columnas por el valor de una propiedad; arrastrar una tarjeta lo cambia en la nota), tarjetas (con portada e icono) y calendario (`date`: cada nota en su día del mes).
 - Servidor MCP: `query_base` dice el tipo de la vista y, en un kanban o un calendario, el grupo de cada fila.
+- Tableros de Obsidian (JSON Canvas, `.canvas`): salen en el explorador y al abrirlos se importan a un `.ycanvas` al lado. «Exportar tablero a JSON Canvas (Obsidian)» en la paleta escribe el `.canvas` del tablero abierto. El aviso dice cuántos elementos no tenían equivalente.
+- Servidor MCP: `create_canvas` y `read_canvas` aceptan rutas `.canvas`.
 
 ## [1.6.0] - 2026-12-18
 

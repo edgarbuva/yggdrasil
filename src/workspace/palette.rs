@@ -37,6 +37,7 @@ pub(super) enum Command {
     EditType,
     TypeBase,
     DeleteType,
+    ExportCanvas,
     Random,
     CustomTitle,
     Focus,
@@ -55,7 +56,7 @@ pub(super) enum Command {
     DeleteSpace,
 }
 
-const COMMANDS: [(Command, &str, &str, &str); 45] = [
+const COMMANDS: [(Command, &str, &str, &str); 46] = [
     (Command::NewNote, "note-plus", "Nueva nota", "N"),
     (Command::Today, "calendar", "Nota de hoy", "Mayús+D"),
     (Command::Journal, "calendar", "Diario continuo", "Mayús+J"),
@@ -81,6 +82,12 @@ const COMMANDS: [(Command, &str, &str, &str); 45] = [
     (Command::EditType, "pencil", "Editar un tipo", ""),
     (Command::TypeBase, "table", "Abrir la Base de un tipo", ""),
     (Command::DeleteType, "trash", "Borrar un tipo", ""),
+    (
+        Command::ExportCanvas,
+        "export",
+        "Exportar tablero a JSON Canvas (Obsidian)",
+        "",
+    ),
     (Command::Random, "shuffle", "Abrir una nota al azar", ""),
     (
         Command::CustomTitle,
@@ -959,6 +966,7 @@ impl Workspace {
             Command::EditType => self.pick_template(TemplateUse::TypeEdit, window, cx),
             Command::TypeBase => self.pick_template(TemplateUse::TypeBase, window, cx),
             Command::DeleteType => self.pick_template(TemplateUse::TypeDelete, window, cx),
+            Command::ExportCanvas => self.export_canvas(cx),
             Command::Random => self.open_random(window, cx),
             Command::CustomTitle => self.start_custom_title(window, cx),
             Command::Focus => self.toggle_focus(window, cx),

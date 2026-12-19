@@ -12,7 +12,7 @@ La rama sigue los pendientes del nivel 4 de [continua_1.6.0.md](continua_1.6.0.m
 | 5 | Consultas vivas (bloque `consulta`) | Hecho, con pruebas. Sin probar en la app ni medir la RAM |
 | 6 | Tipos o «supertags» | Hecho, con pruebas. Sin probar en la app ni medir la RAM |
 | 7 | Bases: kanban, tarjetas y calendario | Hecho, con pruebas. Sin probar en la app ni medir la RAM |
-| 8 | Tableros: JSON Canvas | Sin empezar |
+| 8 | Tableros: JSON Canvas | Hecho, con pruebas. Sin probar en la app ni medir la RAM |
 | 9 | Tableros: notas, PDFs y webs | Sin empezar |
 | 10 | De tablero a nota | Sin empezar |
 | 11 | Captura rápida | Sin empezar |
@@ -70,10 +70,21 @@ La rama sigue los pendientes del nivel 4 de [continua_1.6.0.md](continua_1.6.0.m
 
 *Pendiente:* probarlo en la app (arrastrar entre columnas, flechas, meses, portadas) y medir la RAM. Sin hacer: reordenar tarjetas dentro de una columna (el orden es el de `sort`), crear una nota desde una columna o un día, cargar imágenes de portada en las tarjetas y la vista semanal.
 
+## 8. Tableros: JSON Canvas
+
+**Hecho (2026-12-19)**, explicado en la [guía](guia.md#tableros-de-obsidian-json-canvas):
+
+- `src/json_canvas.rs` (sin GPUI): `to_ycanvas` y `from_ycanvas` convierten entre los dos formatos y cuentan en `dropped` lo que no tiene equivalente. Importar: tarjetas `text`, `file` y `link` son «Rectángulo» con su texto y guardan `file`/`subpath` o `url`; `group` es un rectángulo sin relleno con `group: true` y `z` debajo de lo demás; los colores «1»…«6» pasan a los de Obsidian, con relleno tintado (`#rrggbb26`); los ids se conservan si el tablero los admite (`usable`, igual que `canvas_server::valid_key`). Exportar: ordena por `z`, una «Escena» o un `group` es un grupo, cada forma es una tarjeta (redondeada a enteros, con ancho o alto negativo bien colocado), las líneas unidas por los dos extremos son aristas con `fromEnd`/`toEnd` según `arrows`, y los colores vuelven a su número. Dibujos a mano, imágenes adjuntas y líneas sueltas se cuentan. Tope: 32 MB.
+- App (`src/workspace/canvases.rs`): `is_canvas` cubre también `.canvas` (no es una nota: no se lee, ni se exporta, ni se mueve de bóveda) y el explorador los lista. Abrir uno (`select` → `import_canvas`) escribe en segundo plano `Nombre.ycanvas` al lado sin pisar nada; si ya existe, abre ese y lo dice. Renombrar un `.canvas` conserva su extensión. «Exportar tablero a JSON Canvas (Obsidian)» en la paleta (`export_canvas`) escribe `Nombre.canvas` del tablero abierto, con lo que haya en disco; uno anterior va a la papelera.
+- MCP: `create_canvas` con una ruta `.canvas` escribe JSON Canvas; `read_canvas` resume un `.canvas` como un tablero y añade cuántos elementos no tenían equivalente; `list_notes` los marca como tablero.
+- Pruebas: cuatro en `json_canvas::tests` (también que un tablero importado lo abre `CanvasServer`) y `json_canvas_boards_are_created_and_read`.
+
+*Pendiente:* probarlo en la app (abrir un `.canvas` de Obsidian, exportar y abrirlo en Obsidian) y medir la RAM. Sin hacer: un `.canvas` no se edita en su sitio ni se mantiene sincronizado con su `.ycanvas` (es importar y exportar, como pide el punto); las tarjetas de nota, PDF y web con su contenido son el punto 9.
+
 ## Para retomar
 
-1. Probar los puntos 4 a 7 en la app y medir la RAM; anotar las cifras arriba.
-2. Seguir con el punto 8 (JSON Canvas).
+1. Probar los puntos 4 a 8 en la app y medir la RAM; anotar las cifras arriba.
+2. Seguir con el punto 9 (tableros con notas, PDFs y webs).
 3. Cada función, al terminar: reglas de memoria y rendimiento (con su medida), `src/features.rs`, `CHANGELOG.md`, la guía (`docs/guia.md`) y, si aplica, el MCP.
 
 ## Comprobar

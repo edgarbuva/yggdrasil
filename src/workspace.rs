@@ -66,7 +66,7 @@ fn list(dir: &Path) -> io::Result<Vec<Entry>> {
         }
         let note = path
             .extension()
-            .is_some_and(|ext| ext == "md" || ext == "ycanvas")
+            .is_some_and(|ext| ext == "md" || ext == "ycanvas" || ext == "canvas")
             || crate::sql::is_sql(&path)
             || crate::bases::is_base(&path)
             || crate::plugins::registry::claimed(&path);
@@ -556,6 +556,9 @@ impl Workspace {
     }
 
     fn select(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        if crate::json_canvas::is_json_canvas(&path) {
+            return self.import_canvas(path, window, cx);
+        }
         if is_canvas(&path) {
             return self.open_canvas(path, window, cx);
         }

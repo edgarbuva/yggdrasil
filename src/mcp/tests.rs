@@ -676,6 +676,49 @@ fn creates_and_reads_a_canvas() -> io::Result<()> {
 }
 
 #[test]
+fn json_canvas_boards_are_created_and_read() -> io::Result<()> {
+    let mut b = setup()?;
+    let made = b
+        .run(
+            "create_canvas",
+            json!({
+                "path": "Mapas/Año.canvas",
+                "items": [
+                    { "id": "a", "type": "Nota", "text": "Idea ñ", "x": 0, "y": 0 },
+                    { "id": "b", "type": "Rombo", "text": "Meta", "fill": "#44cf6e" },
+                ],
+                "links": [{ "from": "a", "to": "b" }],
+            }),
+        )
+        .unwrap();
+    assert!(made.contains("Mapas/Año.canvas"), "{made}");
+    let doc: Value = serde_json::from_str(&fs::read_to_string(b.root.join("Mapas/Año.canvas"))?)?;
+    assert_eq!(doc["nodes"][0]["type"], "text");
+    assert_eq!(doc["nodes"][0]["color"], "3");
+    assert_eq!(doc["nodes"][1]["color"], "4");
+    assert_eq!(doc["edges"].as_array().unwrap().len(), 1);
+    assert!(
+        b.run("create_canvas", json!({ "path": "Mapas/Año.canvas" }))
+            .is_err()
+    );
+
+    fs::write(
+        b.root.join("Obsidian.canvas"),
+        r#"{"nodes":[{"id":"n","type":"file","file":"Ideas.md","x":0,"y":0,"width":200,"height":100},{"id":"v","type":"vídeo","x":0,"y":0}],"edges":[]}"#,
+    )?;
+    let read = b
+        .run("read_canvas", json!({ "path": "Obsidian.canvas" }))
+        .unwrap();
+    assert!(
+        read.contains("Ideas.md") && read.contains("1 elemento"),
+        "{read}"
+    );
+    let listed = b.run("list_notes", json!({})).unwrap();
+    assert!(listed.contains("Obsidian.canvas (tablero)"), "{listed}");
+    Ok(())
+}
+
+#[test]
 fn a_canvas_is_never_overwritten_and_rejects_bad_input() -> io::Result<()> {
     let mut b = setup()?;
     b.run("create_canvas", json!({ "path": "Vacio.ycanvas" }))

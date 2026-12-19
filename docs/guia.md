@@ -49,6 +49,18 @@ Si se interrumpe la conexión, sigue dibujando con la página cargada. Cuando vu
 
 El archivo completo admite hasta 32 MiB, incluidos los adjuntos codificados. Si se informa de un conflicto externo, guarda una copia editable antes de volver a abrir el original. PNG y PDF contienen una imagen estática del tablero. SVG conserva elementos vectoriales. Conserva el archivo `.ycanvas` para seguir editando los objetos.
 
+### Tableros de Obsidian (JSON Canvas)
+
+Los tableros de Obsidian son archivos `.canvas`, en el formato abierto [JSON Canvas](https://jsoncanvas.org), y salen en el explorador junto a los demás. Al abrir uno, Yggdrasil lo **importa** a un `.ycanvas` con el mismo nombre, en la misma carpeta, y abre ese; el `.canvas` no se toca. Si ese `.ycanvas` ya existe, se abre el que hay, sin pisarlo: para importar de nuevo, bórralo o cámbiale el nombre.
+
+Para llevar un tablero a Obsidian, ábrelo y elige **Exportar tablero a JSON Canvas (Obsidian)** en la paleta: se escribe `Nombre.canvas` a su lado. Si ya había uno, el anterior va a la papelera.
+
+Qué pasa de un formato a otro:
+
+- Las tarjetas de texto de Obsidian son rectángulos con su texto. Las de archivo y de enlace también, con la ruta o la dirección escrita; al exportar vuelven a ser de archivo y de enlace. Los grupos son rectángulos sin relleno, debajo de lo demás. Las aristas son flechas, con su etiqueta, su color y sus puntas.
+- Al exportar, cada forma con o sin texto es una tarjeta de texto (se pierde si era un óvalo o un rombo), y una nota sin color sale amarilla.
+- No tienen equivalente: los dibujos a mano, las imágenes adjuntas, las flechas que no unen dos tarjetas y los lados de las aristas de Obsidian. El aviso dice cuántos elementos se quedaron fuera.
+
 ## Edición por bloques
 
 Escribe sin ver los símbolos de Markdown. Con `+` o `/` añades títulos, listas, tareas, citas, código, separadores e imágenes. Arrastra `⠿` para reordenar o púlsalo para convertir, duplicar o eliminar el bloque. Las tablas también se editan como se ven.

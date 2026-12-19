@@ -636,7 +636,9 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
     (
         "create_canvas",
         Add,
-        "Crea un tablero libre (.ycanvas), vacío o con elementos ya colocados. items: lista de \
+        "Crea un tablero libre (.ycanvas), vacío o con elementos ya colocados; con una ruta \
+         .canvas lo escribe en JSON Canvas, el formato de Obsidian (cada forma es una tarjeta \
+         de texto). items: lista de \
          {id, type, text, x, y, w, h, color, fill}; type es Nota, Texto, Rectángulo, Óvalo, Rombo \
          o Triángulo, y x, y, w, h van en píxeles del tablero (separa los elementos unos 220 en \
          horizontal y 160 en vertical). links: flechas {from, to} con los id de items. Nunca \
@@ -645,7 +647,7 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
             VAULT,
             (
                 "path",
-                "Ruta del tablero, p. ej. «Ideas/Lluvia.ycanvas»",
+                "Ruta del tablero, p. ej. «Ideas/Lluvia.ycanvas» o «Ideas/Lluvia.canvas»",
                 true,
             ),
             ("items", "Elementos iniciales", false),
@@ -655,7 +657,9 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
     (
         "read_canvas",
         Read,
-        "Textos, formas y flechas de un tablero .ycanvas, sin las imágenes adjuntas.",
+        "Textos, formas y flechas de un tablero .ycanvas, o de un .canvas de Obsidian (JSON \
+         Canvas: tarjetas de texto, de archivo y de enlace, grupos y aristas), sin las imágenes \
+         adjuntas.",
         &[VAULT, ("path", "Ruta del tablero", true)],
     ),
     (
