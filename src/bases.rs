@@ -1,13 +1,17 @@
 //! Bases: vistas de notas y sus propiedades guardadas en archivos `.base`, con un
 //! subconjunto del formato de Obsidian (YAML). Sin GPUI: lo comparten la app y el MCP.
 //! El formato está en `docs/bases.md`.
-// Provisional: el MCP y la app lo usan desde las tareas 4 y 5 del plan, que lo quitan.
-#![allow(dead_code)]
 use saphyr::{LoadableYamlNode, Yaml};
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, path::Path};
 
 pub mod expr;
 pub mod query;
+
+/// Si la ruta es la de una Base.
+pub fn is_base(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("base"))
+}
 
 /// Una Base: filtro común, nombres visibles de las columnas y sus vistas.
 #[derive(Debug, Default, PartialEq)]

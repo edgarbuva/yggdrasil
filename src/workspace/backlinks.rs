@@ -355,6 +355,14 @@ impl Workspace {
         for journal in journals {
             journal.update(cx, |j, cx| j.changed(path, text, cx));
         }
+        let bases: Vec<_> = self
+            .panes
+            .tabs()
+            .filter_map(|t| t.base.as_ref().map(|(b, _)| b.clone()))
+            .collect();
+        for base in bases {
+            base.update(cx, |b, cx| b.changed(path, cx));
+        }
         // Las notas abiertas que incrustan esta se rehacen con su texto nuevo.
         let editors: Vec<_> = self
             .panes

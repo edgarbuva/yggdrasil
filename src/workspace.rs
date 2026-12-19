@@ -1,4 +1,5 @@
 mod backlinks;
+mod bases_view;
 mod canvases;
 #[cfg(any(windows, target_os = "macos"))]
 mod embedded;
@@ -65,6 +66,7 @@ fn list(dir: &Path) -> io::Result<Vec<Entry>> {
             .extension()
             .is_some_and(|ext| ext == "md" || ext == "ycanvas")
             || crate::sql::is_sql(&path)
+            || crate::bases::is_base(&path)
             || crate::plugins::registry::claimed(&path);
         if kind.is_dir() || (kind.is_file() && note) {
             entries.push(Entry {
@@ -876,7 +878,22 @@ mod tests {
         assert_eq!(names, ["a.sql", "b.PSQL", "n.md"]);
         Ok(())
     }
-    use super::{Path, alphabetical, fs, io, list, panes::Tab};
+    use super::{Path, alphabetical, children, fs, io, list, panes::Tab};
+
+    #[test]
+    fn lists_bases_next_to_notes() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        for name in ["a.md", "v.base", "x.txt"] {
+            fs::write(dir.path().join(name), "")?;
+        }
+        let names: Vec<String> = children(dir.path())?
+            .into_iter()
+            .map(|(p, _)| p.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(names, ["a.md", "v.base"]);
+        assert!(!Tab::default().is_base());
+        Ok(())
+    }
 
     #[test]
     fn names_follow_dictionary_order() {

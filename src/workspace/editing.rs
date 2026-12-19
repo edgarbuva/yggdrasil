@@ -132,7 +132,7 @@ impl Workspace {
             .and_then(Path::parent)
             .unwrap_or(&self.vault.path)
             .to_owned();
-        let code = tab.is_sql();
+        let code = tab.is_sql() || tab.is_base();
         let editor = cx.new(|cx| {
             if code {
                 return input::TextInput::code(
@@ -172,6 +172,12 @@ impl Workspace {
         }
         if raw && !code && input::preview_default() {
             self.open_preview(target, window, cx);
+        }
+        if path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("base"))
+        {
+            self.show_base(target, true, window, cx);
         }
         self.relate(cx);
         self.center_maps(&path, cx);
@@ -224,6 +230,9 @@ impl Workspace {
                         }
                         if let Some((schema, _)) = &tab.schema {
                             schema.update(cx, |map, cx| map.set_text(text.clone(), cx));
+                        }
+                        if let Some((base, _)) = &tab.base {
+                            base.update(cx, |base, cx| base.set_text(text.clone(), cx));
                         }
                     }
                     view.sync_icon(&path, &text);
@@ -711,9 +720,9 @@ impl Workspace {
             window.focus(&self.focus, cx);
             return;
         }
-        // Un SQL sigue siendo SQL al cambiarle el nombre.
+        // Un SQL sigue siendo SQL al cambiarle el nombre, y una Base, Base.
         let ext = Some(old.as_path())
-            .filter(|p| crate::sql::is_sql(p))
+            .filter(|p| crate::sql::is_sql(p) || crate::bases::is_base(p))
             .and_then(Path::extension)
             .and_then(|e| e.to_str())
             .unwrap_or("md");
@@ -986,6 +995,27 @@ impl Workspace {
             .as_ref()
             .is_some_and(|editor| editor.read(cx).raw());
         let previewing = tab.preview.is_some();
+        if tab.is_base() {
+            let table = tab.base.is_some();
+            let modes = div()
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap(px(2.))
+                .child(
+                    ui::icon_button(("base-table", id), "table", "Tabla", None, t)
+                        .aria_selected(table)
+                        .when(table, |d| d.bg(t.active))
+                        .on_click(cx.listener(move |v, _, w, cx| v.show_base(id, true, w, cx))),
+                )
+                .child(
+                    ui::icon_button(("base-yaml", id), "code", "YAML", None, t)
+                        .aria_selected(!table)
+                        .when(!table, |d| d.bg(t.active))
+                        .on_click(cx.listener(move |v, _, w, cx| v.show_base(id, false, w, cx))),
+                );
+            return bar.child(trail).child(state.flex_none()).child(modes);
+        }
         if tab.is_sql() {
             let diagram = tab.schema.is_some();
             let modes = div()
@@ -1086,6 +1116,46 @@ impl Workspace {
         } else if let Some(tab) = self.panes.tabs_mut().find(|tab| tab.id == id) {
             tab.preview = None;
         }
+        cx.notify();
+    }
+
+    /// Enseña la Base de la pestaña `id` como tabla (`on`) o como YAML. La tabla se
+    /// suelta al volver al YAML.
+    pub(super) fn show_base(
+        &mut self,
+        id: usize,
+        on: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(tab) = self.panes.tabs_mut().find(|tab| tab.id == id) else {
+            return;
+        };
+        let Some(editor) = tab.editor.clone().filter(|_| tab.is_base()) else {
+            return;
+        };
+        if !on {
+            if tab.base.take().is_some() {
+                self.trim_soon(window, cx);
+            }
+            window.focus(&editor.read(cx).focus_handle(cx), cx);
+            cx.notify();
+            return;
+        }
+        if tab.base.is_some() {
+            return;
+        }
+        let (root, text) = (self.vault.path.clone(), editor.read(cx).content.clone());
+        let view = cx.new(|cx| bases_view::BasesView::new(root, text, cx));
+        let events = cx.subscribe_in(&view, window, |view, _, event, window, cx| match event {
+            bases_view::BaseEvent::Open(path) => view.open_in_tab(path.clone(), window, cx),
+        });
+        let focus = view.read(cx).focus_handle().clone();
+        let Some(tab) = self.panes.tabs_mut().find(|tab| tab.id == id) else {
+            return;
+        };
+        tab.base = Some((view, events));
+        window.focus(&focus, cx);
         cx.notify();
     }
 
@@ -1219,7 +1289,10 @@ impl Workspace {
                     .when_some(tab.schema.as_ref(), |d, (schema, _)| {
                         d.child(div().flex_1().min_w_0().h_full().child(schema.clone()))
                     })
-                    .when(tab.schema.is_none(), |d| {
+                    .when_some(tab.base.as_ref(), |d, (base, _)| {
+                        d.child(div().flex_1().min_w_0().h_full().child(base.clone()))
+                    })
+                    .when(tab.schema.is_none() && tab.base.is_none(), |d| {
                         // La barra vertical solo se ve con el cursor encima del borde derecho.
                         d.child(
                             div()
@@ -1249,7 +1322,7 @@ impl Workspace {
                     .children(
                         tab.preview
                             .clone()
-                            .filter(|_| tab.schema.is_none())
+                            .filter(|_| tab.schema.is_none() && tab.base.is_none())
                             .map(|preview| {
                                 div()
                                     .id(("preview", id))
@@ -1277,7 +1350,7 @@ impl Workspace {
                                     )
                             }),
                     )
-                    .when(tab.schema.is_none(), |d| {
+                    .when(tab.schema.is_none() && tab.base.is_none(), |d| {
                         d.children(self.outline_panel(tab, cx))
                     }),
             )

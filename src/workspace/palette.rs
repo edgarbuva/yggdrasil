@@ -279,7 +279,7 @@ fn scan(root: &Path) -> Vec<Doc> {
             // Esperar a la nube dejaría la búsqueda en blanco: esas notas salen por nombre.
             let here = meta.as_ref().is_some_and(|meta| !storage::remote(meta));
             // Un SQL sale por su nombre (con la extensión, para buscar «.sql»): no se lee.
-            let sql = crate::sql::is_sql(&entry.path);
+            let sql = crate::sql::is_sql(&entry.path) || crate::bases::is_base(&entry.path);
             let text =
                 if here && !sql && !is_canvas(&entry.path) && size <= MAX_NOTE_BYTES.min(budget) {
                     budget -= size;

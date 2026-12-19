@@ -34,6 +34,8 @@ pub(super) struct Tab {
     pub map: Option<(Entity<mapping::NoteMap>, Subscription)>,
     /// El archivo SQL de la pestaña se ve como diagrama en vez de como código.
     pub schema: Option<(Entity<schema_map::SchemaMap>, Subscription)>,
+    /// La Base de la pestaña se ve como tabla en vez de como YAML.
+    pub base: Option<(Entity<super::bases_view::BasesView>, Subscription)>,
     /// La pestaña enseña el diagrama de todas las tablas de la bóveda.
     pub tables: Option<sql_files::VaultTables>,
     /// La pestaña enseña una vista de un plugin.
@@ -87,6 +89,9 @@ impl Tab {
             && self.plugin.is_none()
     }
     /// La pestaña tiene abierto un archivo SQL.
+    pub fn is_base(&self) -> bool {
+        self.path().is_some_and(crate::bases::is_base)
+    }
     pub fn is_sql(&self) -> bool {
         self.path().is_some_and(crate::sql::is_sql)
     }
@@ -121,6 +126,7 @@ impl Tab {
                 self.map = None;
                 self.journal = None;
                 self.schema = None;
+                self.base = None;
                 self.tables = None;
                 self.plugin = None;
                 self.board = None;

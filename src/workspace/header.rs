@@ -66,7 +66,7 @@ pub(crate) fn icon_of(text: &str) -> Option<SharedString> {
 pub(crate) fn peek(path: &Path) -> Option<SharedString> {
     use std::io::Read;
     // Un SQL no lleva cabecera: no se lee hasta que se abre.
-    if crate::sql::is_sql(path) {
+    if crate::sql::is_sql(path) || crate::bases::is_base(path) {
         return None;
     }
     if fs::metadata(path).is_ok_and(|meta| storage::remote(&meta)) {

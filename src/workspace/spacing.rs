@@ -24,6 +24,7 @@ impl Workspace {
                                 .filter(|p| {
                                     p.extension().is_some_and(|e| e == "md")
                                         || crate::sql::is_sql(p)
+                                        || crate::bases::is_base(p)
                                 })
                                 .and_then(|p| p.strip_prefix(&view.vault.path).ok())
                                 .map(|p| {

@@ -256,6 +256,10 @@ impl Workspace {
                         ui::icon(icon, 16., if chosen { t.accent_text } else { t.faint })
                             .into_any_element()
                     }
+                    _ if crate::bases::is_base(&entry.path) => {
+                        ui::icon("table", 16., if chosen { t.accent_text } else { t.faint })
+                            .into_any_element()
+                    }
                     _ if is_canvas(path) => {
                         ui::icon("pencil", 16., t.accent_text).into_any_element()
                     }
