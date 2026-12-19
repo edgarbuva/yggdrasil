@@ -2,6 +2,64 @@
 
 Cada apartado encabeza la página de su versión en GitHub. El proyecto sigue el [versionado semántico](https://semver.org/lang/es/).
 
+## [1.6.0] - 2026-12-18
+
+- Al dividir la ventana, los paneles ya no se ven blanquecinos con las ventanas translúcidas: la línea que los separa ocupa solo 1 px.
+- Markdown puro con la vista previa al lado: al desplazar uno, el otro le sigue en la misma proporción, así siempre se ve lo que se edita.
+- Menos memoria: al cerrar notas, la vista previa o una bóveda, y al pasar a otro programa, Yggdrasil suelta las imágenes y lecturas guardadas que ya no se ven y devuelve al sistema la memoria libre.
+- Nota de hoy (Ctrl/⌘ + Mayús + D): una nota por día en la carpeta del diario, creada con su plantilla. La carpeta, el nombre de cada día y la plantilla se eligen en Configuración › Escritura.
+- Plantillas de nota: notas modelo con {{titulo}}, {{fecha}} y {{hora}}, guardadas en la carpeta de sistema `.yggdrasil/templates` de cada bóveda, que se crea con ella y no sale en la barra lateral. «Nueva plantilla», «Editar una plantilla» y «Borrar una plantilla» en la paleta, y «Convertir en plantilla» en el menú de una nota guarda una copia. Las de una carpeta Plantillas antigua se siguen ofreciendo.
+- Notas únicas, tituladas con la fecha y la hora, y una orden para abrir una nota al azar.
+- Modo foco (Ctrl/⌘ + Mayús + M): solo la nota, sin barra lateral ni pestañas, con el renglón que se escribe en el centro.
+- Esquema de la nota (Ctrl/⌘ + Mayús + O): un panel con sus títulos que lleva a cada uno.
+- Marcadores (Ctrl/⌘ + Mayús + B): notas, títulos y búsquedas a mano en la barra lateral, guardados fuera de la bóveda.
+- Servidor MCP: daily_note, list_templates, random_note, read_outline, list_bookmarks y add_bookmark; create_note acepta template y unique, y read_note lee una sola sección.
+- Notas al pie: `[^1]` en el texto y `[^1]: …` en su propia línea, como en Obsidian y GitHub. Se ven con el número volado y su texto al pasar el ratón; pulsar el número lleva a la nota. Las notas se leen juntas en un recuadro al final, con ↩ para volver al texto, y se editan al pulsarlas. Se insertan con «/» y salen como notas al pie reales al exportar: notas de Word, enlaces de ida y vuelta en HTML y una lista al final en PDF.
+- Servidor MCP: add_footnote pone una nota tras un texto con el siguiente número libre.
+- Etiquetas: `#idea` y `#grupo/sub` en el texto (no en código ni en enlaces) y la propiedad `tags`. Se ven como píldoras; al pulsarlas, la paleta busca las notas que las llevan (también escribiendo `#etiqueta` en la paleta). La barra lateral las muestra en árbol con cuántas notas tiene cada una, y el Mapa de notas las dibuja como nodos, con un botón para ocultarlas.
+- Servidor MCP: list_tags, tag_note y rename_tag (en toda la bóveda, deshecho de una vez con undo_change); search_notes acepta tag.
+- Plegar listas: un triángulo junto a cada viñeta con sub-viñetas las oculta, y se recuerda por nota en la carpeta de datos, no en el archivo. «Entrar en la viñeta» (menú ⠿) deja solo su rama, con una ruta para volver; Escape sale.
+- Servidor MCP: read_note acepta item para leer una viñeta con sus hijas.
+- Vista previa de enlaces: al dejar el ratón sobre un `[[enlace]]`, una tarjeta muestra el principio de su nota, ya con formato; con `[[Nota#Título]]`, desde ese título. Un ajuste en Configuración › Escritura hace que salga solo con ⌘/Ctrl.
+- Fusionar y dividir notas: «Fusionar con otra nota…» añade la nota abierta al final de otra (con sus etiquetas), la manda a la papelera y lleva a la otra los enlaces que apuntaban a ella. «Extraer la selección a una nota nueva» la saca a una nota junto a la actual y deja un `[[enlace]]` en su lugar; los enlaces del trozo siguen llevando al mismo sitio.
+- Servidor MCP: merge_notes y extract_note (por texto o por sección), que corrigen los enlaces igual que la app y se deshacen de una vez con undo_change.
+- Diapositivas: «Presentar la nota» la muestra a pantalla completa, una diapositiva por cada `---` en su propia línea (no dentro de código), con las flechas, la barra espaciadora o un clic para moverse y Escape para salir.
+- Bloqueo con contraseña (Configuración › Bóvedas y rendimiento): se pide al abrir y, si se elige, tras 5, 15 o 60 minutos sin teclas ni clics; «Bloquear ahora» en la paleta. Solo se guarda la huella de la contraseña (PBKDF2-SHA256 con sal). Bloqueada, la ventana no enseña ninguna nota.
+- Servidor MCP: con la app bloqueada (o cerrada, si hay contraseña) rechaza toda petición explicando por qué.
+- Extraer la selección: atajo ⌘⇧E y, además de crear una nota nueva, se puede elegir una que ya exista para añadir el trozo al final.
+- Las notas al pie se editan dentro de su recuadro, sin ver el Markdown: la marca `[^1]:` se queda como su número volado.
+- Propiedades bajo el título de la nota, con tipo (texto, número, fecha, casilla, lista o enlace): se añaden con «estado: hecho», se editan en su sitio y se guardan en el principio YAML sin tocar lo que no se entienda. «Propiedades de la bóveda» en la paleta lista cada clave con su recuento y su tipo, y la renombra en todas las notas.
+- Servidor MCP: `read_note` con `properties` devuelve las propiedades ya interpretadas; `set_property` las cambia validando el tipo; `list_properties` y `rename_property` trabajan en toda la bóveda; `search_notes` acepta condiciones en `where` (`estado = hecho`, `fecha >= 2026-01-01`).
+- Menciones sin enlazar al final de cada nota: las notas que escriben su nombre o uno de sus `aliases` sin `[[ ]]` (fuera del código y de los enlaces), con un botón «Enlazar» que convierte la mención en enlace en su sitio. Solo se buscan al pedirlo.
+- Servidor MCP: `unlinked_mentions` lista esas menciones con su línea y `link_mention` convierte una en enlace.
+- Notas parecidas al final de cada nota: las que comparten palabras y etiquetas y aún no están enlazadas, con el motivo y un botón «Enlazar» que las añade al apartado «Relacionado». Se calcula en local, solo al pedirlo.
+- Servidor MCP: `related_notes` con `unlinked_only` devuelve esas notas parecidas sin enlazar y por qué se parecen.
+- Diario continuo (⌘⇧J): los días del diario uno tras otro en una pestaña, del más reciente al más antiguo. Solo se leen los días cerca de la vista y se sueltan al alejarse; la fecha abre el día para editarlo.
+- Servidor MCP: `read_journal` devuelve los días entre dos fechas, con su texto y por páginas.
+- Espacios de trabajo: «Guardar espacio de trabajo…» recuerda con un nombre los paneles y pestañas abiertos (notas, mapa y diario), y «Cambiar de espacio de trabajo» vuelve a ellos; lo que no está en el espacio se cierra, tras guardar los cambios, y se suelta. Se guardan por bóveda en la carpeta de datos.
+- Webs en una pestaña (Windows y macOS): los enlaces web de una nota se abren junto a ella, con atrás, adelante, recargar, la dirección y un botón para abrirlos en el navegador. Se apaga en Configuración › Escritura. La página se suelta de la memoria al dejar de verla.
+- Temas propios: archivos JSON con los colores, el redondeo y la letra de la app, en Configuración › Apariencia › Colores. «Crear» hace uno de partida con los colores de fábrica. Los plugins pueden traer los suyos en su carpeta `themes`.
+- Historial de la nota: antes de editar una nota se guarda una copia de cómo estaba, como mucho una cada cinco minutos, en la carpeta de datos. Desde la paleta se ve qué cambió desde cada una y se restaura. Los días y el espacio que ocupan se eligen en Configuración › Historial.
+- Servidor MCP: `list_snapshots` y `read_snapshot` leen esas copias, o en qué se diferencian de la nota de ahora. Restaurar queda en la app.
+- Contraseña: el campo tiene cursor y ya no se sale de su caja, un botón con el ojo enseña lo escrito mientras se pulsa, avisa si Bloq Mayús está activo y, tras tres fallos, hace esperar unos segundos antes de probar otra vez.
+- Fórmulas matemáticas en LaTeX: `$$…$$` en su propio párrafo o un bloque ` ```math ` se ven compuestas con el algoritmo de TeX y la letra New Computer Modern Math, la misma familia que LaTeX. Al pulsarlas se edita su LaTeX; lo que no se entiende se queda como texto con el motivo debajo. Dentro de una frase, `$…$` se ve compuesta en su renglón y se vuelve LaTeX al poner el cursor encima; los precios como «5 $ y 10 $» no se confunden con fórmulas. Se insertan con «/» › «Fórmula», y al exportar salen compuestas: en trazos en PDF, como dibujos con el color del texto en HTML y como imágenes en Word. En el archivo queda el LaTeX tal cual, compatible con Obsidian y GitHub.
+- Macros propias en las fórmulas: `\newcommand`, `\renewcommand`, `\def` y `\DeclareMathOperator` en cualquier fórmula valen para toda la nota, y las de `.yggdrasil/macros.tex` para toda la bóveda.
+- Ecuaciones numeradas: `equation`, `align`, `gather` y `multline` se numeran a lo largo de la nota, y `\eqref{…}` y `\ref{…}` citan las que llevan `\label{…}`, antes o después. También `\pmod` y `\bmod`.
+- «/» › «Fórmula en línea» y el botón Σ de la barra de formato, que envuelve la selección en `$…$` o la saca.
+- Servidor MCP: `check_formula` compone una fórmula con el mismo motor que la app y dice si se puede pintar o por qué no, antes de escribirla en una nota. Con `vault`, usa las macros de la bóveda.
+- Servidor MCP: `search_notes` con `formulas: true` busca dentro de las fórmulas, como `\nabla`.
+- Referencias de bloque: «Copiar referencia» en el menú ⠿ de un párrafo o una viñeta (o en la paleta) le pone un nombre `^id` al final y copia `[[Nota#^id]]`, que lleva justo a ese bloque. En un título copia `[[Nota#Título]]`. Compatible con Obsidian.
+- Incrustaciones: `![[Nota#^id]]`, `![[Nota#Título]]` o `![[Nota]]` en su propia línea se ven como una tarjeta de solo lectura con ese bloque, ese apartado o el principio de la nota, con un botón para ir al original. Al guardar el original, la tarjeta se actualiza.
+- Servidor MCP: `block_ref` le pone nombre al bloque que contiene un texto y devuelve la referencia; `read_note` con `block` lee solo ese bloque.
+- Bases: un archivo `.base` (el formato de Obsidian) se abre como una tabla de notas con sus propiedades como columnas, filtros (`file.inFolder`, `file.hasTag`, comparaciones…), orden y varias vistas. Pulsar una celda cambia la propiedad en su nota; pulsar un título ordena. «Nueva Base» en la paleta o en el menú de una carpeta. El formato está en [docs/bases.md](docs/bases.md).
+- Servidor MCP: `query_base` devuelve las filas de una Base (guardada o al vuelo) por páginas y `create_base` crea una sin pisar ninguna.
+- Servidor MCP: `save_template` guarda una plantilla nueva, desde un texto o desde una nota, sin pisar ninguna; `list_templates` dice en qué carpeta están.
+- Títulos propios: la propiedad `title` da a una nota un nombre con espacios distinto del de su archivo, y se ve en la cabecera, la pestaña, la barra lateral, la paleta y la búsqueda. «Poner un título propio a la nota» en la paleta; al editar el título se cambia esa propiedad y no se renombra el archivo. Los enlaces siguen usando el nombre del archivo.
+- Todo con el teclado: F6 y Mayús + F6 pasan entre el árbol de notas, las pestañas y la nota, y ⌘/Ctrl + 0 va al árbol. En el árbol, las flechas eligen, abren y cierran carpetas, Intro abre la nota (Espacio sin dejar el árbol, ⌘ + Intro en otra pestaña), las letras saltan a un nombre, F2 renombra, Supr manda a la papelera y Mayús + F10 abre el menú de la fila. En las pestañas, ← → cambian de una a otra y Supr la cierra. Los menús se recorren con las flechas y, fuera de la nota y de los campos, Tab recorre los botones.
+- «Propiedades de la bóveda» sale al instante: las claves, sus tipos y en cuántas notas está cada una se leen del índice de la bóveda, sin volver a abrir las notas.
+- Un tablero abierto ya no se queda a la vista por encima de la pantalla de bloqueo.
+- Novedades y Configuración ya no se salen de una ventana pequeña: con muchos pasos, Novedades muestra una barra con «3 de 36» en lugar de los puntos, y en Configuración los controles bajan bajo su texto si no caben.
+
 ## [1.5.0] - 2026-12-17
 
 - Configuración y bienvenida salen como paneles encima de la ventana, no como ventanas aparte: entran con un resorte suave, se cierran con Esc, con la X o pulsando fuera, y devuelven el foco a la nota. Si la ventana es estrecha, la barra lateral se queda en iconos.

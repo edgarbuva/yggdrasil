@@ -38,11 +38,16 @@ mi-plugin/
 ├── plugin.json      el manifiesto (obligatorio, en la raíz)
 ├── main.py          el programa, o un ejecutable por sistema
 ├── run.cmd          (opcional) lanzador para Windows
+├── themes/          (opcional) temas de la app
 └── README.md
 ```
 
 Al instalarlo, la carpeta se copia en `<datos de Yggdrasil>/plugins/<id>/`. Ahí viven
 también `settings.json` (sus ajustes) y `log.txt` (su stderr), que se conservan al actualizar.
+
+Un plugin puede traer temas: cada `.json` de su carpeta `themes/` aparece en Configuración ›
+Apariencia › Colores mientras el plugin esté activo. El formato está en
+[la guía](guia.md#tema).
 
 ## 3. `plugin.json`, campo a campo
 

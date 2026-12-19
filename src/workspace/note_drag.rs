@@ -38,7 +38,7 @@ impl Render for Preview {
             .top(offset.y + px(12.))
             .child(
                 ui::surface(t)
-                    .rounded_lg()
+                    .rounded(t.round(8.))
                     .px(px(12.))
                     .py(px(8.))
                     .text_size(px(13.5))
@@ -150,7 +150,7 @@ impl Workspace {
             .flex_1()
             .items_center()
             .justify_center()
-            .rounded_md()
+            .rounded(t.round(6.))
             .border_1()
             .border_dashed()
             .border_color(if over { t.accent } else { t.line_strong })
@@ -203,7 +203,11 @@ impl Workspace {
             let folder = entry.folder;
             let source = drag.is_some_and(|d| d.all.contains(path));
             let target = drag.is_some_and(|d| d.target.as_ref() == Some(path));
-            let title = if folder { label(path) } else { name(path) };
+            let title = if folder {
+                label(path)
+            } else {
+                self.shown_name(path)
+            };
             let open = matches!(branch, Some(Branch::Open(_))) && !self.closing(path);
             let unfolded = if matches!(branch, Some(Branch::Open(_))) {
                 self.motion.fold(path)
@@ -224,7 +228,7 @@ impl Workspace {
                 .aria_selected(chosen)
                 .when(folder, |d| d.aria_expanded(open))
                 .min_h(px(30.))
-                .rounded_md()
+                .rounded(t.round(6.))
                 .px(px(8.))
                 .cursor_pointer()
                 .flex()
@@ -240,6 +244,14 @@ impl Workspace {
                 .when(chosen, |d| {
                     d.text_color(t.text).font_weight(FontWeight::MEDIUM)
                 })
+                // La fila elegida con el teclado lleva un borde, como un botón enfocado.
+                .border_1()
+                .border_color(transparent_black())
+                .when(
+                    self.keys.lit == super::keyboard::Region::Tree
+                        && self.keys.cursor.as_ref() == Some(path),
+                    |d| d.border_color(t.text),
+                )
                 .when(source, |d| d.opacity(0.45))
                 .when(target, |d| d.text_color(t.accent_text))
                 .child(match branch {
@@ -254,6 +266,10 @@ impl Workspace {
                         let icon = crate::sql::vault::Dialect::of(&entry.path)
                             .map_or("code", crate::sql::vault::Dialect::icon);
                         ui::icon(icon, 16., if chosen { t.accent_text } else { t.faint })
+                            .into_any_element()
+                    }
+                    _ if crate::bases::is_base(&entry.path) => {
+                        ui::icon("table", 16., if chosen { t.accent_text } else { t.faint })
                             .into_any_element()
                     }
                     _ if is_canvas(path) => {
@@ -361,7 +377,7 @@ impl Workspace {
             let path = path.clone();
             let mut group = div()
                 .id(("branch", i))
-                .rounded_md()
+                .rounded(t.round(6.))
                 .when(target, |d| d.bg(t.accent_soft))
                 .child(row.on_click(cx.listener(move |v, e: &ClickEvent, w, cx| {
                     if folder {

@@ -45,12 +45,15 @@ pub(super) struct Form {
 enum Action {
     Tab,
     NewNote,
+    FromTemplate,
     NewCanvas,
+    NewBase,
     NewFolder,
     Relative,
     Absolute,
     Reveal,
     Rename,
+    Template,
     Delete,
     MoveVault,
     Export(crate::export::Format),
@@ -146,6 +149,14 @@ fn insert_note(entries: &mut Vec<Entry>, path: &Path) {
     insert_entry(entries, path, false);
 }
 
+/// Cuenta que una nota cambió de sitio: el índice la sigue y sus copias van con ella.
+pub(super) fn renamed(from: &Path, to: &Path) {
+    if let Ok(data) = storage::data() {
+        crate::snapshots::moved(&data, from, to);
+    }
+    confirmed(Change::Moved(from.to_owned(), to.to_owned()));
+}
+
 // Recheck the file after the final save, before mutating a possibly stale tree entry.
 pub(super) fn change_on_disk(
     path: &Path,
@@ -158,8 +169,7 @@ pub(super) fn change_on_disk(
         editing::verify(path, base)?;
     }
     if let Some(dest) = new {
-        return storage::move_exclusive(path, dest)
-            .inspect(|_| confirmed(Change::Moved(path.to_owned(), dest.to_owned())));
+        return storage::move_exclusive(path, dest).inspect(|_| renamed(path, dest));
     }
     recycle(path)?;
     if path.try_exists()? {
@@ -315,13 +325,25 @@ impl Workspace {
             self.export(path, format, cx);
             return;
         }
+        if matches!(action, Action::Template) {
+            self.save_as_template(path, w, cx);
+            return;
+        }
         if matches!(action, Action::Tab) {
             self.panes.add(self.panes.active);
             self.select(path, w, cx);
             return;
         }
+        if matches!(action, Action::FromTemplate) {
+            self.choose_template(path, w, cx);
+            return;
+        }
         if matches!(action, Action::NewCanvas) {
             self.new_canvas(path, w, cx);
+            return;
+        }
+        if matches!(action, Action::NewBase) {
+            self.new_base(path, w, cx);
             return;
         }
         if matches!(action, Action::NewNote | Action::NewFolder) {
@@ -400,6 +422,45 @@ impl Workspace {
             .ok();
         })
         .detach();
+    }
+
+    /// F2 en el árbol: renombrar la nota o la carpeta elegida.
+    pub(super) fn rename_entry(
+        &mut self,
+        path: PathBuf,
+        folder: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.act_on(path, folder, Action::Rename, w, cx);
+    }
+
+    /// Supr en el árbol: preguntar si enviar a la papelera lo elegido.
+    pub(super) fn trash_entry(
+        &mut self,
+        path: PathBuf,
+        folder: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.act_on(path, folder, Action::Delete, w, cx);
+    }
+
+    fn act_on(
+        &mut self,
+        path: PathBuf,
+        folder: bool,
+        action: Action,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.explorer.context = Some(NoteMenu {
+            path,
+            folder,
+            pos: Default::default(),
+            many: vec![],
+        });
+        self.act(action, w, cx);
     }
 
     pub(super) fn open_in_tab(&mut self, path: PathBuf, w: &mut Window, cx: &mut Context<Self>) {
@@ -816,7 +877,7 @@ impl Workspace {
                     .gap(px(9.))
                     .h(px(34.))
                     .px(px(8.))
-                    .rounded_md()
+                    .rounded(t.round(6.))
                     .cursor_pointer()
                     .child(motion::hover(hover, 6.))
                     .when(self.explorer.vaults.is_some(), |d| d.bg(t.hover))
@@ -856,7 +917,7 @@ impl Workspace {
             .gap(px(9.))
             .h(px(32.))
             .px(px(8.))
-            .rounded_md()
+            .rounded(t.round(6.))
             .bg(t.hover)
             .text_color(t.muted)
             .cursor_pointer()
@@ -874,7 +935,7 @@ impl Workspace {
             .mx(px(8.))
             .px(px(8.))
             .h(px(32.))
-            .rounded_md()
+            .rounded(t.round(6.))
             .flex()
             .items_center()
             .gap(px(9.))
@@ -1004,7 +1065,7 @@ impl Workspace {
             .max_w(px(560.))
             .px(px(14.))
             .py(px(9.))
-            .rounded_lg();
+            .rounded(t.round(8.));
         let card = if let Some(error) = &self.explorer.error {
             card.child(ui::problem(error.clone(), t).min_w_0()).child(
                 ui::icon_button("dismiss-error", "close", "Cerrar aviso", None, t).on_click(
@@ -1078,7 +1139,7 @@ impl Workspace {
         if !m.many.is_empty() {
             return self.many_menu(m, cx).into_any_element();
         }
-        let menu = ui::menu(t)
+        let menu = ui::keyboard_menu("note-menu", self.keys.menu.as_ref(), t)
             .w(px(262.))
             .when(m.folder || !is_canvas(&m.path), |d| {
                 d.child(self.source_actions(&m.path, cx))
@@ -1095,7 +1156,13 @@ impl Workspace {
                 "context",
                 if m.folder {
                     menu.child(option("note-plus", "Nueva nota aquí", Action::NewNote))
+                        .child(option(
+                            "note-plus",
+                            "Nueva nota desde plantilla",
+                            Action::FromTemplate,
+                        ))
                         .child(option("pencil", "Nuevo canvas aquí", Action::NewCanvas))
+                        .child(option("table", "Nueva Base aquí", Action::NewBase))
                         .child(option(
                             "folder-plus",
                             "Nueva carpeta aquí",
@@ -1106,6 +1173,9 @@ impl Workspace {
                 } else {
                     menu.child(option("plus", "Abrir en pestaña nueva", Action::Tab))
                         .child(option("pencil", "Renombrar", Action::Rename))
+                        .when(m.path.extension().is_some_and(|e| e == "md"), |d| {
+                            d.child(option("copy", "Convertir en plantilla", Action::Template))
+                        })
                         .child(ui::separator(t))
                         .child(option("copy", "Copiar ruta relativa", Action::Relative))
                         .child(option("copy", "Copiar ruta completa", Action::Absolute))
@@ -1141,7 +1211,7 @@ impl Workspace {
             ui::menu_item(id, icon, text, t)
                 .on_click(cx.listener(move |v, _, w, cx| v.act(action, w, cx)))
         };
-        let menu = ui::menu(t)
+        let menu = ui::keyboard_menu("many-menu", self.keys.menu.as_ref(), t)
             .w(px(262.))
             .on_mouse_down_out(cx.listener(|v, _, _, cx| {
                 v.explorer.context = None;

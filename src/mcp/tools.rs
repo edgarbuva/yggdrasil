@@ -49,16 +49,362 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
     (
         "read_note",
         Read,
-        "Texto completo de una nota, en Markdown.",
+        "Texto completo de una nota, en Markdown. Con section, solo esa sección: desde su título \
+         hasta el siguiente de su nivel. Con item, solo esa viñeta con sus hijas. Con block, solo \
+         el bloque ^id que nombre una referencia [[Nota#^id]]. Pide antes \
+         read_outline en notas largas. Con properties, devuelve JSON con las propiedades del \
+         principio ya interpretadas (números, casillas, fechas, listas, enlaces) y el texto sin \
+         ese principio.",
+        &[
+            VAULT,
+            PATH,
+            (
+                "properties",
+                "Devuelve las propiedades aparte, interpretadas",
+                false,
+            ),
+            ("section", "Título de la sección que leer, sin «#»", false),
+            (
+                "item",
+                "Texto de la viñeta que leer, con sus sub-viñetas. Basta un trozo si es único",
+                false,
+            ),
+            (
+                "block",
+                "Nombre de un bloque (^id) que leer: solo ese párrafo o viñeta",
+                false,
+            ),
+        ],
+    ),
+    (
+        "read_outline",
+        Read,
+        "Títulos de una nota con su nivel y su línea, sin el texto. Sirve para leer solo la \
+         sección que hace falta.",
         &[VAULT, PATH],
+    ),
+    (
+        "read_journal",
+        Read,
+        "Los días del diario (las notas diarias) entre from y to, del más reciente al más \
+         antiguo, con su texto, por páginas de 7. Si hay más, devuelve cursor: pásalo para la \
+         página siguiente. Sirve para «¿qué hice esta semana?».",
+        &[
+            VAULT,
+            ("from", "Primer día, AAAA-MM-DD", false),
+            ("to", "Último día, AAAA-MM-DD", false),
+            ("limit", "Días por página, hasta 31", false),
+            ("cursor", "El cursor de la página anterior", false),
+        ],
+    ),
+    (
+        "check_formula",
+        Read,
+        "Compone una fórmula LaTeX con el mismo motor que la app y dice si se puede pintar. \
+         Devuelve ok y el LaTeX limpio, o el error en español. Úsala antes de escribir una \
+         fórmula en una nota, para no dejar nada que la app no sepa mostrar. Con vault usa \
+         también las macros de la bóveda (.yggdrasil/macros.tex); las que la nota define con \
+         \\newcommand en otra fórmula no las conoce: inclúyelas en latex si hacen falta.",
+        &[
+            ("latex", "La fórmula, sin los $ que la rodean", true),
+            (
+                "display",
+                "true si va en su propio párrafo ($$…$$); por defecto, en línea",
+                false,
+            ),
+            ("vault", "Bóveda cuyas macros se usan", false),
+        ],
+    ),
+    (
+        "list_snapshots",
+        Read,
+        "Las copias guardadas de una nota: cómo estaba antes de cada rato de edición, de la más \
+         nueva a la más antigua, con su fecha y su tamaño.",
+        &[
+            VAULT,
+            ("path", "Ruta de la nota", true),
+            ("limit", "Copias por página, hasta 100", false),
+            ("cursor", "El cursor de la página anterior", false),
+        ],
+    ),
+    (
+        "read_snapshot",
+        Read,
+        "Lee una copia antigua de una nota o, con diff, en qué se diferencia de la de ahora \
+         (- estaba entonces y ya no, + se escribió después). No la restaura: eso lo hace la \
+         persona en la app, con «Historial de la nota».",
+        &[
+            VAULT,
+            ("path", "Ruta de la nota", true),
+            ("at", "El at que da list_snapshots", true),
+            (
+                "diff",
+                "true para ver solo las diferencias con la nota de ahora",
+                false,
+            ),
+        ],
+    ),
+    (
+        "daily_note",
+        Add,
+        "La nota diaria de la persona (la misma que abre con Mayús+D). Sin append, devuelve su \
+         ruta y su texto, y la crea con su plantilla si falta. Con append, añade el texto al \
+         final, o al final de la sección under. Úsala para llevar un diario de lo que se hace.",
+        &[
+            VAULT,
+            ("date", "Día en formato AAAA-MM-DD. Vacío, hoy", false),
+            ("append", "Texto en Markdown que añadir", false),
+            (
+                "under",
+                "Título de la sección donde añadirlo. Si no existe, se crea",
+                false,
+            ),
+            ("create", "false para no crearla si aún no existe", false),
+        ],
+    ),
+    (
+        "list_templates",
+        Read,
+        "Plantillas de la bóveda y las variables que rellenan. Úsalas con create_note en lugar \
+         de inventar una estructura.",
+        &[VAULT],
+    ),
+    (
+        "save_template",
+        Add,
+        "Guarda una plantilla en la carpeta de sistema de la bóveda (.yggdrasil/templates): \
+         con el texto de content, o como copia de la nota from, que se queda donde estaba. \
+         Admite {{titulo}}, {{fecha}} y {{hora}}. No pisa ninguna.",
+        &[
+            VAULT,
+            (
+                "name",
+                "Nombre de la plantilla. Con from, por defecto el de la nota",
+                false,
+            ),
+            ("content", "Texto en Markdown de la plantilla", false),
+            ("from", "Ruta de una nota que copiar como plantilla", false),
+        ],
+    ),
+    (
+        "random_note",
+        Read,
+        "Una nota cualquiera de la bóveda o de una carpeta, para proponer repasar algo olvidado.",
+        &[VAULT, ("folder", "Solo en esta carpeta", false)],
+    ),
+    (
+        "list_bookmarks",
+        Read,
+        "Marcadores de la persona: las notas, títulos y búsquedas que quiere tener a mano.",
+        &[VAULT],
+    ),
+    (
+        "add_bookmark",
+        Add,
+        "Guarda un marcador: una nota, un título de una nota o una búsqueda. No los borra.",
+        &[
+            VAULT,
+            ("path", "Nota que marcar", false),
+            ("heading", "Título de esa nota", false),
+            ("query", "Búsqueda que guardar, en lugar de una nota", false),
+        ],
+    ),
+    (
+        "block_ref",
+        Add,
+        "Referencia a un párrafo o una viñeta concretos, para citarlo en otra nota: busca el \
+         bloque que contiene text, le pone un nombre ^id al final si no lo tiene y devuelve \
+         [[Nota#^id]]. Con ! delante ( ![[Nota#^id]] en su propia línea) la app lo incrusta. \
+         read_note con block lee ese bloque.",
+        &[
+            VAULT,
+            PATH,
+            (
+                "text",
+                "Trozo exacto del bloque, que aparece una sola vez en la nota",
+                true,
+            ),
+        ],
+    ),
+    (
+        "add_footnote",
+        Add,
+        "Pone una nota al pie justo detrás de un texto de la nota, con el siguiente número \
+         libre, y escribe su definición al final ([^n]: texto). Úsala en lugar de numerar a \
+         mano. read_note devuelve las notas tal cual, en Markdown.",
+        &[
+            VAULT,
+            PATH,
+            (
+                "after",
+                "Texto exacto, que aparece una sola vez, tras el que va la marca",
+                true,
+            ),
+            ("text", "Texto de la nota", true),
+        ],
     ),
     (
         "search_notes",
         Read,
-        "Busca en nombres y texto, sin distinguir mayúsculas ni tildes.",
+        "Busca en nombres y texto, sin distinguir mayúsculas ni tildes. Con tag, solo en las \
+         notas que llevan esa etiqueta o una de sus subetiquetas; con tag y sin query, las \
+         lista todas. Con where, solo las notas cuyas propiedades cumplen todas las \
+         condiciones; sin query, las lista. Con formulas, busca query tal cual dentro de las \
+         fórmulas LaTeX ($…$, $$…$$ y ```math), por ejemplo \\nabla.",
         &[
-            ("query", "Texto que buscar", true),
+            ("query", "Texto que buscar", false),
+            (
+                "where",
+                "Condiciones sobre propiedades: «estado = hecho», «fecha >= 2026-01-01», \
+                 «precio < 10», «autor» (que la tenga), «título ~ viaje» (contiene). Varias, \
+                 separadas en una lista",
+                false,
+            ),
+            (
+                "tag",
+                "Etiqueta, con o sin #. «viaje» incluye «viaje/japón»",
+                false,
+            ),
             ("vault", "Solo en esta bóveda", false),
+            (
+                "formulas",
+                "true para buscar solo dentro de las fórmulas, distinguiendo mayúsculas",
+                false,
+            ),
+        ],
+    ),
+    (
+        "list_tags",
+        Read,
+        "Etiquetas de la bóveda (#etiqueta en el texto y la propiedad tags), en árbol y con \
+         cuántas notas lleva cada una. Sirve para saber cómo organiza la persona sus notas.",
+        &[
+            VAULT,
+            ("prefix", "Solo esta etiqueta y sus subetiquetas", false),
+        ],
+    ),
+    (
+        "unlinked_mentions",
+        Read,
+        "Notas que escriben el nombre de esta (o uno de sus aliases) sin enlazarla, con la línea \
+         y el fragmento. No cuentan el código ni lo que ya es enlace. Con link_mention se \
+         convierten en enlaces y se teje la red de notas.",
+        &[
+            VAULT,
+            PATH,
+            (
+                "limit",
+                "Cuántas notas como mucho (20 si no se dice)",
+                false,
+            ),
+        ],
+    ),
+    (
+        "link_mention",
+        Add,
+        "Convierte en [[enlace]] una mención sin enlazar de la nota to dentro de la nota path, \
+         en su sitio. Lo escrito se conserva como texto del enlace si no es el nombre exacto.",
+        &[
+            VAULT,
+            ("path", "Nota donde está la mención", true),
+            ("to", "Nota mencionada", true),
+            (
+                "line",
+                "Línea de la mención, como la da unlinked_mentions",
+                false,
+            ),
+        ],
+    ),
+    (
+        "list_properties",
+        Read,
+        "Propiedades de la bóveda (el principio YAML de las notas): cada clave, en cuántas \
+         notas sale y su tipo. Sirve para usar las mismas claves que ya usa la persona.",
+        &[VAULT],
+    ),
+    (
+        "set_property",
+        Add,
+        "Cambia o quita una propiedad del principio de una nota, sin tocar el resto. El tipo se \
+         valida: si ya existía, se mantiene salvo que des otro.",
+        &[
+            VAULT,
+            PATH,
+            ("key", "Nombre de la propiedad", true),
+            (
+                "value",
+                "Valor: texto, número, true/false, una lista JSON o «[[Nota]]». null la quita",
+                true,
+            ),
+            (
+                "type",
+                "texto, número, fecha (AAAA-MM-DD), casilla, lista o enlace",
+                false,
+            ),
+        ],
+    ),
+    (
+        "rename_property",
+        Add,
+        "Cambia el nombre de una propiedad en todas las notas de la bóveda que la tienen. Las \
+         que ya tienen la nueva no se tocan. Se deshace de una vez con undo_change.",
+        &[
+            VAULT,
+            ("from", "Nombre actual", true),
+            ("to", "Nombre nuevo", true),
+        ],
+    ),
+    (
+        "tag_note",
+        Add,
+        "Añade o quita etiquetas de la propiedad tags de una nota, sin tocar su texto.",
+        &[
+            VAULT,
+            PATH,
+            ("add", "Etiquetas que añadir, separadas por comas", false),
+            ("remove", "Etiquetas que quitar, separadas por comas", false),
+        ],
+    ),
+    (
+        "merge_notes",
+        Add,
+        "Fusiona la nota from al final de into y manda from a la papelera. Los enlaces que \
+         llevaban a from pasan a into en toda la bóveda. Todo se deshace de una vez con \
+         undo_change.",
+        &[
+            VAULT,
+            ("from", "Nota que se absorbe y desaparece", true),
+            ("into", "Nota que la recibe al final", true),
+        ],
+    ),
+    (
+        "extract_note",
+        Add,
+        "Saca un trozo de una nota a una nota nueva y deja un [[enlace]] en su lugar. Da text \
+         (un trozo exacto que salga una vez) o section (un título, con todo lo suyo). Los \
+         enlaces del trozo siguen llevando al mismo sitio. Se deshace de una vez con \
+         undo_change.",
+        &[
+            VAULT,
+            PATH,
+            ("text", "Trozo exacto que sacar", false),
+            ("section", "Título de la sección que sacar, sin «#»", false),
+            (
+                "to",
+                "Ruta de la nota nueva desde la raíz de la bóveda",
+                true,
+            ),
+        ],
+    ),
+    (
+        "rename_tag",
+        Add,
+        "Renombra una etiqueta en toda la bóveda, en el texto y en la propiedad tags, con sus \
+         subetiquetas. Todo se deshace de una vez con undo_change.",
+        &[
+            VAULT,
+            ("from", "Etiqueta actual, con o sin #", true),
+            ("to", "Nombre nuevo", true),
         ],
     ),
     (
@@ -72,10 +418,17 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
         "related_notes",
         Read,
         "Notas enlazadas con una nota y, a dos pasos, las que comparten más vecinas, con una \
-         línea de qué trata cada una. La forma barata de reunir contexto antes de leer.",
+         línea de qué trata cada una. La forma barata de reunir contexto antes de leer. Con \
+         unlinked_only, en cambio, las que se le parecen por su contenido (palabras y etiquetas \
+         en común) y aún no están enlazadas, con el motivo: buenas candidatas para link_notes.",
         &[
             VAULT,
             PATH,
+            (
+                "unlinked_only",
+                "Solo las parecidas sin enlazar, calculadas en local",
+                false,
+            ),
             (
                 "depth",
                 "«1» solo las enlazadas directamente; por omisión, dos pasos",
@@ -141,11 +494,24 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
     (
         "create_note",
         Add,
-        "Crea una nota, y las carpetas que falten. Falla si ya existe.",
+        "Crea una nota, y las carpetas que falten. Falla si ya existe. Con template nace con \
+         esa plantilla (y content se añade detrás). Con unique y sin path, la app le pone por \
+         nombre la fecha y la hora, en la carpeta de notas únicas. Una presentación es una nota \
+         con «---» entre diapositivas.",
         &[
             VAULT,
-            PATH,
+            (
+                "path",
+                "Ruta de la nota desde la raíz, p. ej. «Proyectos/Web.md». No con unique",
+                false,
+            ),
             ("content", "Texto en Markdown, sin repetir el título", false),
+            (
+                "template",
+                "Nombre de una plantilla de list_templates",
+                false,
+            ),
+            ("unique", "true para una nota única con fecha y hora", false),
             ICON,
             COVER,
         ],
@@ -196,6 +562,42 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
             VAULT,
             ("path", "Ruta del archivo SQL", true),
             ("edits", "Lista de cambios", true),
+        ],
+    ),
+    (
+        "query_base",
+        Read,
+        "Ejecuta una Base (vista de notas y sus propiedades, como las de Obsidian) y devuelve \
+         sus filas por páginas: columnas, y por cada nota su ruta y el valor de cada columna. \
+         Da path (un archivo .base) o definition (su YAML al vuelo, para probar una consulta \
+         antes de guardarla). Filtros como en Obsidian: and/or/not con expresiones como \
+         estado == \"hecho\", paginas > 300, file.inFolder(\"Libros\"), file.hasTag(\"x\"), \
+         campo.contains(\"x\"). Para cambiar una celda usa set_property en esa nota.",
+        &[
+            VAULT,
+            ("path", "Ruta del archivo .base", false),
+            ("definition", "YAML de la Base, si no se da path", false),
+            ("view", "Nombre de la vista; si no, la primera", false),
+            ("limit", "Filas por página (50 si no se dice)", false),
+            ("cursor", "next_cursor de la página anterior", false),
+        ],
+    ),
+    (
+        "create_base",
+        Add,
+        "Crea un archivo .base (formato de Obsidian) que se abre como tabla en la app. \
+         definition es su YAML o un objeto: filters (and/or/not con expresiones), properties \
+         (clave: {displayName}) y views (lista de {type: table, name, filters, order: \
+         [columnas], sort: [{property, direction: ASC|DESC}], limit}). Nunca pisa una Base \
+         que ya exista.",
+        &[
+            VAULT,
+            (
+                "path",
+                "Ruta de la Base, p. ej. «Vistas/Lecturas.base»",
+                true,
+            ),
+            ("definition", "YAML o objeto con la definición", true),
         ],
     ),
     (
@@ -275,7 +677,9 @@ pub fn all() -> Vec<Value> {
             let mut properties = Map::new();
             for (field, about, _) in *fields {
                 let shape = match *field {
-                    "memory" => json!({ "type": "boolean", "description": about }),
+                    "memory" | "diff" | "unique" | "create" => {
+                        json!({ "type": "boolean", "description": about })
+                    }
                     "edits" | "items" | "links" => json!({
                         "type": "array",
                         "items": { "type": "object" },

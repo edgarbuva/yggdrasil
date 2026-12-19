@@ -62,11 +62,42 @@ pub(crate) fn icon_of(text: &str) -> Option<SharedString> {
         .map(Into::into)
 }
 
+impl Workspace {
+    /// El nombre que se enseña de una nota: su título propio si lo tiene (del índice, sin leer
+    /// el disco) y, si no, el nombre del archivo.
+    pub(super) fn shown_name(&self, path: &Path) -> String {
+        self.links
+            .graph()
+            .and_then(|graph| {
+                let id = crate::links::id(&self.vault.path, path)?;
+                graph.names.title(&id).map(ToString::to_string)
+            })
+            .unwrap_or_else(|| note_drag::name(path))
+    }
+}
+
+/// Lo más largo que se enseña de un título propio.
+const MAX_TITLE: usize = 200;
+
+/// El título propio de una nota (`title`), distinto del nombre del archivo. Vacío es ninguno.
+pub(crate) fn title_of(text: &str) -> Option<SharedString> {
+    let title = property(text, "title")?;
+    let title = title.trim();
+    if title.is_empty() {
+        return None;
+    }
+    let end = title
+        .char_indices()
+        .nth(MAX_TITLE)
+        .map_or(title.len(), |(at, _)| at);
+    Some(title[..end].to_owned().into())
+}
+
 /// Icono de una nota sin abrirla entera. No descarga las que solo están en la nube.
 pub(crate) fn peek(path: &Path) -> Option<SharedString> {
     use std::io::Read;
     // Un SQL no lleva cabecera: no se lee hasta que se abre.
-    if crate::sql::is_sql(path) {
+    if crate::sql::is_sql(path) || crate::bases::is_base(path) {
         return None;
     }
     if fs::metadata(path).is_ok_and(|meta| storage::remote(&meta)) {
@@ -387,7 +418,7 @@ impl Workspace {
                 .gap(px(6.))
                 .h(px(28.))
                 .px(px(8.))
-                .rounded_md()
+                .rounded(t.round(6.))
                 .cursor_pointer()
                 .text_size(px(13.))
                 .text_color(t.muted)
@@ -440,7 +471,7 @@ impl Workspace {
                 d.opacity(0.).group_hover(group.clone(), |s| s.opacity(1.))
             })
         };
-        let title = note_drag::name(path);
+        let title = self.shown_name(path);
         let editing = self
             .editing
             .title
@@ -542,7 +573,7 @@ impl Workspace {
                                 .flex()
                                 .items_center()
                                 .justify_center()
-                                .rounded_xl()
+                                .rounded(t.round(12.))
                                 .cursor_pointer()
                                 .child(motion::hover(t.hover, 12.))
                                 .text_size(px(60.))
@@ -572,7 +603,18 @@ impl Workspace {
                                             v.open_dress(id, false, w, cx)
                                         }),
                                     ))
-                                }),
+                                })
+                                .child(self.add_prop_chip(id, cx)),
+                            dress.is_some(),
+                        ))
+                    })
+                    .when(icon.is_some() && covered, |d| {
+                        d.child(seen(
+                            div()
+                                .flex()
+                                .ml(px(-8.))
+                                .h(px(30.))
+                                .child(self.add_prop_chip(id, cx)),
                             dress.is_some(),
                         ))
                     })
@@ -605,7 +647,8 @@ impl Workspace {
                                         })),
                                 ),
                             }),
-                    ),
+                    )
+                    .child(self.props_block(id, &text, cx)),
             )
             .children(cover_panel)
     }
@@ -637,7 +680,7 @@ impl Workspace {
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded_md()
+                .rounded(t.round(6.))
                 .cursor_pointer()
                 .text_size(px(22.))
                 .line_height(px(36.))
@@ -720,7 +763,7 @@ impl Workspace {
             let on = current == Some(name);
             div()
                 .p(px(2.))
-                .rounded_lg()
+                .rounded(t.round(8.))
                 .border_2()
                 .border_color(if on { t.accent } else { transparent_black() })
                 .child(
@@ -731,7 +774,7 @@ impl Workspace {
                         .aria_selected(on)
                         .w(px(70.))
                         .h(px(42.))
-                        .rounded_md()
+                        .rounded(t.round(6.))
                         .cursor_pointer()
                         .bg(paint(name).unwrap())
                         .hover(|s| s.opacity(0.85))

@@ -1,6 +1,6 @@
-use super::{
+﻿use super::{
     chrome::{BlockDrag, Find, Menu},
-    effects,
+    effects, fold,
     table::{self, Align},
     typing,
     visual::{self, Edit, Effect, Mark, Span},
@@ -21,7 +21,7 @@ use gpui::{StrikethroughStyle, transparent_black};
 use pulldown_cmark::{CodeBlockKind, Event, LinkType, Options, Parser, Tag, TagEnd};
 use std::{
     cell::{Cell, RefCell},
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     path::{Path, PathBuf},
     rc::Rc,
     sync::Arc,
@@ -30,6 +30,8 @@ use std::{
 
 const LINE: f32 = 27.;
 const CODE: f32 = 21.;
+/// Tamaño de la letra del texto corrido.
+const BODY: f32 = 16.;
 /// Alto de un gráfico.
 const CHART: f32 = 260.;
 /// Ancho del texto de una nota en la columna más ancha.
@@ -54,6 +56,14 @@ const HEADINGS: [(f32, f32); 6] = [
 
 pub(super) struct Body {
     pieces: Vec<Piece>,
+    /// Ancho de un espacio duro en el texto corrido: el hueco de una fórmula en línea se
+    /// hace con ellos. Se mide al pintar y se corrige si la letra cambia.
+    space: Cell<f32>,
+    /// Macros y numeración de las fórmulas de la nota, con la versión del texto y de las
+    /// macros de la bóveda para las que se calcularon.
+    notation: RefCell<Option<(NotationKey, Rc<crate::math::Notation>)>>,
+    /// Si el editor tiene el foco en este cuadro: solo entonces se edita una fórmula.
+    focused: bool,
     /// Cuándo empezó a moverse cada tramo con efecto, por lo que dice. Al abrir la nota se
     /// mueven todos una vez; luego, al pasar el puntero.
     played: Rc<RefCell<HashMap<String, Instant>>>,
@@ -68,8 +78,10 @@ pub(super) struct Body {
     pub(super) reveal: bool,
     /// Carpeta de la nota: de ella parten las rutas de las imágenes.
     base: PathBuf,
-    root: PathBuf,
+    pub(super) root: PathBuf,
     pub(super) pictures: Pictures,
+    /// Notas, apartados y bloques incrustados con `![[…]]`.
+    pub(super) embeds: super::embeds::Embeds,
     origin: Cell<Point<Pixels>>,
     /// Desplazamiento que había cuando se apuntó `origin`.
     scrolled: Cell<Pixels>,
@@ -108,6 +120,40 @@ pub(super) struct Body {
     pub(super) copied: Option<usize>,
     /// Alto de la cabecera de cada tabla en el último cuadro, por su número de bloque.
     table_heads: Rc<RefCell<HashMap<usize, Pixels>>>,
+    /// Marca de nota al pie bajo el puntero, por dónde empieza: se ve su texto encima.
+    pub(super) hovered_note: Option<usize>,
+    /// Hay una etiqueta bajo el puntero: el cursor es la mano.
+    pub(super) hovered_tag: bool,
+    /// Viñetas plegadas, por su primera línea (`fold::key`).
+    pub(super) folded: HashSet<String>,
+    /// Sube con cada cambio de `folded`, para saber cuándo rehacer `fold_hidden`.
+    fold_rev: u64,
+    /// Qué bloques oculta el plegado, para el texto y el plegado con los que se calculó.
+    fold_hidden: Option<(SharedString, u64, Rc<Vec<bool>>)>,
+    /// Viñeta en la que se entró, por dónde empieza: solo se ve ella con su rama.
+    pub(super) zoom: Option<usize>,
+    /// El `[[enlace]]` bajo el puntero y el principio de su nota. Solo hay una y se suelta
+    /// al irse el puntero, con su lectura si aún no acabó.
+    pub(super) peek: Option<Peek>,
+}
+
+impl Peek {
+    pub(super) fn start(&self) -> usize {
+        self.start
+    }
+    pub(super) fn target(&self) -> &str {
+        &self.target
+    }
+}
+
+pub(super) struct Peek {
+    /// Dónde empieza el enlace y lo que nombra, tal como está escrito.
+    start: usize,
+    target: String,
+    title: SharedString,
+    /// El principio de la nota, cuando ya se leyó.
+    text: Option<Rc<str>>,
+    task: Option<gpui::Task<()>>,
 }
 
 /// Dónde cae una tabla respecto a la parte visible de la nota, para que su cabecera y su
@@ -204,6 +250,18 @@ struct Piece {
     // Byte offsets in rendered text map back to the unmodified Markdown.
     source: Rc<Vec<usize>>,
     effects: Vec<effects::Run>,
+    /// Fórmulas en línea: el hueco que ocupan en el texto y lo que se pinta encima.
+    formulas: Vec<Inline>,
+}
+
+/// Fórmula `$…$` dentro de un texto, pintada sobre su hueco de espacios duros.
+/// Texto de la nota (dirección y largo) y fecha del archivo de macros de la bóveda.
+type NotationKey = (usize, usize, Option<std::time::SystemTime>);
+
+struct Inline {
+    range: Range<usize>,
+    latex: String,
+    display: bool,
 }
 
 /// Viaje del cursor entre dos posiciones del texto.
@@ -282,6 +340,55 @@ impl Body {
         self.pieces
             .iter()
             .find(|p| index >= p.range.start && index <= p.range.end)
+    }
+
+    /// Pinta cada fórmula en línea sobre su hueco, sentada en la línea base del texto.
+    /// De paso mide el espacio duro: si la letra lo hace más ancho o más estrecho de lo
+    /// previsto, los huecos se rehacen en el cuadro siguiente.
+    fn paint_formulas(&self, window: &mut Window, cx: &App) {
+        let mut measured = None;
+        for piece in &self.pieces {
+            for formula in &piece.formulas {
+                let (Some(start), Some(end)) = (
+                    piece.layout.position_for_index(formula.range.start),
+                    piece.layout.position_for_index(formula.range.end),
+                ) else {
+                    continue;
+                };
+                let count = formula.range.len() / '\u{a0}'.len_utf8();
+                // Si el hueco pasa entero al renglón siguiente, su principio se lee al final
+                // del anterior: el hueco empieza donde acaba, menos su ancho.
+                let start = if start.y == end.y {
+                    measured.get_or_insert(f32::from(end.x - start.x) / count.max(1) as f32);
+                    start
+                } else {
+                    point(end.x - px(self.space.get() * count as f32), end.y)
+                };
+                let Some(line) = piece.layout.line_layout_for_index(formula.range.end) else {
+                    continue;
+                };
+                let layout = &line.unwrapped_layout;
+                let line_height = piece.layout.line_height();
+                let base =
+                    start.y + (line_height - layout.ascent - layout.descent) / 2. + layout.ascent;
+                crate::formula::paint_inline(
+                    &formula.latex,
+                    formula.display,
+                    BODY,
+                    (start.x, end.x),
+                    base,
+                    window,
+                    cx,
+                );
+            }
+        }
+        if let Some(space) = measured
+            && space > 0.
+            && (space - self.space.get()).abs() > 0.05
+        {
+            self.space.set(space);
+            window.refresh();
+        }
     }
 
     /// Pinta encima los tramos con efecto, movidos según el tiempo que llevan.
@@ -415,6 +522,32 @@ struct Preview {
 }
 
 impl Preview {
+    /// Cambia el tramo `cut` del texto por `text`, que viene entero de la posición `from`
+    /// del Markdown, y mueve detrás los estilos.
+    fn splice(&mut self, cut: Range<usize>, text: &str, from: usize) {
+        let grow = text.len() as isize - cut.len() as isize;
+        let moved = |i: usize, end: bool| {
+            if i <= cut.start {
+                i
+            } else if i >= cut.end {
+                (i as isize + grow) as usize
+            } else if end {
+                cut.start + text.len()
+            } else {
+                cut.start
+            }
+        };
+        let fix = |r: &mut Range<usize>| *r = moved(r.start, false)..moved(r.end, true);
+        self.text.replace_range(cut.clone(), text);
+        Rc::make_mut(&mut self.source).splice(cut.clone(), std::iter::repeat_n(from, text.len()));
+        self.styles.iter_mut().for_each(|(r, _)| fix(r));
+        self.styles.retain(|(r, _)| r.start < r.end);
+        self.mono.iter_mut().for_each(fix);
+        self.mono.retain(|r| r.start < r.end);
+        self.effects.iter_mut().for_each(|(r, _)| fix(r));
+        self.effects.retain(|(r, _)| r.start < r.end);
+    }
+
     fn push(&mut self, text: &str, start: usize, style: HighlightStyle) {
         let from = self.text.len();
         self.text.push_str(text);
@@ -481,18 +614,87 @@ fn layer(
 }
 
 /// Texto tal como se edita: todo el contenido menos los símbolos de Markdown.
+/// Markdown dibujado sin editor: títulos, párrafos, viñetas, código y citas, con `size` como
+/// tamaño del texto. Lo usan la vista previa de enlaces y las diapositivas.
+pub fn render_static(text: &str, size: f32, most: usize, t: &'static Theme) -> Vec<gpui::Div> {
+    let blocks = parse(text, false);
+    let mut out = Vec::new();
+    for block in blocks
+        .iter()
+        .filter(|b| !b.gap && !b.meta && !b.blank)
+        .take(most)
+    {
+        let range = block.content(text);
+        let shown = rich(&text[range], &Around::default(), t);
+        let styled = StyledText::new(shown.text).with_highlights(shown.styles);
+        let mut line = div().min_w_0().text_size(px(size));
+        if block.heading > 0 {
+            let grow = [1.6, 1.3, 1.15, 1.05, 1., 1.][block.heading - 1];
+            line = line
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_size(px(size * grow))
+                .mt(px(size * 0.2));
+        } else if let Some(item) = &block.item {
+            line = line
+                .pl(px(size * item.depth as f32))
+                .flex()
+                .gap(px(size * 0.45))
+                .child(div().flex_none().text_color(t.faint).child("•"));
+        } else if block.code {
+            line = line
+                .font_family("monospace")
+                .text_size(px(size * 0.9))
+                .text_color(t.muted);
+        } else if block.quote {
+            line = line
+                .pl(px(size * 0.6))
+                .border_l_2()
+                .border_color(t.line)
+                .text_color(t.muted);
+        }
+        out.push(line.child(styled));
+    }
+    out
+}
+
 fn rich(raw: &str, around: &Around, t: &Theme) -> Preview {
     let spans = visual::spans(raw, 0..raw.len());
     let mut out = Preview::default();
     let mut source = Vec::with_capacity(raw.len());
+    // Números de nota que se ven volados: cada cifra cambia por la suya, con el mismo origen.
+    let raised: Vec<Range<usize>> = spans
+        .iter()
+        .filter(|span| {
+            matches!(span.mark, Mark::Footnote | Mark::Note)
+                && crate::footnotes::superscript(&raw[span.inner.clone()]).is_some()
+        })
+        .map(|span| span.inner.clone())
+        .collect();
     let mut at = 0;
     for veil in typing::hidden(raw, &spans)
         .into_iter()
         .chain(std::iter::once(raw.len()..raw.len()))
     {
-        out.text.push_str(&raw[at..veil.start]);
-        source.extend(at..veil.start);
-        at = veil.end;
+        let piece = at..veil.start.max(at);
+        if raised
+            .iter()
+            .any(|r| r.start < piece.end && piece.start < r.end)
+        {
+            for (i, c) in raw[piece].char_indices() {
+                let i = at + i;
+                let up = raised.iter().any(|r| r.contains(&i));
+                let shown = match up.then(|| crate::footnotes::superscript(&c.to_string())) {
+                    Some(Some(sup)) => sup,
+                    _ => c.to_string(),
+                };
+                out.text.push_str(&shown);
+                source.extend(std::iter::repeat_n(i, shown.len()));
+            }
+        } else {
+            out.text.push_str(&raw[piece.clone()]);
+            source.extend(piece);
+        }
+        at = veil.end.max(at);
     }
     let shown = |range: &Range<usize>| {
         source.partition_point(|i| *i < range.start)..source.partition_point(|i| *i < range.end)
@@ -517,6 +719,15 @@ fn rich(raw: &str, around: &Around, t: &Theme) -> Preview {
             Mark::Link => linked(&mut style, around.color(&raw[outer.clone()], t)),
             Mark::Effect(effect) => out.effects.push((range.clone(), *effect)),
             Mark::Comment => style.background_color = Some(commented(t)),
+            Mark::Footnote => style.color = Some(t.accent_text),
+            Mark::Note => {
+                style.color = Some(t.accent_text);
+                style.font_weight = Some(FontWeight::SEMIBOLD);
+            }
+            Mark::Tag => {
+                style.color = Some(t.accent_text);
+                style.background_color = Some(t.accent.opacity(0.14));
+            }
         }
         layer(&mut out.styles, range, style);
     }
@@ -697,6 +908,11 @@ pub(super) struct Block {
     pub blank: bool,
     /// Línea vacía que solo separa dos bloques. El cursor la salta.
     pub gap: bool,
+    /// LaTeX de un párrafo que es entero una fórmula `$$…$$`.
+    pub math: Option<Range<usize>>,
+    /// Destino de un párrafo que es solo `![[Nota]]`, `![[Nota#Título]]` o
+    /// `![[Nota#^id]]`: se ve la nota, el apartado o el bloque incrustado.
+    pub embed: Option<String>,
 }
 
 // Accept compact ATX headings in ordinary paragraphs only. Keep the original
@@ -887,6 +1103,7 @@ impl Blocks<'_> {
             && !block.rule
             && block.item.is_none()
             && block.rows.is_empty()
+            && block.embed.is_none()
             && self.text[block.range.clone()].contains('#')
         {
             paragraph_lines(&mut self.list, self.text, block.range);
@@ -1061,6 +1278,7 @@ pub(super) fn blocks(text: &str) -> Vec<Block> {
         }
         let mut block = Block::default();
         let mut table = false;
+        let paragraph = matches!(event, Event::Start(Tag::Paragraph));
         match event {
             Event::Rule => block.rule = true,
             Event::Start(Tag::List(first)) => {
@@ -1153,6 +1371,14 @@ pub(super) fn blocks(text: &str) -> Vec<Block> {
         if block.literal && !table {
             block.chart = crate::chart::kind(raw);
         }
+        // Un párrafo que es solo `$$…$$` es una fórmula: se edita tal cual, sin formatos.
+        if paragraph && let Some(inner) = crate::math::block(raw) {
+            let at = block.range.start;
+            block.math = Some(at + inner.start..at + inner.end);
+            block.literal = true;
+        } else if paragraph {
+            block.embed = embed(raw);
+        }
         if block.heading > 0 && raw.trim().bytes().all(|b| b == b'#') && !raw.ends_with([' ', '\t'])
         {
             // «#» a secas todavía no es un título: falta el espacio.
@@ -1212,6 +1438,20 @@ fn code_inside(text: &str, span: Range<usize>) -> Option<Range<usize>> {
 }
 
 /// Imagen que ocupa todo el párrafo.
+/// Lo que nombra un párrafo que es solo `![[…]]` de una nota (no de una imagen ni de otro
+/// archivo).
+fn embed(raw: &str) -> Option<String> {
+    let raw = raw.trim();
+    let (target, _) = links::parts(raw).filter(|_| raw.starts_with("![["))?;
+    let target = raw[target].trim();
+    let name = target.split('#').next().unwrap_or(target);
+    let file = links::name(name);
+    let other = file
+        .rsplit_once('.')
+        .is_some_and(|(_, ext)| !ext.eq_ignore_ascii_case("md") && !ext.contains(' '));
+    (!other && !raw[3..].contains("[[")).then(|| target.to_owned())
+}
+
 fn image(raw: &str) -> Option<(String, String)> {
     let mut events = Parser::new(raw);
     let mut found = None;
@@ -1303,6 +1543,9 @@ impl TextInput {
         input.placeholder = "Escribe, o pulsa «/» para insertar".into();
         input.body = Some(Body {
             pieces: vec![],
+            space: Cell::new(BODY * 0.25),
+            notation: RefCell::new(None),
+            focused: false,
             played: Rc::default(),
             opened: Instant::now(),
             parsed: None,
@@ -1315,6 +1558,7 @@ impl TextInput {
             base: base.to_owned(),
             root: root.to_owned(),
             pictures: Pictures::default(),
+            embeds: Default::default(),
             origin: Cell::default(),
             scrolled: Cell::default(),
             keys: Rc::default(),
@@ -1336,6 +1580,13 @@ impl TextInput {
             table_scrolls: RefCell::default(),
             copied: None,
             table_heads: Rc::default(),
+            hovered_note: None,
+            hovered_tag: false,
+            folded: HashSet::new(),
+            fold_rev: 0,
+            fold_hidden: None,
+            zoom: None,
+            peek: None,
         });
         input
     }
@@ -1362,6 +1613,7 @@ impl TextInput {
     pub fn rest(&self) {
         if let Some(body) = &self.body {
             body.pictures.rest();
+            body.embeds.rest();
         }
     }
 
@@ -1464,6 +1716,13 @@ impl TextInput {
 
     /// Lleva al encabezado que se llama así.
     pub fn go_to_heading(&mut self, title: &str, window: &Window, cx: &mut Context<Self>) {
+        // `#^id` lleva a un bloque, no a un título.
+        if title.trim().starts_with('^') {
+            if let Some(found) = crate::blocks::find(&self.content, title) {
+                self.highlight_fragment(found.whole, window, cx);
+            }
+            return;
+        }
         let wanted = fold(title.trim());
         let range = self.list().iter().find_map(|block| {
             let range = block.content(&self.content);
@@ -1505,6 +1764,244 @@ impl TextInput {
                 }
                 _ => None,
             })
+    }
+
+    /// Marca de nota al pie que hay en `offset`, con sus corchetes.
+    pub(super) fn footnote_at(&self, offset: usize) -> Option<Range<usize>> {
+        if !self.content.contains("[^") {
+            return None;
+        }
+        let list = self.list();
+        let block = list.get(typing::home(&list, offset))?;
+        typing::spans(&self.content, block)
+            .into_iter()
+            .find(|s| s.mark == Mark::Footnote && s.outer.start <= offset && offset < s.outer.end)
+            .map(|s| s.outer)
+    }
+
+    /// El `[[enlace]]` que hay en `offset`: dónde empieza y lo que nombra.
+    pub(super) fn wiki_at(&self, offset: usize) -> Option<(usize, String)> {
+        if !self.content.contains("[[") {
+            return None;
+        }
+        let list = self.list();
+        let block = list.get(typing::home(&list, offset))?;
+        let range = block.range.clone();
+        let text = self.content.get(range.clone())?;
+        links::find(text)
+            .into_iter()
+            .find(|link| {
+                range.start + link.outer.start <= offset
+                    && offset < range.start + link.outer.end
+                    && !text[link.outer.clone()].starts_with('!')
+            })
+            .map(|link| (range.start + link.outer.start, text[link.target].to_owned()))
+    }
+
+    /// El puntero pasa a `link`. Tras una pausa, o con ⌘/Ctrl si así se pidió, se lee el
+    /// principio de la nota; al irse se suelta todo.
+    pub(super) fn hover_link(
+        &mut self,
+        link: Option<(usize, String)>,
+        held: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let key = super::peek_with_key();
+        let body = self.body.as_mut().unwrap();
+        let same = match (&body.peek, &link) {
+            (Some(peek), Some((start, target))) => peek.start == *start && peek.target == *target,
+            (None, None) => true,
+            _ => false,
+        };
+        if same {
+            let waiting = body
+                .peek
+                .as_ref()
+                .is_some_and(|p| p.task.is_none() && p.text.is_none());
+            if key && held && waiting {
+                self.load_peek(Duration::ZERO, cx);
+            }
+            return;
+        }
+        let shown = body.peek.take().is_some_and(|p| p.text.is_some());
+        if let Some((start, target)) = link {
+            let name = target.split(['#', '|']).next().unwrap_or(&target).trim();
+            let title = links::name(name).to_owned().into();
+            body.peek = Some(Peek {
+                start,
+                target,
+                title,
+                text: None,
+                task: None,
+            });
+            if !key {
+                self.load_peek(Duration::from_millis(450), cx);
+            } else if held {
+                self.load_peek(Duration::ZERO, cx);
+            }
+        }
+        if shown {
+            cx.notify();
+        }
+    }
+
+    fn load_peek(&mut self, delay: Duration, cx: &mut Context<Self>) {
+        if self
+            .body
+            .as_ref()
+            .and_then(|b| b.peek.as_ref())
+            .is_some_and(|p| p.task.is_some())
+        {
+            return;
+        }
+        let body = self.body.as_mut().unwrap();
+        let names = body.around.names.clone();
+        let from = body.around.from.clone();
+        let root = body.root.clone();
+        let Some(peek) = body.peek.as_mut() else {
+            return;
+        };
+        let target = peek.target.clone();
+        let timer = cx.background_executor().timer(delay);
+        peek.task = Some(cx.spawn(async move |this, cx| {
+            timer.await;
+            let Some(names) = names else { return };
+            let id = names.resolve(&target, &from);
+            let heading = target
+                .split_once('#')
+                .map(|(_, h)| h.split('|').next().unwrap_or(h).trim().to_owned());
+            let text = match id {
+                Some(id) => {
+                    let path = links::path(&root, &id);
+                    cx.background_executor()
+                        .spawn(async move {
+                            use std::io::Read;
+                            // Basta el principio: una nota enorme no se lee entera.
+                            let mut bytes = Vec::new();
+                            std::fs::File::open(&path)
+                                .and_then(|f| f.take(64 * 1024).read_to_end(&mut bytes))
+                                .ok()?;
+                            let text = String::from_utf8_lossy(&bytes);
+                            Some(crate::peek::excerpt(&text, heading.as_deref()))
+                        })
+                        .await
+                }
+                None => None,
+            };
+            this.update(cx, |input, cx| {
+                let Some(peek) = input.body.as_mut().and_then(|b| b.peek.as_mut()) else {
+                    return;
+                };
+                if peek.target == target {
+                    peek.text = Some(
+                        text.unwrap_or_else(|| "\u{0}".to_owned())
+                            .into_boxed_str()
+                            .into(),
+                    );
+                    peek.task = None;
+                    cx.notify();
+                }
+            })
+            .ok();
+        }));
+    }
+
+    /// La tarjeta con el principio de la nota enlazada.
+    fn peek_card(&self, t: &'static Theme) -> Option<gpui::Stateful<gpui::Div>> {
+        let peek = self.body.as_ref()?.peek.as_ref()?;
+        let text = peek.text.as_ref()?;
+        let mut card = ui::menu(t)
+            .id("link-peek")
+            .w(px(360.))
+            .max_h(px(320.))
+            .overflow_hidden()
+            .p(px(12.))
+            .flex()
+            .flex_col()
+            .gap(px(4.))
+            .text_size(px(13.))
+            .line_height(px(19.))
+            .child(div().text_size(px(11.5)).text_color(t.faint).child(format!(
+                "{} · {} para abrirla",
+                peek.title,
+                ui::keys("clic")
+            )));
+        // `\0` marca una nota que aún no existe o no se pudo leer.
+        if &**text == "\u{0}" {
+            return Some(
+                card.child(
+                    div()
+                        .text_color(t.faint)
+                        .child("Esta nota aún no existe: al abrir el enlace se crea."),
+                ),
+            );
+        }
+        if text.trim().is_empty() {
+            let why = match peek.target.split_once("#^") {
+                Some((_, id)) => format!("Esa nota no tiene ningún bloque «^{}».", id.trim()),
+                None => "La nota está vacía.".to_owned(),
+            };
+            return Some(card.child(div().text_color(t.faint).child(why)));
+        }
+        for line in render_static(text, 13., 10, t) {
+            card = card.child(line);
+        }
+        Some(card)
+    }
+
+    /// Etiqueta que hay en `offset`, con su almohadilla.
+    pub(super) fn tag_at(&self, offset: usize) -> Option<Range<usize>> {
+        if !self.content.contains('#') {
+            return None;
+        }
+        let list = self.list();
+        let block = list.get(typing::home(&list, offset))?;
+        typing::spans(&self.content, block)
+            .into_iter()
+            .find(|s| s.mark == Mark::Tag && s.outer.start <= offset && offset < s.outer.end)
+            .map(|s| s.outer)
+    }
+
+    /// Adónde lleva la nota al pie que hay en `offset`: de la marca a su definición, y de la
+    /// definición a la primera marca.
+    pub(super) fn footnote_jump(&self, offset: usize) -> Option<Range<usize>> {
+        let text: &str = &self.content;
+        if let Some(outer) = self.footnote_at(offset) {
+            let label = &text[outer.start + 2..outer.end - 1];
+            return crate::footnotes::note(text, label).map(|note| note.range);
+        }
+        let note = crate::footnotes::notes(text)
+            .into_iter()
+            .find(|note| note.range.start <= offset && offset < note.body.start)?;
+        crate::footnotes::first_mark(text, &text[note.label]).map(|mark| mark.outer)
+    }
+
+    /// Tarjeta con el texto de la nota al pie que empieza en `start`.
+    fn footnote_card(&self, start: usize, t: &'static Theme) -> Option<gpui::Stateful<gpui::Div>> {
+        let text: &str = &self.content;
+        let outer = self.footnote_at(start)?;
+        let label = &text[outer.start + 2..outer.end - 1];
+        let shown =
+            crate::footnotes::body(text, label).map(|body| rich(&body, &Around::default(), t).text);
+        let (body, color) = match shown {
+            Some(body) if !body.trim().is_empty() => (body, t.text),
+            _ => ("Esta nota aún no tiene texto.".to_owned(), t.faint),
+        };
+        Some(
+            ui::menu(t)
+                .id("footnote-here")
+                .max_w(px(340.))
+                .p(px(10.))
+                .flex()
+                .flex_col()
+                .gap(px(4.))
+                .text_size(px(13.))
+                .child(div().text_size(px(11.5)).text_color(t.faint).child(format!(
+                    "Nota {label} · {} para ir a ella",
+                    ui::keys("clic")
+                )))
+                .child(div().text_color(color).child(body)),
+        )
     }
 
     fn toggle_task(&mut self, at: usize, cx: &mut Context<Self>) {
@@ -1571,6 +2068,10 @@ impl TextInput {
 
     /// Lo que se acaba de escribir puede abrir un menú o cambiar el tipo del bloque.
     pub(super) fn autoformat(&mut self, typed: &str) {
+        // Los campos de una línea (la paleta, un nombre) no tienen bloques ni menús.
+        if self.body.is_none() {
+            return;
+        }
         let at = self.cursor_offset();
         let list = self.list();
         let i = typing::home(&list, at);
@@ -1883,11 +2384,16 @@ impl TextInput {
         }
         match key.key.as_str() {
             "escape" => {
-                let body = self.body.as_ref().unwrap();
+                let body = self.body.as_mut().unwrap();
                 if body.menu.is_none() && body.link.is_none() {
-                    return;
+                    // Sin menús abiertos, Escape sale de la viñeta en la que se entró.
+                    if body.zoom.take().is_none() {
+                        return;
+                    }
+                    cx.notify();
+                } else {
+                    self.close_menus(cx);
                 }
-                self.close_menus(cx);
             }
             "enter" => self.new_line(held.shift, window, cx),
             "tab" => self.indent(held.shift, window, cx),
@@ -1948,6 +2454,202 @@ impl TextInput {
         window.prevent_default();
     }
 
+    /// Qué bloques oculta el plegado. Se guarda mientras no cambien el texto ni lo plegado.
+    fn fold_hidden(&mut self, parsed: &[Block]) -> Rc<Vec<bool>> {
+        let body = self.body.as_mut().unwrap();
+        if let Some((text, rev, hidden)) = &body.fold_hidden
+            && *rev == body.fold_rev
+            && *text == self.content
+        {
+            return hidden.clone();
+        }
+        let hidden = Rc::new(fold::hidden(&self.content, parsed, &body.folded));
+        body.fold_hidden = Some((self.content.clone(), body.fold_rev, hidden.clone()));
+        hidden
+    }
+
+    /// Las viñetas plegadas de esta nota, tal como se recordaban.
+    pub fn set_folds(&mut self, lines: Vec<String>, cx: &mut Context<Self>) {
+        if let Some(body) = self.body.as_mut() {
+            body.folded = lines.into_iter().collect();
+            body.fold_rev += 1;
+            cx.notify();
+        }
+    }
+
+    fn folds_changed(&mut self, cx: &mut Context<Self>) {
+        let list = self.list();
+        let content = self.content.clone();
+        let body = self.body.as_mut().unwrap();
+        // Lo plegado que ya no está en la nota se olvida.
+        let present: HashSet<String> = list.iter().filter_map(|b| fold::key(&content, b)).collect();
+        body.folded.retain(|k| present.contains(k));
+        body.fold_rev += 1;
+        let mut lines: Vec<String> = body.folded.iter().cloned().collect();
+        lines.sort();
+        cx.emit(super::Folded(lines));
+        cx.notify();
+    }
+
+    /// Pliega o despliega la viñeta `i`. Si el cursor estaba en lo que se oculta, pasa a ella.
+    pub(super) fn toggle_fold(&mut self, i: usize, window: &Window, cx: &mut Context<Self>) {
+        let list = self.list();
+        let Some(block) = list.get(i) else { return };
+        let Some(key) = fold::key(&self.content, block) else {
+            return;
+        };
+        let body = self.body.as_mut().unwrap();
+        if !body.folded.remove(&key) {
+            body.folded.insert(key);
+            let cursor = typing::home(&list, self.cursor_offset());
+            if fold::branch(&list, i).contains(&cursor) {
+                self.move_to(block.range.end, window, cx);
+            }
+        }
+        self.folds_changed(cx);
+    }
+
+    /// Entra en la viñeta `i`: solo se ve ella con su rama hasta salir con Escape o la ruta.
+    pub(super) fn enter_item(&mut self, i: usize, window: &Window, cx: &mut Context<Self>) {
+        let list = self.list();
+        let Some(block) = list.get(i).filter(|b| b.item.is_some()) else {
+            return;
+        };
+        let body = self.body.as_mut().unwrap();
+        body.zoom = Some(block.range.start);
+        let unfolded = fold::key(&self.content, block).is_some_and(|k| body.folded.remove(&k));
+        self.move_to(block.range.end, window, cx);
+        if unfolded {
+            self.folds_changed(cx);
+        }
+        cx.notify();
+    }
+
+    /// El triángulo de una viñeta con hijas. Plegada, se ve siempre; si no, con el puntero.
+    fn fold_toggle(
+        &self,
+        i: usize,
+        block: &Block,
+        height: f32,
+        group: SharedString,
+        t: &'static Theme,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::Stateful<gpui::Div>> {
+        let key = fold::key(&self.content, block)?;
+        let folded = self.body.as_ref()?.folded.contains(&key);
+        let depth = block.item.as_ref().map_or(0, |it| it.depth);
+        Some(
+            div()
+                .id(("fold", i))
+                .role(gpui::Role::Button)
+                .aria_label(if folded { "Desplegar" } else { "Plegar" })
+                .ml(px(GUTTER - 28. + 24. * depth as f32))
+                .mt(px((height - 24.) / 2.))
+                .w(px(22.))
+                .h(px(24.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(t.round(6.))
+                .cursor_pointer()
+                .hover(|s| s.bg(t.hover))
+                .when(!folded, |d| {
+                    d.invisible().group_hover(group, |s| s.visible())
+                })
+                .child(ui::icon(
+                    if folded {
+                        "chevron-right"
+                    } else {
+                        "chevron-down"
+                    },
+                    14.,
+                    t.muted,
+                ))
+                .on_mouse_down(MouseButton::Left, |_, window, cx| {
+                    window.prevent_default();
+                    cx.stop_propagation();
+                })
+                .on_click(
+                    cx.listener(move |input, _, window, cx| input.toggle_fold(i, window, cx)),
+                ),
+        )
+    }
+
+    /// La ruta de vuelta sobre una viñeta en la que se entró: la nota entera y sus madres.
+    fn zoom_trail(
+        &self,
+        parsed: &[Block],
+        i: usize,
+        t: &'static Theme,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        let label = |j: usize| -> SharedString {
+            let text = fold::key(&self.content, &parsed[j]).unwrap_or_else(|| "Viñeta".into());
+            let plain: String = text.chars().filter(|c| !"*`~_[]".contains(*c)).collect();
+            let short: String = plain.chars().take(40).collect();
+            if plain.chars().count() > 40 {
+                format!("{short}…").into()
+            } else {
+                short.into()
+            }
+        };
+        let crumb = |id: gpui::ElementId, text: SharedString| {
+            div()
+                .id(id)
+                .role(gpui::Role::Button)
+                .flex()
+                .items_center()
+                .gap(px(4.))
+                .px(px(6.))
+                .py(px(2.))
+                .rounded(t.round(6.))
+                .cursor_pointer()
+                .hover(|s| s.bg(t.hover))
+                .text_color(t.muted)
+                .child(text)
+        };
+        let mut row = div()
+            .flex_none()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(px(2.))
+            .pl(px(GUTTER - 6.))
+            .pr(px(MARGIN))
+            .pb(px(10.))
+            .text_size(px(13.))
+            .line_height(px(20.))
+            .child(
+                crumb("zoom-out".into(), "Nota entera".into())
+                    .child(ui::icon("back", 13., t.muted))
+                    .on_click(cx.listener(|input, _, _, cx| {
+                        input.body.as_mut().unwrap().zoom = None;
+                        cx.notify();
+                    })),
+            );
+        let separator = || ui::icon("chevron-right", 12., t.faint);
+        for j in fold::trail(parsed, i) {
+            let start = parsed[j].range.start;
+            row = row
+                .child(separator())
+                .child(crumb(("zoom-to", j).into(), label(j)).on_click(cx.listener(
+                    move |input, _, _, cx| {
+                        input.body.as_mut().unwrap().zoom = Some(start);
+                        cx.notify();
+                    },
+                )));
+        }
+        row.child(separator()).child(
+            div()
+                .px(px(6.))
+                .min_w_0()
+                .truncate()
+                .text_color(t.text)
+                .font_weight(FontWeight::MEDIUM)
+                .child(label(i)),
+        )
+    }
+
     pub(super) fn render_body(&mut self, window: &mut Window, cx: &mut Context<Self>) -> gpui::Div {
         let t = theme::of(cx);
         let focused = self.focus_handle.is_focused(window);
@@ -1962,6 +2664,7 @@ impl TextInput {
             .text_size(px(16.));
         // Keep source offsets tied to the exact text used for this frame.
         let state = self.body.as_mut().unwrap();
+        state.focused = focused;
         state.cells.borrow_mut().clear();
         if !std::ptr::eq(state.theme, t) {
             state.theme = t;
@@ -2016,6 +2719,17 @@ impl TextInput {
         let anchor = state
             .position(self.selected_range.start)
             .map(|pos| pos - state.origin.get());
+        // Lo mismo para la nota al pie bajo el puntero: más abajo los trozos ya son los de
+        // este cuadro, aún sin medir, y preguntarles una posición rompe.
+        let note_anchor = state
+            .hovered_note
+            .filter(|_| !self.is_selecting)
+            .and_then(|start| Some((start, state.position(start)? - state.origin.get())));
+        let peek_anchor = state
+            .peek
+            .as_ref()
+            .filter(|p| p.text.is_some() && !self.is_selecting)
+            .and_then(|p| Some(state.position(p.start)? - state.origin.get()));
         let hits = self.insert_hits();
         let picks = self.note_picks();
         let state = self.body.as_mut().unwrap();
@@ -2043,11 +2757,35 @@ impl TextInput {
         };
         let mut measured = Vec::new();
         let mut away = px(0.);
+        let hidden = self.fold_hidden(&parsed);
+        let state = self.body.as_mut().unwrap();
+        let mut zoom = state.zoom.and_then(|start| fold::zoomed(&parsed, start));
+        // Al salir de la rama con el cursor, o si ya no está, se vuelve a la nota entera.
+        if zoom.is_none()
+            || focused
+                && zoom
+                    .as_ref()
+                    .is_some_and(|z| !ends.iter().all(|e| z.contains(e)))
+        {
+            state.zoom = None;
+            zoom = None;
+        }
+        if let Some(range) = &zoom {
+            body = body.child(self.zoom_trail(&parsed, range.start, t, cx));
+            measured.push(None);
+        }
         for (index, block) in parsed.iter().enumerate() {
             if block.meta
                 && !highlight
                     .as_ref()
                     .is_some_and(|h| h.start < block.range.end && h.end > block.range.start)
+            {
+                continue;
+            }
+            // Lo plegado no se dibuja, salvo donde está el cursor; al entrar en una viñeta,
+            // solo su rama.
+            if hidden[index] && !ends.contains(&index)
+                || zoom.as_ref().is_some_and(|z| !z.contains(&index))
             {
                 continue;
             }
@@ -2131,7 +2869,34 @@ impl TextInput {
                 .map(|(at, made, key)| (*at, made.clone(), *key));
             let failed = mermaid
                 .as_ref()
-                .and_then(|(_, made, _)| made.as_ref().as_ref().err().cloned());
+                .and_then(|(_, made, _)| made.as_ref().as_ref().err())
+                .map(|why| format!("No se dibuja: {why}"));
+            // Una fórmula `$$…$$` o ```math se ve compuesta mientras no se edita.
+            let formula = block
+                .math
+                .clone()
+                .or_else(|| {
+                    block.inside.clone().filter(|_| {
+                        block.code && self.language(block).as_deref() == Some(crate::math::LANGUAGE)
+                    })
+                })
+                .map(|inside| {
+                    let latex = self
+                        .notation()
+                        .apply(&self.content[inside.clone()], Some(inside.start))
+                        .into_owned();
+                    let made = crate::formula::made(&latex, true, cx);
+                    (inside.start, latex, made)
+                });
+            let composed = formula
+                .as_ref()
+                .filter(|(_, _, made)| made.is_ok() && !active)
+                .map(|(at, latex, _)| (*at, latex.clone()));
+            let failed = failed.or_else(|| {
+                let (_, _, made) = formula.as_ref()?;
+                let why = made.as_ref().as_ref().err()?;
+                Some(format!("No se compone: {why}"))
+            });
             // Un bloque ```sketch se ve pintado; al pulsarlo se abre su lienzo.
             let sketching = self
                 .body
@@ -2153,7 +2918,12 @@ impl TextInput {
                     )
                 })
                 .filter(|(_, made)| made.is_ok());
-            if block.code && drawn.is_none() && sketched.is_none() && !sketching {
+            if block.code
+                && drawn.is_none()
+                && sketched.is_none()
+                && composed.is_none()
+                && !sketching
+            {
                 row = row
                     .relative()
                     .bg(t.code)
@@ -2161,7 +2931,7 @@ impl TextInput {
                     .text_size(px(13.5))
                     .px(px(16.))
                     .py(px(13.))
-                    .rounded_lg()
+                    .rounded(t.round(8.))
                     .child(self.code_corner(block, t, cx));
             }
             if block.quote && !source {
@@ -2193,8 +2963,14 @@ impl TextInput {
                 row = row.child(self.sketch_view(start, key, made, t, cx));
             } else if let Some((kind, next)) = chart {
                 row = row.child(self.chart_view(kind, next, start, cx));
+            } else if let Some((at, latex)) = composed {
+                row = row.child(self.formula_view(&latex, at, cx));
             } else if let Some((at, made, key)) = drawn {
                 row = row.child(self.diagram_view(made, at, key, cx));
+            } else if let Some(target) = block.embed.as_ref().filter(|_| !active) {
+                let card;
+                (card, settled) = self.embed_view(target, start, t, cx);
+                row = row.child(card);
             } else if !source
                 && !active
                 && self.content[block.range.clone()]
@@ -2234,7 +3010,7 @@ impl TextInput {
                 };
                 let range = block.display_range(&self.content, source);
                 let empty = self.content[range.clone()].trim().is_empty();
-                let piece = self.piece(range, look, height, t, &mut pieces);
+                let piece = self.piece(range, look, height, t, &mut pieces, cx);
                 let hint = match visual::kind(block) {
                     _ if !empty || block.solid() || block.code => None,
                     visual::Kind::Heading(level) => Some(format!("Título {level}")),
@@ -2285,6 +3061,34 @@ impl TextInput {
                             // Con el ancho ya decidido, el alto sale de la proporción.
                             .child(div().flex_1().min_w_0().child(picture))
                     }
+                    // Las notas al pie van en su recuadro, y se editan ahí mismo.
+                    _ if !source
+                        && crate::footnotes::only_notes(&self.content[block.range.clone()]) =>
+                    {
+                        let count =
+                            crate::footnotes::notes(&self.content[block.range.clone()]).len();
+                        row.child(
+                            div()
+                                .w_full()
+                                .flex()
+                                .flex_col()
+                                .gap(px(4.))
+                                .px(px(14.))
+                                .py(px(10.))
+                                .rounded(t.round(8.))
+                                .border_1()
+                                .border_color(t.line)
+                                .child(
+                                    div()
+                                        .text_size(px(13.))
+                                        .line_height(px(20.))
+                                        .text_color(t.muted)
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .child(format!("Notas al pie · {count}")),
+                                )
+                                .child(div().text_size(px(15.)).child(piece)),
+                        )
+                    }
                     _ => row.child(piece),
                 };
                 // Si no se puede dibujar, se queda como código con un aviso discreto.
@@ -2295,7 +3099,7 @@ impl TextInput {
                             .text_xs()
                             .line_height(px(16.))
                             .text_color(t.faint)
-                            .child(format!("No se dibuja: {why}")),
+                            .child(why),
                     );
                 }
             }
@@ -2307,10 +3111,13 @@ impl TextInput {
                     .left(px(GUTTER + 24. * depth as f32))
                     .right(px(MARGIN))
                     .h(px(3.))
-                    .rounded_full()
+                    .rounded(t.round(999.))
                     .bg(t.accent)
             };
             let handle = self.handle(head, &parsed[head], height, group.clone(), t, cx);
+            let folder = (!fold::branch(&parsed, index).is_empty())
+                .then(|| self.fold_toggle(index, block, height, group.clone(), t, cx))
+                .flatten();
             let menus = if menu == Some(Menu::Block(index)) {
                 Some(self.block_menu(index, block, t, cx))
             } else if index == home
@@ -2349,13 +3156,14 @@ impl TextInput {
                                         .bottom_0()
                                         .left(px(-6.))
                                         .right(px(-6.))
-                                        .rounded_md()
+                                        .rounded(t.round(6.))
                                         .bg(t.accent_soft),
                                 )
                             })
                             .child(row),
                     )
                     .child(div().absolute().top(px(above)).left_0().child(handle))
+                    .children(folder.map(|f| div().absolute().top(px(above)).left_0().child(f)))
                     .when(drop == Some(Some(index)), |d| {
                         d.child(line(div(), depth).top(px(-2.)))
                     })
@@ -2376,6 +3184,7 @@ impl TextInput {
             measured.push(None);
         }
         self.body.as_ref().unwrap().pictures.sweep();
+        self.body.as_ref().unwrap().embeds.sweep();
         let body = body.on_children_prepainted(move |bounds, window, _| {
             let mut heights = heights.borrow_mut();
             let Some(width) = bounds.first().map(|b| b.size.width) else {
@@ -2426,67 +3235,113 @@ impl TextInput {
         } else {
             None
         };
-        let entity = cx.entity();
-        body.children(bar).child(
-            canvas(
-                |_, _, _| (),
-                move |bounds, _, window, cx| {
-                    let input = entity.read(cx);
-                    window.handle_input(
-                        &input.focus_handle,
-                        ElementInputHandler::new(bounds, entity.clone()),
-                        cx,
-                    );
-                    let state = input.body.as_ref().unwrap();
-                    state.origin.set(bounds.origin);
-                    state.scrolled.set(state.scroll.offset().y);
-                    let typing = input.selected_range.is_empty().then_some(cursor);
-                    state.paint_effects(typing, window, cx);
-                    let list = input.list();
-                    let solid = list[typing::home(&list, cursor)].solid();
-                    if !focused {
-                        state.caret.set(None);
-                        return;
-                    }
-                    if let Some(pos) = state.position(cursor) {
-                        let line = state.piece_at(cursor).map_or(px(LINE), |p| p.height);
-                        if solid {
-                            state.caret.set(None);
-                        } else {
-                            let glide = state.glide(pos - bounds.origin, window, cx);
-                            let caret = px(CARET).max(line - px(10.)).min(line);
-                            let top = bounds.origin + glide + point(px(0.), (line - caret) / 2.);
-                            window.paint_quad(
-                                fill(Bounds::new(top, size(px(2.), caret)), theme::of(cx).accent)
-                                    .corner_radii(Corners::all(px(1.))),
-                            );
-                        }
-                        if state.reveal {
-                            let viewport = state.scroll.bounds();
-                            let mut offset = state.scroll.offset();
-                            let margin = px(24.);
-                            let adjustment = (pos.y - margin - viewport.top()).min(px(0.))
-                                + (pos.y + line + margin - viewport.bottom()).max(px(0.));
-                            if adjustment != px(0.) {
-                                // Al llegar a la primera línea se ve también la cabecera.
-                                let first = adjustment < px(0.) && pos.y - bounds.top() < px(LINE);
-                                offset.y = if first {
-                                    px(0.)
-                                } else {
-                                    (offset.y - adjustment).min(px(0.))
-                                };
-                                state.scroll.set_offset(offset);
-                                window.refresh();
-                            }
-                            entity
-                                .update(cx, |input, _| input.body.as_mut().unwrap().reveal = false);
-                        }
-                    }
-                },
+        let note_card = note_anchor.and_then(|(start, at)| {
+            let card = self.footnote_card(start, t)?;
+            Some(
+                div()
+                    .absolute()
+                    .left(at.x - px(8.))
+                    .top(at.y + px(LINE + 4.))
+                    .child(self.floating(motion::enter("footnote-here-in", card))),
             )
-            .absolute()
-            .inset_0(),
-        )
+        });
+        let peek_card = peek_anchor.and_then(|at| {
+            let card = self.peek_card(t)?;
+            Some(
+                div()
+                    .absolute()
+                    .left(at.x - px(8.))
+                    .top(at.y + px(LINE + 4.))
+                    .child(self.floating(motion::enter("link-peek-in", card))),
+            )
+        });
+        let entity = cx.entity();
+        body.children(bar)
+            .children(note_card)
+            .children(peek_card)
+            .child(
+                canvas(
+                    |_, _, _| (),
+                    move |bounds, _, window, cx| {
+                        let input = entity.read(cx);
+                        window.handle_input(
+                            &input.focus_handle,
+                            ElementInputHandler::new(bounds, entity.clone()),
+                            cx,
+                        );
+                        let state = input.body.as_ref().unwrap();
+                        state.origin.set(bounds.origin);
+                        state.scrolled.set(state.scroll.offset().y);
+                        let typing = input.selected_range.is_empty().then_some(cursor);
+                        state.paint_effects(typing, window, cx);
+                        state.paint_formulas(window, cx);
+                        let list = input.list();
+                        let solid = list[typing::home(&list, cursor)].solid();
+                        if !focused {
+                            state.caret.set(None);
+                            return;
+                        }
+                        if let Some(pos) = state.position(cursor) {
+                            let line = state.piece_at(cursor).map_or(px(LINE), |p| p.height);
+                            if solid {
+                                state.caret.set(None);
+                            } else {
+                                let glide = state.glide(pos - bounds.origin, window, cx);
+                                let caret = px(CARET).max(line - px(10.)).min(line);
+                                let top =
+                                    bounds.origin + glide + point(px(0.), (line - caret) / 2.);
+                                window.paint_quad(
+                                    fill(
+                                        Bounds::new(top, size(px(2.), caret)),
+                                        theme::of(cx).accent,
+                                    )
+                                    .corner_radii(Corners::all(px(1.))),
+                                );
+                            }
+                            if state.reveal && input.typewriter {
+                                // Modo foco: el renglón que se escribe queda en el centro.
+                                let viewport = state.scroll.bounds();
+                                let mut offset = state.scroll.offset();
+                                let middle = viewport.top() + viewport.size.height / 2.;
+                                let shift = pos.y + line / 2. - middle;
+                                let lowest = -state.scroll.max_offset().y;
+                                let goal = (offset.y - shift).min(px(0.)).max(lowest);
+                                if (goal - offset.y).abs() > px(0.5) {
+                                    offset.y = goal;
+                                    state.scroll.set_offset(offset);
+                                    window.refresh();
+                                }
+                                entity.update(cx, |input, _| {
+                                    input.body.as_mut().unwrap().reveal = false
+                                });
+                            } else if state.reveal {
+                                let viewport = state.scroll.bounds();
+                                let mut offset = state.scroll.offset();
+                                let margin = px(24.);
+                                let adjustment = (pos.y - margin - viewport.top()).min(px(0.))
+                                    + (pos.y + line + margin - viewport.bottom()).max(px(0.));
+                                if adjustment != px(0.) {
+                                    // Al llegar a la primera línea se ve también la cabecera.
+                                    let first =
+                                        adjustment < px(0.) && pos.y - bounds.top() < px(LINE);
+                                    offset.y = if first {
+                                        px(0.)
+                                    } else {
+                                        (offset.y - adjustment).min(px(0.))
+                                    };
+                                    state.scroll.set_offset(offset);
+                                    window.refresh();
+                                }
+                                entity.update(cx, |input, _| {
+                                    input.body.as_mut().unwrap().reveal = false
+                                });
+                            }
+                        }
+                    },
+                )
+                .absolute()
+                .inset_0(),
+            )
     }
 
     /// Ancho mínimo de la columna más estrecha de una tabla: por debajo, se desplaza a lo ancho.
@@ -2535,10 +3390,10 @@ impl TextInput {
                     d.relative()
                         .top(shift)
                         .bg(t.code)
-                        .rounded_t(px(7.))
+                        .rounded_t(t.round(7.))
                         .font_weight(FontWeight::SEMIBOLD)
                         .when(shift > px(0.), |d| {
-                            d.rounded_b(px(7.)).shadow(vec![
+                            d.rounded_b(t.round(7.)).shadow(vec![
                                 gpui::BoxShadow::new(px(0.), px(2.), t.shadow).blur_radius(px(6.)),
                             ])
                         })
@@ -2555,7 +3410,7 @@ impl TextInput {
                     continue;
                 };
                 let range = table::shown(&text, cell, cursor);
-                let piece = self.piece(range.clone(), Look::Rich, LINE, t, pieces);
+                let piece = self.piece(range.clone(), Look::Rich, LINE, t, pieces, cx);
                 shown.push(Some(range));
                 let current = here == Some((r, c));
                 let open = current && menu == Some(&Menu::Table(i));
@@ -2642,7 +3497,7 @@ impl TextInput {
         let grid = div()
             .flex()
             .flex_col_reverse()
-            .rounded_lg()
+            .rounded(t.round(8.))
             .border_1()
             .border_color(t.line)
             .text_size(px(14.5))
@@ -2659,7 +3514,7 @@ impl TextInput {
                     .left_0()
                     .right(px(22.))
                     .p(px(3.))
-                    .rounded_full()
+                    .rounded(t.round(999.))
                     .bg(t.raised)
                     .child(bar.mt_0()),
             )
@@ -2671,7 +3526,7 @@ impl TextInput {
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded_md()
+                .rounded(t.round(6.))
                 .cursor_pointer()
                 .invisible()
                 .group_hover(group.clone(), |s| s.visible())
@@ -2782,7 +3637,7 @@ impl TextInput {
             .flex_none()
             .items_center()
             .justify_center()
-            .rounded_md()
+            .rounded(t.round(6.))
             .cursor_pointer()
             .hover(move |s| s.bg(t.hover))
             .active(move |s| s.bg(t.active))
@@ -2884,6 +3739,34 @@ impl TextInput {
             )
     }
 
+    /// Fórmula de bloque, centrada como en LaTeX. Al pulsarla se edita su código.
+    fn formula_view(
+        &self,
+        latex: &str,
+        at: usize,
+        cx: &mut Context<Self>,
+    ) -> gpui::Stateful<gpui::Div> {
+        let shown = crate::formula::view(latex, true, BODY, cx).ok();
+        div()
+            .id(("formula", at))
+            .w_full()
+            .py(px(8.))
+            .flex()
+            .justify_center()
+            .overflow_hidden()
+            .cursor_pointer()
+            .children(shown)
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |input, _, window, cx| {
+                    cx.stop_propagation();
+                    input.close_menus(cx);
+                    window.focus(&input.focus_handle, cx);
+                    input.move_to(at, window, cx);
+                }),
+            )
+    }
+
     /// Gráfico de una tabla. Al pulsarlo se edita su comentario.
     fn chart_view(
         &self,
@@ -2949,7 +3832,7 @@ impl TextInput {
                 .gap(px(10.))
                 .px(px(16.))
                 .py(px(14.))
-                .rounded_lg()
+                .rounded(t.round(8.))
                 .bg(t.code)
                 .text_size(px(14.))
                 .text_color(t.muted)
@@ -2960,7 +3843,7 @@ impl TextInput {
             .id(("picture", index))
             .role(gpui::Role::Image)
             .aria_label(alt.to_owned())
-            .rounded_lg()
+            .rounded(t.round(8.))
             .border_2()
             .border_color(if active {
                 t.accent
@@ -3005,7 +3888,11 @@ impl TextInput {
             Seen::Ready(extent, data) => {
                 let (width, ratio) = seen(extent);
                 // La imagen sola ocuparía su alto original aunque se estreche.
-                let place = div().relative().w_full().aspect_ratio(ratio).rounded_lg();
+                let place = div()
+                    .relative()
+                    .w_full()
+                    .aspect_ratio(ratio)
+                    .rounded(t.round(8.));
                 let place = match data {
                     Some(data) => place.child(
                         gpui::img(data)
@@ -3014,7 +3901,7 @@ impl TextInput {
                             .size_full()
                             // Al reducirla se redondea el alto: que no deje una rendija.
                             .object_fit(gpui::ObjectFit::Fill)
-                            .rounded_lg(),
+                            .rounded(t.round(8.)),
                     ),
                     None => place.bg(t.code),
                 };
@@ -3034,7 +3921,7 @@ impl TextInput {
             Marker::Bullet => slot.w(px(22.)).pl(px(4.)).child(
                 div()
                     .size(px(5.))
-                    .rounded_full()
+                    .rounded(t.round(999.))
                     .when(item.depth.is_multiple_of(2), |d| d.bg(t.muted))
                     .when(!item.depth.is_multiple_of(2), |d| {
                         d.border_1().border_color(t.muted)
@@ -3058,7 +3945,7 @@ impl TextInput {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .rounded(px(5.))
+                        .rounded(t.round(5.))
                         .border_1()
                         .border_color(if done { t.accent } else { t.faint })
                         .child(motion::glow("done", t.accent, 4., done))
@@ -3082,6 +3969,7 @@ impl TextInput {
         height: f32,
         t: &Theme,
         pieces: &mut Vec<Piece>,
+        cx: &App,
     ) -> StyledText {
         let raw = &self.content[range.clone()];
         let mut preview = match look {
@@ -3122,6 +4010,11 @@ impl TextInput {
                     preview
                 }
             }
+        };
+        let formulas = if look == Look::Rich && raw.contains('$') {
+            self.veil_formulas(&mut preview, range.clone(), cx)
+        } else {
+            Vec::new()
         };
         let effects = veil_effects(&mut preview);
         if preview.text.is_empty() {
@@ -3180,8 +4073,78 @@ impl TextInput {
             range,
             source: preview.source,
             effects,
+            formulas,
         });
         text
+    }
+
+    /// Cambia cada fórmula `$…$` del trozo por un hueco de su ancho, salvo la que tiene el
+    /// cursor dentro: esa se ve como LaTeX para editarla. Lo que no se compone se queda
+    /// como texto.
+    fn veil_formulas(&self, preview: &mut Preview, range: Range<usize>, cx: &App) -> Vec<Inline> {
+        let body = self.body.as_ref().unwrap();
+        let raw = &self.content[range.clone()];
+        if preview.source.is_empty() {
+            preview.source = Rc::new((0..preview.text.len()).collect());
+        }
+        let selected = &self.selected_range;
+        let space = body.space.get().max(1.);
+        let notation = self.notation();
+        let mut found: Vec<Inline> = Vec::new();
+        // Del final al principio: así los huecos ya hechos no mueven los que faltan.
+        for f in crate::math::inline(raw).into_iter().rev() {
+            let at = range.start + f.start..range.start + f.end;
+            if body.focused && selected.start <= at.end && selected.end >= at.start {
+                continue;
+            }
+            let (latex, display) = crate::math::source(&raw[f.clone()]);
+            let latex = notation.apply(latex, display.then_some(at.start));
+            let made = crate::formula::made(&latex, display, cx);
+            let Ok(formula) = made.as_ref() else {
+                continue;
+            };
+            let width = formula.width * crate::formula::zoom(BODY);
+            // La que solo define macros no ocupa nada.
+            let count = if width > 0. {
+                (width / space).ceil().max(1.) as usize
+            } else {
+                0
+            };
+            let gap = "\u{a0}".repeat(count);
+            let cut = preview.source.partition_point(|i| *i < f.start)
+                ..preview.source.partition_point(|i| *i < f.end);
+            let grow = gap.len() as isize - cut.len() as isize;
+            preview.splice(cut.clone(), &gap, f.start);
+            for later in &mut found {
+                later.range = (later.range.start as isize + grow) as usize
+                    ..(later.range.end as isize + grow) as usize;
+            }
+            found.push(Inline {
+                range: cut.start..cut.start + gap.len(),
+                latex: latex.into_owned(),
+                display,
+            });
+        }
+        found
+    }
+
+    /// Macros y numeración de las fórmulas de esta nota. Se recalculan cuando cambia el
+    /// texto o el archivo de macros de la bóveda.
+    fn notation(&self) -> Rc<crate::math::Notation> {
+        let body = self.body.as_ref().unwrap();
+        let stamp = std::fs::metadata(body.root.join(crate::math::VAULT_MACROS))
+            .and_then(|m| m.modified())
+            .ok();
+        let key = (self.content.as_ptr() as usize, self.content.len(), stamp);
+        if let Some((k, notation)) = body.notation.borrow().as_ref()
+            && *k == key
+        {
+            return notation.clone();
+        }
+        let vault = crate::math::vault_macros(&body.root);
+        let notation = Rc::new(crate::math::Notation::read(&self.content, &vault));
+        *body.notation.borrow_mut() = Some((key, notation.clone()));
+        notation
     }
 }
 
@@ -3320,7 +4283,7 @@ fn syntax(raw: &str, around: &Around, t: &Theme) -> Preview {
                     linked(&mut style, around.color(&text[span.outer.clone()], t));
                     style
                 }
-                Mark::Effect(_) => color(t.accent_text),
+                Mark::Effect(_) | Mark::Footnote | Mark::Tag | Mark::Note => color(t.accent_text),
                 Mark::Comment => HighlightStyle {
                     background_color: Some(commented(t)),
                     ..Default::default()
@@ -3785,5 +4748,41 @@ mod tests {
         assert_eq!(parts.iter().filter(|b| b.code).count(), 1);
         assert!(blocks("```\ntexto")[0].literal);
         assert_eq!(inline("**incompleto", 0).text, "**incompleto");
+    }
+
+    #[test]
+    fn a_paragraph_of_dollars_is_a_formula_edited_as_text() {
+        let text = "Antes\n\n$$\n\\frac{a_1}{b}\n$$\n\nDespués $x$";
+        let list = blocks(text);
+        let formula = list.iter().find(|b| b.math.is_some()).unwrap();
+        assert!(formula.literal);
+        assert_eq!(&text[formula.math.clone().unwrap()], "\n\\frac{a_1}{b}\n");
+        assert_eq!(list.iter().filter(|b| b.math.is_some()).count(), 1);
+    }
+
+    #[test]
+    fn a_line_that_is_only_a_note_embed_is_an_embed() {
+        let text = "Antes ![[Nota]]\n\n![[Nota#^idea]]\n\n![[foto.png]]\n\n  ![[Otra#Título]]  \n";
+        let list = blocks(text);
+        let embeds: Vec<_> = list.iter().filter_map(|b| b.embed.clone()).collect();
+        assert_eq!(embeds, ["Nota#^idea", "Otra#Título"]);
+    }
+
+    #[test]
+    fn a_formula_gap_keeps_styles_and_offsets_in_place() {
+        let mut preview = super::Preview {
+            text: "ab$x$cd".into(),
+            source: std::rc::Rc::new((0..7).collect()),
+            styles: vec![(0..2, Default::default()), (5..7, Default::default())],
+            mono: std::iter::once(2..5).collect(),
+            effects: Vec::new(),
+        };
+        preview.splice(2..5, "\u{a0}\u{a0}", 2);
+        assert_eq!(preview.text, "ab\u{a0}\u{a0}cd");
+        // Cada espacio duro mide dos bytes y lleva al principio de la fórmula.
+        assert_eq!(*preview.source, vec![0, 1, 2, 2, 2, 2, 5, 6]);
+        assert_eq!(preview.styles[0].0, 0..2);
+        assert_eq!(preview.styles[1].0, 6..8);
+        assert_eq!(preview.mono.as_slice(), std::slice::from_ref(&(2..6)));
     }
 }

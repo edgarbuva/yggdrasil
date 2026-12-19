@@ -718,3 +718,822 @@ fn read_canvas_survives_non_ascii_ids() -> io::Result<()> {
     assert!(read.contains("Nota"), "{read}");
     Ok(())
 }
+
+#[test]
+fn the_daily_note_is_created_with_its_template_and_grows() -> io::Result<()> {
+    let mut b = setup()?;
+    fs::create_dir(b.root.join("Plantillas"))?;
+    fs::write(
+        b.root.join("Plantillas/Día.md"),
+        "# {{titulo}}\n\n## Tareas\n",
+    )?;
+    storage::revise(&b.session.data, crate::journal::DAILY_TEMPLATE, |_| {
+        json!("día")
+    })?;
+    let read = b
+        .run(
+            "daily_note",
+            json!({ "date": "2026-12-17", "create": false }),
+        )
+        .unwrap();
+    assert!(read.contains("\"exists\":false"));
+    assert!(!b.root.join("Diario").exists());
+    let made = b
+        .run("daily_note", json!({ "date": "2026-12-17" }))
+        .unwrap();
+    let made: Value = serde_json::from_str(&made)?;
+    assert_eq!(made["path"], "Diario/2026-12-17.md");
+    assert_eq!(made["created"], true);
+    assert_eq!(made["content"], "# 2026-12-17\n\n## Tareas\n");
+    b.run(
+        "daily_note",
+        json!({ "date": "2026-12-17", "append": "- revisar", "under": "Tareas" }),
+    )
+    .unwrap();
+    b.run(
+        "daily_note",
+        json!({ "date": "2026-12-17", "append": "Fin." }),
+    )
+    .unwrap();
+    assert_eq!(
+        fs::read_to_string(b.root.join("Diario/2026-12-17.md"))?,
+        "# 2026-12-17\n\n## Tareas\n\n- revisar\n\nFin.\n"
+    );
+    assert!(b.run("daily_note", json!({ "date": "17/12" })).is_err());
+    Ok(())
+}
+
+#[test]
+fn notes_can_start_from_a_template_or_be_unique() -> io::Result<()> {
+    let mut b = setup()?;
+    fs::create_dir(b.root.join("Plantillas"))?;
+    fs::write(
+        b.root.join("Plantillas/Reunión.md"),
+        "# {{titulo}}\n\nAsisten:",
+    )?;
+    let list = b.run("list_templates", json!({})).unwrap();
+    assert!(list.contains("\"name\":\"Reunión\""));
+    b.run(
+        "create_note",
+        json!({ "path": "Equipo/Lunes", "template": "reunión", "content": "Ana" }),
+    )
+    .unwrap();
+    assert_eq!(
+        fs::read_to_string(b.root.join("Equipo/Lunes.md"))?,
+        "# Lunes\n\nAsisten:\n\nAna"
+    );
+    assert!(
+        b.run("create_note", json!({ "path": "x", "template": "Otra" }))
+            .is_err()
+    );
+    let made = b
+        .run("create_note", json!({ "unique": true, "content": "idea" }))
+        .unwrap();
+    let name = made
+        .split('«')
+        .nth(1)
+        .unwrap()
+        .split('»')
+        .next()
+        .unwrap()
+        .to_owned();
+    assert_eq!(name.len(), "202612170905.md".len());
+    assert_eq!(fs::read_to_string(b.root.join(&name))?, "idea");
+    assert!(
+        b.run("create_note", json!({ "unique": true, "path": "a" }))
+            .is_err()
+    );
+    assert!(b.run("create_note", json!({})).is_err());
+    Ok(())
+}
+
+#[test]
+fn outlines_sections_random_notes_and_bookmarks() -> io::Result<()> {
+    let mut b = setup()?;
+    fs::write(
+        b.root.join("Larga.md"),
+        "---\nicon: 📘\n---\n# Inicio\n\nuno\n\n## Ñandú\n\ndos\n\n# Final\n",
+    )?;
+    let outline: Value =
+        serde_json::from_str(&b.run("read_outline", json!({ "path": "Larga" })).unwrap())?;
+    assert_eq!(
+        outline["headings"][1],
+        json!({ "level": 2, "line": 8, "title": "Ñandú" })
+    );
+    let part = b
+        .run("read_note", json!({ "path": "Larga", "section": "ñandu" }))
+        .unwrap();
+    assert_eq!(part, "## Ñandú\n\ndos");
+    let random: Value = serde_json::from_str(&b.run("random_note", json!({})).unwrap())?;
+    assert_eq!(random["path"], "Larga.md");
+    b.run(
+        "add_bookmark",
+        json!({ "path": "Larga", "heading": "Final" }),
+    )
+    .unwrap();
+    b.run("add_bookmark", json!({ "query": "receta" })).unwrap();
+    assert!(
+        b.run("add_bookmark", json!({ "path": "Larga", "heading": "No" }))
+            .is_err()
+    );
+    assert!(
+        b.run("add_bookmark", json!({ "heading": "Final" }))
+            .is_err()
+    );
+    let marks = b.run("list_bookmarks", json!({})).unwrap();
+    assert!(marks.contains("Larga › Final") && marks.contains("Buscar «receta»"));
+    Ok(())
+}
+
+#[test]
+fn footnotes_take_the_next_number_and_undo_at_once() -> io::Result<()> {
+    let mut b = setup()?;
+    let note = b.root.join("Año ñandú.md");
+    fs::write(&note, "El ñandú corre[^1]. Otro ñandú.\n\n[^1]: Mucho.\n")?;
+    let added = b
+        .run(
+            "add_footnote",
+            json!({ "path": "Año ñandú", "after": "El ñandú", "text": "Un ave." }),
+        )
+        .unwrap();
+    assert!(added.contains("[^2]"), "{added}");
+    assert_eq!(
+        fs::read_to_string(&note)?,
+        "El ñandú[^2] corre[^1]. Otro ñandú.\n\n[^1]: Mucho.\n[^2]: Un ave.\n"
+    );
+    let twice = json!({ "path": "Año ñandú", "after": "ñandú", "text": "x" });
+    assert!(b.run("add_footnote", twice).unwrap_err().contains("veces"));
+    let missing = json!({ "path": "Año ñandú", "after": "avestruz", "text": "x" });
+    assert!(b.run("add_footnote", missing).is_err());
+    let empty = json!({ "path": "Año ñandú", "after": "corre", "text": " " });
+    assert!(b.run("add_footnote", empty).is_err());
+    b.run("undo_change", json!({ "id": id(&added) })).unwrap();
+    assert_eq!(
+        fs::read_to_string(&note)?,
+        "El ñandú corre[^1]. Otro ñandú.\n\n[^1]: Mucho.\n"
+    );
+    Ok(())
+}
+
+#[test]
+fn block_ref_names_a_block_once_and_read_note_reads_it() -> io::Result<()> {
+    let mut b = setup()?;
+    let note = b.root.join("Año ñandú.md");
+    fs::write(
+        &note,
+        "# Ideas\n\nUna idea suelta.\n\n- El ñandú corre ^nandu\n  - rápido\n",
+    )?;
+    let made = b
+        .run(
+            "block_ref",
+            json!({ "path": "Año ñandú", "text": "idea suelta" }),
+        )
+        .unwrap();
+    let name = made
+        .split("#^")
+        .nth(1)
+        .and_then(|rest| rest.split("]]").next())
+        .unwrap()
+        .to_owned();
+    assert!(made.contains(&format!("[[Año ñandú#^{name}]]")), "{made}");
+    assert!(fs::read_to_string(&note)?.contains(&format!("Una idea suelta. ^{name}\n")));
+    // Un bloque con nombre se devuelve tal cual, sin tocar la nota.
+    let again = b
+        .run(
+            "block_ref",
+            json!({ "path": "Año ñandú", "text": "ñandú corre" }),
+        )
+        .unwrap();
+    assert!(again.contains("[[Año ñandú#^nandu]]"), "{again}");
+    let read = b
+        .run(
+            "read_note",
+            json!({ "path": "Año ñandú", "block": "^nandu" }),
+        )
+        .unwrap();
+    assert_eq!(read, "- El ñandú corre\n  - rápido");
+    let by_id = b
+        .run("read_note", json!({ "path": "Año ñandú", "block": name }))
+        .unwrap();
+    assert_eq!(by_id, "Una idea suelta.");
+    assert!(
+        b.run(
+            "read_note",
+            json!({ "path": "Año ñandú", "block": "^nada" })
+        )
+        .unwrap_err()
+        .contains("^nada")
+    );
+    assert!(
+        b.run("block_ref", json!({ "path": "Año ñandú", "text": "Ideas" }))
+            .is_err(),
+        "un título no es un bloque"
+    );
+    assert!(
+        b.run(
+            "block_ref",
+            json!({ "path": "Año ñandú", "text": "avestruz" })
+        )
+        .is_err()
+    );
+    b.run("undo_change", json!({ "id": id(&made) })).unwrap();
+    assert!(!fs::read_to_string(&note)?.contains(&name));
+    Ok(())
+}
+
+#[test]
+fn bases_query_paginate_and_create_without_overwriting() -> io::Result<()> {
+    let mut b = setup()?;
+    let books = b.root.join("Libros");
+    fs::create_dir(&books)?;
+    fs::write(books.join("Año ñandú.md"), "---\npaginas: 320\n---\n")?;
+    fs::write(books.join("B.md"), "---\npaginas: 120\n---\n")?;
+    fs::write(books.join("C.md"), "---\npaginas: 900\n---\n")?;
+    let yaml = "filters: file.inFolder(\"Libros\")\nviews:\n  - type: table\n    name: Todas\n    order: [file.name, paginas]\n    sort:\n      - property: paginas\n        direction: DESC\n";
+    let made = b
+        .run(
+            "create_base",
+            json!({ "path": "Vistas/Lecturas", "definition": yaml }),
+        )
+        .unwrap();
+    assert!(
+        made.contains("Vistas/Lecturas.base") && made.contains("Cambio"),
+        "{made}"
+    );
+    let again = json!({ "path": "Vistas/Lecturas", "definition": yaml });
+    assert!(
+        b.run("create_base", again)
+            .unwrap_err()
+            .contains("Ya existe")
+    );
+
+    let page: Value = serde_json::from_str(
+        &b.run(
+            "query_base",
+            json!({ "path": "Vistas/Lecturas", "limit": 2 }),
+        )
+        .unwrap(),
+    )?;
+    assert_eq!(page["total"], 3);
+    assert_eq!(page["view"], "Todas");
+    assert_eq!(page["rows"].as_array().unwrap().len(), 2);
+    assert_eq!(page["rows"][0]["values"]["file.name"], "C");
+    assert_eq!(page["rows"][1]["path"], "Libros/Año ñandú.md");
+    assert_eq!(page["columns"][1]["key"], "paginas");
+    assert_eq!(page["next_cursor"], "2");
+    let rest: Value = serde_json::from_str(
+        &b.run(
+            "query_base",
+            json!({ "path": "Vistas/Lecturas.base", "limit": 2, "cursor": "2" }),
+        )
+        .unwrap(),
+    )?;
+    assert_eq!(rest["rows"].as_array().unwrap().len(), 1);
+    assert!(rest.get("next_cursor").is_none());
+
+    let inline: Value = serde_json::from_str(
+        &b.run(
+            "query_base",
+            json!({ "definition": "views: [{type: table}]" }),
+        )
+        .unwrap(),
+    )?;
+    assert!(inline["total"].as_u64().unwrap() >= 3);
+    assert!(b.run("query_base", json!({})).is_err());
+    // Control negativo: una expresión rota no da filas, da el error.
+    let broken = json!({ "definition": "filters: 'paginas >'\nviews: [{type: table}]" });
+    assert!(
+        b.run("query_base", broken)
+            .unwrap_err()
+            .contains("posición")
+    );
+
+    let object = json!({
+        "path": "Vistas/Objeto",
+        "definition": { "views": [{ "type": "table", "name": "Ñu", "order": ["file.name"] }] }
+    });
+    b.run("create_base", object).unwrap();
+    let written = fs::read_to_string(b.root.join("Vistas/Objeto.base"))?;
+    assert!(
+        crate::bases::Base::parse(&written)
+            .unwrap()
+            .view(Some("Ñu"))
+            .is_some()
+    );
+
+    b.run("undo_change", json!({ "id": id(&made) })).unwrap();
+    assert!(!b.root.join("Vistas/Lecturas.base").exists());
+    Ok(())
+}
+
+#[test]
+fn tags_list_search_change_and_rename_at_once() -> io::Result<()> {
+    let mut b = setup()?;
+    fs::write(b.root.join("Japón.md"), "Templos #viaje/japón y #idea\n")?;
+    fs::write(
+        b.root.join("Lista.md"),
+        "---\ntags: [viaje]\n---\nPendiente\n",
+    )?;
+    fs::write(b.root.join("Otra.md"), "Sin etiquetas, `#código`\n")?;
+    let listed: Value = serde_json::from_str(&b.run("list_tags", json!({})).unwrap())?;
+    let viaje = listed["tags"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["tag"] == "viaje")
+        .unwrap();
+    assert_eq!(viaje["notes"], 2);
+    assert_eq!(viaje["children"][0]["tag"], "viaje/japón");
+    let only: Value = serde_json::from_str(
+        &b.run("list_tags", json!({ "prefix": "#viaje/japón" }))
+            .unwrap(),
+    )?;
+    assert_eq!(only["tags"][0]["notes"], 1);
+    let found = b.run("search_notes", json!({ "tag": "viaje" })).unwrap();
+    assert!(found.contains("Japón.md") && found.contains("Lista.md") && !found.contains("Otra"));
+    assert!(b.run("search_notes", json!({ "tag": "mal tag" })).is_err());
+
+    b.run(
+        "tag_note",
+        json!({ "path": "Otra", "add": "nueva, #ñu", "remove": [] }),
+    )
+    .unwrap();
+    let otra = fs::read_to_string(b.root.join("Otra.md"))?;
+    assert!(otra.starts_with("---\ntags: [nueva, ñu]\n---\n"), "{otra}");
+    assert!(b.run("tag_note", json!({ "path": "Otra" })).is_err());
+
+    let renamed = b
+        .run("rename_tag", json!({ "from": "#viaje", "to": "viajes" }))
+        .unwrap();
+    assert!(renamed.contains("2 notas"), "{renamed}");
+    assert_eq!(
+        fs::read_to_string(b.root.join("Japón.md"))?,
+        "Templos #viajes/japón y #idea\n"
+    );
+    assert!(fs::read_to_string(b.root.join("Lista.md"))?.contains("tags: [viajes]"));
+    assert!(
+        b.run("rename_tag", json!({ "from": "nada", "to": "x" }))
+            .is_err()
+    );
+    let undone = b.run("undo_change", json!({ "id": id(&renamed) })).unwrap();
+    assert!(undone.contains("2 cambios"), "{undone}");
+    assert_eq!(
+        fs::read_to_string(b.root.join("Japón.md"))?,
+        "Templos #viaje/japón y #idea\n"
+    );
+    assert!(fs::read_to_string(b.root.join("Lista.md"))?.contains("tags: [viaje]"));
+    Ok(())
+}
+
+#[test]
+fn read_note_gives_one_item_with_its_children() -> io::Result<()> {
+    let mut b = setup()?;
+    fs::write(
+        b.root.join("Lista.md"),
+        "# Casa\n- Cocina\n  - [ ] Ñoquis\n\n  - Sartén\n- Baño\n  - Toallas\n# Otra\n- Cocina vieja\n",
+    )?;
+    let read = |b: &mut Bench, args: Value| b.run("read_note", args);
+    let cocina = read(&mut b, json!({ "path": "Lista", "item": "cocina" })).unwrap();
+    assert_eq!(cocina, "- Cocina\n  - [ ] Ñoquis\n\n  - Sartén");
+    let noquis = read(&mut b, json!({ "path": "Lista", "item": "ñoq" })).unwrap();
+    assert_eq!(noquis, "  - [ ] Ñoquis");
+    let vieja = read(
+        &mut b,
+        json!({ "path": "Lista", "section": "Otra", "item": "Cocina" }),
+    );
+    assert_eq!(vieja.unwrap(), "- Cocina vieja");
+    assert!(read(&mut b, json!({ "path": "Lista", "item": "coc" })).is_err());
+    assert!(read(&mut b, json!({ "path": "Lista", "item": "Garaje" })).is_err());
+    Ok(())
+}
+
+#[test]
+fn merging_and_extracting_fix_links_and_undo_at_once() -> io::Result<()> {
+    let mut b = setup()?;
+    fs::write(b.root.join("Año.md"), "# Año\nIdeas, ver [[Ñu]]\n")?;
+    fs::write(
+        b.root.join("Ñu.md"),
+        "---\ntags: [animal]\n---\nCome pasto\n",
+    )?;
+    fs::write(b.root.join("Índice.md"), "- [[Ñu|el ñu]]\n- [[Año]]\n")?;
+    assert!(
+        b.run("merge_notes", json!({ "from": "Año", "into": "Año" }))
+            .is_err()
+    );
+    let merged = b
+        .run("merge_notes", json!({ "from": "Ñu", "into": "Año" }))
+        .unwrap();
+    assert!(merged.contains("1 notas más"), "{merged}");
+    assert!(!b.root.join("Ñu.md").exists());
+    let ano = fs::read_to_string(b.root.join("Año.md"))?;
+    assert_eq!(
+        ano,
+        "---\ntags: [animal]\n---\n# Año\nIdeas, ver [[Año]]\n\n## Ñu\n\nCome pasto\n"
+    );
+    assert_eq!(
+        fs::read_to_string(b.root.join("Índice.md"))?,
+        "- [[Año|el ñu]]\n- [[Año]]\n"
+    );
+    let undone = b.run("undo_change", json!({ "id": id(&merged) })).unwrap();
+    assert!(undone.contains("3 cambios"), "{undone}");
+    assert!(b.root.join("Ñu.md").exists());
+    assert_eq!(
+        fs::read_to_string(b.root.join("Año.md"))?,
+        "# Año\nIdeas, ver [[Ñu]]\n"
+    );
+    assert_eq!(
+        fs::read_to_string(b.root.join("Índice.md"))?,
+        "- [[Ñu|el ñu]]\n- [[Año]]\n"
+    );
+
+    fs::write(
+        b.root.join("Largo.md"),
+        "Intro\n## Receta\nHarina y [[Año]]\n## Fin\nAdiós\n",
+    )?;
+    let out = b
+        .run(
+            "extract_note",
+            json!({ "path": "Largo", "section": "Receta", "to": "Cocina/Receta" }),
+        )
+        .unwrap();
+    assert_eq!(
+        fs::read_to_string(b.root.join("Largo.md"))?,
+        "Intro\n[[Receta]]\n## Fin\nAdiós\n"
+    );
+    assert_eq!(
+        fs::read_to_string(b.root.join("Cocina/Receta.md"))?,
+        "## Receta\nHarina y [[Año]]\n"
+    );
+    assert!(
+        b.run(
+            "extract_note",
+            json!({ "path": "Largo", "text": "Adiós", "to": "Cocina/Receta" })
+        )
+        .is_err()
+    );
+    assert!(
+        b.run("extract_note", json!({ "path": "Largo", "to": "Otra" }))
+            .is_err()
+    );
+    b.run("undo_change", json!({ "id": id(&out) })).unwrap();
+    assert!(!b.root.join("Cocina/Receta.md").exists());
+    assert_eq!(
+        fs::read_to_string(b.root.join("Largo.md"))?,
+        "Intro\n## Receta\nHarina y [[Año]]\n## Fin\nAdiós\n"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_locked_app_answers_nothing() -> io::Result<()> {
+    let mut b = setup()?;
+    fs::write(b.root.join("Año.md"), "Hola\n")?;
+    let data = b.session.data.clone();
+    crate::lock::set(&data, "secreto ñu", 0)?;
+    let refused = b.run("read_note", json!({ "path": "Año" })).unwrap_err();
+    assert!(refused.contains("bloqueada"), "{refused}");
+    assert!(b.run("list_vaults", json!({})).is_err());
+    crate::lock::beat(&data);
+    assert_eq!(
+        b.run("read_note", json!({ "path": "Año" })).unwrap(),
+        "Hola\n"
+    );
+    Ok(())
+}
+
+#[test]
+fn properties_are_read_typed_changed_listed_searched_and_renamed() -> io::Result<()> {
+    let mut b = setup()?;
+    let carpeta = b.root.join("Años");
+    fs::create_dir(&carpeta)?;
+    fs::write(
+        carpeta.join("Ñandú.md"),
+        "---\nestado: hecho\nprecio: 3.50\nraro:\n  a: 1\n---\nTexto del ñandú.\n",
+    )?;
+    fs::write(
+        b.root.join("Otra.md"),
+        "---\nestado: pendiente\n---\nNada.\n",
+    )?;
+    let read: Value = serde_json::from_str(
+        &b.run(
+            "read_note",
+            json!({ "path": "Años/Ñandú.md", "properties": true }),
+        )
+        .unwrap(),
+    )?;
+    assert_eq!(read["properties"]["precio"], 3.5);
+    assert_eq!(read["properties"]["estado"], "hecho");
+    assert_eq!(read["text"], "Texto del ñandú.\n");
+
+    // El tipo se mantiene: «tres» no es un número.
+    assert!(
+        b.run(
+            "set_property",
+            json!({ "path": "Años/Ñandú.md", "key": "precio", "value": "tres" })
+        )
+        .is_err()
+    );
+    let set = b
+        .run(
+            "set_property",
+            json!({ "path": "Años/Ñandú.md", "key": "fecha", "value": "2026-03-14", "type": "fecha" }),
+        )
+        .unwrap();
+    let text = fs::read_to_string(carpeta.join("Ñandú.md"))?;
+    assert!(text.contains("fecha: 2026-03-14\n---") && text.contains("raro:\n  a: 1\n"));
+    b.run("undo_change", json!({ "id": id(&set) })).unwrap();
+    assert!(!fs::read_to_string(carpeta.join("Ñandú.md"))?.contains("fecha"));
+    assert!(
+        b.run(
+            "set_property",
+            json!({ "path": "Años/Ñandú.md", "key": "fecha", "value": "14/03", "type": "fecha" })
+        )
+        .is_err()
+    );
+
+    let listed: Value = serde_json::from_str(&b.run("list_properties", json!({})).unwrap())?;
+    let estado = listed["properties"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["key"] == "estado")
+        .unwrap()
+        .clone();
+    assert_eq!(estado["notes"], 2);
+
+    let found = b
+        .run(
+            "search_notes",
+            json!({ "where": ["estado = hecho", "precio < 10"] }),
+        )
+        .unwrap();
+    assert!(found.contains("Ñandú.md") && !found.contains("Otra.md"));
+    assert!(b.run("search_notes", json!({ "where": "= mal" })).is_err());
+
+    let renamed = b
+        .run("rename_property", json!({ "from": "estado", "to": "fase" }))
+        .unwrap();
+    assert!(fs::read_to_string(b.root.join("Otra.md"))?.contains("fase: pendiente"));
+    let first = renamed.contains("2 notas");
+    assert!(first, "{renamed}");
+    Ok(())
+}
+
+#[test]
+fn unlinked_mentions_are_found_and_linked_in_place() -> io::Result<()> {
+    let mut b = setup()?;
+    fs::create_dir(b.root.join("Aves"))?;
+    fs::write(
+        b.root.join("Aves/Ñandú.md"),
+        "---\naliases: [avestruz americana]\n---\nCorre.\n",
+    )?;
+    fs::write(
+        b.root.join("Viaje.md"),
+        "Vimos un ñandu.\n\n`Ñandú` en código.\nY una Avestruz Americana.\n",
+    )?;
+    fs::write(
+        b.root.join("Ya.md"),
+        "Enlazado: [[Ñandú]] y ñandú suelto.\n",
+    )?;
+    let found: Value = serde_json::from_str(
+        &b.run("unlinked_mentions", json!({ "path": "Aves/Ñandú.md" }))
+            .unwrap(),
+    )?;
+    let all = found["mentions"].as_array().unwrap();
+    // Ya.md ya enlaza: no sale aunque vuelva a nombrarla.
+    assert_eq!(all.len(), 2, "{found}");
+    assert!(all.iter().all(|m| m["note"] == "Viaje.md"));
+    assert_eq!(all[1]["line"], 4);
+
+    let done = b
+        .run(
+            "link_mention",
+            json!({ "path": "Viaje.md", "to": "Aves/Ñandú.md", "line": 4 }),
+        )
+        .unwrap();
+    let text = fs::read_to_string(b.root.join("Viaje.md"))?;
+    assert!(text.contains("Y una [[Ñandú|Avestruz Americana]].") && text.contains("un ñandu."));
+    assert!(
+        b.run(
+            "link_mention",
+            json!({ "path": "Viaje.md", "to": "Aves/Ñandú.md", "line": 3 })
+        )
+        .is_err()
+    );
+    b.run("undo_change", json!({ "id": id(&done) })).unwrap();
+    assert!(!fs::read_to_string(b.root.join("Viaje.md"))?.contains("[["));
+    Ok(())
+}
+
+#[test]
+fn related_notes_can_suggest_similar_notes_that_are_not_linked() -> io::Result<()> {
+    let mut b = setup()?;
+    fs::write(
+        b.root.join("Ñandú.md"),
+        "El ñandú corre por la pampa con sus plumas. [[Enlazada]] #aves\n",
+    )?;
+    fs::write(
+        b.root.join("Avestruz.md"),
+        "El avestruz corre como el ñandú, plumas y pampa no. #aves\n",
+    )?;
+    fs::write(b.root.join("Enlazada.md"), "La pampa y el ñandú corre.\n")?;
+    fs::write(b.root.join("Pan.md"), "Harina, agua y levadura.\n")?;
+    let found = b
+        .run(
+            "related_notes",
+            json!({ "path": "Ñandú.md", "unlinked_only": true }),
+        )
+        .unwrap();
+    assert!(
+        found.contains("Avestruz.md") && found.contains("#aves"),
+        "{found}"
+    );
+    assert!(!found.contains("Enlazada.md") && !found.contains("Pan.md"));
+    Ok(())
+}
+
+#[test]
+fn the_journal_is_read_by_ranges_and_pages() -> io::Result<()> {
+    let mut b = setup()?;
+    for day in ["2026-03-10", "2026-03-11", "2026-03-12", "2026-03-20"] {
+        b.run(
+            "daily_note",
+            json!({ "date": day, "append": format!("Día {day}, ñandú") }),
+        )
+        .unwrap();
+    }
+    let week: Value = serde_json::from_str(
+        &b.run(
+            "read_journal",
+            json!({ "from": "2026-03-10", "to": "2026-03-16", "limit": 2 }),
+        )
+        .unwrap(),
+    )?;
+    let dates: Vec<&str> = week["days"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| d["date"].as_str().unwrap())
+        .collect();
+    assert_eq!(dates, ["2026-03-12", "2026-03-11"]);
+    assert!(week["days"][0]["text"].as_str().unwrap().contains("ñandú"));
+    let rest: Value = serde_json::from_str(
+        &b.run(
+            "read_journal",
+            json!({ "from": "2026-03-10", "to": "2026-03-16", "cursor": week["cursor"] }),
+        )
+        .unwrap(),
+    )?;
+    assert_eq!(rest["days"][0]["date"], "2026-03-10");
+    assert!(rest["cursor"].is_null());
+    assert!(
+        b.run(
+            "read_journal",
+            json!({ "from": "2026-04-01", "to": "2026-03-01" })
+        )
+        .is_err()
+    );
+    Ok(())
+}
+
+#[test]
+fn old_versions_can_be_read_and_compared_but_not_restored() -> io::Result<()> {
+    let mut bench = setup()?;
+    fs::write(bench.root.join("Añil.md"), "uno\ndos\ntres\n")?;
+    let args = json!({ "path": "Añil.md" });
+    let none: Value = serde_json::from_str(&bench.run("list_snapshots", args.clone()).unwrap())?;
+    assert_eq!(none["total"], 0);
+    bench
+        .run(
+            "edit_note",
+            json!({ "path": "Añil.md", "old": "dos", "new": "dos mío" }),
+        )
+        .unwrap();
+    let all: Value = serde_json::from_str(&bench.run("list_snapshots", args).unwrap())?;
+    assert_eq!(all["total"], 1);
+    let at = all["snapshots"][0]["at"].as_str().unwrap().to_owned();
+    let read = |diff: bool| json!({ "path": "Añil.md", "at": at, "diff": diff });
+    assert_eq!(
+        bench.run("read_snapshot", read(false)).unwrap(),
+        "uno\ndos\ntres\n"
+    );
+    assert_eq!(
+        bench.run("read_snapshot", read(true)).unwrap(),
+        "  uno\n- dos\n+ dos mío\n  tres"
+    );
+    // Al mover la nota, sus copias van con ella; y nunca se sale de la bóveda.
+    bench
+        .run("move_note", json!({ "from": "Añil.md", "to": "Otra.md" }))
+        .unwrap();
+    let moved = json!({ "path": "Otra.md", "at": at });
+    assert!(bench.run("read_snapshot", moved).is_ok());
+    for bad in [
+        json!({ "path": "Otra.md", "at": "../../settings" }),
+        json!({ "path": "Otra.md", "at": "7" }),
+        json!({ "path": "../fuera.md", "at": at }),
+        json!({ "path": "clave.md", "vault": "Privada", "at": at }),
+    ] {
+        assert!(bench.run("read_snapshot", bad).is_err());
+    }
+    Ok(())
+}
+
+#[test]
+fn checks_formulas_with_the_app_engine() -> io::Result<()> {
+    let mut bench = setup()?;
+    let check = |bench: &mut Bench, args: Value| -> Value {
+        serde_json::from_str(&bench.run("check_formula", args).unwrap()).unwrap()
+    };
+    let good = check(&mut bench, json!({ "latex": r"$\frac{a}{b}$" }));
+    assert_eq!(good["ok"], true);
+    assert_eq!(good["latex"], r"\frac{a}{b}");
+    let block = check(
+        &mut bench,
+        json!({ "latex": r"\sum_{i=1}^n i", "display": true }),
+    );
+    assert_eq!(block["display"], true);
+    let bad = check(&mut bench, json!({ "latex": r"\nocomando{x} ñ" }));
+    assert_eq!(bad["ok"], false);
+    assert!(bad["error"].as_str().unwrap().contains("nocomando"));
+    assert!(bench.run("check_formula", json!({})).is_err());
+    // Las macros de la bóveda cuentan.
+    let without = check(&mut bench, json!({ "latex": r"\nocampo^n" }));
+    assert_eq!(without["ok"], false);
+    fs::create_dir_all(bench.root.join(".yggdrasil"))?;
+    fs::write(
+        bench.root.join(crate::math::VAULT_MACROS),
+        r"\newcommand{\nocampo}{\mathbb{K}}",
+    )?;
+    let with = check(&mut bench, json!({ "latex": r"\nocampo^n" }));
+    assert_eq!(with["ok"], true, "{with}");
+    Ok(())
+}
+
+#[test]
+fn searches_inside_formulas() -> io::Result<()> {
+    let mut bench = setup()?;
+    fs::write(
+        bench.root.join("Campos.md"),
+        "El gradiente.\n\n$$\\nabla f = 0$$\n\nY $\\nabla\\cdot E$ en línea.\n",
+    )?;
+    fs::write(
+        bench.root.join("Texto.md"),
+        "Aquí se dice nabla sin fórmula.\n",
+    )?;
+    let found = bench
+        .run(
+            "search_notes",
+            json!({ "query": r"\nabla", "formulas": true }),
+        )
+        .unwrap();
+    assert!(found.contains("Campos.md:3"), "{found}");
+    assert!(found.contains("Campos.md:5"), "{found}");
+    assert!(!found.contains("Texto"), "{found}");
+    assert!(
+        bench
+            .run("search_notes", json!({ "formulas": true }))
+            .is_err()
+    );
+    Ok(())
+}
+
+#[test]
+fn templates_are_saved_in_the_system_folder() -> io::Result<()> {
+    let mut b = setup()?;
+    fs::write(
+        b.root.join("Reunión del lunes.md"),
+        "# {{titulo}}\n\n## Acuerdos\n",
+    )?;
+    let made = b
+        .run(
+            "save_template",
+            json!({ "name": "Año ñandú", "content": "## {{fecha}}" }),
+        )
+        .unwrap();
+    assert!(
+        made.contains("Año ñandú") && made.contains("Cambio"),
+        "{made}"
+    );
+    let dir = b.root.join(".yggdrasil").join("templates");
+    assert_eq!(
+        fs::read_to_string(dir.join("Año ñandú.md"))?,
+        "## {{fecha}}"
+    );
+    // Desde una nota: una copia, y la nota se queda donde estaba.
+    let copied = b
+        .run("save_template", json!({ "from": "Reunión del lunes" }))
+        .unwrap();
+    assert!(copied.contains("Reunión del lunes"), "{copied}");
+    assert!(b.root.join("Reunión del lunes.md").is_file());
+    assert!(dir.join("Reunión del lunes.md").is_file());
+    let again = json!({ "name": "año ñandú", "content": "x" });
+    assert!(
+        b.run("save_template", again)
+            .unwrap_err()
+            .contains("Ya hay")
+    );
+    let listed: Value = serde_json::from_str(&b.run("list_templates", json!({})).unwrap())?;
+    assert_eq!(listed["folder"], ".yggdrasil/templates");
+    assert_eq!(listed["templates"].as_array().map(Vec::len), Some(2));
+    Ok(())
+}

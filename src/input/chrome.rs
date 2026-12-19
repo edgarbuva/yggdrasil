@@ -1,7 +1,7 @@
 //! Lo que rodea al texto: asa de cada bloque, menús, barra de formato y arrastre.
 use super::{
     AddLink, Duplicate, Edited, InlineCode, MoveDown, MoveUp, NoteLink, PickImage, Strike,
-    TextInput,
+    TextInput, fold as folding,
     markdown::{Block, GUTTER, blocks},
     table::{self, Act, Align},
     typing,
@@ -54,6 +54,9 @@ enum Insert {
     Table,
     Image,
     Sketch,
+    Footnote,
+    Formula,
+    InlineFormula,
 }
 
 const CATALOG: &[(Insert, &str, &str, &str)] = &[
@@ -114,6 +117,24 @@ const CATALOG: &[(Insert, &str, &str, &str)] = &[
         "pencil",
         "Dibujo",
         "dibujar mano alzada boceto lapiz",
+    ),
+    (
+        Insert::Footnote,
+        "footnote",
+        "Nota al pie",
+        "referencia cita aclaracion",
+    ),
+    (
+        Insert::Formula,
+        "sigma",
+        "Fórmula",
+        "ecuacion matematicas latex math",
+    ),
+    (
+        Insert::InlineFormula,
+        "sigma",
+        "Fórmula en línea",
+        "ecuacion matematicas latex math dolar",
     ),
 ];
 
@@ -237,7 +258,7 @@ impl Render for Ghost {
             .child(
                 ui::surface(t)
                     .max_w(px(340.))
-                    .rounded_lg()
+                    .rounded(t.round(8.))
                     .px(px(12.))
                     .py(px(7.))
                     .text_size(px(13.5))
@@ -411,6 +432,48 @@ impl TextInput {
             }
         }
         self.apply(mark, on, !saved, window, cx);
+    }
+
+    /// Si la selección es justo lo que hay dentro de una fórmula `$…$`, dónde están los `$`.
+    fn formula_around(&self) -> Option<Range<usize>> {
+        let range = &self.selected_range;
+        let text = self.content.as_ref();
+        let before = text[..range.start].strip_suffix('$')?;
+        text[range.end..].strip_prefix('$')?;
+        crate::math::inline(text)
+            .into_iter()
+            .find(|f| f.start == before.len() && f.end == range.end + 1)
+    }
+
+    /// Envuelve la selección en `$…$`, o la saca de su fórmula si ya lo está. Sin selección,
+    /// deja `$$` con el cursor en medio.
+    pub(super) fn wrap_formula(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.body.is_none() {
+            return;
+        }
+        let range = self.selected_range.clone();
+        let mut text = self.content.to_string();
+        if let Some(around) = self.formula_around() {
+            text.replace_range(range.end..around.end, "");
+            text.replace_range(around.start..range.start, "");
+            let edit = Edit::new(text, range.end - 1);
+            self.commit(edit, window, cx);
+            self.selected_range = range.start - 1..range.end - 1;
+            cx.notify();
+            return;
+        }
+        let inner = text[range.clone()].trim().to_owned();
+        if inner.contains('\n') {
+            return;
+        }
+        let wrapped = format!("${inner}$");
+        text.replace_range(range.clone(), &wrapped);
+        let caret = if inner.is_empty() {
+            range.start + 1
+        } else {
+            range.start + wrapped.len()
+        };
+        self.commit(Edit::new(text, caret), window, cx);
     }
 
     /// Pone o quita `mark` en la selección. Devuelve si cambió algo.
@@ -612,6 +675,24 @@ impl TextInput {
             }
             Insert::Sketch => {
                 self.insert_sketch(text, at, window, cx);
+                return;
+            }
+            Insert::Formula => {
+                // `$$$$` en su propio párrafo, con el cursor entre las dos parejas.
+                let edit = typing::place(&text, &blocks(&text), at, Kind::Other, Some("$$$$"));
+                self.commit(Edit::new(edit.text, edit.caret + 2), window, cx);
+                return;
+            }
+            Insert::InlineFormula => {
+                // `$$` en el texto, con el cursor en medio: lo que se escriba es la fórmula.
+                text.insert_str(at, "$$");
+                self.commit(Edit::new(text, at + 1), window, cx);
+                return;
+            }
+            Insert::Footnote => {
+                // La marca queda donde estaba «/» y el cursor, en su definición, al final.
+                let (text, caret) = crate::footnotes::insert_at(&text, at);
+                self.commit(Edit::new(text, caret), window, cx);
                 return;
             }
         };
@@ -1062,6 +1143,8 @@ impl TextInput {
         let body = self.body.as_ref().unwrap();
         let open = body.menu == Some(Menu::Block(i));
         let depth = block.item.as_ref().map_or(0, |item| item.depth);
+        // Con hijas, el triángulo de plegar ocupa el sitio del «+».
+        let branchy = block.item.is_some() && !folding::branch(&self.list(), i).is_empty();
         let small = |button: Stateful<Div>| button.w(px(22.)).h(px(24.));
         let entity = cx.entity().downgrade();
         let preview: SharedString = {
@@ -1084,16 +1167,20 @@ impl TextInput {
             .top(px((height - 24.) / 2.))
             .flex()
             .when(!open, |d| d.invisible().group_hover(group, |s| s.visible()))
-            .child(
-                small(ui::icon_button(
-                    ("add", i),
-                    "plus",
-                    "Añadir debajo",
-                    None,
-                    t,
-                ))
-                .on_click(cx.listener(move |input, _, window, cx| input.add_below(i, window, cx))),
-            )
+            .when(!branchy, |d| {
+                d.child(
+                    small(ui::icon_button(
+                        ("add", i),
+                        "plus",
+                        "Añadir debajo",
+                        None,
+                        t,
+                    ))
+                    .on_click(
+                        cx.listener(move |input, _, window, cx| input.add_below(i, window, cx)),
+                    ),
+                )
+            })
             .when(!block.blank, |d| {
                 d.child(
                     small(ui::icon_button(
@@ -1225,6 +1312,48 @@ impl TextInput {
             }
             menu = menu.child(ui::separator(t));
         }
+        if block.item.is_some() {
+            if !folding::branch(&self.list(), i).is_empty() {
+                let folded = folding::key(&self.content, block)
+                    .is_some_and(|k| self.body.as_ref().unwrap().folded.contains(&k));
+                let (icon, label) = if folded {
+                    ("chevron-right", "Desplegar")
+                } else {
+                    ("chevron-down", "Plegar")
+                };
+                menu = menu.child(ui::menu_item("fold", icon, label, t).h(px(28.)).on_click(
+                    cx.listener(move |input, _, window, cx| {
+                        input.body.as_mut().unwrap().menu = None;
+                        input.toggle_fold(i, window, cx);
+                    }),
+                ));
+            }
+            menu = menu
+                .child(
+                    ui::menu_item("zoom", "maximize", "Entrar en la viñeta", t)
+                        .h(px(28.))
+                        .child(hint("Esc sale".into()))
+                        .on_click(cx.listener(move |input, _, window, cx| {
+                            input.body.as_mut().unwrap().menu = None;
+                            window.focus(&input.focus_handle, cx);
+                            input.enter_item(i, window, cx);
+                        })),
+                )
+                .child(ui::separator(t));
+        }
+        let start = block.range.start;
+        if block.heading > 0 || crate::blocks::at(&self.content, start).is_some() {
+            menu = menu.child(
+                ui::menu_item("block-ref", "link", "Copiar referencia", t)
+                    .h(px(28.))
+                    .on_click(cx.listener(move |input, _, window, cx| {
+                        input.body.as_mut().unwrap().menu = None;
+                        window.focus(&input.focus_handle, cx);
+                        input.copy_block_ref(start, window, cx).ok();
+                        cx.notify();
+                    })),
+            );
+        }
         type Act = fn(&mut TextInput, usize, &mut Window, &mut Context<TextInput>);
         let arrow = |key: &str| {
             if cfg!(target_os = "macos") {
@@ -1296,6 +1425,9 @@ impl TextInput {
                 Insert::Block(Kind::Code) => "```".into(),
                 Insert::Block(Kind::Other) => "---".into(),
                 Insert::Table => "|".into(),
+                Insert::Footnote => "[^1]".into(),
+                Insert::Formula => "$$".into(),
+                Insert::InlineFormula => "$".into(),
                 _ => String::new(),
             };
             menu = menu.child(
@@ -1354,7 +1486,7 @@ impl TextInput {
                     .gap(px(9.))
                     .h(px(30.))
                     .px(px(9.))
-                    .rounded_md()
+                    .rounded(t.round(6.))
                     .text_color(t.text)
                     .cursor_pointer()
                     .when(n == selected, |d| d.bg(t.active))
@@ -1488,7 +1620,7 @@ impl TextInput {
                         .gap(px(9.))
                         .h(px(30.))
                         .px(px(9.))
-                        .rounded_md()
+                        .rounded(t.round(6.))
                         .text_color(t.text)
                         .cursor_pointer()
                         .when(n == selected, |d| d.bg(t.active))
@@ -1556,6 +1688,13 @@ impl TextInput {
                         ),
                 );
             }
+            let wrapped = self.formula_around().is_some();
+            bar = bar.child(
+                ui::icon_button("formula", "sigma", "Fórmula en línea", None, t)
+                    .aria_selected(wrapped)
+                    .when(wrapped, |d| d.bg(t.active))
+                    .on_click(cx.listener(|input, _, window, cx| input.wrap_formula(window, cx))),
+            );
             // Efectos: el texto se mueve al abrir la nota y al pasar el puntero.
             bar = bar.child(div().w(px(1.)).h(px(18.)).mx(px(3.)).bg(t.line));
             for effect in Effect::ALL {
@@ -1646,6 +1785,8 @@ mod tests {
         assert_eq!(labels("foto"), ["Imagen"]);
         assert_eq!(labels("cod"), ["Código"]);
         assert_eq!(labels("codi"), ["Código"]);
+        assert_eq!(labels("formula"), ["Fórmula", "Fórmula en línea"]);
+        assert_eq!(labels("latex"), ["Fórmula", "Fórmula en línea"]);
         assert!(labels("zzz").is_empty());
         // Abreviaturas: la primera letra y las demás en orden.
         assert_eq!(labels("t1"), ["Título 1"]);

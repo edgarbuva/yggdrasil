@@ -3,7 +3,6 @@
 //! se ven en pantalla y se exportan igual. Lo que no se entiende se queda como código.
 use crate::chart;
 use crate::scene::{Anchor, Paint, Scene, Shape, estimate};
-use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -73,13 +72,20 @@ pub fn scene(diagram: &Diagram) -> Scene {
 /// Un diagrama ya colocado, o por qué no se puede dibujar.
 pub type Made = Rc<Result<Scene, String>>;
 
+thread_local! {
+    static CACHE: std::cell::RefCell<Vec<(u64, Made)>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Olvida lo leído: se vuelve a leer la próxima vez que se pida.
+pub fn forget() {
+    CACHE.with(|cache| *cache.borrow_mut() = Vec::new());
+}
+
 /// Lee y coloca. Guarda los últimos resultados: la vista se vuelve a pintar a menudo y
 /// el texto del diagrama casi nunca cambia entre dos pintadas.
 pub fn cached(source: &str) -> Made {
     use std::hash::{Hash, Hasher};
-    thread_local! {
-        static CACHE: RefCell<Vec<(u64, Made)>> = const { RefCell::new(Vec::new()) };
-    }
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     source.hash(&mut hasher);
     let key = hasher.finish();

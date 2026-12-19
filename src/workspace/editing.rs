@@ -22,6 +22,8 @@ pub(super) enum Navigation {
     Change(PathBuf, Option<PathBuf>, bool),
     /// Varias notas a la papelera o a otra bóveda.
     Batch(super::selection::Batch),
+    /// Cambiar a un espacio de trabajo guardado.
+    Space(Box<crate::spaces::Shape>),
 }
 
 pub(super) struct Title {
@@ -29,6 +31,8 @@ pub(super) struct Title {
     /// El de la cabecera de la nota, y no el de la barra.
     pub large: bool,
     submitted: bool,
+    /// Se edita el título propio (`title`) y no el nombre del archivo.
+    custom: bool,
     pub field: Entity<input::TextInput>,
     pub error: Option<String>,
 }
@@ -38,12 +42,16 @@ pub(super) struct Editing {
     pub pending: Option<(PathBuf, Navigation)>,
     pub canvas_warning: Option<(String, Navigation)>,
     pub title: Option<Title>,
+    /// La propiedad que se escribe bajo el título.
+    pub prop: Option<super::props_view::PropEdit>,
     pub saving: HashSet<PathBuf>,
     pub timers: HashMap<PathBuf, (Instant, Task<()>)>,
     pub errors: HashMap<PathBuf, String>,
     exit_after_rename: bool,
     pub renaming: bool,
     pub leaving: Option<(PathBuf, Navigation)>,
+    /// Devolver memoria en cuanto se calme lo que se acaba de cerrar.
+    pub trim: Option<Task<()>>,
 }
 
 impl Editing {
@@ -126,7 +134,7 @@ impl Workspace {
             .and_then(Path::parent)
             .unwrap_or(&self.vault.path)
             .to_owned();
-        let code = tab.is_sql();
+        let code = tab.is_sql() || tab.is_base();
         let editor = cx.new(|cx| {
             if code {
                 return input::TextInput::code(
@@ -152,14 +160,26 @@ impl Workspace {
         let Some(tab) = self.panes.tabs_mut().find(|t| t.id == target) else {
             return;
         };
-        tab.editor = Some(editor);
+        tab.editor = Some(editor.clone());
         tab.preview = None;
         let path = tab.path().unwrap().to_owned();
+        if !code {
+            let lines = self.folds_of(&path);
+            if !lines.is_empty() {
+                editor.update(cx, |field, cx| field.set_folds(lines, cx));
+            }
+        }
         if created {
             window.focus(&focus, cx);
         }
         if raw && !code && input::preview_default() {
             self.open_preview(target, window, cx);
+        }
+        if path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("base"))
+        {
+            self.show_base(target, true, window, cx);
         }
         self.relate(cx);
         self.center_maps(&path, cx);
@@ -171,6 +191,20 @@ impl Workspace {
 
     /// Escucha a un editor de nota: guarda lo que se escribe y lo lleva a las demás vistas
     /// de la misma nota, inserta imágenes y sigue enlaces.
+    /// La nota desde la raíz de la bóveda, con «/»: así se guarda lo plegado.
+    fn note_key(&self, path: &Path) -> Option<String> {
+        let inside = path.strip_prefix(&self.vault.path).ok()?;
+        Some(inside.to_string_lossy().replace('\\', "/"))
+    }
+
+    /// Las viñetas plegadas que se recordaban de una nota.
+    fn folds_of(&self, path: &Path) -> Vec<String> {
+        match (self.note_key(path), storage::data()) {
+            (Some(note), Ok(data)) => crate::folds::load(&data, &self.vault.path, &note),
+            _ => Vec::new(),
+        }
+    }
+
     fn listen(
         &mut self,
         editor: &Entity<input::TextInput>,
@@ -199,6 +233,9 @@ impl Workspace {
                         if let Some((schema, _)) = &tab.schema {
                             schema.update(cx, |map, cx| map.set_text(text.clone(), cx));
                         }
+                        if let Some((base, _)) = &tab.base {
+                            base.update(cx, |base, cx| base.set_text(text.clone(), cx));
+                        }
                     }
                     view.sync_icon(&path, &text);
                     view.schedule(path, window, cx);
@@ -207,11 +244,41 @@ impl Workspace {
             },
         )
         .detach();
+        cx.subscribe(editor, |view, source, folded: &input::Folded, _| {
+            let path = view
+                .panes
+                .tabs()
+                .find(|tab| tab.owns(&source))
+                .and_then(Tab::path)
+                .map(Path::to_owned);
+            // Es solo la vista: si no se puede apuntar, la nota sigue igual.
+            if let Some(path) = path
+                && let Some(note) = view.note_key(&path)
+                && let Ok(data) = storage::data()
+            {
+                crate::folds::save(&data, &view.vault.path, &note, &folded.0).ok();
+            }
+        })
+        .detach();
         cx.subscribe_in(
             editor,
             window,
             |view, source, _: &input::PickImage, window, cx| {
                 view.image_block(source.clone(), window, cx)
+            },
+        )
+        .detach();
+        cx.subscribe_in(
+            editor,
+            window,
+            |view, _, link: &input::WebLink, window, cx| view.follow_web(&link.0, window, cx),
+        )
+        .detach();
+        cx.subscribe_in(
+            editor,
+            window,
+            |view, _, tag: &input::TagClick, window, cx| {
+                view.open_palette_with(&format!("#{}", tag.0), window, cx);
             },
         )
         .detach();
@@ -329,7 +396,10 @@ impl Workspace {
                     })
                     .cloned();
             }
-            Navigation::Fragment(_) | Navigation::Switch(..) | Navigation::Exit => {
+            Navigation::Fragment(_)
+            | Navigation::Switch(..)
+            | Navigation::Space(_)
+            | Navigation::Exit => {
                 return self
                     .panes
                     .tabs()
@@ -445,11 +515,21 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         match action {
-            Navigation::Close(id, index) => self.panes.close(id, index),
-            Navigation::CloseMany(id, keep) => self.panes.close_except(id, keep),
+            Navigation::Close(id, index) => {
+                self.panes.close(id, index);
+                self.trim_soon(window, cx);
+            }
+            Navigation::CloseMany(id, keep) => {
+                self.panes.close_except(id, keep);
+                self.trim_soon(window, cx);
+            }
             Navigation::Open(path) => self.select(path, window, cx),
             Navigation::Fragment(r) => self.resolve_fragment(*r, window, cx),
-            Navigation::Switch(root, entries) => self.replace_session(*root, entries, window, cx),
+            Navigation::Space(shape) => self.apply_space(*shape, window, cx),
+            Navigation::Switch(root, entries) => {
+                self.replace_session(*root, entries, window, cx);
+                self.trim_soon(window, cx);
+            }
             Navigation::Change(path, new, consent) => {
                 self.change_note(path, new, consent, window, cx)
             }
@@ -585,18 +665,30 @@ impl Workspace {
         if self.editing.renaming {
             return;
         }
-        let Some(name) = self
+        let Some(path) = self
             .panes
             .tabs()
             .find(|t| t.id == tab)
             .and_then(Tab::path)
-            .map(note_drag::name)
+            .map(Path::to_owned)
         else {
             return;
         };
+        // Con título propio se cambia el título; si no, el nombre del archivo.
+        let title = self
+            .note_text(&path, cx)
+            .ok()
+            .and_then(|text| header::title_of(&text));
+        let custom = title.is_some();
+        let name = title.map_or_else(|| note_drag::name(&path), |t| t.to_string());
         let field = cx.new(|cx| {
             let mut field = input::with_name(cx, name);
-            field.placeholder = "Nombre de la nota".into();
+            field.placeholder = if custom {
+                "Título de la nota (vacío: el nombre del archivo)"
+            } else {
+                "Nombre de la nota"
+            }
+            .into();
             field.bare = large;
             field.large = large;
             field
@@ -606,6 +698,7 @@ impl Workspace {
             tab,
             large,
             submitted: false,
+            custom,
             field,
             error: None,
         });
@@ -637,14 +730,24 @@ impl Workspace {
         else {
             return;
         };
+        if edit.custom {
+            let typed = edit.field.read(cx).content.trim().to_owned();
+            self.editing.title = None;
+            window.focus(&self.focus, cx);
+            if let Err(error) = self.set_title(&old, &typed, window, cx) {
+                self.announce(error, cx);
+            }
+            cx.notify();
+            return;
+        }
         if self.editing.saving.contains(&old) {
             edit.submitted = true;
             window.focus(&self.focus, cx);
             return;
         }
-        // Un SQL sigue siendo SQL al cambiarle el nombre.
+        // Un SQL sigue siendo SQL al cambiarle el nombre, y una Base, Base.
         let ext = Some(old.as_path())
-            .filter(|p| crate::sql::is_sql(p))
+            .filter(|p| crate::sql::is_sql(p) || crate::bases::is_base(p))
             .and_then(Path::extension)
             .and_then(|e| e.to_str())
             .unwrap_or("md");
@@ -681,8 +784,7 @@ impl Workspace {
                 }
                 let file = registry()?;
                 let moved = yggdrasil::memory::guarded_move(&file, &old, &new, false, || {
-                    storage::move_exclusive(&old, &new)
-                        .inspect(|_| confirmed(Change::Moved(old.clone(), new.clone())))
+                    storage::move_exclusive(&old, &new).inspect(|_| explorer::renamed(&old, &new))
                 })?;
                 if moved.is_some() {
                     relinked = relink.run(Some(&file), &old, &new);
@@ -770,6 +872,14 @@ impl Workspace {
         if self.editing.renaming || self.editing.leaving.is_some() {
             return true;
         }
+        if self.editing.prop.is_some() && self.draft.is_none() {
+            match key.key.as_str() {
+                "enter" => self.commit_prop(window, cx),
+                "escape" => self.leave_prop(window, cx),
+                _ => return false,
+            }
+            return true;
+        }
         if self.editing.title.is_some() && self.draft.is_none() {
             match key.key.as_str() {
                 "enter" => self.rename_note(window, cx),
@@ -828,7 +938,7 @@ impl Workspace {
     fn document_bar(&self, tab: &Tab, path: &Path, cx: &Context<Self>) -> Div {
         let t = theme::of(cx);
         let id = tab.id;
-        let title = note_drag::name(path);
+        let title = self.shown_name(path);
         let bar = div()
             .flex_none()
             .flex()
@@ -875,7 +985,7 @@ impl Workspace {
                     .mx(px(-5.))
                     .px(px(5.))
                     .py(px(2.))
-                    .rounded_md()
+                    .rounded(t.round(6.))
                     .text_color(t.text)
                     .font_weight(FontWeight::MEDIUM)
                     .cursor(CursorStyle::IBeam)
@@ -910,6 +1020,27 @@ impl Workspace {
             .as_ref()
             .is_some_and(|editor| editor.read(cx).raw());
         let previewing = tab.preview.is_some();
+        if tab.is_base() {
+            let table = tab.base.is_some();
+            let modes = div()
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap(px(2.))
+                .child(
+                    ui::icon_button(("base-table", id), "table", "Tabla", None, t)
+                        .aria_selected(table)
+                        .when(table, |d| d.bg(t.active))
+                        .on_click(cx.listener(move |v, _, w, cx| v.show_base(id, true, w, cx))),
+                )
+                .child(
+                    ui::icon_button(("base-yaml", id), "code", "YAML", None, t)
+                        .aria_selected(!table)
+                        .when(!table, |d| d.bg(t.active))
+                        .on_click(cx.listener(move |v, _, w, cx| v.show_base(id, false, w, cx))),
+                );
+            return bar.child(trail).child(state.flex_none()).child(modes);
+        }
         if tab.is_sql() {
             let diagram = tab.schema.is_some();
             let modes = div()
@@ -957,6 +1088,35 @@ impl Workspace {
                         .on_click(cx.listener(move |v, _, w, cx| v.toggle_preview(id, w, cx))),
                 )
             })
+            .child(
+                ui::icon_button(
+                    ("outline", id),
+                    "outline",
+                    "Esquema de la nota",
+                    Some(ui::keys("Mayús+O")),
+                    t,
+                )
+                .aria_selected(self.kit.outline)
+                .when(self.kit.outline, |d| d.bg(t.active))
+                .on_click(cx.listener(|v, _, _, cx| v.toggle_outline(cx))),
+            )
+            .child({
+                let marked = self.is_marked(path);
+                ui::icon_button(
+                    ("bookmark", id),
+                    "bookmark",
+                    if marked {
+                        "Quitar de marcadores"
+                    } else {
+                        "Añadir a marcadores"
+                    },
+                    Some(ui::keys("Mayús+B")),
+                    t,
+                )
+                .aria_selected(marked)
+                .when(marked, |d| d.bg(t.active))
+                .on_click(cx.listener(|v, _, _, cx| v.bookmark_current(cx)))
+            })
             .children(self.plugin_tools(crate::plugins::manifest::Place::Note, id, cx));
         bar.child(trail)
             .child(div().flex_none().child(count))
@@ -981,6 +1141,52 @@ impl Workspace {
         } else if let Some(tab) = self.panes.tabs_mut().find(|tab| tab.id == id) {
             tab.preview = None;
         }
+        cx.notify();
+    }
+
+    /// Enseña la Base de la pestaña `id` como tabla (`on`) o como YAML. La tabla se
+    /// suelta al volver al YAML.
+    pub(super) fn show_base(
+        &mut self,
+        id: usize,
+        on: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(tab) = self.panes.tabs_mut().find(|tab| tab.id == id) else {
+            return;
+        };
+        let Some(editor) = tab.editor.clone().filter(|_| tab.is_base()) else {
+            return;
+        };
+        if !on {
+            if tab.base.take().is_some() {
+                self.trim_soon(window, cx);
+            }
+            window.focus(&editor.read(cx).focus_handle(cx), cx);
+            cx.notify();
+            return;
+        }
+        if tab.base.is_some() {
+            return;
+        }
+        let (root, text) = (self.vault.path.clone(), editor.read(cx).content.clone());
+        let view = cx.new(|cx| bases_view::BasesView::new(root, text, cx));
+        let events = cx.subscribe_in(&view, window, |view, base, event, window, cx| match event {
+            bases_view::BaseEvent::Open(path) => view.open_in_tab(path.clone(), window, cx),
+            bases_view::BaseEvent::Edit { path, key, value } => {
+                let result = view
+                    .set_note_property(path, key, value.as_ref(), window, cx)
+                    .map(|()| value.clone());
+                base.update(cx, |base, cx| base.edited(path, key, result, window, cx));
+            }
+        });
+        let focus = view.read(cx).focus_handle().clone();
+        let Some(tab) = self.panes.tabs_mut().find(|tab| tab.id == id) else {
+            return;
+        };
+        tab.base = Some((view, events));
+        window.focus(&focus, cx);
         cx.notify();
     }
 
@@ -1044,6 +1250,15 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Suelta memoria un momento después de cerrar algo: si se cierran varias cosas
+    /// seguidas, se hace una sola vez al final.
+    pub(super) fn trim_soon(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.editing.trim = Some(cx.spawn_in(window, async move |_, cx| {
+            cx.background_executor().timer(Duration::from_secs(2)).await;
+            cx.update(|window, _| crate::trim::release(window)).ok();
+        }));
+    }
+
     /// Muestra u oculta la vista previa de la pestaña `id`.
     fn toggle_preview(&mut self, id: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(tab) = self.panes.tabs_mut().find(|tab| tab.id == id) else {
@@ -1051,12 +1266,15 @@ impl Workspace {
         };
         if tab.preview.take().is_none() {
             self.open_preview(id, window, cx);
+        } else {
+            self.trim_soon(window, cx);
         }
         cx.notify();
     }
 
     pub(super) fn document(&self, tab: &Tab, path: &Path, cx: &Context<Self>) -> Div {
         let t = theme::of(cx);
+        tab.sync_scroll();
         let id = tab.id;
         div()
             .relative()
@@ -1083,7 +1301,7 @@ impl Workspace {
                         .pl(px(14.))
                         .pr(px(6.))
                         .py(px(6.))
-                        .rounded_lg()
+                        .rounded(t.round(8.))
                         .border_1()
                         .border_color(t.danger.opacity(0.5))
                         .child(ui::problem(error.clone(), t).flex_1().min_w_0())
@@ -1102,7 +1320,10 @@ impl Workspace {
                     .when_some(tab.schema.as_ref(), |d, (schema, _)| {
                         d.child(div().flex_1().min_w_0().h_full().child(schema.clone()))
                     })
-                    .when(tab.schema.is_none(), |d| {
+                    .when_some(tab.base.as_ref(), |d, (base, _)| {
+                        d.child(div().flex_1().min_w_0().h_full().child(base.clone()))
+                    })
+                    .when(tab.schema.is_none() && tab.base.is_none(), |d| {
                         // La barra vertical solo se ve con el cursor encima del borde derecho.
                         d.child(
                             div()
@@ -1129,31 +1350,40 @@ impl Workspace {
                                 ),
                         )
                     })
-                    .children(tab.preview.clone().filter(|_| tab.schema.is_none()).map(
-                        |preview| {
-                            div()
-                                .id(("preview", id))
-                                .flex_1()
-                                .min_w_0()
-                                .h_full()
-                                .overflow_y_scroll()
-                                .track_scroll(&tab.preview_scroll)
-                                .border_l_1()
-                                .border_color(t.line)
-                                .child(
-                                    div()
-                                        .w_full()
-                                        .flex()
-                                        .flex_col()
-                                        .items_center()
-                                        .pt(px(24.))
-                                        .pb(px(120.))
-                                        .child(
-                                            div().w_full().max_w(theme::column(cx)).child(preview),
-                                        ),
-                                )
-                        },
-                    )),
+                    .children(
+                        tab.preview
+                            .clone()
+                            .filter(|_| tab.schema.is_none() && tab.base.is_none())
+                            .map(|preview| {
+                                div()
+                                    .id(("preview", id))
+                                    .flex_1()
+                                    .min_w_0()
+                                    .h_full()
+                                    .overflow_y_scroll()
+                                    .track_scroll(&tab.preview_scroll)
+                                    .border_l_1()
+                                    .border_color(t.line)
+                                    .child(
+                                        div()
+                                            .w_full()
+                                            .flex()
+                                            .flex_col()
+                                            .items_center()
+                                            .pt(px(24.))
+                                            .pb(px(120.))
+                                            .child(
+                                                div()
+                                                    .w_full()
+                                                    .max_w(theme::column(cx))
+                                                    .child(preview),
+                                            ),
+                                    )
+                            }),
+                    )
+                    .when(tab.schema.is_none() && tab.base.is_none(), |d| {
+                        d.children(self.outline_panel(tab, cx))
+                    }),
             )
     }
 

@@ -14,7 +14,7 @@ impl Render for DragTab {
         ui::surface(t)
             .px(px(12.))
             .py(px(6.))
-            .rounded_md()
+            .rounded(t.round(6.))
             .text_size(px(13.))
             .text_color(t.text)
             .child(self.title.clone())
@@ -24,7 +24,9 @@ impl Render for DragTab {
 pub(super) struct Draft {
     pane: usize,
     dir: PathBuf,
-    name: Entity<input::TextInput>,
+    /// Plantilla con la que nace la nota.
+    pub template: Option<PathBuf>,
+    pub name: Entity<input::TextInput>,
     pub saving: bool,
     folder: bool,
     board: bool,
@@ -48,10 +50,18 @@ pub(crate) fn file_name(name: &str, ext: &str) -> io::Result<String> {
 }
 pub(super) fn create_note(root: &Path, name: &str) -> io::Result<PathBuf> {
     let path = root.join(note_name(name)?);
-    let _mutation = yggdrasil::memory::note_mutation();
-    fs::File::create_new(&path)?;
-    confirmed(Change::Saved(path.clone()));
+    write_new(&path, "")?;
     Ok(path)
+}
+
+/// Crea la nota `path` con `text`, sin pisar una que ya exista.
+pub(super) fn write_new(path: &Path, text: &str) -> io::Result<()> {
+    use std::io::Write;
+    let _mutation = yggdrasil::memory::note_mutation();
+    let mut file = fs::File::create_new(path)?;
+    file.write_all(text.as_bytes())?;
+    confirmed(Change::Saved(path.to_owned()));
+    Ok(())
 }
 
 impl Workspace {
@@ -88,6 +98,61 @@ impl Workspace {
         }
     }
 
+    /// Crea «Sin título.base» (o «Sin título 2.base»…) en `dir`, con una tabla de las
+    /// notas de esa carpeta, y la abre.
+    pub(super) fn new_base(&mut self, dir: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        self.menu = None;
+        let root = self.vault.path.clone();
+        let target = dir.clone();
+        let pane = self.panes.active;
+        let task = cx.background_executor().spawn(async move {
+            explorer::check_directory(&root, &dir)?;
+            let folder = dir.strip_prefix(&root).unwrap_or(Path::new(""));
+            let folder = folder.to_string_lossy().replace('\\', "/");
+            let text = crate::bases::new_base_yaml(&folder);
+            for n in 1..1000 {
+                let name = match n {
+                    1 => "Sin título.base".to_owned(),
+                    n => format!("Sin título {n}.base"),
+                };
+                let path = dir.join(name);
+                match write_new(&path, &text) {
+                    Ok(()) => return Ok((path, text)),
+                    Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+                    Err(e) => return Err(e),
+                }
+            }
+            Err(io::Error::other(
+                "Ya hay demasiadas Bases sin título en esa carpeta.",
+            ))
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = task.await;
+            this.update_in(cx, |view, window, cx| {
+                match result {
+                    Ok((path, text)) => {
+                        match view.visible_entries(Some(&target)) {
+                            Some(entries) => explorer::insert_entry(entries, &path, false),
+                            None => view.toggle(target, cx),
+                        }
+                        view.panes.active = pane;
+                        if !view.panes.current().blank() {
+                            view.panes.add(pane);
+                        }
+                        let tab = view.panes.current();
+                        tab.read_id += 1;
+                        let id = tab.id;
+                        view.install(id, path, Ok(text), true, window, cx);
+                    }
+                    Err(error) => view.announce(format!("No se pudo crear la Base: {error}"), cx),
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     pub(super) fn start_create(
         &mut self,
         pane: usize,
@@ -119,6 +184,7 @@ impl Workspace {
         self.draft = Some(Draft {
             pane,
             dir,
+            template: None,
             folder,
             board: false,
             name,
@@ -149,6 +215,7 @@ impl Workspace {
         let pane = draft.pane;
         let folder = draft.folder;
         let board = draft.board;
+        let template = draft.template.clone();
         let name = draft.name.read(cx).content.clone();
         let root = self.vault.path.clone();
         let dir = draft.dir.clone();
@@ -159,20 +226,27 @@ impl Workspace {
         let task = cx.background_executor().spawn(async move {
             explorer::check_directory(&root, &dir)?;
             if folder {
-                storage::create(&dir, name.trim()).map(|_| dir.join(name.trim()))
+                storage::create(&dir, name.trim()).map(|_| (dir.join(name.trim()), String::new()))
             } else if board {
                 let path = dir.join(canvases::filename(&name)?);
                 yggdrasil::canvas_server::create(&path).map_err(io::Error::other)?;
-                Ok(path)
+                Ok((path, String::new()))
+            } else if let Some(template) = template {
+                let path = dir.join(note_name(&name)?);
+                let title = path.file_stem().unwrap_or_default().to_string_lossy();
+                let text =
+                    crate::journal::starting_text(Some(&template), &title, &jiff::Zoned::now())?;
+                write_new(&path, &text)?;
+                Ok((path, text))
             } else {
-                create_note(&dir, &name)
+                create_note(&dir, &name).map(|path| (path, String::new()))
             }
         });
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
             this.update_in(cx, |view, window, cx| {
                 match result {
-                    Ok(path) => {
+                    Ok((path, text)) => {
                         view.draft = None;
                         match view.visible_entries(Some(&target)) {
                             Some(entries) => explorer::insert_entry(entries, &path, folder),
@@ -185,21 +259,17 @@ impl Workspace {
                         }
 
                         view.panes.active = pane;
-                        if view.panes.current().shown().is_some()
-                            || view.panes.current().map.is_some()
-                            || view.panes.current().tables.is_some()
-                            || view.panes.current().plugin.is_some()
-                        {
+                        if !view.panes.current().blank() {
                             view.panes.add(pane);
                         }
                         if board {
                             return view.open_canvas(path, window, cx);
                         }
-                        view.learn(&path, "", cx);
+                        view.learn(&path, &text, cx);
                         let tab = view.panes.current();
                         tab.read_id += 1;
                         let target = tab.id;
-                        view.install(target, path, Ok(String::new()), true, window, cx);
+                        view.install(target, path, Ok(text), true, window, cx);
                     }
                     Err(error) => {
                         if let Some(draft) = view.draft.as_mut() {
@@ -248,6 +318,7 @@ impl Workspace {
         }
         if self.scope_key(key, window, cx)
             || self.palette_key(key, window, cx)
+            || self.keyboard_key(key, window, cx)
             || self.dress_key(key, window, cx)
             || self.explorer_key(key, window, cx)
             || self.edit_key(key, window, cx)
@@ -263,6 +334,9 @@ impl Workspace {
                 cx.notify();
             }
             "escape" if self.draft.is_some() => self.cancel(window, cx),
+            "escape" if self.kit.focus.is_some() && !self.blocked() => {
+                self.toggle_focus(window, cx)
+            }
             "enter"
                 if self
                     .draft
@@ -271,7 +345,11 @@ impl Workspace {
             {
                 self.save(window, cx)
             }
-            "tab" if self.blocked() => {
+            // Fuera de la nota y de los campos de texto, Tab recorre los botones.
+            "tab" if !key.modifiers.control && !key.modifiers.secondary(cx) => {
+                if self.keys.region != keyboard::Region::None {
+                    self.keys.region = keyboard::Region::None;
+                }
                 if key.modifiers.shift {
                     window.focus_prev(cx)
                 } else {
@@ -290,6 +368,12 @@ impl Workspace {
                     ("t", false) => self.run(Command::NewTab, window, cx),
                     ("g", false) => self.run(Command::Map, window, cx),
                     ("g", true) => self.run(Command::Schema, window, cx),
+                    ("d", true) => self.run(Command::Today, window, cx),
+                    ("j", true) => self.run(Command::Journal, window, cx),
+                    ("m", true) => self.run(Command::Focus, window, cx),
+                    ("o", true) => self.run(Command::Outline, window, cx),
+                    ("e", true) => self.run(Command::Extract, window, cx),
+                    ("b", true) => self.run(Command::Bookmark, window, cx),
                     ("\\", false) => self.run(Command::Sidebar, window, cx),
                     ("f", true) => self.open_lookup(window, cx),
                     ("k" | "p", false) => self.open_palette(window, cx),
@@ -313,7 +397,7 @@ impl Workspace {
         window.prevent_default();
     }
 
-    fn show_tab(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn show_tab(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         let pane = self.panes.items.get_mut(&self.panes.active).unwrap();
         if index < pane.tabs.len() {
             pane.activate(index);
@@ -330,7 +414,7 @@ impl Workspace {
     }
 
     /// El teclado sigue a la pestaña visible, nunca a una que quedó oculta.
-    fn focus_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn focus_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let focus = match &self.panes.current().editor {
             Some(editor) => editor.read(cx).focus_handle(cx),
             None => self.focus.clone(),
@@ -381,7 +465,7 @@ impl Workspace {
         ui::modal("create-entry", title, card, t)
     }
 
-    fn split_menu(&self, id: usize, cx: &Context<Self>) -> Div {
+    fn split_menu(&self, id: usize, cx: &Context<Self>) -> Stateful<Div> {
         let t = theme::of(cx);
         let option = |icon, name: &'static str, direction| {
             ui::menu_item(name, icon, name, t).on_click(cx.listener(move |v, _, _, cx| {
@@ -390,7 +474,7 @@ impl Workspace {
                 cx.notify();
             }))
         };
-        ui::menu(t)
+        ui::keyboard_menu("split-menu", self.keys.menu.as_ref(), t)
             .w(px(210.))
             .on_mouse_down_out(cx.listener(|v, _, _, cx| {
                 v.menu = None;
@@ -420,9 +504,16 @@ impl Workspace {
                 let down = matches!(direction, Direction::Down);
                 frame
                     .when(down, |d| d.flex_col())
-                    .bg(theme::of(cx).line_strong)
-                    .gap(px(1.))
                     .child(self.layout(a, top, corner, edge && down, cx))
+                    // Una línea entre los paneles. Pintar todo el marco con su color y dejar
+                    // un hueco de 1 px la hacía asomar por los paneles translúcidos.
+                    .child(
+                        div()
+                            .flex_none()
+                            .when(down, |d| d.h(px(1.)).w_full())
+                            .when(!down, |d| d.w(px(1.)).h_full())
+                            .bg(theme::of(cx).line_strong),
+                    )
                     .child(match **b {
                         // El panel nuevo se abre paso desde el borde de la división.
                         Layout::Leaf(id) if self.motion.split(id) < 1. => {
@@ -467,14 +558,19 @@ impl Workspace {
             .track_scroll(&pane.strip);
         for (index, item) in pane.tabs.iter().enumerate() {
             let title = match item.shown() {
-                Some(path) => note_drag::name(path),
+                Some(path) => self.shown_name(path),
                 None if item.map.is_some() => "Mapa de notas".into(),
+                None if item.journal.is_some() => "Diario".into(),
+                #[cfg(any(windows, target_os = "macos"))]
+                None if let Some(web) = &item.web => web.title.to_string(),
                 None if item.tables.is_some() => "Diagrama SQL".into(),
                 None if let Some(plugin) = &item.plugin => plugin.title.clone(),
                 None => "Nueva pestaña".into(),
             };
             let failed = item.path().is_some_and(|path| self.editing.failed(path));
             let current = index == pane.current;
+            let keyed =
+                current && id == self.panes.active && self.keys.lit == keyboard::Region::Tabs;
             let icon = item
                 .editor
                 .as_ref()
@@ -526,7 +622,7 @@ impl Workspace {
                     .gap(px(4.))
                     .pl(px(11.))
                     .pr(px(4.))
-                    .rounded_lg()
+                    .rounded(t.round(8.))
                     .border_1()
                     .border_color(transparent_black())
                     .cursor_pointer()
@@ -534,6 +630,8 @@ impl Workspace {
                     .when(current, |d| {
                         d.border_color(t.line).font_weight(FontWeight::MEDIUM)
                     })
+                    // Elegida con el teclado (F6): se marca como el resto de lo enfocado.
+                    .when(keyed, |d| d.border_color(t.text))
                     .child(motion::glow("current", t.raised, 7., current))
                     .when(!current, |d| {
                         d.child(motion::hover(hover, 7.))
@@ -549,7 +647,9 @@ impl Workspace {
                         ui::icon_button("close", "close", "Cerrar pestaña", Some(ui::keys("W")), t)
                             .size(px(20.))
                             .when(!current, |d| {
-                                d.opacity(0.).group_hover(group, |s| s.opacity(1.))
+                                d.opacity(0.)
+                                    .group_hover(group, |s| s.opacity(1.))
+                                    .tab_stop(false)
                             })
                             .on_click(cx.listener(move |v, _, window, cx| {
                                 cx.stop_propagation();
@@ -594,7 +694,7 @@ impl Workspace {
             }))
         };
         let alone = tabs.len() == 1;
-        let menu = ui::menu(t)
+        let menu = ui::keyboard_menu("tab-menu", self.keys.menu.as_ref(), t)
             .w(px(230.))
             .child(option("Cerrar", |pane, index, _| {
                 Navigation::Close(pane, index)
@@ -626,7 +726,7 @@ impl Workspace {
             div()
                 .h(px(height))
                 .w(relative(width))
-                .rounded_md()
+                .rounded(t.round(6.))
                 .bg(t.active)
         };
         let reason = if loading.cloud {
@@ -674,7 +774,8 @@ impl Workspace {
         let tab = pane.tab();
         // Los botones de la ventana quedan libres al ritmo al que se retira la barra.
         let free = 1. - self.motion.side();
-        let corner = corner && free > 0.;
+        let focus = self.kit.focus.is_some();
+        let corner = corner && free > 0. && !focus;
         let soft = t.accent_soft;
         let bar = div()
             .flex()
@@ -699,35 +800,39 @@ impl Workspace {
                     .on_click(cx.listener(|v, _, w, cx| v.run(Command::Sidebar, w, cx))),
                 )
             })
-            .child(self.tab_strip(id, top, cx))
-            .child(
-                ui::icon_button("plus", "plus", "Nueva pestaña", Some(ui::keys("T")), t).on_click(
-                    cx.listener(move |v, _, w, cx| {
-                        v.panes.active = id;
-                        v.run(Command::NewTab, w, cx);
-                    }),
-                ),
-            )
-            .child(
-                div()
-                    .child(
-                        ui::icon_button("split", "split-right", "Dividir el panel", None, t)
-                            .on_click(cx.listener(move |v, _, _, cx| {
-                                v.panes.active = id;
-                                v.menu = Some(id);
-                                cx.notify();
-                            })),
-                    )
-                    .when(self.menu == Some(id), |d| {
-                        d.child(deferred(
-                            anchored()
-                                .anchor(Anchor::TopRight)
-                                .offset(point(px(28.), px(4.)))
-                                .snap_to_window_with_margin(px(6.))
-                                .child(motion::enter("split-menu", self.split_menu(id, cx))),
-                        ))
-                    }),
-            )
+            .when(focus, |d| d.child(self.focus_strip(cx)))
+            .when(!focus, |d| d.child(self.tab_strip(id, top, cx)))
+            .when(!focus, |d| {
+                d.child(
+                    ui::icon_button("plus", "plus", "Nueva pestaña", Some(ui::keys("T")), t)
+                        .on_click(cx.listener(move |v, _, w, cx| {
+                            v.panes.active = id;
+                            v.run(Command::NewTab, w, cx);
+                        })),
+                )
+            })
+            .when(!focus, |d| {
+                d.child(
+                    div()
+                        .child(
+                            ui::icon_button("split", "split-right", "Dividir el panel", None, t)
+                                .on_click(cx.listener(move |v, _, _, cx| {
+                                    v.panes.active = id;
+                                    v.menu = Some(id);
+                                    cx.notify();
+                                })),
+                        )
+                        .when(self.menu == Some(id), |d| {
+                            d.child(deferred(
+                                anchored()
+                                    .anchor(Anchor::TopRight)
+                                    .offset(point(px(28.), px(4.)))
+                                    .snap_to_window_with_margin(px(6.))
+                                    .child(motion::enter("split-menu", self.split_menu(id, cx))),
+                            ))
+                        }),
+                )
+            })
             .when(cfg!(windows) && edge, |d| {
                 d.pr_0().child(ui::controls_room())
             });
@@ -800,6 +905,20 @@ impl Workspace {
                     .child(veil),
             );
         }
+        #[cfg(any(windows, target_os = "macos"))]
+        if let Some(web) = &tab.web {
+            return panel.child(self.web_view(tab, web, cx));
+        }
+        if let Some((journal, _)) = &tab.journal {
+            return panel.child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .relative()
+                    .child(journal.clone())
+                    .child(veil),
+            );
+        }
         let row = |name: &'static str, icon, key| {
             let hover = t.hover;
             div()
@@ -811,7 +930,7 @@ impl Workspace {
                 .gap(px(12.))
                 .h(px(40.))
                 .px(px(12.))
-                .rounded_lg()
+                .rounded(t.round(8.))
                 .cursor_pointer()
                 .child(motion::hover(hover, 8.))
                 .child(ui::icon(icon, 18., t.muted))

@@ -60,7 +60,23 @@ pub struct Settings {
     /// Nombre con el que se firman los comentarios hechos desde la app.
     author: Entity<crate::input::TextInput>,
     _author_edits: Subscription,
+    /// Carpetas y formato de las notas diarias, únicas y de plantilla.
+    journal: Vec<(&'static str, Entity<crate::input::TextInput>, Subscription)>,
     plugins: plugins::PluginsPage,
+    /// Minutos del bloqueo por inactividad si hay contraseña puesta (0, solo al abrir).
+    lock: Option<u32>,
+    /// Escribiendo la contraseña nueva (dos veces) o la actual para quitarla.
+    lock_form: Option<LockForm>,
+    /// Los temas propios que se pueden elegir.
+    themes: Vec<crate::themes::Entry>,
+    /// Cuánto duran y ocupan las copias de las notas.
+    limits: Option<crate::snapshots::Limits>,
+}
+
+struct LockForm {
+    removing: bool,
+    first: Entity<crate::secret::Secret>,
+    second: Option<Entity<crate::secret::Secret>>,
 }
 
 struct Loaded {
@@ -68,6 +84,8 @@ struct Loaded {
     vaults: Vec<PathBuf>,
     changes: Vec<Change>,
     folder: Option<PathBuf>,
+    lock: Option<u32>,
+    limits: Option<crate::snapshots::Limits>,
 }
 
 fn load() -> io::Result<Loaded> {
@@ -77,6 +95,8 @@ fn load() -> io::Result<Loaded> {
         vaults: storage::registered_paths(&storage::registry_in(&data))?,
         changes: history::list(&data, MAX_CHANGES),
         folder: folder(),
+        lock: crate::lock::load(&data).map(|c| c.idle),
+        limits: Some(crate::snapshots::limits(&data)),
     })
 }
 
@@ -120,9 +140,11 @@ pub fn open(cx: &mut App) {
                             eprintln!("No se pudo guardar tu nombre. {error}");
                         }
                     });
+                let journal = journal_fields(cx);
                 let mut view = Settings {
                     author,
                     _author_edits: author_edits,
+                    journal,
                     page: Page::Appearance,
                     focus: focus.clone(),
                     access: Access::default(),
@@ -132,6 +154,10 @@ pub fn open(cx: &mut App) {
                     notice: None,
                     busy: false,
                     plugins: Default::default(),
+                    lock: None,
+                    lock_form: None,
+                    themes: vec![],
+                    limits: None,
                 };
                 view.reload(cx);
                 view
@@ -237,6 +263,13 @@ fn about(change: &Change) -> String {
 
 impl Settings {
     fn reload(&mut self, cx: &mut Context<Self>) {
+        // Al volver del editor con el que se retoca un tema, se ve ya cambiado.
+        if let Err(e) = theme::refresh_custom(cx) {
+            self.notice = Some((false, e));
+        }
+        if let Ok(data) = storage::data() {
+            self.themes = crate::themes::list(&data, &crate::themes::plugins(cx));
+        }
         let job = cx.background_executor().spawn(async { load() });
         cx.spawn(async move |this, cx| {
             let result = job.await;
@@ -247,6 +280,8 @@ impl Settings {
                         view.vaults = loaded.vaults;
                         view.changes = loaded.changes;
                         view.folder = loaded.folder;
+                        view.lock = loaded.lock;
+                        view.limits = loaded.limits;
                     }
                     Err(e) => view.notice = Some((false, e.to_string())),
                 }
@@ -255,6 +290,187 @@ impl Settings {
             .ok();
         })
         .detach();
+    }
+
+    fn open_lock(&mut self, removing: bool, window: &mut Window, cx: &mut Context<Self>) {
+        use crate::secret::{Secret, Submit};
+        let first = cx.new(|cx| {
+            Secret::new(
+                if removing {
+                    "Contraseña actual"
+                } else {
+                    "Contraseña nueva"
+                },
+                cx,
+            )
+        });
+        let second = (!removing).then(|| cx.new(|cx| Secret::new("Repítela", cx)));
+        for field in std::iter::once(&first).chain(second.as_ref()) {
+            cx.subscribe(field, |view, _, _: &Submit, cx| view.finish_lock(cx))
+                .detach();
+        }
+        window.focus(&first.read(cx).handle(), cx);
+        self.lock_form = Some(LockForm {
+            removing,
+            first,
+            second,
+        });
+        self.notice = None;
+        cx.notify();
+    }
+
+    fn finish_lock(&mut self, cx: &mut Context<Self>) {
+        let Some(form) = self.lock_form.take() else {
+            return;
+        };
+        let first = form.first.update(cx, |f, cx| f.take(cx));
+        if form.removing {
+            self.run(cx, move || {
+                let data = storage::data()?;
+                let Some(config) = crate::lock::load(&data) else {
+                    return Ok(None);
+                };
+                if !config.check(&first) {
+                    return Err(io::Error::other("Esa no es la contraseña."));
+                }
+                crate::lock::clear(&data)?;
+                Ok(Some("Se quitó la contraseña.".into()))
+            });
+            return;
+        }
+        let second = form
+            .second
+            .map(|s| s.update(cx, |f, cx| f.take(cx)))
+            .unwrap_or_default();
+        if first != second {
+            self.notice = Some((false, "Las dos contraseñas no coinciden.".into()));
+            cx.notify();
+            return;
+        }
+        self.run(cx, move || {
+            let data = storage::data()?;
+            crate::lock::set(&data, &first, 0)?;
+            crate::lock::beat(&data);
+            Ok(Some(
+                "Listo: Yggdrasil pedirá la contraseña cada vez que se abra.".into(),
+            ))
+        });
+    }
+
+    fn lock_rows(&self, cx: &Context<Self>) -> Vec<Div> {
+        let t = theme::of(cx);
+        if let Some(form) = &self.lock_form {
+            let mut fields = div()
+                .flex()
+                .flex_col()
+                .gap(px(8.))
+                .w(px(260.))
+                .max_w_full()
+                .child(form.first.clone());
+            if let Some(second) = &form.second {
+                fields = fields.child(second.clone());
+            }
+            let label = if form.removing { "Quitar" } else { "Guardar" };
+            return vec![
+                row(
+                    if form.removing {
+                        "Quitar la contraseña"
+                    } else {
+                        "Poner contraseña"
+                    },
+                    format!(
+                        "Al menos {} caracteres. Si la olvidas, no hay forma de recuperarla \
+                         desde la app.",
+                        crate::lock::MIN
+                    ),
+                    t,
+                )
+                .child(
+                    fields.child(
+                        div()
+                            .flex()
+                            .gap(px(8.))
+                            .child(
+                                ui::button("lock-ok", label, ui::Kind::Primary, !self.busy, t)
+                                    .on_click(cx.listener(|view, _, _, cx| view.finish_lock(cx))),
+                            )
+                            .child(
+                                ui::button("lock-cancel", "Cancelar", ui::Kind::Plain, true, t)
+                                    .on_click(cx.listener(|view, _, _, cx| {
+                                        view.lock_form = None;
+                                        cx.notify();
+                                    })),
+                            ),
+                    ),
+                ),
+            ];
+        }
+        let Some(idle) = self.lock else {
+            return vec![
+                row(
+                    "Bloquear con contraseña",
+                    "Yggdrasil la pedirá al abrirse. De la contraseña solo se guarda su huella.",
+                    t,
+                )
+                .child(
+                    ui::button("lock-set", "Poner contraseña…", ui::Kind::Plain, true, t).on_click(
+                        cx.listener(|view, _, window, cx| view.open_lock(false, window, cx)),
+                    ),
+                ),
+            ];
+        };
+        let mut choice = div()
+            .flex()
+            .flex_none()
+            .flex_wrap()
+            .gap(px(2.))
+            .p(px(2.))
+            .rounded(t.round(999.))
+            .bg(t.hover);
+        for (minutes, text) in [
+            (0, "Solo al abrir"),
+            (5, "5 min"),
+            (15, "15 min"),
+            (60, "1 hora"),
+        ] {
+            choice = choice.child(segment(text, idle == minutes, t).on_click(cx.listener(
+                move |view, _, _, cx| {
+                    view.run(cx, move || {
+                        crate::lock::set_idle(&storage::data()?, minutes)?;
+                        Ok(None)
+                    })
+                },
+            )));
+        }
+        vec![
+            row(
+                "Bloqueada con contraseña",
+                "Se pide al abrir Yggdrasil. Mientras está bloqueada, la IA tampoco puede leer \
+                 ni cambiar nada.",
+                t,
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap(px(8.))
+                    .child(
+                        ui::button("lock-now", "Bloquear ahora", ui::Kind::Plain, true, t)
+                            .on_click(|_, _, cx| crate::lockscreen::lock_now(cx)),
+                    )
+                    .child(
+                        ui::button("lock-remove", "Quitar…", ui::Kind::Plain, true, t).on_click(
+                            cx.listener(|view, _, window, cx| view.open_lock(true, window, cx)),
+                        ),
+                    ),
+            ),
+            row(
+                "Bloquear tras un rato sin usarla",
+                "Sin teclas ni clics durante ese tiempo, vuelve a pedir la contraseña.",
+                t,
+            )
+            .child(choice),
+        ]
     }
 
     /// Hace algo fuera de la interfaz, cuenta cómo fue y vuelve a leerlo todo.
@@ -316,10 +532,13 @@ impl Settings {
 
     fn appearance(&self, cx: &Context<Self>) -> Div {
         let t = theme::of(cx);
+        let [colors, make] = self.theme_rows(cx);
         page("Apariencia", "Cómo se ven las notas y las ventanas.", t).child(group(
             t,
             [
                 row("Tema", "Claro, oscuro o el del sistema.", t).child(ui::theme_switch(cx)),
+                colors,
+                make,
                 {
                     let on = theme::glass(cx);
                     row(
@@ -348,8 +567,113 @@ impl Settings {
         ))
     }
 
+    /// El tema de fábrica, los propios y cómo hacer uno.
+    fn theme_rows(&self, cx: &Context<Self>) -> [Div; 2] {
+        let t = theme::of(cx);
+        let current = theme::custom(cx);
+        let mut choice = div().flex().flex_wrap().gap(px(6.));
+        let all = std::iter::once(None).chain(self.themes.iter().map(Some));
+        for (i, entry) in all.enumerate() {
+            let name: SharedString = match entry {
+                Some(entry) => entry.name.clone().into(),
+                None => "Fresno y savia".into(),
+            };
+            let on = entry.map(|e| e.id.as_str()) == current;
+            let entry = entry.cloned();
+            let ring = t.text;
+            choice = choice.child(
+                div()
+                    .id(("theme", i))
+                    .role(Role::Button)
+                    .aria_label(name.clone())
+                    .aria_selected(on)
+                    .h(px(30.))
+                    .px(px(12.))
+                    .flex()
+                    .items_center()
+                    .max_w(px(220.))
+                    .rounded(t.round(999.))
+                    .border_1()
+                    .border_color(if on { t.accent } else { t.line_strong })
+                    .when(on, |d| d.bg(t.accent_soft))
+                    .text_size(px(12.5))
+                    .cursor_pointer()
+                    .tab_index(0)
+                    .focus_visible(move |s| s.border_color(ring))
+                    .child(div().truncate().child(name))
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        view.notice = theme::set_custom(entry.as_ref(), cx)
+                            .err()
+                            .map(|e| (false, e));
+                        cx.notify();
+                    })),
+            );
+        }
+        [
+            row(
+                "Colores",
+                "El tema de la app o uno propio. Cada uno tiene su tono claro y su oscuro.",
+                t,
+            )
+            .child(choice),
+            row(
+                "Hacer un tema",
+                "Crea un archivo con todos los colores para cambiarlos. Al volver aquí se aplica.",
+                t,
+            )
+            .child(
+                div()
+                    .flex()
+                    .gap(px(8.))
+                    .child(
+                        ui::button("theme-folder", "Abrir carpeta", ui::Kind::Plain, true, t)
+                            .on_click(cx.listener(|view, _, _, cx| {
+                                view.run(cx, || {
+                                    crate::themes::explore(&storage::data()?)?;
+                                    Ok(None)
+                                })
+                            })),
+                    )
+                    .child(
+                        ui::button("theme-new", "Crear", ui::Kind::Plain, !self.busy, t).on_click(
+                            cx.listener(|view, _, _, cx| {
+                                view.run(cx, || {
+                                let data = storage::data()?;
+                                let path = crate::themes::create(&data)?;
+                                crate::themes::explore(&data)?;
+                                Ok(Some(format!(
+                                    "Creado «{}». Ábrelo con un editor de texto y elígelo arriba.",
+                                    label(&path)
+                                )))
+                            })
+                            }),
+                        ),
+                    ),
+            ),
+        ]
+    }
+
     fn writing(&self, cx: &Context<Self>) -> Div {
         let t = theme::of(cx);
+        #[cfg(any(windows, target_os = "macos"))]
+        let web = {
+            use crate::workspace::web;
+            let on = web::in_app();
+            Some(
+                row(
+                    "Abrir los enlaces web en una pestaña",
+                    "Al pulsar un enlace, la página se ve dentro de Yggdrasil. Si no, se abre en \
+                     tu navegador.",
+                    t,
+                )
+                .child(
+                    switch("web", "Abrir los enlaces web en una pestaña", on, t)
+                        .on_click(move |_, _, cx| web::set_in_app(!on, cx)),
+                ),
+            )
+        };
+        #[cfg(not(any(windows, target_os = "macos")))]
+        let web = None;
         page("Escritura", "Cómo se abren las notas y quién las firma.", t)
             .child(title("Notas", t))
             .child(group(
@@ -381,7 +705,70 @@ impl Settings {
                             ),
                         )
                     },
-                ],
+                    {
+                        let on = crate::input::peek_with_key();
+                        row(
+                            "Vista previa de enlaces solo con una tecla",
+                            if cfg!(target_os = "macos") {
+                                "Al pasar sobre un [[enlace]], su nota se asoma solo si pulsas ⌘. \
+                                 Si no, sale tras una pausa."
+                            } else {
+                                "Al pasar sobre un [[enlace]], su nota se asoma solo si pulsas \
+                                 Ctrl. Si no, sale tras una pausa."
+                            },
+                            t,
+                        )
+                        .child(
+                            switch("peek", "Vista previa de enlaces solo con una tecla", on, t)
+                                .on_click(move |_, _, cx| crate::input::set_peek_with_key(!on, cx)),
+                        )
+                    },
+                ]
+                .into_iter()
+                .chain(web),
+            ))
+            .child(title("Diario y plantillas", t))
+            .child(group(
+                t,
+                self.journal.iter().map(|(key, field, _)| {
+                    let (name, about) = match *key {
+                        crate::journal::DAILY_FOLDER => (
+                            "Carpeta del diario",
+                            "Donde nace la nota de cada día. Mayús+D abre la de hoy.",
+                        ),
+                        crate::journal::DAILY_FORMAT => (
+                            "Nombre de cada día",
+                            "%Y año, %m mes, %d día. Con «/» se reparte en carpetas: %Y/%m-%d.",
+                        ),
+                        crate::journal::DAILY_TEMPLATE => (
+                            "Plantilla del diario",
+                            "Nombre de la plantilla con la que nace cada día. Vacío, ninguna.",
+                        ),
+                        _ => (
+                            "Carpeta de notas únicas",
+                            "Donde nacen las notas con fecha y hora por nombre. Vacío, la raíz.",
+                        ),
+                    };
+                    row(name, about, t).child(
+                        div()
+                            .w(px(200.))
+                            .max_w_full()
+                            .px(px(12.))
+                            .py(px(6.))
+                            .rounded(t.round(999.))
+                            .border_1()
+                            .border_color(t.line_strong)
+                            .overflow_hidden()
+                            .child(field.clone()),
+                    )
+                })
+                .chain(std::iter::once(row(
+                    "Plantillas",
+                    "Se guardan en la carpeta de sistema .yggdrasil/templates de cada bóveda. \
+                     Créalas, cámbialas o bórralas desde la paleta; admiten {{titulo}}, \
+                     {{fecha}} y {{hora}}.",
+                    t,
+                ))),
             ))
             .child(title("Comentarios", t))
             .child(group(
@@ -394,9 +781,10 @@ impl Settings {
                 .child(
                     div()
                         .w(px(200.))
+                        .max_w_full()
                         .px(px(12.))
                         .py(px(6.))
-                        .rounded_full()
+                        .rounded(t.round(999.))
                         .border_1()
                         .border_color(t.line_strong)
                         .overflow_hidden()
@@ -417,7 +805,7 @@ impl Settings {
             .flex_none()
             .gap(px(2.))
             .p(px(2.))
-            .rounded_full()
+            .rounded(t.round(999.))
             .bg(t.hover);
         for (mode, text) in [
             (budget::Mode::Saver, "Ahorro"),
@@ -458,6 +846,8 @@ impl Settings {
             )
             .child(choice)],
         ))
+        .child(title("Bloqueo", t))
+        .child(group(t, self.lock_rows(cx)))
     }
 
     fn about(&self, cx: &Context<Self>) -> Div {
@@ -575,7 +965,7 @@ impl Settings {
                 .flex_none()
                 .gap(px(2.))
                 .p(px(2.))
-                .rounded_lg()
+                .rounded(t.round(8.))
                 .bg(t.hover);
             for (option, text) in [
                 (Level::None, "Nada"),
@@ -671,14 +1061,74 @@ impl Settings {
             .child(group(t, [create, delete, memory]))
     }
 
+    /// Cuánto se guardan las copias de las notas.
+    fn copies(&self, cx: &Context<Self>) -> Div {
+        use crate::snapshots::{self, Limits};
+        let t = theme::of(cx);
+        let now = self.limits.unwrap_or(Limits { days: 30, mb: 100 });
+        let choices = |options: &[(&'static str, Limits)]| {
+            let mut choice = div()
+                .flex()
+                .flex_wrap()
+                .gap(px(2.))
+                .p(px(2.))
+                .rounded(t.round(999.))
+                .bg(t.hover);
+            for &(text, limits) in options {
+                choice = choice.child(segment(text, limits == now, t).on_click(cx.listener(
+                    move |view, _, _, cx| {
+                        view.run(cx, move || {
+                            snapshots::set_limits(&storage::data()?, limits)?;
+                            Ok(None)
+                        })
+                    },
+                )));
+            }
+            choice
+        };
+        let days = |days| Limits { days, ..now };
+        let mb = |mb| Limits { mb, ..now };
+        group(
+            t,
+            [
+                row(
+                    "Guardar copias",
+                    "Cómo estaba cada nota antes de editarla, como mucho una cada cinco minutos. \
+                     Se ven en la paleta, en «Historial de la nota».",
+                    t,
+                )
+                .child(choices(&[
+                    ("No", days(0)),
+                    ("7 días", days(7)),
+                    ("30 días", days(30)),
+                    ("90 días", days(90)),
+                ])),
+                row(
+                    "Espacio para las copias",
+                    "Al llenarse, se quitan las más antiguas. Viven en la carpeta de datos, sin \
+                     cifrar.",
+                    t,
+                )
+                .child(choices(&[
+                    ("50 MB", mb(50)),
+                    ("100 MB", mb(100)),
+                    ("500 MB", mb(500)),
+                ])),
+            ],
+        )
+    }
+
     fn history(&self, cx: &Context<Self>) -> Div {
         let t = theme::of(cx);
         let page = page(
             "Historial",
-            "Lo que hizo la IA en los últimos 90 días. Revertir conserva lo que se escribió \
-             después.",
+            "Las copias de tus notas y lo que hizo la IA en los últimos 90 días. Revertir \
+             conserva lo que se escribió después.",
             t,
-        );
+        )
+        .child(title("Copias de las notas", t))
+        .child(self.copies(cx))
+        .child(title("Cambios de la IA", t));
         if self.changes.is_empty() {
             return page.child(
                 div()
@@ -754,7 +1204,7 @@ pub(crate) fn group(t: &Theme, rows: impl IntoIterator<Item = Div>) -> Div {
     div()
         .flex()
         .flex_col()
-        .rounded(px(18.))
+        .rounded(t.round(18.))
         .border_1()
         .border_color(t.line)
         .bg(t.hover.opacity(0.5))
@@ -813,8 +1263,10 @@ pub(crate) fn row(
     detail: impl Into<SharedString>,
     t: &Theme,
 ) -> Div {
+    // Si el panel es estrecho, el control baja bajo el texto en vez de salirse.
     div()
         .flex()
+        .flex_wrap()
         .items_center()
         .gap(px(12.))
         .min_h(px(56.))
@@ -822,7 +1274,7 @@ pub(crate) fn row(
         .child(
             div()
                 .flex_1()
-                .min_w_0()
+                .min_w(px(160.))
                 .flex()
                 .flex_col()
                 .gap(px(2.))
@@ -855,14 +1307,14 @@ pub(crate) fn switch(
         .p(px(2.))
         .flex()
         .when(on, |d| d.justify_end())
-        .rounded_full()
+        .rounded(t.round(999.))
         .border_1()
         .border_color(transparent_black())
         .bg(if on { t.accent } else { t.line_strong })
         .cursor_pointer()
         .tab_index(0)
         .focus_visible(move |s| s.border_color(ring))
-        .child(div().size(px(18.)).rounded_full().bg(white()))
+        .child(div().size(px(18.)).rounded(t.round(999.)).bg(white()))
 }
 
 pub(crate) fn segment(text: &'static str, on: bool, t: &Theme) -> Stateful<Div> {
@@ -876,7 +1328,7 @@ pub(crate) fn segment(text: &'static str, on: bool, t: &Theme) -> Stateful<Div> 
         .px(px(10.))
         .flex()
         .items_center()
-        .rounded_full()
+        .rounded(t.round(999.))
         .border_1()
         .border_color(transparent_black())
         .text_size(px(12.5))
@@ -913,7 +1365,7 @@ fn nav_item(
         .items_center()
         .gap(px(10.))
         .h(px(36.))
-        .rounded_full()
+        .rounded(t.round(999.))
         .cursor_pointer()
         .tab_index(0)
         .text_color(ink)
@@ -948,8 +1400,8 @@ impl Render for Settings {
         let t = theme::of(cx);
         let view = window.viewport_size();
         let (width, height) = (
-            (f32::from(view.width) - 48.).clamp(320., 880.),
-            (f32::from(view.height) - 48.).clamp(320., 620.),
+            ui::fit(f32::from(view.width), 880.),
+            ui::fit(f32::from(view.height), 620.),
         );
         // En una ventana estrecha la barra lateral se queda en iconos.
         let compact = width < 700.;
@@ -1103,4 +1555,38 @@ impl Render for Settings {
             .child(side)
             .child(main)
     }
+}
+
+/// Un campo por ajuste del diario y las plantillas, que se guarda al escribir.
+fn journal_fields(
+    cx: &mut Context<Settings>,
+) -> Vec<(&'static str, Entity<crate::input::TextInput>, Subscription)> {
+    use crate::journal::{DAILY_FOLDER, DAILY_FORMAT, DAILY_TEMPLATE, Kit, UNIQUE_FOLDER};
+    let kit = Kit::current();
+    let defaults = Kit::default();
+    [
+        (DAILY_FOLDER, kit.daily_folder, defaults.daily_folder),
+        (DAILY_FORMAT, kit.daily_format, defaults.daily_format),
+        (DAILY_TEMPLATE, kit.daily_template, "Ninguna".into()),
+        (UNIQUE_FOLDER, kit.unique_folder, "La raíz".into()),
+    ]
+    .into_iter()
+    .map(|(key, value, hint)| {
+        let field = cx.new(|cx| {
+            let mut field = crate::input::with_name(cx, value);
+            field.placeholder = hint.into();
+            field.bare = true;
+            field
+        });
+        let edits = cx.subscribe(&field, move |_, field, _: &crate::input::Edited, cx| {
+            let value = field.read(cx).content.trim().to_owned();
+            let saved =
+                storage::data().and_then(|data| storage::revise(&data, key, |_| json!(value)));
+            if let Err(error) = saved {
+                eprintln!("No se pudo guardar el ajuste. {error}");
+            }
+        });
+        (key, field, edits)
+    })
+    .collect()
 }

@@ -1,4 +1,5 @@
 mod backlinks;
+mod bases_view;
 mod canvases;
 #[cfg(any(windows, target_os = "macos"))]
 mod embedded;
@@ -8,6 +9,9 @@ mod editing;
 pub(crate) mod explorer;
 mod exporting;
 pub(crate) mod header;
+mod journal_view;
+mod keyboard;
+pub(crate) mod kit;
 use yggdrasil::memory::{Change, confirmed};
 mod lookup;
 mod maintenance;
@@ -18,10 +22,17 @@ pub(crate) mod outside;
 pub(crate) mod palette;
 mod panes;
 mod plugin_ui;
+mod presenting;
 mod privacy;
+mod props_view;
+mod reshaping;
 mod schema_map;
 mod selection;
+mod spacing;
 mod sql_files;
+mod tagging;
+mod timeline;
+pub(crate) mod web;
 use super::*;
 use crate::pictures::{Look, Pictures, Want};
 use editing::Navigation;
@@ -56,6 +67,7 @@ fn list(dir: &Path) -> io::Result<Vec<Entry>> {
             .extension()
             .is_some_and(|ext| ext == "md" || ext == "ycanvas")
             || crate::sql::is_sql(&path)
+            || crate::bases::is_base(&path)
             || crate::plugins::registry::claimed(&path);
         if kind.is_dir() || (kind.is_file() && note) {
             entries.push(Entry {
@@ -384,6 +396,12 @@ pub(super) struct Workspace {
     motion: Motion,
     sql: sql_files::SqlScan,
     plugins: plugin_ui::PluginState,
+    kit: kit::Kit,
+    tagging: tagging::Tagging,
+    /// La nota que se está presentando, si hay una.
+    slides: Option<presenting::Slides>,
+    /// Moverse por la ventana con el teclado: qué región y qué fila.
+    keys: keyboard::Keys,
 }
 
 impl Workspace {
@@ -418,6 +436,10 @@ impl Workspace {
             motion: Motion::new(collapsed),
             sql: Default::default(),
             plugins: Default::default(),
+            kit: Default::default(),
+            tagging: Default::default(),
+            slides: None,
+            keys: Default::default(),
         }
     }
     /// Hay un diálogo u operación que debe terminar antes de empezar otra cosa.
@@ -542,10 +564,7 @@ impl Workspace {
     /// Clic con la rueda en una nota: si no hay ninguna abierta se abre como con un clic
     /// normal; si ya se está leyendo otra, entra en una pestaña nueva sin quitarle el foco.
     fn open_behind(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-        let reading = self
-            .panes
-            .tabs()
-            .any(|t| t.shown().is_some() || t.board.is_some() || t.plugin.is_some());
+        let reading = self.panes.tabs().any(|t| !t.blank());
         if !reading || is_canvas(&path) {
             self.clear_selection(cx);
             return self.navigate(Navigation::Open(path), window, cx);
@@ -649,7 +668,7 @@ impl Workspace {
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         #[cfg(any(windows, target_os = "macos"))]
-        self.sync_surfaces();
+        self.sync_surfaces(window, cx);
         self.load_badges(cx);
         self.load_backlinks(cx);
         self.plugin_upkeep(window, cx);
@@ -657,6 +676,12 @@ impl Render for Workspace {
             window.request_animation_frame();
         }
         self.covers.sweep();
+        self.light_region(window, cx);
+        // Bloqueada, la ventana solo enseña la pantalla de bloqueo: ni notas ni atajos.
+        if crate::lockscreen::is_locked(cx) {
+            return crate::lockscreen::view(window, cx).into_any_element();
+        }
+        self.marks();
         for pane in self.panes.items.values() {
             for (i, tab) in pane.tabs.iter().enumerate() {
                 if i != pane.current
@@ -672,6 +697,7 @@ impl Render for Workspace {
             .flex()
             .flex_col()
             .bg(t.canvas)
+            .when_some(t.font.clone(), |d, font| d.font_family(font))
             .text_color(t.text)
             .text_size(px(13.5));
         #[cfg(target_os = "linux")]
@@ -726,6 +752,7 @@ impl Render for Workspace {
                     .role(Role::Group)
                     .aria_label("Notas de la bóveda")
                     .overflow_y_scroll()
+                    .track_scroll(&self.keys.scroll)
                     .min_h_0()
                     .flex_1()
                     .px(px(8.))
@@ -740,6 +767,8 @@ impl Render for Workspace {
                                 .child("Aún no hay notas. Crea la primera con el botón de arriba."),
                         )
                     })
+                    .children(self.bookmark_section(cx))
+                    .children(self.tag_section(cx))
                     .child(self.tree(&self.entries, cx))
                     .children(self.plugin_sections(cx)),
             )
@@ -792,7 +821,17 @@ impl Render for Workspace {
                     .min_h_0()
                     .relative()
                     .when(shown > 0., |d| d.child(sidebar))
-                    .child(self.layout(&self.panes.layout, true, true, true, cx))
+                    .map(|d| match self.kit.focus {
+                        // En modo foco solo se ve el panel en el que se escribe.
+                        Some(_) => d.child(self.layout(
+                            &panes::Layout::Leaf(self.panes.active),
+                            true,
+                            true,
+                            true,
+                            cx,
+                        )),
+                        None => d.child(self.layout(&self.panes.layout, true, true, true, cx)),
+                    })
                     .child(ui::sheen(t, 140.)),
             )
             .child(self.explorer_overlay(cx))
@@ -819,8 +858,13 @@ impl Render for Workspace {
             .when_some(self.editing.canvas_warning.as_ref(), |d, (names, _)| {
                 d.child(self.canvas_warning(names, cx))
             })
+            .children(self.slides_view(cx))
             .children(crate::overlay::render(window, cx))
             .when(cfg!(windows), |d| d.child(ui::window_controls(window, t)))
+            // Cualquier tecla o clic cuenta como usar la app, para el bloqueo por inactividad.
+            .capture_key_down(|_, _, cx| crate::lockscreen::touch(cx))
+            .capture_any_mouse_down(|_, _, cx| crate::lockscreen::touch(cx))
+            .into_any_element()
     }
 }
 
@@ -840,7 +884,22 @@ mod tests {
         assert_eq!(names, ["a.sql", "b.PSQL", "n.md"]);
         Ok(())
     }
-    use super::{Path, alphabetical, fs, io, list, panes::Tab};
+    use super::{Path, alphabetical, children, fs, io, list, panes::Tab};
+
+    #[test]
+    fn lists_bases_next_to_notes() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        for name in ["a.md", "v.base", "x.txt"] {
+            fs::write(dir.path().join(name), "")?;
+        }
+        let names: Vec<String> = children(dir.path())?
+            .into_iter()
+            .map(|(p, _)| p.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(names, ["a.md", "v.base"]);
+        assert!(!Tab::default().is_base());
+        Ok(())
+    }
 
     #[test]
     fn names_follow_dictionary_order() {

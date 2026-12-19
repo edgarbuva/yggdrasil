@@ -371,6 +371,361 @@ pub const ALL: &[Feature] = &[
             "Pídele, por ejemplo, un tablero con las ideas de un proyecto y sus relaciones.",
         ]),
     },
+    Feature {
+        icon: "sidebar",
+        title: "Markdown y vista previa a la par",
+        about: "Con el Markdown puro y la vista previa abiertos juntos, desplazar uno mueve el \
+                otro en la misma proporción: siempre ves el resultado de lo que estás editando.",
+        since: "1.6.0",
+        control: Control::Tour(&[
+            "Abre una nota y pulsa el botón de código arriba a la derecha.",
+            "Abre la vista previa y desplázate por cualquiera de los dos lados.",
+        ]),
+    },
+    Feature {
+        icon: "calendar",
+        title: "Nota de hoy",
+        about: "Una nota por día, creada sola con la plantilla que elijas, en la carpeta del \
+                diario. La IA también puede escribir en ella.",
+        since: "1.6.0",
+        control: Control::Tour(&[
+            "Pulsa Ctrl/⌘ + Mayús + D, o busca «Nota de hoy» en la paleta.",
+            "La carpeta, el nombre de cada día y la plantilla se cambian en Configuración › \
+             Escritura.",
+        ]),
+    },
+    Feature {
+        icon: "note-plus",
+        title: "Plantillas de nota",
+        about: "Notas modelo guardadas aparte, en la carpeta de sistema de cada bóveda: la \
+                nota nueva empieza con su texto, y {{titulo}}, {{fecha}} y {{hora}} se rellenan solos.",
+        since: "1.6.0",
+        control: Control::Tour(&[
+            "Busca «Nueva plantilla» en la paleta, dale un nombre y escribe el modelo.",
+            "O abre el menú de una nota y elige «Convertir en plantilla»: se guarda una copia.",
+            "Busca «Nueva nota desde plantilla» en la paleta, o usa el menú de una carpeta.",
+            "«Editar una plantilla» y «Borrar una plantilla» están también en la paleta.",
+        ]),
+    },
+    Feature {
+        icon: "stamp",
+        title: "Notas únicas",
+        about: "Una nota que se titula sola con la fecha y la hora, para apuntar una idea sin \
+                pararse a pensar el nombre.",
+        since: "1.6.0",
+        control: Control::Tour(&["Busca «Nueva nota única» en la paleta y empieza a escribir."]),
+    },
+    Feature {
+        icon: "shuffle",
+        title: "Nota al azar",
+        about: "Abre una nota cualquiera de la bóveda para volver a lo que escribiste hace \
+                tiempo.",
+        since: "1.6.0",
+        control: Control::Tour(&["Busca «Abrir una nota al azar» en la paleta."]),
+    },
+    Feature {
+        icon: "focus",
+        title: "Modo foco",
+        about: "Solo la nota: sin barra lateral ni pestañas, y con el renglón que escribes \
+                siempre en el centro, como en una máquina de escribir.",
+        since: "1.6.0",
+        control: Control::Tour(&[
+            "Pulsa Ctrl/⌘ + Mayús + M, o busca «Modo foco» en la paleta.",
+            "Esc, o el mismo atajo, devuelve todo a su sitio.",
+        ]),
+    },
+    Feature {
+        icon: "outline",
+        title: "Esquema de la nota",
+        about: "Un panel con los títulos de la nota, sangrados por nivel. Marca dónde estás y \
+                lleva a cada título con un clic.",
+        since: "1.6.0",
+        control: Control::Tour(&[
+            "Pulsa el botón de esquema arriba a la derecha de la nota, o Ctrl/⌘ + Mayús + O.",
+        ]),
+    },
+    Feature {
+        icon: "bookmark",
+        title: "Marcadores",
+        about: "Las notas que quieres tener a mano, arriba en la barra lateral. Se guardan \
+                fuera de la bóveda.",
+        since: "1.6.0",
+        control: Control::Tour(&[
+            "Pulsa el marcador arriba a la derecha de la nota, o Ctrl/⌘ + Mayús + B.",
+            "Para quitarlo, pasa el cursor por él en la barra lateral y pulsa la ×.",
+        ]),
+    },
+    Feature {
+        icon: "spark",
+        title: "Diario y plantillas desde la IA",
+        about: "El servidor MCP escribe en la nota del día (daily_note), crea notas con tus \
+                plantillas o con fecha y hora (create_note), lee una nota por secciones \
+                (read_outline) y consulta tus marcadores.",
+        since: "1.6.0",
+        control: Control::Tour(&[
+            "Conecta tu asistente de IA desde Configuración › Inteligencia artificial.",
+            "Pídele, por ejemplo, que apunte en tu diario de hoy lo que habéis hecho.",
+        ]),
+    },
+    Feature {
+        icon: "footnote",
+        title: "Notas al pie",
+        about: "Escribe [^1] en el texto y [^1]: la nota en su propia línea. En el editor se ve \
+                el número volado; al pasar el ratón por él, su texto. Al exportar a PDF, Word \
+                o HTML salen como notas al pie de verdad.",
+        since: "1.6.0",
+        control: Control::Tour(&[
+            "Escribe «/» y elige «Nota al pie»: la marca queda en su sitio y el cursor, en la \
+             nota, al final.",
+            "Pulsa el número para ir a la nota. Las notas se ven juntas al final, en un \
+             recuadro: pulsa una para editarla, o ↩ para volver al texto.",
+        ]),
+    },
+    Feature {
+        icon: "hash",
+        title: "Etiquetas",
+        about: "Escribe #idea o #proyecto/casa en cualquier nota, o ponlas en la propiedad \
+                tags. Se ven como píldoras, se cuentan en la barra lateral y aparecen en el \
+                Mapa de notas.",
+        since: "1.6.0",
+        control: Control::Tour(&[
+            "Escribe una etiqueta con # y pulsa la píldora: la paleta busca las notas que la \
+             llevan.",
+            "Abre «Etiquetas» en la barra lateral para verlas en árbol, con cuántas notas tiene \
+             cada una.",
+            "En el Mapa de notas, el botón «Etiquetas» las muestra u oculta como nodos.",
+        ]),
+    },
+    Feature {
+        icon: "chevron-down",
+        title: "Plegar listas y entrar en una viñeta",
+        about: "Pliega las sub-viñetas de un elemento para ver solo lo que importa, o entra en \
+                él para trabajar solo con su rama. Lo plegado se recuerda en cada nota.",
+        since: "1.6.0",
+        control: Control::Tour(&[
+            "Pasa el ratón por una viñeta con sub-viñetas y pulsa el triángulo de su izquierda.",
+            "En el menú ⠿ de la viñeta, «Entrar en la viñeta» deja solo su rama a la vista.",
+            "La ruta de arriba lleva a las viñetas que la contienen; Escape vuelve a la nota \
+             entera.",
+        ]),
+    },
+    Feature {
+        icon: "eye",
+        title: "Vista previa de enlaces",
+        about: "Pasa el ratón sobre un [[enlace]] y verás el principio de esa nota sin salir de \
+                la tuya. Con [[Nota#Título]], desde ese título.",
+        since: "1.6.0",
+        control: Control::Tour(&[
+            "Deja el ratón quieto sobre un [[enlace]]: su nota se asoma en una tarjeta.",
+            "En Configuración › Escritura puedes pedir que salga solo al pulsar ⌘/Ctrl.",
+        ]),
+    },
+    Feature {
+        icon: "note",
+        title: "Fusionar y dividir notas",
+        about: "Junta dos notas en una o saca un trozo a una nota nueva. Los enlaces de toda la \
+                bóveda se corrigen solos.",
+        since: "1.6.0",
+        control: Control::Tour(&[
+            "Con una nota abierta, busca «Fusionar con otra nota…» en la paleta (⌘K) y elige la \
+             que la recibirá al final.",
+            "Selecciona un trozo y pulsa ⌘⇧E (o «Extraer la selección a otra nota» en la \
+             paleta): escribe un nombre nuevo o elige una nota que ya exista, y en su lugar \
+             queda un [[enlace]].",
+        ]),
+    },
+    Feature {
+        icon: "monitor",
+        title: "Diapositivas",
+        about: "Presenta una nota a pantalla completa: cada «---» en su propia línea separa una \
+                diapositiva.",
+        since: "1.6.0",
+        control: Control::Tour(&[
+            "Escribe «---» en una línea sola entre diapositiva y diapositiva.",
+            "Elige «Presentar la nota» en la paleta (⌘K). Avanza con → o un clic a la derecha, \
+             retrocede con ← y sal con Escape.",
+        ]),
+    },
+    Feature {
+        icon: "split-right",
+        title: "Espacios de trabajo",
+        about: "Guarda cómo tienes los paneles y las pestañas con un nombre («Escribir», \
+                «Repasar») y vuelve a esa disposición cuando quieras.",
+        since: "1.6.0",
+        control: Control::Tour(&[
+            "Abre y divide las pestañas a tu gusto, y en la paleta (⌘K) elige «Guardar espacio \
+             de trabajo…».",
+            "«Cambiar de espacio de trabajo» vuelve a uno guardado: lo que no esté en él se \
+             cierra, tras guardar los cambios.",
+        ]),
+    },
+    Feature {
+        icon: "calendar",
+        title: "Diario continuo",
+        about: "Todos los días del diario uno tras otro, del más reciente al más antiguo, para \
+                repasar la semana sin abrir nota por nota.",
+        since: "1.6.0",
+        control: Control::Tour(&[
+            "Pulsa ⌘⇧J (o «Diario continuo» en la paleta).",
+            "Desplázate hacia abajo para ir a días anteriores.",
+            "Pulsa la fecha de un día para abrirlo y editarlo en otra pestaña.",
+        ]),
+    },
+    Feature {
+        icon: "spark",
+        title: "Notas parecidas",
+        about: "Al final de cada nota, las que tratan lo mismo y aún no están enlazadas, con las \
+                palabras y etiquetas que comparten. Se calcula en tu equipo, sin enviar nada.",
+        since: "1.6.0",
+        control: Control::Tour(&[
+            "Baja al final de una nota y pulsa «Ver notas parecidas».",
+            "«Enlazar» añade la parecida al apartado «Relacionado» de la nota.",
+        ]),
+    },
+    Feature {
+        icon: "search",
+        title: "Menciones sin enlazar",
+        about: "Al final de cada nota, las notas que escriben su nombre (o uno de sus aliases) \
+                sin [[enlace]], para enlazarlas con un clic.",
+        since: "1.6.0",
+        control: Control::Tour(&[
+            "Baja al final de una nota y pulsa «Buscar menciones sin enlazar».",
+            "Pulsa «Enlazar» junto a una mención: pasa a ser un [[enlace]] en su nota.",
+            "Pon «aliases: [otro nombre]» en las propiedades para que también cuente.",
+        ]),
+    },
+    Feature {
+        icon: "list",
+        title: "Propiedades",
+        about: "Datos de la nota bajo su título (estado, fecha, precio, autor…) con su tipo: \
+                texto, número, fecha, casilla, lista o enlace. Se guardan en el principio YAML \
+                y lo que no se entienda se queda como estaba.",
+        since: "1.6.0",
+        control: Control::Tour(&[
+            "Pasa el ratón por el título de una nota y pulsa «Añadir propiedad»; escribe \
+             «estado: en curso» y pulsa Intro.",
+            "Pulsa un valor para cambiarlo, el nombre para cambiar su tipo y la × para quitarla.",
+            "«Propiedades de la bóveda» en la paleta (⌘K) las lista todas y renombra una en \
+             todas las notas.",
+        ]),
+    },
+    Feature {
+        icon: "key",
+        title: "Bloqueo con contraseña",
+        about: "Pide una contraseña al abrir Yggdrasil y, si quieres, tras un rato sin usarla. \
+                Mientras está bloqueada, la IA tampoco puede leer ni cambiar nada.",
+        since: "1.6.0",
+        control: Control::Tour(&[
+            "En Configuración › Bóvedas y rendimiento › Bloqueo, pulsa «Poner contraseña…».",
+            "Elige si se bloquea solo al abrir o también tras 5, 15 o 60 minutos sin usarla.",
+            "«Bloquear ahora» en la paleta (⌘K) la bloquea al momento.",
+        ]),
+    },
+    Feature {
+        icon: "clock",
+        title: "Historial de la nota",
+        about: "Guarda en tu equipo cómo estaba cada nota antes de editarla, enseña qué cambió \
+                desde entonces y deja volver a cualquiera de esas copias.",
+        since: "1.6.0",
+        control: Control::Tour(&[
+            "Con una nota abierta, abre la paleta (⌘K) y elige «Historial de la nota».",
+            "Elige una copia por su fecha para ver las diferencias y pulsa «Restaurar esta copia».",
+            "En Configuración › Historial eliges cuántos días se guardan y cuánto ocupan.",
+        ]),
+    },
+    Feature {
+        icon: "sun",
+        title: "Temas propios",
+        about: "Cambia los colores, el redondeo y la letra de la app con un archivo JSON. Los \
+                plugins también pueden traer temas.",
+        since: "1.6.0",
+        control: Control::Tour(&[
+            "En Configuración › Apariencia, pulsa «Crear»: sale un tema con los colores de fábrica.",
+            "Cambia en el archivo los colores que quieras y guárdalo.",
+            "Elígelo en «Colores». «Fresno y savia» vuelve al de siempre.",
+        ]),
+    },
+    Feature {
+        icon: "sigma",
+        title: "Fórmulas matemáticas",
+        about: "Escribe fórmulas en LaTeX y se ven compuestas como en un documento de LaTeX, \
+                con su misma letra y sus mismos espacios.",
+        since: "1.6.0",
+        control: Control::Tour(&[
+            "Escribe una fórmula entre $$ y $$ en su propio párrafo, o en un bloque ```math.",
+            "Dentro de una frase, ponla entre dos $, como $E=mc^2$.",
+            "Al exportar a PDF, Word o HTML salen compuestas, igual que en el editor.",
+            "Al salir del párrafo se ve compuesta; púlsala para volver a editar su LaTeX.",
+            "Si algo no se entiende, se queda el LaTeX con el motivo debajo.",
+            "También se inserta con «/» › «Fórmula», o selecciona texto y pulsa Σ en la barra.",
+            "Define tus macros con \\newcommand en una fórmula, o para toda la bóveda en .yggdrasil/macros.tex.",
+            "Las ecuaciones de equation y align se numeran solas; cítalas con \\label{…} y \\eqref{…}.",
+        ]),
+    },
+    Feature {
+        icon: "link",
+        title: "Referencias de bloque",
+        about: "Enlaza o incrusta un párrafo o una viñeta concretos de otra nota, no la nota \
+                entera. La incrustación se actualiza sola al cambiar el original.",
+        since: "1.6.0",
+        control: Control::Tour(&[
+            "Abre el menú ⠿ de un párrafo y elige «Copiar referencia»: se copia [[Nota#^id]].",
+            "Pégala en otra nota para enlazar ese bloque; ⌘ + clic lleva justo a él.",
+            "Ponle ! delante, en su propia línea (![[Nota#^id]]), y se ve el bloque incrustado.",
+            "Pulsa la incrustación para editar el enlace, o «Ir al original» para cambiar el texto.",
+        ]),
+    },
+    Feature {
+        icon: "heading",
+        title: "Títulos propios",
+        about: "Una nota puede llamarse con espacios, tildes o lo que quieras sin cambiar el \
+                nombre de su archivo. Los enlaces siguen usando el archivo.",
+        since: "1.6.0",
+        control: Control::Tour(&[
+            "Busca «Poner un título propio a la nota» en la paleta y escríbelo.",
+            "Se ve en la cabecera, la pestaña, la barra lateral y la búsqueda.",
+            "Se guarda en la propiedad title; déjalo vacío para volver al nombre del archivo.",
+        ]),
+    },
+    Feature {
+        icon: "enter",
+        title: "Todo con el teclado",
+        about: "Muévete por la ventana sin el ratón: el árbol de notas, las pestañas, los \
+                botones y los menús responden a las flechas, Tab e Intro.",
+        since: "1.6.0",
+        control: Control::Tour(&[
+            "Pulsa F6 para pasar del árbol a las pestañas y a la nota; ⌘/Ctrl + 0 va directo al árbol.",
+            "En el árbol, ↑ ↓ eligen, → abre una carpeta, ← la cierra e Intro abre la nota.",
+            "Escribe las primeras letras de un nombre para saltar a él; F2 lo renombra y Supr lo borra.",
+            "Mayús + F10 abre el menú de la fila: recórrelo con las flechas e Intro.",
+            "En las pestañas, ← → cambian de una a otra; fuera de la nota, Tab recorre los botones.",
+        ]),
+    },
+    Feature {
+        icon: "table",
+        title: "Bases",
+        about: "Una tabla de notas con sus propiedades como columnas, guardada en un archivo \
+                .base que también lee Obsidian. Cambiar una celda cambia la nota.",
+        since: "1.6.0",
+        control: Control::Tour(&[
+            "Elige «Nueva Base» en la paleta o en el menú de una carpeta: sale una tabla de esa carpeta.",
+            "Pulsa el botón de código para ver su YAML y añadir filtros, columnas (order) u orden.",
+            "Pulsa una celda para cambiar esa propiedad en su nota; Intro guarda y Escape cancela.",
+            "Pulsa el título de una columna para ordenar por ella; otro clic, al revés.",
+        ]),
+    },
+    #[cfg(any(windows, target_os = "macos"))]
+    Feature {
+        icon: "link",
+        title: "Webs en una pestaña",
+        about: "Los enlaces a páginas web se abren junto a tus notas, sin salir de la app.",
+        since: "1.6.0",
+        control: Control::Tour(&[
+            "Pulsa con ⌘ + clic un enlace web de una nota: se abre en una pestaña.",
+            "Arriba tienes atrás, adelante, recargar, la dirección y «Abrir en el navegador».",
+            "Para usar siempre tu navegador, apágalo en Configuración › Escritura.",
+        ]),
+    },
 ];
 
 /// Qué enseñar al abrir la app.

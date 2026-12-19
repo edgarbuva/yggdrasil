@@ -23,8 +23,16 @@ use std::{
     path::{Path, PathBuf},
 };
 
-mod graph;
+mod bases;
+mod formulas;
+pub(crate) mod graph;
+mod kit;
+mod mentions;
+mod props;
+mod reshape;
 mod review;
+mod snapshots;
+mod tagging;
 mod tools;
 
 const VERSIONS: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
@@ -56,6 +64,10 @@ struct Session {
     known: HashMap<PathBuf, String>,
     /// Enlaces de cada bóveda, para no releerla entera en cada llamada.
     graphs: HashMap<PathBuf, crate::links::Graph>,
+    /// Grupo de los cambios que se están haciendo juntos, para deshacerlos de una vez.
+    group: Option<String>,
+    /// Manda una nota a la papelera. En las pruebas la borra, sin pedir nada al sistema.
+    recycle: fn(&Path) -> io::Result<()>,
 }
 
 struct Vault {
@@ -320,6 +332,12 @@ impl Session {
             who: "IA".into(),
             known: HashMap::new(),
             graphs: HashMap::new(),
+            group: None,
+            recycle: if cfg!(test) {
+                |path| fs::remove_file(path)
+            } else {
+                storage::recycle
+            },
         }
     }
 
@@ -377,7 +395,12 @@ impl Session {
              read_notes lee varias de una vez. Para revisar una nota sin reescribirla, deja comentarios con \
              add_comment. Los tableros libres (.ycanvas) se crean con create_canvas, con sus notas y flechas ya colocadas, y se leen con read_canvas. Los archivos .sql se leen con read_schema y se cambian con edit_schema; su \
              texto también se edita con edit_note. Efectos de texto: <span class=\"shake\">texto</span>, \
-             con shake, nod, jitter, ripple o bloom; uno solo por trozo. Cabeceras de color: {}.",
+             con shake, nod, jitter, ripple o bloom; uno solo por trozo. Fórmulas en LaTeX: $…$ en \
+             el texto y $$…$$ o ```math en su propio párrafo; compruébalas con check_formula antes de \
+             escribirlas. Las macros de la bóveda están en .yggdrasil/macros.tex y valen en todas sus \
+             notas; \\newcommand en una fórmula vale para toda la nota. Las ecuaciones de equation \
+             y align se numeran solas y se citan con \\label{{…}} y \\eqref{{…}}. Cabeceras de \
+             color: {}.",
             header::paints().collect::<Vec<_>>().join(", ")
         );
         if access.enabled
@@ -449,7 +472,9 @@ impl Session {
     }
 
     fn change(&self, vault: &Vault, path: &Path, action: Action) -> Change {
-        Change::new(&vault.root, &inside(&vault.root, path), action, &self.who)
+        let mut change = Change::new(&vault.root, &inside(&vault.root, path), action, &self.who);
+        change.group = self.group.clone();
+        change
     }
 
     /// Todas las ediciones pasan por aquí: apunte previo y guardado que no pisa nada.
@@ -486,6 +511,8 @@ impl Session {
     }
 
     fn call(&mut self, name: &str, args: &Value) -> io::Result<String> {
+        // Con la app bloqueada no se responde a nada: el bloqueo no se salta desde fuera.
+        crate::lock::mcp_allowed(&self.data).map_err(io::Error::other)?;
         match name {
             "list_vaults" => self.list_vaults(),
             "create_vault" => self.create_vault(args),
@@ -495,8 +522,57 @@ impl Session {
                 let path = self.note(&vault, args, "path")?;
                 let text = read_note(&path)?;
                 self.known.insert(path, text.clone());
-                Ok(text)
+                let section = args["section"].as_str().filter(|s| !s.trim().is_empty());
+                let item = args["item"].as_str().filter(|s| !s.trim().is_empty());
+                let props = args["properties"].as_bool() == Some(true);
+                let block = args["block"].as_str().filter(|s| !s.trim().is_empty());
+                let part = match (section, item) {
+                    _ if block.is_some() => kit::block(&text, block.unwrap_or_default()),
+                    (Some(name), None) => kit::section(&text, name),
+                    (None, Some(name)) => kit::item(&text, name),
+                    (Some(name), Some(item)) => kit::item(&kit::section(&text, name)?, item),
+                    (None, None) if props => {
+                        Ok(text[crate::input::visual::front(&text)..].to_owned())
+                    }
+                    (None, None) => Ok(text.clone()),
+                }?;
+                // Con properties, las propiedades ya interpretadas y el texto sin el principio.
+                Ok(if props {
+                    json!({ "properties": props::json_of(&text), "text": part }).to_string()
+                } else {
+                    part
+                })
             }
+            "read_outline" => self.read_outline(args),
+            "daily_note" => self.daily_note(args),
+            "read_journal" => self.read_journal(args),
+            "check_formula" => {
+                let macros = if args["vault"].is_null() {
+                    String::new()
+                } else {
+                    crate::math::vault_macros(&self.vault(args, false)?.root)
+                };
+                formulas::check_formula(args, &macros)
+            }
+            "list_snapshots" => self.list_snapshots(args),
+            "read_snapshot" => self.read_snapshot(args),
+            "list_templates" => self.list_templates(args),
+            "save_template" => self.save_template(args),
+            "random_note" => self.random_note(args),
+            "list_bookmarks" => self.list_bookmarks(args),
+            "add_bookmark" => self.add_bookmark(args),
+            "add_footnote" => self.add_footnote(args),
+            "block_ref" => self.block_ref(args),
+            "list_tags" => self.list_tags(args),
+            "tag_note" => self.tag_note(args),
+            "rename_tag" => self.rename_tag(args),
+            "set_property" => self.set_property(args),
+            "unlinked_mentions" => self.unlinked_mentions(args),
+            "link_mention" => self.link_mention(args),
+            "list_properties" => self.list_properties(args),
+            "rename_property" => self.rename_property(args),
+            "merge_notes" => self.merge_notes(args),
+            "extract_note" => self.extract_note(args),
             "read_schema" => {
                 let vault = self.vault(args, false)?;
                 let path = sql_file(self.note(&vault, args, "path")?)?;
@@ -526,6 +602,8 @@ impl Session {
                 self.save(&vault, &path, &base, text)
             }
             "create_canvas" => self.create_canvas(args),
+            "query_base" => self.query_base(args),
+            "create_base" => self.create_base(args),
             "read_canvas" => self.read_canvas(args),
             "create_folder" => self.create_folder(args),
             "move_note" => self.move_note(args),
@@ -617,9 +695,24 @@ impl Session {
 
     fn search(&self, args: &Value) -> io::Result<String> {
         let plain = |text: &str| text.chars().map(fold).collect::<String>();
-        let query = plain(arg(args, "query")?.trim());
-        if query.is_empty() {
-            return fail("Escribe algo que buscar.");
+        let raw = args["query"].as_str().unwrap_or_default().trim();
+        let query = plain(raw);
+        let formulas = args["formulas"].as_bool() == Some(true) || args["formulas"] == "true";
+        if formulas && raw.is_empty() {
+            return fail("Con formulas, escribe en query lo que buscar dentro de las fórmulas.");
+        }
+        let tag = args["tag"]
+            .as_str()
+            .map(|t| t.trim().trim_start_matches('#'))
+            .filter(|t| !t.is_empty());
+        if let Some(tag) = tag
+            && !crate::tags::valid(tag)
+        {
+            return fail(format!("«{tag}» no es una etiqueta válida."));
+        }
+        let filters = props::filters(args)?;
+        if query.is_empty() && tag.is_none() && filters.is_empty() {
+            return fail("Escribe algo que buscar, una etiqueta en tag o una condición en where.");
         }
         let vaults = if args["vault"].is_string() {
             vec![self.vault(args, false)?]
@@ -637,11 +730,55 @@ impl Session {
                         continue;
                     }
                     let name = format!("{} › {}", vault.name, inside(&vault.root, &path));
+                    // Buscar no descarga lo que solo está en la nube.
+                    let remote = fs::metadata(&path).is_ok_and(|meta| storage::remote(&meta));
+                    if tag.is_some() || !filters.is_empty() {
+                        // Con etiqueta o condiciones solo cuentan las notas que las cumplen.
+                        let text = if remote {
+                            String::new()
+                        } else {
+                            read_note(&path).unwrap_or_default()
+                        };
+                        let tagged = tag.is_none_or(|tag| {
+                            crate::tags::all(&text)
+                                .iter()
+                                .any(|t| crate::tags::within(t, tag))
+                        });
+                        if !tagged || !filters.iter().all(|f| f.matches(&text)) {
+                            continue;
+                        }
+                        if query.is_empty() {
+                            rows.push(name.clone());
+                            if rows.len() >= MAX_FOUND {
+                                rows.push("… hay más: afina la búsqueda.".into());
+                                return Ok(rows.join("\n"));
+                            }
+                            continue;
+                        }
+                    }
+                    if formulas {
+                        // En las fórmulas se busca el LaTeX tal cual: `\nabla` no es `nabla`.
+                        if remote {
+                            continue;
+                        }
+                        let text = read_note(&path).unwrap_or_default();
+                        let found = crate::math::formulas(&text);
+                        let hits = found.iter().filter(|(_, latex, _)| latex.contains(raw));
+                        for (range, latex, _) in hits.take(3) {
+                            let line = text[..range.start].matches('\n').count() + 1;
+                            let latex: String = latex.trim().chars().take(200).collect();
+                            rows.push(format!("{name}:{line} {latex}"));
+                        }
+                        if rows.len() >= MAX_FOUND {
+                            rows.push("… hay más: afina la búsqueda.".into());
+                            return Ok(rows.join("\n"));
+                        }
+                        continue;
+                    }
                     if plain(&label(&path)).contains(&query) {
                         rows.push(name.clone());
                     }
-                    // Buscar no descarga lo que solo está en la nube.
-                    if fs::metadata(&path).is_ok_and(|meta| storage::remote(&meta)) {
+                    if remote {
                         continue;
                     }
                     let text = read_note(&path).unwrap_or_default();
@@ -669,22 +806,13 @@ impl Session {
         if text.len() > MAX_NOTE {
             return fail("El texto es demasiado grande para una nota.");
         }
-        let (dirs, name) = place(arg(args, "path")?)?;
+        let (path, text) = self.new_note(&vault, args, text)?;
         let text = self.dress(&vault, text, args)?;
-        let path = ensure(&vault.root, &dirs)?.join(name);
-        let mut change = self.change(&vault, &path, Action::Create);
-        change.after = Some(text.clone());
-        let (id, _) = change
-            .run(&self.data, |_| outside::restore(&vault.root, &path, &text))
-            .map_err(|e| match e.kind() {
-                io::ErrorKind::AlreadyExists => {
-                    io::Error::other("Ya existe una nota ahí. Léela y edítala.")
-                }
-                _ => e,
-            })?;
-        let name = inside(&vault.root, &path);
-        self.known.insert(path, text);
-        Ok(format!("Creada «{name}». Cambio {id}."))
+        let id = self.create_at(&vault, &path, text)?;
+        Ok(format!(
+            "Creada «{}». Cambio {id}.",
+            inside(&vault.root, &path)
+        ))
     }
 
     /// Crea un tablero `.ycanvas`, vacío o con notas, formas y flechas ya colocadas.
@@ -800,6 +928,7 @@ impl Session {
         let mut change = self.change(&vault, &from, Action::Move);
         change.to = Some(inside(&vault.root, &to));
         let (id, ()) = change.run(&self.data, |_| storage::move_exclusive(&from, &to))?;
+        crate::snapshots::moved(&self.data, &from, &to);
         if let Some(text) = self.known.remove(&from) {
             self.known.insert(to.clone(), text);
         }
@@ -913,7 +1042,7 @@ impl Session {
             return fail("No hay permiso para cambiar esa bóveda.");
         }
         self.known.clear();
-        history::undo(&self.data, id, storage::recycle)
+        history::undo(&self.data, id, self.recycle)
     }
 }
 

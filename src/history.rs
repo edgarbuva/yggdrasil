@@ -61,6 +61,9 @@ pub struct Change {
     pub before: Option<String>,
     pub after: Option<String>,
     pub undone: bool,
+    /// Cambios hechos de una vez (renombrar una etiqueta en toda la bóveda, fusionar dos
+    /// notas): comparten grupo y se deshacen juntos.
+    pub group: Option<String>,
 }
 
 fn now() -> u64 {
@@ -87,6 +90,7 @@ impl Change {
             before: None,
             after: None,
             undone: false,
+            group: None,
         }
     }
 
@@ -106,6 +110,7 @@ impl Change {
             before: text("before"),
             after: text("after"),
             undone: value["undone"].as_bool().unwrap_or_default(),
+            group: text("group"),
         })
     }
 
@@ -115,6 +120,7 @@ impl Change {
             "when": self.when, "vault": self.vault, "path": self.path, "to": self.to,
             "action": self.action.key(), "who": self.who,
             "before": self.before, "after": self.after, "undone": self.undone,
+            "group": self.group,
         });
         storage::prepare(&file, &value)?.persist(file)?;
         Ok(())
@@ -208,13 +214,71 @@ fn place(vault: &Path, path: &str) -> io::Result<PathBuf> {
     Ok(vault.join(parts))
 }
 
-/// Deshace un cambio y conserva lo que se haya escrito después. Devuelve qué pasó.
+/// Un identificador para los cambios que se harán juntos.
+pub fn new_group() -> String {
+    format!("{:013}-{}", now(), uuid::Uuid::new_v4().simple())
+}
+
+/// Deshace un cambio y conserva lo que se haya escrito después. Devuelve qué pasó. Si el
+/// cambio es de un grupo, se deshacen todos los del grupo, o ninguno si alguno no puede.
 pub fn undo(
     data: &Path,
     id: &str,
     recycle: impl Fn(&Path) -> io::Result<()>,
 ) -> io::Result<String> {
-    let mut change = get(data, id)?;
+    let change = get(data, id)?;
+    let Some(group) = change.group.clone() else {
+        return undo_one(data, change, &recycle).map(String::from);
+    };
+    let mut all: Vec<Change> = list(data, usize::MAX)
+        .into_iter()
+        .filter(|c| c.group.as_deref() == Some(&group) && !c.undone)
+        .collect();
+    if all.is_empty() {
+        return Err(io::Error::other("Ese cambio no se puede deshacer."));
+    }
+    // Antes de tocar nada, que todos se puedan deshacer.
+    for change in &all {
+        check(change)?;
+    }
+    let count = all.len();
+    // `list` da del más nuevo al más viejo: se deshacen en ese orden.
+    for change in all.drain(..) {
+        undo_one(data, change, &recycle)?;
+    }
+    Ok(format!(
+        "Deshechos los {count} cambios que se hicieron juntos."
+    ))
+}
+
+/// Comprueba sin tocar nada que un cambio se puede deshacer.
+fn check(change: &Change) -> io::Result<()> {
+    if change.undone || !change.action.reversible() {
+        return Err(io::Error::other("Ese cambio no se puede deshacer."));
+    }
+    let path = place(&change.vault, &change.path)?;
+    if change.action == Action::Edit {
+        let now = outside::read(&path)
+            .map_err(|_| io::Error::other(format!("«{}» ya no está en ese sitio.", change.path)))?;
+        let (before, after) = (
+            change.before.clone().unwrap_or_default(),
+            change.after.clone().unwrap_or_default(),
+        );
+        if merge(&after, &before, &now).is_none() {
+            return Err(io::Error::other(format!(
+                "«{}» se volvió a editar después. Corrígelo a mano.",
+                change.path
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn undo_one(
+    data: &Path,
+    mut change: Change,
+    recycle: &impl Fn(&Path) -> io::Result<()>,
+) -> io::Result<&'static str> {
     if change.undone || !change.action.reversible() {
         return Err(io::Error::other("Ese cambio no se puede deshacer."));
     }
@@ -259,6 +323,7 @@ pub fn undo(
                 return Err(io::Error::other("La nota ya no está en ese sitio."));
             }
             storage::move_exclusive(&from, &path)?;
+            crate::snapshots::moved(data, &from, &path);
             "Volvió a su sitio."
         }
         Action::Delete => {
@@ -269,7 +334,7 @@ pub fn undo(
     };
     change.undone = true;
     change.write(data)?;
-    Ok(message.into())
+    Ok(message)
 }
 
 #[cfg(test)]

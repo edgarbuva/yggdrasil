@@ -106,6 +106,50 @@ pub fn merge(base: &str, mine: &str, theirs: &str) -> Option<String> {
     Some(out)
 }
 
+/// Una línea de la comparación entre dos textos.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Line {
+    Same(String),
+    /// Estaba en el primero y ya no.
+    Gone(String),
+    /// Solo está en el segundo.
+    New(String),
+    /// Líneas iguales que no se enseñan.
+    Skip(usize),
+}
+
+/// Qué cambió de `old` a `new`, línea a línea, con `around` líneas iguales a cada lado.
+pub fn diff(old: &str, new: &str, around: usize) -> Vec<Line> {
+    let mut out = Vec::new();
+    let same = |text: &str, head: usize, tail: usize, out: &mut Vec<Line>| {
+        let lines: Vec<&str> = text.lines().collect();
+        let keep = |line: &&str| Line::Same((*line).to_owned());
+        if lines.len() <= head + tail {
+            out.extend(lines.iter().map(keep));
+            return;
+        }
+        out.extend(lines[..head].iter().map(keep));
+        out.push(Line::Skip(lines.len() - head - tail));
+        out.extend(lines[lines.len() - tail..].iter().map(keep));
+    };
+    let mut at = 0;
+    for (a, b) in hunks(old, new) {
+        same(
+            &old[at..a.start],
+            if at == 0 { 0 } else { around },
+            around,
+            &mut out,
+        );
+        out.extend(old[a.clone()].lines().map(|l| Line::Gone(l.into())));
+        out.extend(new[b].lines().map(|l| Line::New(l.into())));
+        at = a.end;
+    }
+    if !out.is_empty() {
+        same(&old[at..], around, 0, &mut out);
+    }
+    out
+}
+
 /// Dónde queda en `new` una posición de `old`.
 pub fn shift(old: &str, new: &str, at: usize) -> usize {
     let at = at.min(old.len());
@@ -147,7 +191,7 @@ pub fn shift(old: &str, new: &str, at: usize) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use super::{hunks, merge, shift};
+    use super::{Line, diff, hunks, merge, shift};
 
     const BASE: &str = "# Plan\n\nuno\n\ndos\n\ntres\n";
 
@@ -158,6 +202,24 @@ mod tests {
         let both = "# Plan\n\nuno mío\n\ndos\n\ntres\n\ncuatro\n";
         assert_eq!(merge(BASE, mine, theirs).as_deref(), Some(both));
         assert_eq!(merge(BASE, theirs, mine).as_deref(), Some(both));
+    }
+
+    #[test]
+    fn a_diff_shows_the_changes_and_a_little_around() {
+        let new = "# Plan\n\nuno\n\ndos mío\n\ntres\n";
+        assert_eq!(
+            diff(BASE, new, 1),
+            [
+                Line::Skip(3),
+                Line::Same("".into()),
+                Line::Gone("dos".into()),
+                Line::New("dos mío".into()),
+                Line::Same("".into()),
+                Line::Skip(1),
+            ]
+        );
+        assert!(diff(BASE, BASE, 1).is_empty());
+        assert_eq!(diff("", "ñ", 1), [Line::New("ñ".into())]);
     }
 
     #[test]

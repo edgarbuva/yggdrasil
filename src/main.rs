@@ -2,6 +2,9 @@
 
 mod access;
 mod assets;
+mod bases;
+mod blocks;
+mod bookmarks;
 mod budget;
 mod change_scope;
 mod chart;
@@ -11,26 +14,45 @@ mod drawing;
 mod emoji;
 mod export;
 mod features;
+mod folds;
+mod footnotes;
+mod formula;
 mod history;
 mod input;
+mod journal;
 mod links;
+mod lock;
+mod lockscreen;
 mod map;
+mod math;
 mod mcp;
+mod mentions;
 mod merge;
 mod motion;
 mod overlay;
+mod peek;
 mod picker;
 mod pictures;
 mod plugins;
+mod properties;
 mod raster;
+mod reshape;
 mod scene;
 mod scope;
 mod scrollbar;
+mod secret;
 mod settings;
+mod similar;
 mod sketch;
+mod slides;
+mod snapshots;
+mod spaces;
 mod splash;
 mod sql;
+mod tags;
 mod theme;
+mod themes;
+mod trim;
 mod ui;
 use storage::{Scope, Vault};
 use yggdrasil::storage;
@@ -266,7 +288,12 @@ impl Home {
         let task = cx.background_executor().spawn(async move {
             let vault = match created {
                 Some(vault) => vault,
-                None => Vault::new(storage::create(&parent, &name)?, scope),
+                None => {
+                    let root = storage::create(&parent, &name)?;
+                    // La carpeta de sistema de las plantillas nace con la bóveda.
+                    journal::ensure_template_dir(&root)?;
+                    Vault::new(root, scope)
+                }
             };
             let result = storage::registry().and_then(|file| storage::register(&file, &vault));
             Ok::<_, std::io::Error>((vault, result))
@@ -596,6 +623,7 @@ impl Render for Home {
             .flex()
             .flex_col()
             .bg(t.canvas)
+            .when_some(t.font.clone(), |d, font| d.font_family(font))
             .text_color(t.text)
             .text_size(px(14.))
             .child(ui::sheen(t, 280.))
@@ -776,7 +804,17 @@ fn main() {
         .run(|cx: &mut App| {
             theme::init(cx);
             plugins::registry::Registry::load(cx);
+            // El tema puede venir de un plugin, que hasta ahora no se conocía.
+            theme::refresh_custom(cx).ok();
+            cx.background_executor()
+                .spawn(async {
+                    if let Ok(data) = storage::data() {
+                        snapshots::prune(&data);
+                    }
+                })
+                .detach();
             budget::init(cx);
+            lockscreen::init(cx);
             motion::sync(cx);
             input::bind(cx);
             cx.on_action(quit);

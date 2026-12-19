@@ -122,6 +122,8 @@ pub fn create_vault(data: &Path, name: &str, memory: bool) -> io::Result<PathBuf
             e
         }
     })?;
+    // La carpeta de sistema de las plantillas nace con la bóveda.
+    crate::journal::ensure_template_dir(&root)?;
     if memory {
         for folder in ["Preferencias", "Proyectos", "Personas", "Referencias"] {
             fs::create_dir(root.join(folder))?;
@@ -185,6 +187,7 @@ mod tests {
         Access::change(dir.path(), |a| a.home = Some(dir.path().to_owned()))?;
         let root = create_vault(dir.path(), "Memoria", true)?;
         assert!(root.join(INDEX_NAME).is_file());
+        assert!(crate::journal::template_dir(&root).is_dir());
         let access = Access::load(dir.path());
         assert_eq!(access.level(&root), Level::Write);
         assert_eq!(access.memory.as_ref(), Some(&root));

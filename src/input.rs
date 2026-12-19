@@ -2,6 +2,8 @@
 mod chrome;
 mod comment;
 mod effects;
+mod embeds;
+mod fold;
 mod markdown;
 mod sketching;
 mod table;
@@ -10,7 +12,7 @@ pub mod visual;
 use crate::theme;
 pub use chrome::fold;
 
-pub use markdown::{GUTTER, local};
+pub use markdown::{GUTTER, local, render_static};
 use std::{ops::Range, time::Instant};
 
 pub struct Edited;
@@ -26,6 +28,18 @@ pub struct NoteLink {
     pub open: bool,
 }
 impl gpui::EventEmitter<NoteLink> for TextInput {}
+
+/// Se pulsó una etiqueta: buscar las notas que la llevan.
+pub struct TagClick(pub String);
+impl gpui::EventEmitter<TagClick> for TextInput {}
+
+/// Se siguió un enlace externo: quien tiene el editor decide dónde se abre.
+pub struct WebLink(pub String);
+impl gpui::EventEmitter<WebLink> for TextInput {}
+
+/// Cambió qué viñetas están plegadas: quien conoce la nota lo recuerda.
+pub struct Folded(pub Vec<String>);
+impl gpui::EventEmitter<Folded> for TextInput {}
 
 use gpui::{
     App, Bounds, ClipboardItem, Context, CursorStyle, ElementId, ElementInputHandler, Entity,
@@ -79,6 +93,8 @@ actions!(
 pub struct TextInput {
     focus_handle: FocusHandle,
     pub content: SharedString,
+    /// Modo foco: el renglón activo se mantiene en el centro de la vista.
+    pub typewriter: bool,
     pub placeholder: SharedString,
     selected_range: Range<usize>,
     selection_reversed: bool,
@@ -314,8 +330,24 @@ impl TextInput {
         }
     }
 
+    /// Cambia lo que dice un campo de una línea, con el cursor al final.
+    #[cfg(any(windows, target_os = "macos"))]
+    pub fn set_line(&mut self, text: String, cx: &mut Context<Self>) {
+        let end = text.len();
+        self.content = text.into();
+        self.selected_range = end..end;
+        self.marked_range = None;
+        (self.undo, self.redo) = (vec![], vec![]);
+        cx.notify();
+    }
+
     /// Sustituye todo el texto como un solo paso que se puede deshacer. Lo usan
     /// las vistas que cambian el archivo sin teclear en él, como el diagrama SQL.
+    /// Dónde está el cursor, en bytes del texto.
+    pub fn caret(&self) -> usize {
+        self.cursor_offset()
+    }
+
     pub fn replace_all(&mut self, text: String, window: &Window, cx: &mut Context<Self>) {
         if self.content.as_ref() == text {
             return;
@@ -392,6 +424,12 @@ impl TextInput {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // Un clic suelta la vista previa de enlace: o se abre la nota o se sigue escribiendo.
+        if let Some(body) = self.body.as_mut()
+            && body.peek.take().is_some()
+        {
+            cx.notify();
+        }
         if self.body.is_some() && event.modifiers.secondary(cx) {
             let at = self.index_for_mouse_position(event.position);
             if let Some(target) = self.note_at(at) {
@@ -399,7 +437,28 @@ impl TextInput {
                 return;
             }
             if let Some(url) = self.link_at(at) {
-                cx.open_url(&url);
+                cx.emit(WebLink(url));
+                return;
+            }
+            if let Some(range) = self.footnote_jump(at) {
+                self.highlight_fragment(range, window, cx);
+                return;
+            }
+        }
+        if self.body.is_some() && event.click_count == 1 && !event.modifiers.shift {
+            // Pulsar el número de una nota al pie lleva a la nota, y una etiqueta, a buscarla.
+            let at = self.index_for_mouse_position(event.position);
+            if let Some(range) = self.tag_at(at) {
+                cx.emit(TagClick(
+                    self.content[range.start + 1..range.end].to_owned(),
+                ));
+                return;
+            }
+            if self.footnote_at(at).is_some()
+                && let Some(range) = self.footnote_jump(at)
+            {
+                window.focus(&self.focus_handle, cx);
+                self.highlight_fragment(range, window, cx);
                 return;
             }
         }
@@ -454,6 +513,20 @@ impl TextInput {
     ) {
         if self.is_selecting {
             self.select_to(self.index_for_mouse_position(event.position), window, cx);
+        } else if self.body.is_some() {
+            let at = self.index_for_mouse_position(event.position);
+            let note = self.footnote_at(at);
+            let tag = self.tag_at(at).is_some();
+            let link = self.wiki_at(at);
+            let body = self.body.as_mut().unwrap();
+            let start = note.map(|range| range.start);
+            if body.hovered_note != start || body.hovered_tag != tag {
+                body.hovered_note = start;
+                body.hovered_tag = tag;
+                cx.notify();
+            }
+            let held = event.modifiers.secondary(cx);
+            self.hover_link(link, held, cx);
         }
     }
 
@@ -489,7 +562,12 @@ impl TextInput {
         }
     }
 
-    fn move_to(&mut self, offset: usize, window: &Window, cx: &mut Context<Self>) {
+    /// Lo seleccionado, en bytes del texto.
+    pub fn selection(&self) -> Range<usize> {
+        self.selected_range.clone()
+    }
+
+    pub(crate) fn move_to(&mut self, offset: usize, window: &Window, cx: &mut Context<Self>) {
         self.selected_range = offset..offset;
         self.selection_reversed = false;
         if let Some(body) = &mut self.body {
@@ -1034,7 +1112,18 @@ impl Render for TextInput {
             .flex()
             .key_context("TextInput")
             .track_focus(&self.focus_handle(cx))
-            .cursor(CursorStyle::IBeam)
+            // Sobre el número de una nota al pie, la mano: se pulsa para ir a la nota.
+            .cursor(
+                if self
+                    .body
+                    .as_ref()
+                    .is_some_and(|body| body.hovered_note.is_some() || body.hovered_tag)
+                {
+                    CursorStyle::PointingHand
+                } else {
+                    CursorStyle::IBeam
+                },
+            )
             .on_action(cx.listener(Self::backspace))
             .on_action(cx.listener(Self::delete))
             .on_action(cx.listener(Self::left))
@@ -1073,7 +1162,21 @@ impl Render for TextInput {
             .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))
-            .on_mouse_move(cx.listener(Self::on_mouse_move));
+            .on_mouse_move(cx.listener(Self::on_mouse_move))
+            .on_modifiers_changed(cx.listener(
+                |input, event: &gpui::ModifiersChangedEvent, _, cx| {
+                    // Con el puntero ya sobre un enlace, pulsar ⌘/Ctrl abre su vista previa.
+                    let link = input
+                        .body
+                        .as_ref()
+                        .and_then(|b| b.peek.as_ref())
+                        .map(|p| (p.start(), p.target().to_owned()));
+                    if link.is_some() {
+                        let held = event.modifiers.secondary(cx);
+                        input.hover_link(link, held, cx);
+                    }
+                },
+            ));
         if self.body.is_some() {
             return field
                 .w_full()
@@ -1092,7 +1195,7 @@ impl Render for TextInput {
         let ring = t.accent;
         field
             .tab_index(0)
-            .rounded_lg()
+            .rounded(t.round(8.))
             .bg(t.canvas)
             .border_1()
             .border_color(t.line_strong)
@@ -1228,6 +1331,20 @@ pub fn set_preview_default(on: bool, cx: &mut gpui::App) {
     cx.refresh_windows();
 }
 
+/// La vista previa de un `[[enlace]]` sale solo con ⌘/Ctrl pulsado, en vez de tras una pausa.
+pub const PEEK_KEY: &str = "link_peek_with_key";
+
+pub fn peek_with_key() -> bool {
+    crate::storage::setting(PEEK_KEY)
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false)
+}
+
+pub fn set_peek_with_key(on: bool, cx: &mut gpui::App) {
+    crate::storage::remember(cx, PEEK_KEY, on.into());
+    cx.refresh_windows();
+}
+
 pub fn new(cx: &mut Context<TextInput>) -> TextInput {
     with_name(cx, String::new())
 }
@@ -1238,6 +1355,7 @@ pub fn with_name(cx: &mut Context<TextInput>, name: String) -> TextInput {
         focus_handle: cx.focus_handle(),
         content: name.into(),
         placeholder: "Nombre de la bóveda".into(),
+        typewriter: false,
 
         selection_reversed: false,
         marked_range: None,

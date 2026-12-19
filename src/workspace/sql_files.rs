@@ -97,11 +97,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let current = self.panes.items[&pane].tab();
-        if current.shown().is_some()
-            || current.map.is_some()
-            || current.tables.is_some()
-            || current.plugin.is_some()
-        {
+        if !current.blank() {
             self.panes.add(pane);
         }
         let root = self.vault.path.clone();

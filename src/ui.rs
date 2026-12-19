@@ -19,6 +19,13 @@ pub fn mono() -> &'static str {
     }
 }
 
+/// Medida de un panel flotante: deja margen alrededor y no pasa de `most`, pero nunca es
+/// mayor que la ventana, por pequeña que sea.
+pub fn fit(window: f32, most: f32) -> f32 {
+    let room = (window - 16.).max(160.);
+    (window - 48.).clamp(room.min(320.), most.max(room.min(320.)))
+}
+
 /// Escribe un atajo como lo muestra cada plataforma.
 pub fn keys(key: &str) -> String {
     if cfg!(target_os = "macos") {
@@ -139,7 +146,7 @@ impl Render for Hint {
             .gap_2()
             .px_2()
             .py_1()
-            .rounded_md()
+            .rounded(t.round(6.))
             .text_xs()
             .text_color(t.text)
             .child(self.label.clone())
@@ -180,8 +187,10 @@ pub fn icon_button(
         .flex()
         .items_center()
         .justify_center()
-        .rounded_md()
+        .rounded(t.round(6.))
         .cursor_pointer()
+        .tab_index(0)
+        .focus_visible(move |s| s.bg(active))
         .child(motion::hover(hover, 6.))
         .active(move |s| s.bg(active))
         .on_mouse_down(MouseButton::Left, |_, window, cx| {
@@ -201,11 +210,12 @@ pub enum Kind {
 
 pub fn button(
     id: &'static str,
-    label: &'static str,
+    label: impl Into<SharedString>,
     kind: Kind,
     enabled: bool,
     t: &Theme,
 ) -> Stateful<Div> {
+    let label = label.into();
     let (fill, ink) = match kind {
         Kind::Primary => (t.accent, t.on_accent),
         Kind::Plain => (t.hover, t.text),
@@ -215,7 +225,7 @@ pub fn button(
     div()
         .id(id)
         .role(Role::Button)
-        .aria_label(label)
+        .aria_label(label.clone())
         .flex_none()
         .flex()
         .items_center()
@@ -223,7 +233,7 @@ pub fn button(
         .gap_2()
         .h(px(34.))
         .px(px(16.))
-        .rounded_full()
+        .rounded(t.round(999.))
         .overflow_hidden()
         .border_1()
         .border_color(transparent_black())
@@ -261,9 +271,19 @@ pub fn menu(t: &Theme) -> Div {
     surface(t)
         .occlude()
         .p(px(5.))
-        .rounded_xl()
+        .rounded(t.round(12.))
         .text_size(px(13.5))
         .text_color(t.text)
+}
+
+/// Un menú que se recorre con las flechas. `focus` es su punto de entrada: enfocarlo y pedir
+/// el siguiente lleva a la primera opción, porque las opciones forman un grupo propio.
+pub fn keyboard_menu(id: &'static str, focus: Option<&FocusHandle>, t: &Theme) -> Stateful<Div> {
+    let menu = menu(t).id(id);
+    match focus {
+        Some(focus) => menu.track_focus(focus).tab_group(),
+        None => menu,
+    }
 }
 
 /// Título de un grupo dentro de un menú: separa por tema sin gastar una línea de más.
@@ -289,13 +309,17 @@ pub fn menu_item(
     div()
         .id(id)
         .role(Role::MenuItem)
+        .tab_index(0)
+        .focus_visible(move |s| s.bg(active))
+        // Pulsar con el ratón no le quita el foco a lo que lo tenía.
+        .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
         .aria_label(label.clone())
         .flex()
         .items_center()
         .gap(px(9.))
         .h(px(30.))
         .px(px(9.))
-        .rounded_lg()
+        .rounded(t.round(8.))
         .cursor_pointer()
         .active(move |s| s.bg(active))
         .child(motion::hover(hover, 8.))
@@ -312,7 +336,7 @@ pub fn kbd(text: impl Into<SharedString>, t: &Theme) -> Div {
         .flex_none()
         .px(px(6.))
         .py(px(1.))
-        .rounded_sm()
+        .rounded(t.round(4.))
         .bg(t.hover)
         .text_xs()
         .text_color(t.muted)
@@ -368,7 +392,7 @@ pub fn float_card(t: &Theme) -> Div {
         .relative()
         .occlude()
         .overflow_hidden()
-        .rounded(px(24.))
+        .rounded(t.round(24.))
         .bg(t.raised)
         .border_1()
         .border_color(t.line_strong)
@@ -445,7 +469,7 @@ pub fn settings_button(cx: &App) -> Stateful<Div> {
                     .top(px(4.))
                     .right(px(4.))
                     .size(px(7.))
-                    .rounded_full()
+                    .rounded(t.round(999.))
                     .bg(t.accent),
             )
         })
@@ -503,7 +527,7 @@ pub fn update_notice(cx: &App) -> Option<Div> {
         .w(px(340.))
         .px(px(14.))
         .py(px(11.))
-        .rounded_lg()
+        .rounded(t.round(8.))
         .child(icon(icon_name, 17., t.accent_text))
         .child(
             div()

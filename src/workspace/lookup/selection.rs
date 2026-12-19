@@ -164,7 +164,7 @@ impl Workspace {
             .role(Role::Button)
             .aria_label(label)
             .cursor_pointer()
-            .rounded_md()
+            .rounded(t.round(6.))
             .px_2()
             .py_1()
             .text_xs()

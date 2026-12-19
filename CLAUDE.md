@@ -23,3 +23,7 @@ cargo test --locked
 ```
 
 Publicar una versión: [docs/publicar.md](docs/publicar.md). Escribir plugins: [docs/plugins.md](docs/plugins.md), con el ejemplo en `examples/plugin-tablas`. Estado del trabajo y fases: [docs/continuar.md](docs/continuar.md).
+
+## Learned rules
+
+- Always minimize RAM usage and keep good performance, and free memory for anything that is no longer in use.

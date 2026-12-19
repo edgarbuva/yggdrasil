@@ -1,6 +1,6 @@
 //! Documento de Word: un ZIP con XML. Usa estilos de título reales, para que Word arme el
 //! índice y el panel de navegación, y listas con numeración de Word.
-use super::doc::{Align, Block, Document, List, Style};
+use super::doc::{Align, Block, Document, Formula, List, Style};
 use super::{Kind, Place, escape};
 use flate2::{Compression, Crc, write::DeflateEncoder};
 use std::{collections::HashMap, fmt::Write as _, io::Write};
@@ -12,6 +12,10 @@ const INCH: u64 = 914_400;
 /// Ancho del texto, en EMU.
 const TEXT_EMU: u64 = TEXT_WIDTH as u64 * INCH / 1440;
 const INDENT: u32 = 720;
+/// Un punto en EMU.
+const POINT: f32 = 12_700.;
+/// Tamaño de la letra del texto, en puntos: las fórmulas se ajustan a él.
+const TEXT_SIZE: f32 = 11.;
 
 pub fn write(doc: &Document, place: &Place) -> std::io::Result<Vec<u8>> {
     let mut zip = Zip::default();
@@ -24,11 +28,16 @@ pub fn write(doc: &Document, place: &Place) -> std::io::Result<Vec<u8>> {
         pictures: 0,
         kinds: Vec::new(),
         fonts: None,
+        failed: None,
         zip: &mut zip,
         place,
     };
     out.paragraph("Title", "", &[plain(&doc.title)], &Style::default());
     out.blocks(&doc.blocks, Context::default())?;
+    let footnotes = out.footnotes(&doc.notes)?;
+    if let Some(error) = out.failed.take() {
+        return Err(error);
+    }
     let Writer {
         body,
         rels,
@@ -49,6 +58,9 @@ pub fn write(doc: &Document, place: &Place) -> std::io::Result<Vec<u8>> {
             kind.mime()
         );
     }
+    if footnotes.is_some() {
+        types.push_str(r#"<Override PartName="/word/footnotes.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml"/>"#);
+    }
     types.push_str(r#"<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>"#);
     zip.add("[Content_Types].xml", types.as_bytes(), true)?;
     zip.add("_rels/.rels", ROOT_RELS.as_bytes(), true)?;
@@ -63,11 +75,25 @@ pub fn write(doc: &Document, place: &Place) -> std::io::Result<Vec<u8>> {
 <w:document {NAMESPACES}><w:body>{body}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1418" w:right="1418" w:bottom="1418" w:left="1418" w:header="709" w:footer="709" w:gutter="0"/></w:sectPr></w:body></w:document>"#
     );
     zip.add("word/document.xml", document.as_bytes(), true)?;
-    let rels = format!(
+    let footnote_rel = if footnotes.is_some() {
+        r#"<Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes" Target="footnotes.xml"/>"#
+    } else {
+        ""
+    };
+    let all_rels = format!(
         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/>{rels}</Relationships>"#
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/>{footnote_rel}{rels}</Relationships>"#
     );
-    zip.add("word/_rels/document.xml.rels", rels.as_bytes(), true)?;
+    zip.add("word/_rels/document.xml.rels", all_rels.as_bytes(), true)?;
+    if let Some(footnotes) = footnotes {
+        zip.add("word/footnotes.xml", footnotes.as_bytes(), true)?;
+        // Las notas usan los mismos enlaces e imágenes que el cuerpo, con los mismos números.
+        let note_rels = format!(
+            r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">{rels}</Relationships>"#
+        );
+        zip.add("word/_rels/footnotes.xml.rels", note_rels.as_bytes(), true)?;
+    }
     zip.add("word/styles.xml", STYLES.as_bytes(), true)?;
     zip.add("word/numbering.xml", numbering(&lists).as_bytes(), true)?;
     Ok(zip.finish())
@@ -93,6 +119,8 @@ struct Writer<'a> {
     kinds: Vec<Kind>,
     /// Fuentes del equipo, para los textos de los gráficos. Se cargan con el primero.
     fonts: Option<std::sync::Arc<fontdb::Database>>,
+    /// Error al guardar una fórmula dentro de un párrafo, que no devuelve errores.
+    failed: Option<std::io::Error>,
     zip: &'a mut Zip,
     place: &'a Place,
 }
@@ -165,6 +193,18 @@ impl Writer<'_> {
                         }
                     }
                 }
+                Block::Math(formula) => match self.formula(formula) {
+                    Some(run) => {
+                        let _ = write!(
+                            self.body,
+                            r#"<w:p><w:pPr>{ind}<w:jc w:val="center"/></w:pPr>{run}</w:p>"#
+                        );
+                    }
+                    None => {
+                        let line = [plain(&formula.latex)];
+                        self.paragraph(normal, &ind, &line, &Style::default());
+                    }
+                },
                 Block::Rule => self.body.push_str(
                     r#"<w:p><w:pPr><w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="D0D5DD"/></w:pBdr></w:pPr></w:p>"#,
                 ),
@@ -293,7 +333,20 @@ impl Writer<'_> {
                 italic: span.style.italic || base.italic,
                 ..span.style.clone()
             };
-            let run = run(&span.text, &style);
+            if let Some(n) = &style.note {
+                let _ = write!(
+                    self.body,
+                    r#"<w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:footnoteReference w:id="{}"/></w:r>"#,
+                    escape(n)
+                );
+                continue;
+            }
+            let run = match &style.math {
+                Some(formula) => self
+                    .formula(formula)
+                    .unwrap_or_else(|| run(&format!("${}$", span.text), &style)),
+                None => run(&span.text, &style),
+            };
             match &style.link {
                 Some(link) => {
                     let id = self.link(link);
@@ -303,6 +356,33 @@ impl Writer<'_> {
             }
         }
         self.body.push_str("</w:p>");
+    }
+
+    /// Las notas al pie como notas de Word, que Word numera y pone al pie de cada página.
+    /// Su número es el mismo que lleva la marca en el texto.
+    fn footnotes(&mut self, notes: &List) -> std::io::Result<Option<String>> {
+        if notes.items.is_empty() {
+            return Ok(None);
+        }
+        let mut out = format!(
+            r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:footnotes {NAMESPACES}><w:footnote w:type="separator" w:id="-1"><w:p><w:pPr><w:spacing w:after="0"/></w:pPr><w:r><w:separator/></w:r></w:p></w:footnote><w:footnote w:type="continuationSeparator" w:id="0"><w:p><w:pPr><w:spacing w:after="0"/></w:pPr><w:r><w:continuationSeparator/></w:r></w:p></w:footnote>"#
+        );
+        for (i, item) in notes.items.iter().enumerate() {
+            let body = std::mem::take(&mut self.body);
+            self.blocks(&item.blocks, Context::default())?;
+            let mut inner = std::mem::replace(&mut self.body, body);
+            let mark = r#"<w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:footnoteRef/></w:r><w:r><w:t xml:space="preserve"> </w:t></w:r>"#;
+            match inner.find("</w:pPr>") {
+                Some(at) if inner.starts_with("<w:p>") => {
+                    inner.insert_str(at + "</w:pPr>".len(), mark);
+                }
+                _ => inner.insert_str(0, &format!("<w:p>{mark}</w:p>")),
+            }
+            let _ = write!(out, r#"<w:footnote w:id="{}">{inner}</w:footnote>"#, i + 1);
+        }
+        out.push_str("</w:footnotes>");
+        Ok(Some(out))
     }
 
     fn link(&mut self, url: &str) -> String {
@@ -348,8 +428,81 @@ impl Writer<'_> {
         })
     }
 
+    /// Una fórmula como imagen nítida, a la medida de la letra del texto. Dentro de una
+    /// frase baja lo que la fórmula tiene por debajo de su línea base, para sentarse en ella.
+    /// Word no tiene un formato de fórmula que se pueda escribir desde LaTeX sin traducirlo.
+    fn formula(&mut self, formula: &Formula) -> Option<String> {
+        use resvg::{tiny_skia, usvg};
+        let made = &formula.made;
+        let zoom = TEXT_SIZE * crate::math::MATCH / crate::math::SIZE as f32;
+        let (mut w, mut h) = (made.width * zoom, made.height * zoom);
+        if w * POINT > TEXT_EMU as f32 {
+            let fit = TEXT_EMU as f32 / (w * POINT);
+            (w, h) = (w * fit, h * fit);
+        }
+        // Cuatro píxeles por punto: unos 300 por pulgada, como para imprimir.
+        let scale = 4. * w / made.width;
+        let svg = made.svg.replace(super::doc::INK_SVG, "#000000");
+        let tree = usvg::Tree::from_str(&svg, &usvg::Options::default()).ok()?;
+        let mut pixmap = tiny_skia::Pixmap::new(
+            (made.width * scale).ceil().max(1.) as u32,
+            (made.height * scale).ceil().max(1.) as u32,
+        )?;
+        // El SVG mide en puntos y `usvg` lo lee en píxeles: se deshace.
+        let scale = scale * made.width / tree.size().width().max(0.01);
+        resvg::render(
+            &tree,
+            tiny_skia::Transform::from_scale(scale, scale),
+            &mut pixmap.as_mut(),
+        );
+        let found = super::Picture {
+            bytes: pixmap.encode_png().ok()?,
+            kind: Kind::Png,
+            size: (pixmap.width(), pixmap.height()),
+        };
+        let size = ((w * POINT) as u64, (h * POINT) as u64);
+        let run = match self.drawing(found, &formula.latex, size) {
+            Ok(run) => run,
+            Err(error) => {
+                self.failed.get_or_insert(error);
+                return None;
+            }
+        };
+        if formula.display {
+            return Some(run);
+        }
+        // En medios puntos. Word la baja; LibreOffice no mueve las imágenes.
+        let down = ((made.height - made.baseline) / made.height * h * 2.).round();
+        if down < 1. {
+            return Some(run);
+        }
+        Some(run.replacen(
+            "<w:r>",
+            &format!(r#"<w:r><w:rPr><w:position w:val="-{down}"/></w:rPr>"#),
+            1,
+        ))
+    }
+
     /// Guarda la imagen en el ZIP en cuanto se lee, y devuelve el texto que la coloca.
     fn picture(&mut self, found: super::Picture, alt: &str) -> std::io::Result<String> {
+        // A 96 puntos por pulgada, sin pasar del ancho del texto.
+        let (w, h) = (found.size.0.max(1) as u64, found.size.1.max(1) as u64);
+        let mut cx = w * INCH / 96;
+        let mut cy = h * INCH / 96;
+        if cx > TEXT_EMU {
+            cy = cy * TEXT_EMU / cx;
+            cx = TEXT_EMU;
+        }
+        self.drawing(found, alt, (cx, cy))
+    }
+
+    /// Guarda la imagen en el ZIP y devuelve el texto que la coloca, de `cx` por `cy` EMU.
+    fn drawing(
+        &mut self,
+        found: super::Picture,
+        alt: &str,
+        (cx, cy): (u64, u64),
+    ) -> std::io::Result<String> {
         self.pictures += 1;
         let n = self.pictures;
         let name = format!("image{n}.{}", extension(found.kind));
@@ -365,14 +518,6 @@ impl Writer<'_> {
             self.rels,
             r#"<Relationship Id="{id}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/{name}"/>"#
         );
-        // A 96 puntos por pulgada, sin pasar del ancho del texto.
-        let (w, h) = (found.size.0.max(1) as u64, found.size.1.max(1) as u64);
-        let mut cx = w * INCH / 96;
-        let mut cy = h * INCH / 96;
-        if cx > TEXT_EMU {
-            cy = cy * TEXT_EMU / cx;
-            cx = TEXT_EMU;
-        }
         let alt = escape(alt);
         Ok(format!(
             r#"<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="{cx}" cy="{cy}"/><wp:docPr id="{n}" name="Imagen {n}" descr="{alt}"/><wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="{n}" name="{name}" descr="{alt}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="{id}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>"#
@@ -569,6 +714,40 @@ impl Zip {
 mod tests {
     use super::super::doc::parse;
     use super::*;
+
+    #[test]
+    fn footnotes_are_word_footnotes() {
+        let place = Place {
+            base: "/no/existe".into(),
+            root: "/no/existe".into(),
+        };
+        let note = "Dato[^1] y [web](https://a.b).\n\n[^1]: Fuente en [web](https://c.d).\n";
+        let doc = parse("T", note);
+        let mut zip = Zip::default();
+        let mut out = Writer {
+            body: String::new(),
+            links: HashMap::new(),
+            rels: String::new(),
+            next_rel: 10,
+            lists: Vec::new(),
+            pictures: 0,
+            kinds: Vec::new(),
+            fonts: None,
+            failed: None,
+            zip: &mut zip,
+            place: &place,
+        };
+        out.blocks(&doc.blocks, Context::default()).unwrap();
+        assert!(out.body.contains(r#"<w:footnoteReference w:id="1"/>"#));
+        let notes = out.footnotes(&doc.notes).unwrap().unwrap();
+        assert!(notes.contains(r#"<w:footnote w:id="1"><w:p><w:pPr></w:pPr><w:r>"#));
+        assert!(notes.contains("<w:footnoteRef/>"));
+        assert!(notes.contains("Fuente en "));
+        let bytes = write(&doc, &place).unwrap();
+        for name in ["word/footnotes.xml", "word/_rels/footnotes.xml.rels"] {
+            assert!(bytes.windows(name.len()).any(|w| w == name.as_bytes()));
+        }
+    }
 
     #[test]
     fn the_zip_lists_every_part() {

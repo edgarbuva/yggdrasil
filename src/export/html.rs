@@ -1,5 +1,5 @@
 //! Un solo archivo HTML, con los estilos y las imágenes dentro. No carga nada de fuera.
-use super::doc::{Align, Block, Document, Inline, List};
+use super::doc::{Align, Block, Document, Formula, Inline, List};
 use super::{Place, escape};
 use crate::input::visual::Effect;
 use std::fmt::Write;
@@ -21,6 +21,9 @@ th{background:var(--soft);text-align:left}hr{border:0;border-top:1px solid var(-
 img{max-width:100%;height:auto}\
 .chart svg{display:block;width:100%;height:auto;background:#fff;border-radius:8px;box-sizing:border-box;padding:10px}\
 .diagram svg{width:auto;max-width:100%;margin:0 auto}.missing{color:var(--muted);font-style:italic}\
+.math{margin:0 0 1em;text-align:center;overflow-x:auto;overflow-y:hidden}.math svg{display:inline-block}\
+sup.fnref{line-height:0}sup.fnref a{text-decoration:none}\
+.footnotes{font-size:.9em;color:var(--muted);margin-top:3em}.footnotes a.back{text-decoration:none}\
 @media print{main{padding:0}a{color:inherit}}";
 
 pub fn write(doc: &Document, place: &Place) -> String {
@@ -36,6 +39,7 @@ pub fn write(doc: &Document, place: &Place) -> String {
 <title>{title}</title>\n<style>{STYLE}{motion}</style>\n</head>\n<body>\n<main>\n<h1 class=\"title\">{title}</h1>\n"
     );
     blocks(&mut out, &doc.blocks, place);
+    notes(&mut out, &doc.notes, place);
     out.push_str("</main>\n</body>\n</html>\n");
     out
 }
@@ -113,9 +117,39 @@ fn blocks(out: &mut String, list: &[Block], place: &Place) {
                     }
                 }
             }
+            Block::Math(formula) => {
+                let _ = writeln!(out, "<div class=\"math\">{}</div>", math(formula));
+            }
             Block::Rule => out.push_str("<hr>\n"),
         }
     }
+}
+
+/// Las notas al pie al final, cada una con un enlace de vuelta a su marca.
+fn notes(out: &mut String, list: &List, place: &Place) {
+    if list.items.is_empty() {
+        return;
+    }
+    out.push_str("<section class=\"footnotes\">\n<hr>\n<ol>\n");
+    for (i, item) in list.items.iter().enumerate() {
+        let n = i + 1;
+        let _ = write!(out, "<li id=\"fn-{n}\">");
+        let back =
+            format!(" <a class=\"back\" href=\"#fnref-{n}\" aria-label=\"Volver al texto\">↩</a>");
+        match item.blocks.as_slice() {
+            [Block::Paragraph(line)] => {
+                out.push_str(&inline(line));
+                out.push_str(&back);
+            }
+            all => {
+                out.push('\n');
+                blocks(out, all, place);
+                out.push_str(&back);
+            }
+        }
+        out.push_str("</li>\n");
+    }
+    out.push_str("</ol>\n</section>\n");
 }
 
 fn list_html(out: &mut String, list: &List, place: &Place) {
@@ -159,10 +193,49 @@ fn list_html(out: &mut String, list: &List, place: &Place) {
     });
 }
 
+/// Una fórmula como SVG dentro del texto, medida en `em` para que crezca con la letra y
+/// pintada con el color del texto, también en el tema oscuro. Quien no la ve lee su LaTeX.
+fn math(formula: &Formula) -> String {
+    let made = &formula.made;
+    let em = |pt: f32| pt * crate::math::MATCH / crate::math::SIZE as f32;
+    let svg = &made.svg;
+    let (Some(open), Some(view)) = (svg.find("<svg"), svg.find("viewBox=\"")) else {
+        return escape(&formula.latex);
+    };
+    let view = &svg[view + 9..];
+    let view = &view[..view.find('"').unwrap_or(0)];
+    let body = &svg[open..];
+    let body = &body[body.find('>').map_or(body.len(), |i| i + 1)..];
+    format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"{view}\" width=\"{:.3}em\" \
+height=\"{:.3}em\" style=\"vertical-align:-{:.3}em\" role=\"img\" aria-label=\"{}\">{}",
+        em(made.width),
+        em(made.height),
+        em(made.height - made.baseline),
+        escape(&formula.latex),
+        body.trim().replace(
+            &format!("fill=\"{}\"", super::doc::INK_SVG),
+            "fill=\"currentColor\""
+        )
+    )
+}
+
 fn inline(line: &Inline) -> String {
     let mut out = String::new();
     for span in line {
         let style = &span.style;
+        if let Some(formula) = &style.math {
+            out.push_str(&math(formula));
+            continue;
+        }
+        if let Some(n) = &style.note {
+            let n = escape(n);
+            let _ = write!(
+                out,
+                "<sup class=\"fnref\" id=\"fnref-{n}\"><a href=\"#fn-{n}\">{n}</a></sup>"
+            );
+            continue;
+        }
         // Los efectos que van letra por letra necesitan cada una en su caja.
         let mut text = match style.effect {
             Some(effect) if by_letter(effect) => span
@@ -299,6 +372,13 @@ mod tests {
     }
 
     #[test]
+    fn footnotes_link_there_and_back() {
+        let html = write(&parse("N", "Dato[^1].\n\n[^1]: Fuente.\n"), &place());
+        assert!(html.contains("<sup class=\"fnref\" id=\"fnref-1\"><a href=\"#fn-1\">1</a></sup>"));
+        assert!(html.contains("<li id=\"fn-1\">Fuente. <a class=\"back\" href=\"#fnref-1\""));
+    }
+
+    #[test]
     fn the_note_html_is_escaped_and_nothing_is_fetched() {
         let note = "Uno <script>x</script> & [web](https://a.b?x=\"1\")\n\n![logo](https://a.b/l.png)\n\n- [x] hecha\n";
         let html = write(&parse("A < B", note), &place());
@@ -338,5 +418,14 @@ mod tests {
         assert_eq!(base64(b"fo"), "Zm8=");
         assert_eq!(base64(b"foo"), "Zm9v");
         assert_eq!(base64(b"foobar"), "Zm9vYmFy");
+    }
+
+    #[test]
+    fn formulas_are_svg_in_the_text_color() {
+        let html = write(&parse("N", "Masa $E=mc^2$.\n\n$$x^2$$\n"), &place());
+        assert!(html.contains("<div class=\"math\"><svg"));
+        assert!(html.contains("aria-label=\"E=mc^2\""));
+        assert!(html.contains("fill=\"currentColor\""));
+        assert!(!html.contains(super::super::doc::INK_SVG));
     }
 }
