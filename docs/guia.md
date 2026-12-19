@@ -166,6 +166,14 @@ Un párrafo o una viñeta pueden llevar un nombre al final, como `Una idea clave
 
 Con `!` delante y en su propia línea, el bloque se **incrusta**: `![[Nota#^idea]]` se ve como una tarjeta con su texto, de solo lectura. Funciona igual con `![[Nota#Título]]` (ese apartado) y con `![[Nota]]` (el principio de la nota). Pulsa la tarjeta para editar el enlace, o **Ir al original** para cambiar el texto; al guardar el original, la tarjeta se actualiza. Los nombres de bloque son letras, cifras y guiones, como en Obsidian.
 
+### Bases
+
+Una Base es una tabla de notas con sus propiedades como columnas. Elige **Nueva Base** en la paleta o en el menú de una carpeta: se crea `Sin título.base` con las notas de esa carpeta y se abre como tabla. Arriba a la derecha, el botón de código enseña su YAML para cambiar qué notas entran (`filters`), qué columnas salen (`order`) y en qué orden (`sort`); al escribir, la tabla se rehace sola.
+
+En la tabla, pulsa el nombre para abrir la nota y una celda para cambiar esa propiedad: Intro guarda en la nota y Escape cancela. Si el valor no vale para el tipo de la columna, te lo dice y no se guarda. Pulsa el título de una columna para ordenar por ella (otro clic, al revés). Con varias vistas, se eligen arriba.
+
+El archivo sigue el formato de las Bases de Obsidian. Lo que Yggdrasil entiende está en [Bases](bases.md); lo demás se conserva.
+
 ### Menciones sin enlazar
 
 Al final de cada nota, bajo «Enlazada desde», pulsa **Buscar menciones sin enlazar**. Salen las notas que escriben el nombre de esta sin `[[ ]]`, sin distinguir mayúsculas ni tildes y solo como palabra entera; no cuentan el código, los enlaces ni las direcciones web. Las notas que ya la enlazan no salen.

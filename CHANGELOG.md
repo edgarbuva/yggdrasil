@@ -51,6 +51,8 @@ Cada apartado encabeza la página de su versión en GitHub. El proyecto sigue el
 - Referencias de bloque: «Copiar referencia» en el menú ⠿ de un párrafo o una viñeta (o en la paleta) le pone un nombre `^id` al final y copia `[[Nota#^id]]`, que lleva justo a ese bloque. En un título copia `[[Nota#Título]]`. Compatible con Obsidian.
 - Incrustaciones: `![[Nota#^id]]`, `![[Nota#Título]]` o `![[Nota]]` en su propia línea se ven como una tarjeta de solo lectura con ese bloque, ese apartado o el principio de la nota, con un botón para ir al original. Al guardar el original, la tarjeta se actualiza.
 - Servidor MCP: `block_ref` le pone nombre al bloque que contiene un texto y devuelve la referencia; `read_note` con `block` lee solo ese bloque.
+- Bases: un archivo `.base` (el formato de Obsidian) se abre como una tabla de notas con sus propiedades como columnas, filtros (`file.inFolder`, `file.hasTag`, comparaciones…), orden y varias vistas. Pulsar una celda cambia la propiedad en su nota; pulsar un título ordena. «Nueva Base» en la paleta o en el menú de una carpeta. El formato está en [docs/bases.md](docs/bases.md).
+- Servidor MCP: `query_base` devuelve las filas de una Base (guardada o al vuelo) por páginas y `create_base` crea una sin pisar ninguna.
 - Un tablero abierto ya no se queda a la vista por encima de la pantalla de bloqueo.
 - Novedades y Configuración ya no se salen de una ventana pequeña: con muchos pasos, Novedades muestra una barra con «3 de 36» en lugar de los puntos, y en Configuración los controles bajan bajo su texto si no caben.
 

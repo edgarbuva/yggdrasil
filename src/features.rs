@@ -673,6 +673,19 @@ pub const ALL: &[Feature] = &[
             "Pulsa la incrustación para editar el enlace, o «Ir al original» para cambiar el texto.",
         ]),
     },
+    Feature {
+        icon: "table",
+        title: "Bases",
+        about: "Una tabla de notas con sus propiedades como columnas, guardada en un archivo \
+                .base que también lee Obsidian. Cambiar una celda cambia la nota.",
+        since: "1.6.0",
+        control: Control::Tour(&[
+            "Elige «Nueva Base» en la paleta o en el menú de una carpeta: sale una tabla de esa carpeta.",
+            "Pulsa el botón de código para ver su YAML y añadir filtros, columnas (order) u orden.",
+            "Pulsa una celda para cambiar esa propiedad en su nota; Intro guarda y Escape cancela.",
+            "Pulsa el título de una columna para ordenar por ella; otro clic, al revés.",
+        ]),
+    },
     #[cfg(any(windows, target_os = "macos"))]
     Feature {
         icon: "link",
