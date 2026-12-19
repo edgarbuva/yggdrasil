@@ -648,13 +648,18 @@ mod tests {
             let error = query(&root, &base, None).unwrap_err();
             assert!(error.contains("fuera de la bóveda"), "{folder}: {error}");
         }
-        // Una ruta que empieza por «/» se lee dentro de la bóveda, no en la raíz del disco.
+        // Una ruta absoluta nunca lee la carpeta de fuera. En Unix, la que empieza por «/» se
+        // lee dentro de la bóveda y da una tabla vacía; en Windows, la que lleva unidad («C:»)
+        // es un error.
         let absolute = outside.to_string_lossy().into_owned();
         let base = Base::parse(&format!(
             "filters: file.inFolder(\"{absolute}\")\nviews:\n  - type: table\n"
         ))
         .unwrap();
-        assert_eq!(query(&root, &base, None).unwrap().total, 0);
+        match query(&root, &base, None) {
+            Ok(table) => assert_eq!(table.total, 0, "{absolute}"),
+            Err(error) => assert!(error.contains("fuera de la bóveda"), "{absolute}: {error}"),
+        }
     }
 
     #[test]
