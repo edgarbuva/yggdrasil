@@ -313,10 +313,8 @@ impl BasesView {
                 .when(!first, |d| d.flex_1().min_w_0())
                 .px(px(10.));
             match &editing {
+                // El campo ya lleva su borde: la celda no añade otro.
                 Some((column, field)) if *column == i => cell_div
-                    .bg(t.raised)
-                    .border_1()
-                    .border_color(t.accent)
                     .on_key_down(cx.listener(|v, e: &KeyDownEvent, w, cx| {
                         match e.keystroke.key.as_str() {
                             "enter" => v.commit(w, cx),
