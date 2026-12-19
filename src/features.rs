@@ -715,6 +715,19 @@ pub const ALL: &[Feature] = &[
         ]),
     },
     Feature {
+        icon: "note-plus",
+        title: "De tablero a nota",
+        about: "Elige tarjetas de un tablero y crea con ellas una nota resumen, enlazada a \
+                cada una.",
+        since: "1.7.0",
+        control: Control::Tour(&[
+            "En un tablero, selecciona varias tarjetas o textos.",
+            "Abre «Editar selección» y elige «Crear nota con la selección».",
+            "Nace «Resumen de…» junto al tablero, con un enlace por tarjeta, y se abre.",
+            "La nota aparece también en el tablero, al lado de lo elegido.",
+        ]),
+    },
+    Feature {
         icon: "note",
         title: "Notas, PDFs y webs en los tableros",
         about: "Pon en un tablero tarjetas que llevan a una nota, a un PDF o a una web, y \

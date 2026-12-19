@@ -32,6 +32,8 @@ enum Signal {
     Open(String),
     /// Una tarjeta del tablero pide abrir esta nota o archivo de la bóveda.
     Card(String),
+    /// Crear una nota con las tarjetas elegidas en el tablero: `{summary: [...], at}`.
+    Summary(serde_json::Value),
 }
 
 #[derive(Default)]
@@ -149,6 +151,7 @@ impl Surface {
                         let signal = match (card["open"].as_str(), card["web"].as_str()) {
                             (Some(file), _) => Signal::Card(file.to_owned()),
                             (None, Some(url)) => Signal::Open(url.to_owned()),
+                            _ if card["summary"].is_array() => Signal::Summary(card),
                             _ => return,
                         };
                         let _ = tx.try_send(signal);
@@ -246,6 +249,13 @@ impl Workspace {
                 if pressed.is_some_and(|at| at.elapsed().as_secs() < 2) {
                     self.panes.active = id;
                     self.open_card(&file, window, cx);
+                }
+            }
+            Signal::Summary(request) => {
+                let pressed = surface.pressed.take();
+                if pressed.is_some_and(|at| at.elapsed().as_secs() < 2) {
+                    self.panes.active = id;
+                    self.board_note(&request, window, cx);
                 }
             }
             Signal::Share => {

@@ -14,7 +14,7 @@ La rama sigue los pendientes del nivel 4 de [continua_1.6.0.md](continua_1.6.0.m
 | 7 | Bases: kanban, tarjetas y calendario | Hecho, con pruebas. Sin probar en la app ni medir la RAM |
 | 8 | Tableros: JSON Canvas | Hecho, con pruebas. Sin probar en la app ni medir la RAM |
 | 9 | Tableros: notas, PDFs y webs | Hecho, con pruebas. Sin probar en la app ni medir la RAM |
-| 10 | De tablero a nota | Sin empezar |
+| 10 | De tablero a nota | Hecho, con pruebas. Sin probar en la app ni medir la RAM |
 | 11 | Captura rápida | Sin empezar |
 
 ## 4. Relaciones entre notas
@@ -94,10 +94,21 @@ La rama sigue los pendientes del nivel 4 de [continua_1.6.0.md](continua_1.6.0.m
 
 *Pendiente:* probarlo en la app (añadir, abrir con doble clic y desde el menú, invitado por la red local) y medir la RAM. Sin hacer: la tarjeta no enseña el contenido de la nota ni una vista del PDF o de la web (para eso el servidor tendría que leer la bóveda, que hoy no hace a propósito); arrastrar una nota del explorador al tablero (la vista web nativa tapa la zona de soltar de GPUI); en Linux, con el editor en el navegador, las notas no se abren desde el tablero (no hay puente).
 
+## 10. De tablero a nota
+
+**Hecho (2026-12-19)**, explicado en la [guía](guia.md#de-tablero-a-nota):
+
+- Tablero web: «Crear nota con la selección» en Editar selección (solo con `window.ipc` y anfitrión). `summarize` manda `{summary: [{file, url, text}], at}` con las formas elegidas en orden de lectura (filas de 40 px, luego x), sin líneas, escenas, dibujos ni adjuntos, y el sitio a la derecha de la selección.
+- App: `Signal::Summary` (tras un clic, como las demás) → `board_note` en `src/workspace/canvases.rs`. `picked` limpia lo recibido (200 tarjetas como mucho, 2000 letras cada texto, webs solo http(s)); `summary_text` escribe el título y una viñeta por tarjeta: nota → `[[enlace]]` más corto desde la nota nueva (`Names::shortest`, o `/id`), con el texto de la tarjeta si es otro; imagen → `![…](ruta relativa)`; otro archivo o web → enlace Markdown; texto → sus líneas. La nota se crea con `write_new` (prueba «2», «3»… sin pisar), entra en el explorador y en el índice (`learn`), se pone como tarjeta en `at` con `CanvasServer::add` y se abre en una pestaña nueva.
+- MCP: sin herramienta nueva, como pide el punto; la descripción de `read_canvas` ya sugiere `read_note` y `create_note`.
+- Prueba: `a_summary_links_each_card_in_reading_order`.
+
+*Pendiente:* probarlo en la app y medir la RAM. Sin hacer: flechas del tablero de la nota nueva a cada tarjeta, y un extracto del contenido de cada nota en el resumen.
+
 ## Para retomar
 
-1. Probar los puntos 4 a 9 en la app y medir la RAM; anotar las cifras arriba.
-2. Seguir con el punto 10 (de tablero a nota).
+1. Probar los puntos 4 a 10 en la app y medir la RAM; anotar las cifras arriba.
+2. Seguir con el punto 11 (captura rápida).
 3. Cada función, al terminar: reglas de memoria y rendimiento (con su medida), `src/features.rs`, `CHANGELOG.md`, la guía (`docs/guia.md`) y, si aplica, el MCP.
 
 ## Comprobar

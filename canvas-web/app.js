@@ -1092,6 +1092,24 @@ function openCard(o) {
     alert("«" + o.file + "» está en la bóveda de quien comparte: ábrelo desde Yggdrasil.");
   }
 }
+// Las tarjetas y textos elegidos, en orden de lectura (de arriba abajo, de izquierda a
+// derecha), sin líneas, escenas, dibujos ni imágenes adjuntas.
+function summarize() {
+  const keys = selected().filter((k) => {
+    const o = objects[k];
+    return o && !lines.includes(o.type) && !scene(o) && !o.points && !o.data;
+  });
+  const items = keys
+    .map((k) => objects[k])
+    .sort((a, b) => Math.round(a.y / 40) - Math.round(b.y / 40) || a.x - b.x)
+    .map((o) => ({ file: o.file, url: o.url, text: String(o.text ?? "") }));
+  if (!items.length) return alert("Elige tarjetas o textos para la nota.");
+  const b = bounds(keys);
+  window.ipc.postMessage("active");
+  window.ipc.postMessage(
+    JSON.stringify({ summary: items, at: { x: b.x + b.w + 60, y: b.y } }),
+  );
+}
 c.ondblclick = (e) => {
   let k = hit(pos(e));
   if (tool !== "Seleccionar" || !k) return;
@@ -1169,6 +1187,9 @@ function edit() {
   page("Editar selección");
   const target = selected().map((k) => objects[k]).find(card);
   if (target) btn(target.url ? "Abrir web" : "Abrir en Yggdrasil", () => openCard(target));
+  // De tablero a nota: Yggdrasil escribe una nota con lo elegido, enlazada a cada tarjeta.
+  if (window.ipc && host && selected().length)
+    btn("Crear nota con la selección", summarize);
   actions({
     Texto: () => {
       let k = selected()[0];

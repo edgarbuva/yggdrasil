@@ -45,6 +45,16 @@ Las tarjetas nuevas aparecen a la derecha de lo que ya hay. **Doble clic** abre 
 
 El tablero guarda solo la ruta o la dirección, no el contenido: quien entra por la red local ve la tarjeta pero no puede abrir notas de tu bóveda, solo las webs.
 
+### De tablero a nota
+
+Selecciona varias tarjetas o textos y elige **Editar selección → Crear nota con la selección**. Junto al tablero nace «Resumen de <tablero>.md» (o «… 2», «… 3» si ya existe; nunca pisa una nota) con una viñeta por tarjeta, en orden de lectura, de arriba abajo y de izquierda a derecha:
+
+- una tarjeta de nota es un `[[enlace]]` a ella;
+- una imagen se ve dentro de la nota, y un PDF o una web son un enlace;
+- un texto o una nota adhesiva es su texto.
+
+La nota nueva aparece en el tablero como tarjeta, a la derecha de lo elegido, y se abre en una pestaña para que escribas el resumen. Solo se puede desde Yggdrasil, no desde el navegador de un invitado.
+
 ### Invitar desde una tablet o un teléfono
 
 Conecta los dispositivos a la misma red local. Desde el editor integrado abre **Compartir y exportar → Compartir en la red local**. En el panel de Yggdrasil confirma el acceso a la red y escanea el QR con la cámara del dispositivo o usa **Copiar enlace**. Abre la dirección completa en el navegador del invitado. Pulsa **Volver al lienzo** para seguir dibujando sin interrumpir la sesión. Si no conecta, comprueba que la red permita comunicación entre dispositivos y que el cortafuegos del anfitrión permita a Yggdrasil recibir conexiones en esa red privada.

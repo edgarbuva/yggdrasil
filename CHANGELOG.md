@@ -18,6 +18,7 @@ Cada apartado encabeza la página de su versión en GitHub. El proyecto sigue el
 - Servidor MCP: `create_canvas` y `read_canvas` aceptan rutas `.canvas`.
 - Tableros: tarjetas que llevan a una nota de la bóveda, a un PDF o imagen, o a una web. En la paleta, «Añadir nota al tablero» y «Añadir PDF o imagen al tablero»; en el tablero, la herramienta «Enlace» crea una tarjeta web. Doble clic abre la tarjeta. Van y vuelven como tarjetas `file` y `link` de JSON Canvas.
 - Servidor MCP: `create_canvas` acepta tarjetas `note`, `file` y `link`, y `read_canvas` las devuelve con su tipo.
+- De tablero a nota: «Crear nota con la selección» en el tablero escribe junto a él una nota con las tarjetas elegidas, enlazada a cada una, la pone como tarjeta y la abre.
 
 ## [1.6.0] - 2026-12-18
 
