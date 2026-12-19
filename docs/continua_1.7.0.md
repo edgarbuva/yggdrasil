@@ -15,7 +15,7 @@ La rama sigue los pendientes del nivel 4 de [continua_1.6.0.md](continua_1.6.0.m
 | 8 | Tableros: JSON Canvas | Hecho, con pruebas. Sin probar en la app ni medir la RAM |
 | 9 | Tableros: notas, PDFs y webs | Hecho, con pruebas. Sin probar en la app ni medir la RAM |
 | 10 | De tablero a nota | Hecho, con pruebas. Sin probar en la app ni medir la RAM |
-| 11 | Captura rápida | Sin empezar |
+| 11 | Captura rápida | Hecho, con pruebas. Sin probar en la app ni medir la RAM |
 
 ## 4. Relaciones entre notas
 
@@ -105,10 +105,22 @@ La rama sigue los pendientes del nivel 4 de [continua_1.6.0.md](continua_1.6.0.m
 
 *Pendiente:* probarlo en la app y medir la RAM. Sin hacer: flechas del tablero de la nota nueva a cada tarjeta, y un extracto del contenido de cada nota en el resumen.
 
+## 11. Captura rápida
+
+**Hecho (2026-12-19)**, explicado en la [guía](guia.md#captura-rápida):
+
+- `src/capture.rs`: la ventanita (`Capture`, 520×196, sin cambiar de tamaño), una sola a la vez (`Open`), con el destino (`Target`: nota del día o «Bandeja de entrada.md» en la raíz) y la bóveda (la de la ventana activa primero; un clic pasa a la siguiente del registro). Intro apunta en segundo plano y cierra; Esc cierra. `store` crea la nota si falta (la del día con `journal::daily_text`, sin pisar con `create_new`), sin salir de la bóveda (`journal::ensure_parent`, rechaza lo que no sea archivo normal), y guarda con `outside::save`, que junta los cambios si alguien la tocaba a la vez. `entry` hace la viñeta `- HH:MM texto` con las demás líneas dentro; `appended` la pega tras otra viñeta o deja una línea en blanco. Tope de 64 KB.
+- `src/capture/hotkey.rs`: el atajo sin bibliotecas nuevas. macOS, `RegisterEventHotKey` de Carbon (⌃⌥Espacio) en el hilo principal; Windows, `RegisterHotKey` (Ctrl+Alt+Espacio) en un hilo pequeño (64 KB de pila) que espera `WM_HOTKEY` y se acaba con `WM_QUIT`. Las pulsaciones llegan a la app por un canal de `tokio`. Linux no tiene uno común: `yggdrasil --captura` abre solo la ventanita (sin memoria, plugins ni bóveda) para ponerlo en un atajo del escritorio. Si otro programa ya tiene el atajo, se avisa por la consola y no pasa nada más.
+- Configuración › Escritura › Captura rápida: dónde se apunta y el interruptor del atajo (`capture_target`, `capture_hotkey`). Paleta: «Captura rápida».
+- MCP: sin herramienta nueva; es `daily_note` con `append` o `edit_note` sobre «Bandeja de entrada.md».
+- Pruebas: `an_entry_is_a_bullet_with_the_time`, `captures_go_to_the_day_or_the_inbox`. El código de Windows se comprobó con `cargo check` y `clippy` para `x86_64-pc-windows-gnu` en un proyecto aparte (GPUI no compila para Windows desde macOS); no se ha ejecutado en Windows.
+
+*Memoria:* la ventanita guarda solo el campo y la lista de rutas de bóvedas, y se destruye al apuntar o cerrar (`on_release` suelta `Open`). *Pendiente:* probar en la app (macOS y Windows) y medir la RAM; elegir otro atajo desde Configuración; en macOS el atajo solo funciona con Yggdrasil abierto.
+
 ## Para retomar
 
-1. Probar los puntos 4 a 10 en la app y medir la RAM; anotar las cifras arriba.
-2. Seguir con el punto 11 (captura rápida).
+1. Probar los puntos 4 a 11 en la app y medir la RAM; anotar las cifras arriba.
+2. El nivel 4 está completo. Lo siguiente es el nivel 5 de `continua_1.6.0.md` o publicar la 1.7.0 ([publicar.md](publicar.md)).
 3. Cada función, al terminar: reglas de memoria y rendimiento (con su medida), `src/features.rs`, `CHANGELOG.md`, la guía (`docs/guia.md`) y, si aplica, el MCP.
 
 ## Comprobar

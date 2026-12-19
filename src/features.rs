@@ -715,6 +715,25 @@ pub const ALL: &[Feature] = &[
         ]),
     },
     Feature {
+        icon: "pencil",
+        title: "Captura rápida",
+        about: "Apunta una idea desde cualquier programa, sin abrir la bóveda: va con la hora \
+                a la nota del día o a la bandeja de entrada.",
+        since: "1.7.0",
+        control: Control::Tour(&[
+            if cfg!(target_os = "macos") {
+                "Pulsa ⌃⌥Espacio en cualquier programa, o «Captura rápida» en la paleta."
+            } else if cfg!(windows) {
+                "Pulsa Ctrl+Alt+Espacio en cualquier programa, o «Captura rápida» en la paleta."
+            } else {
+                "Pon «yggdrasil --captura» en un atajo del escritorio, o usa la paleta."
+            },
+            "Elige arriba «Nota del día» o «Bandeja de entrada».",
+            "Escribe y pulsa Intro: se apunta como viñeta con la hora.",
+            "En Configuración › Escritura eliges el sitio y quitas el atajo.",
+        ]),
+    },
+    Feature {
         icon: "note-plus",
         title: "De tablero a nota",
         about: "Elige tarjetas de un tablero y crea con ellas una nota resumen, enlazada a \

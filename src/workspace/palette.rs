@@ -38,6 +38,7 @@ pub(super) enum Command {
     TypeBase,
     DeleteType,
     ExportCanvas,
+    Capture,
     NoteCard,
     FileCard,
     Random,
@@ -58,7 +59,7 @@ pub(super) enum Command {
     DeleteSpace,
 }
 
-const COMMANDS: [(Command, &str, &str, &str); 48] = [
+const COMMANDS: [(Command, &str, &str, &str); 49] = [
     (Command::NewNote, "note-plus", "Nueva nota", "N"),
     (Command::Today, "calendar", "Nota de hoy", "Mayús+D"),
     (Command::Journal, "calendar", "Diario continuo", "Mayús+J"),
@@ -90,6 +91,7 @@ const COMMANDS: [(Command, &str, &str, &str); 48] = [
         "Exportar tablero a JSON Canvas (Obsidian)",
         "",
     ),
+    (Command::Capture, "pencil", "Captura rápida", ""),
     (Command::NoteCard, "note", "Añadir nota al tablero", ""),
     (
         Command::FileCard,
@@ -987,6 +989,7 @@ impl Workspace {
             Command::TypeBase => self.pick_template(TemplateUse::TypeBase, window, cx),
             Command::DeleteType => self.pick_template(TemplateUse::TypeDelete, window, cx),
             Command::ExportCanvas => self.export_canvas(cx),
+            Command::Capture => crate::capture::open(false, cx),
             Command::NoteCard => self.start_note_card(window, cx),
             Command::FileCard => self.start_file_card(cx),
             Command::Random => self.open_random(window, cx),

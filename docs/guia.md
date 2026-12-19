@@ -262,6 +262,15 @@ La página solo está viva mientras la ves: al cambiar de pestaña se suelta de 
 
 Cuentan las notas de la carpeta del diario cuyo nombre sigue el formato de Configuración › Escritura. Solo se leen los días que están cerca de la vista: los que se alejan se sueltan de la memoria.
 
+### Captura rápida
+
+Para apuntar algo sin dejar lo que estás haciendo: **⌃⌥Espacio** en macOS (Ctrl+Alt+Espacio en Windows) abre una ventanita desde cualquier programa mientras Yggdrasil está abierto. También está **Captura rápida** en la paleta. Escribe y pulsa **Intro**: se añade como viñeta con la hora (`- 09:05 Llamar a Ana`) a la nota del día o a «Bandeja de entrada», en la raíz de la bóveda; los botones de arriba eligen cuál, y la elección se recuerda. Esc cierra sin apuntar.
+
+- Va a la bóveda de la ventana en la que estabas. Si tienes varias, pulsa su nombre para pasar a la siguiente.
+- Si la nota del día no existe, nace con su plantilla. Si esa nota está abierta, lo apuntado aparece en ella.
+- En Linux, o con Yggdrasil cerrado, pon `yggdrasil --captura` en un atajo de tu escritorio: abre solo la ventanita, sin la bóveda, y se cierra al apuntar.
+- El atajo se quita en Configuración › Escritura › Captura rápida, donde también se elige dónde se apunta.
+
 ## Escribir con calma
 
 - **Modo foco** (⌘⇧M): esconde la barra lateral, las pestañas y los demás paneles, y deja el renglón que escribes en el centro. Esc lo deshace.

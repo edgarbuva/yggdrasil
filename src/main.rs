@@ -6,6 +6,7 @@ mod bases;
 mod blocks;
 mod bookmarks;
 mod budget;
+mod capture;
 mod change_scope;
 mod chart;
 mod comments;
@@ -799,6 +800,18 @@ fn main() {
         }
         return;
     }
+    // Solo la ventanita de la captura rápida, para un atajo del sistema (Linux).
+    if std::env::args().nth(1).as_deref() == Some("--captura") {
+        gpui_platform::application()
+            .with_assets(assets::Assets)
+            .with_quit_mode(QuitMode::LastWindowClosed)
+            .run(|cx: &mut App| {
+                theme::init(cx);
+                input::bind(cx);
+                capture::open(true, cx);
+            });
+        return;
+    }
     yggdrasil::memory::start_local();
     gpui_platform::application()
         .with_assets(assets::Assets)
@@ -819,6 +832,7 @@ fn main() {
             lockscreen::init(cx);
             motion::sync(cx);
             input::bind(cx);
+            capture::init(cx);
             cx.on_action(quit);
             cx.on_action(|_: &settings::OpenSettings, cx| settings::open(cx));
             cx.bind_keys([

@@ -770,6 +770,47 @@ impl Settings {
                     t,
                 ))),
             ))
+            .child(title("Captura rápida", t))
+            .child(group(t, {
+                let target = crate::capture::target();
+                let mut rows = vec![
+                    row(
+                        "Dónde se apunta",
+                        "Lo que escribes en la captura rápida va, con la hora, a la nota del día \
+                         o a «Bandeja de entrada» en la raíz de la bóveda.",
+                        t,
+                    )
+                    .child(div().flex().gap(px(4.)).children(
+                        [crate::capture::Target::Journal, crate::capture::Target::Inbox].map(
+                            |choice| {
+                                segment(choice.label(), target == choice, t).on_click(
+                                    move |_, _, cx| crate::capture::set_target(choice, cx),
+                                )
+                            },
+                        ),
+                    )),
+                ];
+                if crate::capture::HOTKEY_SUPPORTED {
+                    let on = crate::capture::hotkey_on();
+                    let about = format!(
+                        "{} abre la captura desde cualquier programa mientras Yggdrasil está \
+                         abierto.",
+                        crate::capture::HOTKEY_LABEL
+                    );
+                    rows.push(row("Atajo de todo el sistema", about, t).child(
+                        switch("capture-hotkey", "Atajo de todo el sistema", on, t)
+                            .on_click(move |_, _, cx| crate::capture::set_hotkey(!on, cx)),
+                    ));
+                } else {
+                    rows.push(row(
+                        "Atajo de todo el sistema",
+                        "Pon «yggdrasil --captura» en un atajo de tu escritorio: abre solo la \
+                         ventanita, sin la bóveda.",
+                        t,
+                    ));
+                }
+                rows
+            }))
             .child(title("Comentarios", t))
             .child(group(
                 t,

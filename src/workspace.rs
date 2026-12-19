@@ -447,6 +447,11 @@ impl Workspace {
         }
     }
     /// Hay un diálogo u operación que debe terminar antes de empezar otra cosa.
+    /// La carpeta de la bóveda, para la captura rápida.
+    pub(crate) fn vault_path(&self) -> &Path {
+        &self.vault.path
+    }
+
     fn blocked(&self) -> bool {
         self.explorer.busy
             || self.draft.is_some()
