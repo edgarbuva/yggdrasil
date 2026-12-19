@@ -1147,8 +1147,14 @@ impl Workspace {
         }
         let (root, text) = (self.vault.path.clone(), editor.read(cx).content.clone());
         let view = cx.new(|cx| bases_view::BasesView::new(root, text, cx));
-        let events = cx.subscribe_in(&view, window, |view, _, event, window, cx| match event {
+        let events = cx.subscribe_in(&view, window, |view, base, event, window, cx| match event {
             bases_view::BaseEvent::Open(path) => view.open_in_tab(path.clone(), window, cx),
+            bases_view::BaseEvent::Edit { path, key, value } => {
+                let result = view
+                    .set_note_property(path, key, value.as_ref(), window, cx)
+                    .map(|()| value.clone());
+                base.update(cx, |base, cx| base.edited(path, key, result, window, cx));
+            }
         });
         let focus = view.read(cx).focus_handle().clone();
         let Some(tab) = self.panes.tabs_mut().find(|tab| tab.id == id) else {

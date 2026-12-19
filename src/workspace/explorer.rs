@@ -47,6 +47,7 @@ enum Action {
     NewNote,
     FromTemplate,
     NewCanvas,
+    NewBase,
     NewFolder,
     Relative,
     Absolute,
@@ -334,6 +335,10 @@ impl Workspace {
         }
         if matches!(action, Action::NewCanvas) {
             self.new_canvas(path, w, cx);
+            return;
+        }
+        if matches!(action, Action::NewBase) {
+            self.new_base(path, w, cx);
             return;
         }
         if matches!(action, Action::NewNote | Action::NewFolder) {
@@ -1113,6 +1118,7 @@ impl Workspace {
                             Action::FromTemplate,
                         ))
                         .child(option("pencil", "Nuevo canvas aquí", Action::NewCanvas))
+                        .child(option("table", "Nueva Base aquí", Action::NewBase))
                         .child(option(
                             "folder-plus",
                             "Nueva carpeta aquí",

@@ -49,6 +49,8 @@ struct Hit {
     path: PathBuf,
     cells: Vec<String>,
     keys: Vec<Val>,
+    /// El tipo de la propiedad de cada celda, si la nota la tiene.
+    kinds: Vec<Option<Kind>>,
     /// Todas sus propiedades, solo si la vista no dice qué columnas quiere.
     props: Vec<(String, Value)>,
 }
@@ -269,6 +271,10 @@ pub fn query(root: &Path, base: &Base, view: Option<&str>) -> Result<Table, Stri
             .zip(&column_exprs)
             .map(|(k, e)| cell(k, e.as_ref(), &note))
             .collect();
+        let kinds = chosen_order
+            .iter()
+            .map(|k| props.iter().find(|p| p.key == *k).map(|p| p.value.kind()))
+            .collect();
         let keys = sort_exprs
             .iter()
             .map(|(e, _)| {
@@ -289,6 +295,7 @@ pub fn query(root: &Path, base: &Base, view: Option<&str>) -> Result<Table, Stri
             path,
             cells,
             keys,
+            kinds,
             props: all,
         });
     }
@@ -341,6 +348,7 @@ pub fn query(root: &Path, base: &Base, view: Option<&str>) -> Result<Table, Stri
                     .iter()
                     .find(|(k, _)| k == key)
                     .map(|(_, v)| v.kind())
+                    .or_else(|| h.kinds.get(i).copied().flatten())
                     .or_else(|| {
                         let cell = h.cells.get(i)?;
                         (!cell.is_empty()).then(|| properties::infer(cell).kind())
@@ -548,6 +556,25 @@ mod tests {
         assert_eq!(found, ["D", "E"]);
     }
 
+    /// El tipo de una columna sale de los valores de verdad, no del texto que se pinta:
+    /// una casilla se pinta «sí»/«no» y una fecha con hora cambia de forma.
+    #[test]
+    fn column_kinds_come_from_the_values() {
+        let dir = vault();
+        fs::write(
+            dir.path().join("Otra/F.md"),
+            "---\nleido: false\nvisto: 2026-03-01\n---\n",
+        )
+        .unwrap();
+        let named = Base::parse(
+            "filters: file.inFolder(\"Otra\")\nviews:\n  - type: table\n    order: [file.name, leido, visto, paginas]\n",
+        )
+        .unwrap();
+        let table = query(dir.path(), &named, None).unwrap();
+        let kinds: Vec<_> = table.columns.iter().map(|c| c.kind).collect();
+        assert_eq!(kinds[1..], [Kind::Check, Kind::Date, Kind::Number]);
+    }
+
     #[test]
     fn default_columns() {
         let dir = vault();
@@ -614,6 +641,27 @@ mod tests {
         sort_rows(&mut rows, 1, true);
         let order: Vec<_> = rows.iter().map(|r| r.cells[0].as_str()).collect();
         assert_eq!(order, ["a", "c", "d", "b"]);
+    }
+
+    #[test]
+    fn edit_value_follows_the_column_type() {
+        use crate::properties::{Value, read};
+        assert!(matches!(read(Kind::Number, "3,5"), Ok(Value::Number(_))));
+        assert!(matches!(read(Kind::List, "a, b"), Ok(Value::List(l)) if l.len() == 2));
+        assert!(read(Kind::Date, "ayer").is_err());
+        let base = Base::parse(&crate::bases::new_base_yaml("Libros/Ñu")).unwrap();
+        assert_eq!(base.views[0].kind, "table");
+        assert_eq!(base.views[0].order, ["file.name"]);
+        assert_eq!(walk_root(base.filters.as_ref()), Some("Libros/Ñu".into()));
+        // En la raíz no hay filtro de carpeta: se ven todas las notas.
+        let all = Base::parse(&crate::bases::new_base_yaml("")).unwrap();
+        assert!(all.filters.is_none());
+        // Un nombre con comillas no rompe el YAML ni la expresión.
+        let odd = Base::parse(&crate::bases::new_base_yaml("Dice \"hola\"")).unwrap();
+        assert_eq!(
+            walk_root(odd.filters.as_ref()),
+            Some("Dice \"hola\"".into())
+        );
     }
 
     #[test]

@@ -12,6 +12,7 @@ const MAX_HITS: usize = 40;
 pub(super) enum Command {
     NewNote,
     NewFolder,
+    NewBase,
     NewTab,
     Map,
     Schema,
@@ -44,7 +45,7 @@ pub(super) enum Command {
     DeleteSpace,
 }
 
-const COMMANDS: [(Command, &str, &str, &str); 34] = [
+const COMMANDS: [(Command, &str, &str, &str); 35] = [
     (Command::NewNote, "note-plus", "Nueva nota", "N"),
     (Command::Today, "calendar", "Nota de hoy", "Mayús+D"),
     (Command::Journal, "calendar", "Diario continuo", "Mayús+J"),
@@ -66,6 +67,7 @@ const COMMANDS: [(Command, &str, &str, &str); 34] = [
     (Command::NewTab, "plus", "Nueva pestaña", "T"),
     (Command::Map, "graph", "Mapa de notas", "G"),
     (Command::Schema, "table", "Diagrama SQL", "Mayús+G"),
+    (Command::NewBase, "table", "Nueva Base", ""),
     (
         Command::SplitRight,
         "split-right",
@@ -769,6 +771,7 @@ impl Workspace {
         match command {
             Command::NewNote => self.start_create(pane, root, false, window, cx),
             Command::NewFolder => self.start_create(pane, root, true, window, cx),
+            Command::NewBase => self.new_base(root, window, cx),
             Command::NewTab => {
                 self.panes.add(pane);
                 window.focus(&self.focus, cx);

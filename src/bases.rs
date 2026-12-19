@@ -7,6 +7,20 @@ use std::{collections::BTreeMap, path::Path};
 pub mod expr;
 pub mod query;
 
+/// El YAML de una Base nueva: una tabla de las notas de `folder` (ruta dentro de la
+/// bóveda, con `/`; vacía es toda la bóveda).
+pub fn new_base_yaml(folder: &str) -> String {
+    let folder = folder.trim_matches('/');
+    let mut definition = serde_json::json!({
+        "views": [{ "type": "table", "name": "Tabla", "order": ["file.name"] }]
+    });
+    if !folder.is_empty() {
+        let quoted = folder.replace('\\', "\\\\").replace('"', "\\\"");
+        definition["filters"] = serde_json::json!(format!("file.inFolder(\"{quoted}\")"));
+    }
+    query::to_yaml(&definition).unwrap_or_else(|_| "views:\n  - type: table\n".to_owned())
+}
+
 /// Si la ruta es la de una Base.
 pub fn is_base(path: &Path) -> bool {
     path.extension()

@@ -98,6 +98,61 @@ impl Workspace {
         }
     }
 
+    /// Crea «Sin título.base» (o «Sin título 2.base»…) en `dir`, con una tabla de las
+    /// notas de esa carpeta, y la abre.
+    pub(super) fn new_base(&mut self, dir: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        self.menu = None;
+        let root = self.vault.path.clone();
+        let target = dir.clone();
+        let pane = self.panes.active;
+        let task = cx.background_executor().spawn(async move {
+            explorer::check_directory(&root, &dir)?;
+            let folder = dir.strip_prefix(&root).unwrap_or(Path::new(""));
+            let folder = folder.to_string_lossy().replace('\\', "/");
+            let text = crate::bases::new_base_yaml(&folder);
+            for n in 1..1000 {
+                let name = match n {
+                    1 => "Sin título.base".to_owned(),
+                    n => format!("Sin título {n}.base"),
+                };
+                let path = dir.join(name);
+                match write_new(&path, &text) {
+                    Ok(()) => return Ok((path, text)),
+                    Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+                    Err(e) => return Err(e),
+                }
+            }
+            Err(io::Error::other(
+                "Ya hay demasiadas Bases sin título en esa carpeta.",
+            ))
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = task.await;
+            this.update_in(cx, |view, window, cx| {
+                match result {
+                    Ok((path, text)) => {
+                        match view.visible_entries(Some(&target)) {
+                            Some(entries) => explorer::insert_entry(entries, &path, false),
+                            None => view.toggle(target, cx),
+                        }
+                        view.panes.active = pane;
+                        if !view.panes.current().blank() {
+                            view.panes.add(pane);
+                        }
+                        let tab = view.panes.current();
+                        tab.read_id += 1;
+                        let id = tab.id;
+                        view.install(id, path, Ok(text), true, window, cx);
+                    }
+                    Err(error) => view.announce(format!("No se pudo crear la Base: {error}"), cx),
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     pub(super) fn start_create(
         &mut self,
         pane: usize,

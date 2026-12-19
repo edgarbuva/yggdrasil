@@ -6,7 +6,10 @@ use crate::bases::{
     Base,
     query::{Table, query, sort_rows},
 };
-use crate::theme::Theme;
+use crate::{
+    properties::{self, Kind, Value},
+    theme::Theme,
+};
 use gpui::{UniformListScrollHandle, uniform_list};
 
 /// Pausa tras teclear en el YAML o guardar una nota antes de repetir la consulta.
@@ -17,6 +20,20 @@ const NAME: f32 = 240.;
 
 pub(super) enum BaseEvent {
     Open(PathBuf),
+    /// Cambiar una propiedad de una nota; `None` la quita. El resultado vuelve con
+    /// `edited`.
+    Edit {
+        path: PathBuf,
+        key: String,
+        value: Option<Value>,
+    },
+}
+
+/// La celda que se está escribiendo.
+struct CellEdit {
+    path: PathBuf,
+    column: usize,
+    field: Entity<input::TextInput>,
 }
 
 impl EventEmitter<BaseEvent> for BasesView {}
@@ -35,6 +52,9 @@ pub(super) struct BasesView {
     /// La consulta en marcha; la siguiente la sustituye y esta se cancela al soltarla.
     query: Option<Task<()>>,
     wait: Option<Task<()>>,
+    editing: Option<CellEdit>,
+    /// Por qué no se guardó la última celda.
+    problem: Option<String>,
 }
 
 impl BasesView {
@@ -50,6 +70,8 @@ impl BasesView {
             focus: cx.focus_handle(),
             query: None,
             wait: None,
+            editing: None,
+            problem: None,
         };
         view.run(cx);
         view
@@ -130,20 +152,172 @@ impl BasesView {
         cx.notify();
     }
 
+    /// Pulsar una celda editable: una casilla cambia sin más; lo demás abre un campo.
+    fn edit(&mut self, index: usize, column: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(table) = &self.table else { return };
+        let (Some(row), Some(col)) = (table.rows.get(index), table.columns.get(column)) else {
+            return;
+        };
+        if !col.editable {
+            return;
+        }
+        let path = row.path.clone();
+        let text = row.cells.get(column).cloned().unwrap_or_default();
+        self.problem = None;
+        if col.kind == Kind::Check {
+            let on = text == Value::Check(true).plain();
+            let (key, value) = (col.key.clone(), Some(Value::Check(!on)));
+            cx.emit(BaseEvent::Edit { path, key, value });
+            return;
+        }
+        let kind = col.kind;
+        let field = cx.new(|cx| {
+            let mut field = input::with_name(cx, text);
+            field.placeholder = match kind {
+                Kind::Date => "AAAA-MM-DD".into(),
+                Kind::List => "uno, dos, tres".into(),
+                Kind::Link => "Nombre de la nota".into(),
+                _ => "Vacío".into(),
+            };
+            field
+        });
+        window.focus(&field.read(cx).focus_handle(cx), cx);
+        self.editing = Some(CellEdit {
+            path,
+            column,
+            field,
+        });
+        cx.notify();
+    }
+
+    /// ↩ o pulsar fuera: guarda si el valor vale para el tipo de la columna. Vacío quita
+    /// la propiedad.
+    fn commit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(edit) = &self.editing else { return };
+        let Some(col) = self.table.as_ref().and_then(|t| t.columns.get(edit.column)) else {
+            self.editing = None;
+            return;
+        };
+        let typed = edit.field.read(cx).content.trim().to_owned();
+        let before = self.table.as_ref().and_then(|t| {
+            let row = t.rows.iter().find(|r| r.path == edit.path)?;
+            row.cells.get(edit.column).map(|c| c.trim().to_owned())
+        });
+        // Sin cambios no se escribe: la nota queda tal cual, con su forma de escribir el valor.
+        if before.as_deref() == Some(typed.as_str()) {
+            self.cancel(window, cx);
+            return;
+        }
+        let value = if typed.is_empty() {
+            Ok(None)
+        } else {
+            properties::read(col.kind, &typed).map(Some)
+        };
+        match value {
+            Ok(value) => {
+                let (path, key) = (edit.path.clone(), col.key.clone());
+                cx.emit(BaseEvent::Edit { path, key, value });
+            }
+            Err(why) => self.problem = Some(format!("{}: {why}", col.title)),
+        }
+        cx.notify();
+    }
+
+    fn cancel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.editing.take().is_some() {
+            self.problem = None;
+            window.focus(&self.focus, cx);
+            cx.notify();
+        }
+    }
+
+    /// Lo que pasó al escribir la propiedad. Si se guardó, la celda enseña ya el valor
+    /// nuevo, sin esperar a repetir la consulta.
+    pub(super) fn edited(
+        &mut self,
+        path: &Path,
+        key: &str,
+        result: Result<Option<Value>, String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match result {
+            Ok(value) => {
+                if let Some(table) = &mut self.table
+                    && let Some(column) = table.columns.iter().position(|c| c.key == key)
+                    && let Some(row) = table.rows.iter_mut().find(|r| r.path == path)
+                {
+                    row.cells[column] = value.map(|v| v.plain()).unwrap_or_default();
+                }
+                self.problem = None;
+                if self.editing.take().is_some() {
+                    window.focus(&self.focus, cx);
+                }
+            }
+            Err(why) => self.problem = Some(why),
+        }
+        cx.notify();
+    }
+
     fn row(&self, index: usize, t: &Theme, cx: &Context<Self>) -> Stateful<Div> {
         let table = self.table.as_ref().unwrap();
         let row = &table.rows[index];
         let open = row.path.clone();
+        let editing = self
+            .editing
+            .as_ref()
+            .filter(|e| e.path == row.path)
+            .map(|e| (e.column, e.field.clone()));
         let cells = row.cells.iter().enumerate().map(|(i, cell)| {
             let first = i == 0;
-            div()
+            let editable = table.columns.get(i).is_some_and(|c| c.editable);
+            let cell_div = div()
+                .id(("base-cell", index * 1000 + i))
+                .h_full()
+                .flex()
+                .items_center()
                 .when(first, |d| d.flex_none().w(px(NAME)))
                 .when(!first, |d| d.flex_1().min_w_0())
-                .px(px(10.))
-                .truncate()
-                .when(first, |d| d.text_color(t.text))
-                .when(!first, |d| d.text_color(t.muted))
-                .child(cell.clone())
+                .px(px(10.));
+            match &editing {
+                Some((column, field)) if *column == i => cell_div
+                    .bg(t.raised)
+                    .border_1()
+                    .border_color(t.accent)
+                    .on_key_down(cx.listener(|v, e: &KeyDownEvent, w, cx| {
+                        match e.keystroke.key.as_str() {
+                            "enter" => v.commit(w, cx),
+                            "escape" => v.cancel(w, cx),
+                            _ => return,
+                        }
+                        cx.stop_propagation();
+                    }))
+                    .on_mouse_down_out(cx.listener(|v, _, w, cx| v.commit(w, cx)))
+                    .child(div().flex_1().min_w_0().child(field.clone())),
+                _ if first => {
+                    let open = open.clone();
+                    cell_div
+                        .role(Role::Link)
+                        .text_color(t.text)
+                        .cursor_pointer()
+                        .on_click(
+                            cx.listener(move |_, _, _, cx| cx.emit(BaseEvent::Open(open.clone()))),
+                        )
+                        .child(div().truncate().child(cell.clone()))
+                }
+                _ => cell_div
+                    .text_color(t.muted)
+                    .when(editable, |d| {
+                        let title = table.columns.get(i).map_or("", |c| c.title.as_str());
+                        let name = row.cells.first().map_or("", String::as_str);
+                        d.role(Role::Button)
+                            .aria_label(SharedString::from(format!("{title} de {name}: {cell}")))
+                            .cursor_text()
+                            .hover(|s| s.bg(t.hover))
+                            .on_click(cx.listener(move |v, _, w, cx| v.edit(index, i, w, cx)))
+                    })
+                    .child(div().truncate().child(cell.clone())),
+            }
         });
         div()
             .id(("base-row", index))
@@ -154,9 +328,6 @@ impl BasesView {
             .border_b_1()
             .border_color(t.line)
             .text_size(px(13.5))
-            .cursor_pointer()
-            .hover(|s| s.bg(t.hover))
-            .on_click(cx.listener(move |_, _, _, cx| cx.emit(BaseEvent::Open(open.clone()))))
             .children(cells)
     }
 }
@@ -212,6 +383,7 @@ impl Render for BasesView {
             .as_ref()
             .filter(|table| !table.warnings.is_empty())
             .map(|table| table.warnings.join(" "));
+        let problem = self.problem.clone();
         let bar = div()
             .flex_none()
             .w_full()
@@ -235,6 +407,13 @@ impl Render for BasesView {
                         summary
                     }),
             )
+            .children(problem.map(|p| {
+                div()
+                    .flex_none()
+                    .text_size(px(12.5))
+                    .text_color(t.danger)
+                    .child(p)
+            }))
             .children(warnings.map(|w| {
                 div()
                     .flex_1()

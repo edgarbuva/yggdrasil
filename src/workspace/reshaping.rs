@@ -41,6 +41,25 @@ impl Workspace {
         }
     }
 
+    /// Cambia una propiedad de una nota: en su editor si está abierta (con lo aún no
+    /// guardado), si no en el disco. `None` la quita.
+    pub(super) fn set_note_property(
+        &mut self,
+        path: &Path,
+        key: &str,
+        value: Option<&crate::properties::Value>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        let base = self.note_text(path, cx).map_err(|e| e.to_string())?;
+        let text = crate::properties::set(&base, key, value)?;
+        if text == base {
+            return Ok(());
+        }
+        self.put_text(path, &base, text, window, cx)
+            .map_err(|e| e.to_string())
+    }
+
     /// Cambia el texto de una nota: en sus editores si está abierta, si no en el disco.
     pub(super) fn put_text(
         &mut self,
