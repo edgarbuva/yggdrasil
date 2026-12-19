@@ -706,6 +706,42 @@ pub fn to_yaml(definition: &serde_json::Value) -> Result<String, String> {
     Ok(out)
 }
 
+/// Cuántos archivos de una tabla se vigilan como mucho para notar cambios de fuera.
+const WATCH: usize = 2000;
+
+/// Los archivos de los que sale la tabla: sus filas y las notas a las que llevan sus
+/// relaciones, sin repetir y como mucho `WATCH`.
+pub fn watched(table: &Table) -> Vec<PathBuf> {
+    let mut files: Vec<PathBuf> = table
+        .rows
+        .iter()
+        .flat_map(|row| std::iter::once(&row.path).chain(row.targets.iter().flatten()))
+        .cloned()
+        .collect();
+    files.sort_unstable();
+    files.dedup();
+    files.truncate(WATCH);
+    files.shrink_to_fit();
+    files
+}
+
+/// Una huella de la fecha y el tamaño de `files`: cambia si alguno se escribe, se borra o
+/// aparece. Solo pregunta al sistema por cada archivo, sin leerlo.
+pub fn fingerprint(files: &[PathBuf]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    for file in files {
+        match std::fs::metadata(file) {
+            Ok(meta) => {
+                meta.len().hash(&mut hasher);
+                meta.modified().ok().hash(&mut hasher);
+            }
+            Err(_) => 0u8.hash(&mut hasher),
+        }
+    }
+    hasher.finish()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -909,6 +945,38 @@ mod tests {
         sort_rows(&mut rows, 1, true);
         let order: Vec<_> = rows.iter().map(|r| r.cells[0].as_str()).collect();
         assert_eq!(order, ["a", "c", "d", "b"]);
+    }
+
+    #[test]
+    fn changes_from_outside_change_the_fingerprint() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::create_dir_all(root.join("P")).unwrap();
+        fs::write(root.join("P/Alfa.md"), "---\nestado: activo\n---\n").unwrap();
+        fs::write(root.join("T.md"), "---\nproyecto: \"[[Alfa]]\"\n---\n").unwrap();
+        fs::write(root.join("U.md"), "---\nproyecto: \"[[Alfa]]\"\n---\n").unwrap();
+        let base = Base::parse(
+            "filters: file.inFolder(\"\")\nviews:\n  - type: table\n    order: [file.name, proyecto.estado]\n",
+        )
+        .unwrap();
+        let table = query(root, &base, None).unwrap();
+        let files = watched(&table);
+        // Las dos filas y el proyecto, una sola vez aunque lo enlacen las dos.
+        assert_eq!(
+            files,
+            [root.join("P/Alfa.md"), root.join("T.md"), root.join("U.md")]
+        );
+        let before = fingerprint(&files);
+        assert_eq!(before, fingerprint(&files));
+        fs::write(
+            root.join("P/Alfa.md"),
+            "---\nestado: cerrado y terminado\n---\n",
+        )
+        .unwrap();
+        let after = fingerprint(&files);
+        assert_ne!(before, after);
+        fs::remove_file(root.join("U.md")).unwrap();
+        assert_ne!(after, fingerprint(&files));
     }
 
     #[test]

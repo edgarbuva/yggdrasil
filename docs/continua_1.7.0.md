@@ -121,7 +121,7 @@ La rama sigue los pendientes del nivel 4 de [continua_1.6.0.md](continua_1.6.0.m
 
 Versión de lanzamiento en macOS, envuelta en una `.app` de prueba con su propia carpeta de datos y una bóveda de prueba. Huella física (`vmmap`, «Physical footprint»).
 
-- **4.** La columna `proyecto.estado` lee el estado de cada proyecto; pulsar la celda abre el proyecto; cambiar su estado en la app rehace la tabla. Un cambio hecho por fuera, con la ventana en segundo plano, no la rehace hasta que se guarda algo en la app.
+- **4.** La columna `proyecto.estado` lee el estado de cada proyecto; pulsar la celda abre el proyecto; cambiar su estado en la app rehace la tabla. Un cambio hecho por fuera, con la ventana en segundo plano, no la rehacía hasta guardar algo en la app. **Corregido:** `query::watched` saca los archivos de las filas y de sus relaciones (sin repetir, hasta 2 000) y `fingerprint` una huella de su fecha y tamaño; `BasesView::look` la repite cada 2 s en segundo plano mientras no hay consulta, y si cambió, repite la consulta. Probado: con la ventana detrás, la tabla pasa sola a «cerrado». Prueba `changes_from_outside_change_the_fingerprint`. Una nota nueva que aparece en la carpeta no está en la huella: no se ha comprobado si entra sin guardar algo en la app.
 - **5.** El bloque `consulta` lista las tareas que cumplen sus filtros.
 - **6.** Una nota con `#persona` enseña en gris los campos del tipo; rellenar uno lo escribe en el principio de la nota. *Visto de paso, de antes de esta rama:* una etiqueta sola en su línea (`#persona`) se pinta como título, porque el editor acepta títulos sin espacio (`compact_level` en `src/input/markdown.rs`).
 - **7.** Kanban, tarjetas y calendario correctos; la flecha de una tarjeta escribe `estado: haciendo` en la nota.
@@ -145,7 +145,7 @@ Con 200 tarjetas por columna el kanban subía a 71 MB y quedaban 77 MB tras cerr
 
 ## Para retomar
 
-1. Probar la captura rápida en Windows. Decidir si una tabla de Base debe rehacerse con cambios de fuera de las notas enlazadas.
+1. Probar la captura rápida en Windows.
 2. El nivel 4 está completo. Lo siguiente es el nivel 5 de `continua_1.6.0.md` o publicar la 1.7.0 ([publicar.md](publicar.md)).
 3. Cada función, al terminar: reglas de memoria y rendimiento (con su medida), `src/features.rs`, `CHANGELOG.md`, la guía (`docs/guia.md`) y, si aplica, el MCP.
 

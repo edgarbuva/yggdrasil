@@ -85,6 +85,7 @@ Una propiedad de tipo enlace (`proyecto: "[[Alfa]]"`) apunta a otra nota, y la B
 - Si el enlace no lleva a ninguna nota, o la nota no tiene esa propiedad, el valor es vacío (`null`).
 - La columna de una relación no se edita desde la tabla: pulsarla abre la nota enlazada, y ahí se cambia.
 - Los enlaces se resuelven como en el resto de la app: por nombre, prefiriendo la nota de la misma carpeta, o por ruta (`[[Proyectos/Alfa]]`). De cada nota enlazada solo se lee el principio, una vez por consulta.
+- La tabla se rehace sola si cambian sus notas o las enlazadas, también desde otro programa o con Yggdrasil en segundo plano: cada 2 segundos se mira la fecha y el tamaño de esos archivos (hasta 2 000), sin leerlos.
 
 Aún no: aritmética (`precio * 2`), fórmulas, `if()`, `this` y las demás funciones de Obsidian. Una expresión con algo de eso no da una tabla a medias: da un error que dice qué no se entiende y en qué posición.
 

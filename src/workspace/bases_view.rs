@@ -4,18 +4,21 @@
 use super::*;
 use crate::bases::{
     Base,
-    query::{Table, query, sort_rows},
+    query::{Table, fingerprint, query, sort_rows, watched},
 };
 use crate::{
     properties::{self, Kind, Value},
     theme::Theme,
 };
 use gpui::{UniformListScrollHandle, uniform_list};
+use std::sync::Arc;
 
 mod board;
 
 /// Pausa tras teclear en el YAML o guardar una nota antes de repetir la consulta.
 const PAUSE: Duration = Duration::from_millis(300);
+/// Cada cuánto se mira si las notas de la tabla cambiaron por fuera, como el explorador.
+const LOOK: Duration = Duration::from_secs(2);
 const ROW: f32 = 32.;
 /// Ancho de la primera columna, la del nombre.
 const NAME: f32 = 240.;
@@ -73,6 +76,11 @@ pub(super) struct BasesView {
     problem: Option<String>,
     /// Calendario: el primer día del mes que se ve; `None` es el de hoy.
     month: Option<jiff::civil::Date>,
+    /// Las notas de las filas y de sus relaciones, con la huella de cuando se consultaron:
+    /// si otro programa cambia una, la tabla se repite.
+    watch: Arc<[PathBuf]>,
+    print: u64,
+    _looking: Task<()>,
 }
 
 impl BasesView {
@@ -92,6 +100,9 @@ impl BasesView {
             editing: None,
             problem: None,
             month: None,
+            watch: Arc::from([]),
+            print: 0,
+            _looking: Self::look(cx),
         };
         view.run(cx);
         view
@@ -135,11 +146,44 @@ impl BasesView {
         }));
     }
 
+    /// Mientras la vista exista, mira cada `LOOK` la huella de sus notas en segundo plano.
+    fn look(cx: &mut Context<Self>) -> Task<()> {
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(LOOK).await;
+                let Ok(watch) = this.update(cx, |view, _| {
+                    (view.query.is_none() && !view.watch.is_empty())
+                        .then(|| (view.watch.clone(), view.print))
+                }) else {
+                    return;
+                };
+                let Some((files, old)) = watch else { continue };
+                let new = cx
+                    .background_executor()
+                    .spawn(async move { fingerprint(&files) })
+                    .await;
+                if new != old
+                    && this
+                        .update(cx, |view, cx| {
+                            view.print = new;
+                            view.later(cx);
+                        })
+                        .is_err()
+                {
+                    return;
+                }
+            }
+        })
+    }
+
     fn run(&mut self, cx: &mut Context<Self>) {
         let (root, text, view) = (self.root.clone(), self.text.clone(), self.view.clone());
         let job = cx.background_executor().spawn(async move {
             let base = Base::parse(&text)?;
-            query(&root, &base, view.as_deref())
+            let table = query(&root, &base, view.as_deref())?;
+            let files = watched(&table);
+            let print = fingerprint(&files);
+            Ok::<_, String>((table, files, print))
         });
         self.query = Some(cx.spawn(async move |this, cx| {
             let result = job.await;
@@ -149,7 +193,9 @@ impl BasesView {
                     view.run(cx);
                 }
                 match result {
-                    Ok(mut table) => {
+                    Ok((mut table, files, print)) => {
+                        view.watch = files.into();
+                        view.print = print;
                         if let Some((column, back)) = view.sort
                             && column < table.columns.len()
                         {
