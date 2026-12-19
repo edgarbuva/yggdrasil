@@ -23,6 +23,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+mod bases;
 mod formulas;
 pub(crate) mod graph;
 mod kit;
@@ -600,6 +601,8 @@ impl Session {
                 self.save(&vault, &path, &base, text)
             }
             "create_canvas" => self.create_canvas(args),
+            "query_base" => self.query_base(args),
+            "create_base" => self.create_base(args),
             "read_canvas" => self.read_canvas(args),
             "create_folder" => self.create_folder(args),
             "move_note" => self.move_note(args),

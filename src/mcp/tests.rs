@@ -942,6 +942,91 @@ fn block_ref_names_a_block_once_and_read_note_reads_it() -> io::Result<()> {
 }
 
 #[test]
+fn bases_query_paginate_and_create_without_overwriting() -> io::Result<()> {
+    let mut b = setup()?;
+    let books = b.root.join("Libros");
+    fs::create_dir(&books)?;
+    fs::write(books.join("Año ñandú.md"), "---\npaginas: 320\n---\n")?;
+    fs::write(books.join("B.md"), "---\npaginas: 120\n---\n")?;
+    fs::write(books.join("C.md"), "---\npaginas: 900\n---\n")?;
+    let yaml = "filters: file.inFolder(\"Libros\")\nviews:\n  - type: table\n    name: Todas\n    order: [file.name, paginas]\n    sort:\n      - property: paginas\n        direction: DESC\n";
+    let made = b
+        .run(
+            "create_base",
+            json!({ "path": "Vistas/Lecturas", "definition": yaml }),
+        )
+        .unwrap();
+    assert!(
+        made.contains("Vistas/Lecturas.base") && made.contains("Cambio"),
+        "{made}"
+    );
+    let again = json!({ "path": "Vistas/Lecturas", "definition": yaml });
+    assert!(
+        b.run("create_base", again)
+            .unwrap_err()
+            .contains("Ya existe")
+    );
+
+    let page: Value = serde_json::from_str(
+        &b.run(
+            "query_base",
+            json!({ "path": "Vistas/Lecturas", "limit": 2 }),
+        )
+        .unwrap(),
+    )?;
+    assert_eq!(page["total"], 3);
+    assert_eq!(page["view"], "Todas");
+    assert_eq!(page["rows"].as_array().unwrap().len(), 2);
+    assert_eq!(page["rows"][0]["values"]["file.name"], "C");
+    assert_eq!(page["rows"][1]["path"], "Libros/Año ñandú.md");
+    assert_eq!(page["columns"][1]["key"], "paginas");
+    assert_eq!(page["next_cursor"], "2");
+    let rest: Value = serde_json::from_str(
+        &b.run(
+            "query_base",
+            json!({ "path": "Vistas/Lecturas.base", "limit": 2, "cursor": "2" }),
+        )
+        .unwrap(),
+    )?;
+    assert_eq!(rest["rows"].as_array().unwrap().len(), 1);
+    assert!(rest.get("next_cursor").is_none());
+
+    let inline: Value = serde_json::from_str(
+        &b.run(
+            "query_base",
+            json!({ "definition": "views: [{type: table}]" }),
+        )
+        .unwrap(),
+    )?;
+    assert!(inline["total"].as_u64().unwrap() >= 3);
+    assert!(b.run("query_base", json!({})).is_err());
+    // Control negativo: una expresión rota no da filas, da el error.
+    let broken = json!({ "definition": "filters: 'paginas >'\nviews: [{type: table}]" });
+    assert!(
+        b.run("query_base", broken)
+            .unwrap_err()
+            .contains("posición")
+    );
+
+    let object = json!({
+        "path": "Vistas/Objeto",
+        "definition": { "views": [{ "type": "table", "name": "Ñu", "order": ["file.name"] }] }
+    });
+    b.run("create_base", object).unwrap();
+    let written = fs::read_to_string(b.root.join("Vistas/Objeto.base"))?;
+    assert!(
+        crate::bases::Base::parse(&written)
+            .unwrap()
+            .view(Some("Ñu"))
+            .is_some()
+    );
+
+    b.run("undo_change", json!({ "id": id(&made) })).unwrap();
+    assert!(!b.root.join("Vistas/Lecturas.base").exists());
+    Ok(())
+}
+
+#[test]
 fn tags_list_search_change_and_rename_at_once() -> io::Result<()> {
     let mut b = setup()?;
     fs::write(b.root.join("Japón.md"), "Templos #viaje/japón y #idea\n")?;

@@ -548,6 +548,42 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
         ],
     ),
     (
+        "query_base",
+        Read,
+        "Ejecuta una Base (vista de notas y sus propiedades, como las de Obsidian) y devuelve \
+         sus filas por páginas: columnas, y por cada nota su ruta y el valor de cada columna. \
+         Da path (un archivo .base) o definition (su YAML al vuelo, para probar una consulta \
+         antes de guardarla). Filtros como en Obsidian: and/or/not con expresiones como \
+         estado == \"hecho\", paginas > 300, file.inFolder(\"Libros\"), file.hasTag(\"x\"), \
+         campo.contains(\"x\"). Para cambiar una celda usa set_property en esa nota.",
+        &[
+            VAULT,
+            ("path", "Ruta del archivo .base", false),
+            ("definition", "YAML de la Base, si no se da path", false),
+            ("view", "Nombre de la vista; si no, la primera", false),
+            ("limit", "Filas por página (50 si no se dice)", false),
+            ("cursor", "next_cursor de la página anterior", false),
+        ],
+    ),
+    (
+        "create_base",
+        Add,
+        "Crea un archivo .base (formato de Obsidian) que se abre como tabla en la app. \
+         definition es su YAML o un objeto: filters (and/or/not con expresiones), properties \
+         (clave: {displayName}) y views (lista de {type: table, name, filters, order: \
+         [columnas], sort: [{property, direction: ASC|DESC}], limit}). Nunca pisa una Base \
+         que ya exista.",
+        &[
+            VAULT,
+            (
+                "path",
+                "Ruta de la Base, p. ej. «Vistas/Lecturas.base»",
+                true,
+            ),
+            ("definition", "YAML o objeto con la definición", true),
+        ],
+    ),
+    (
         "create_canvas",
         Add,
         "Crea un tablero libre (.ycanvas), vacío o con elementos ya colocados. items: lista de \
