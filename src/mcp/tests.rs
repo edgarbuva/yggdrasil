@@ -1272,6 +1272,51 @@ fn types_are_listed_and_notes_are_created_with_their_fields() -> io::Result<()> 
 }
 
 #[test]
+fn a_kanban_base_reports_its_columns_and_groups() -> io::Result<()> {
+    let mut b = setup()?;
+    fs::write(b.root.join("A.md"), "---\nestado: hecho\n---\n")?;
+    fs::write(
+        b.root.join("B.md"),
+        "---\nestado: pendiente\nfecha: 2026-05-04\n---\n",
+    )?;
+    let kanban =
+        "views:\n  - type: kanban\n    groupBy: estado\n    groups: [pendiente, en curso, hecho]\n";
+    let out: Value = serde_json::from_str(
+        &b.run("query_base", json!({ "definition": kanban }))
+            .unwrap(),
+    )?;
+    assert_eq!(out["type"], "kanban");
+    assert_eq!(out["group_by"]["key"], "estado");
+    assert_eq!(
+        out["group_by"]["columns"][1],
+        json!({ "value": "en curso", "count": 0 })
+    );
+    assert_eq!(out["group_by"]["columns"][2]["count"], 1);
+    assert!(
+        out["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["group"] == "pendiente")
+    );
+    let calendar = "views:\n  - type: calendar\n    date: fecha\n";
+    let out: Value = serde_json::from_str(
+        &b.run("query_base", json!({ "definition": calendar }))
+            .unwrap(),
+    )?;
+    assert_eq!(out["type"], "calendar");
+    assert!(
+        out["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["group"] == "2026-05-04")
+    );
+    assert!(out["group_by"].is_null());
+    Ok(())
+}
+
+#[test]
 fn links_in_properties_must_exist_and_bases_follow_them() -> io::Result<()> {
     let mut b = setup()?;
     fs::create_dir(b.root.join("Proyectos"))?;

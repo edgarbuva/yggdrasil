@@ -12,6 +12,8 @@ Cada apartado encabeza la página de su versión en GitHub. El proyecto sigue el
 - Tipos («supertags»): una etiqueta como `#persona` declara sus campos y su plantilla en `.yggdrasil/types/persona.md`. Las notas con esa etiqueta enseñan bajo el título los campos que les faltan, para rellenarlos. En la paleta: «Nuevo tipo», «Nueva nota de un tipo», «Editar un tipo», «Borrar un tipo» y «Abrir la Base de un tipo», una tabla de sus notas con sus campos como columnas.
 - Vaciar el valor de una propiedad bajo el título la quita de la nota.
 - Servidor MCP: `list_types`; `create_note` acepta `type` y `properties`, valida los campos del tipo y aplica su plantilla.
+- Bases: vistas kanban (`groupBy`: columnas por el valor de una propiedad; arrastrar una tarjeta lo cambia en la nota), tarjetas (con portada e icono) y calendario (`date`: cada nota en su día del mes).
+- Servidor MCP: `query_base` dice el tipo de la vista y, en un kanban o un calendario, el grupo de cada fila.
 
 ## [1.6.0] - 2026-12-18
 

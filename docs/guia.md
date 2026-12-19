@@ -178,6 +178,8 @@ En la tabla, pulsa el nombre para abrir la nota y una celda para cambiar esa pro
 
 Una propiedad que enlaza con otra nota, como `proyecto: "[[Alfa]]"`, deja leer las propiedades de esa nota: añade `proyecto.estado` a `order` para ver el estado del proyecto de cada tarea, o filtra con `proyecto.estado == "activo"`. Esa columna no se edita: pulsarla abre el proyecto.
 
+Una Base también se ve como **kanban**, **tarjetas** o **calendario**: añade una vista con `type: kanban` y `groupBy: estado` y arrastra las tarjetas entre columnas para cambiar el estado de cada nota; `type: cards` enseña fichas con la portada y el icono; `type: calendar` con `date: fecha` pone cada nota en su día del mes. Arriba se elige la vista.
+
 El archivo sigue el formato de las Bases de Obsidian. Lo que Yggdrasil entiende está en [Bases](bases.md); lo demás se conserva.
 
 ### Consultas en una nota

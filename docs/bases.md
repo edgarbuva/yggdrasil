@@ -35,7 +35,11 @@ views:
 | `filters` | Qué notas entran en todas las vistas. Una expresión o `and:`, `or:` y `not:` con una lista de filtros (se pueden anidar). |
 | `properties.<clave>.displayName` | El título de esa columna. |
 | `views` | Las vistas, una por elemento. La tabla enseña la primera; arriba se elige otra. |
-| `views[].type` | Solo `table`. Otro tipo (`cards`, `list`…) se conserva y la tabla avisa de que aún no se puede ver. |
+| `views[].type` | `table`, `cards`, `kanban` o `calendar` (ver [Vistas](#vistas)). Otro tipo (`list`, `map`…) se conserva y se avisa de que aún no se puede ver. |
+| `views[].groupBy` | Kanban: la propiedad que hace las columnas, `estado` o como Obsidian `{ property: estado }`. |
+| `views[].groups` | Kanban: las columnas en este orden, aunque no tengan notas. |
+| `views[].date` | Calendario: la propiedad de fecha. Sin ella, la primera columna de fecha. |
+| `views[].image` | Tarjetas: la propiedad con la portada. Sin ella, `cover`. |
 | `views[].name` | El nombre de la vista. |
 | `views[].filters` | Un filtro más, solo para esa vista. Se suma al de arriba. |
 | `views[].order` | Las columnas, en orden. `file.name` es el nombre de la nota. Sin `order` salen el nombre y las propiedades de las notas. |
@@ -84,6 +88,27 @@ Una propiedad de tipo enlace (`proyecto: "[[Alfa]]"`) apunta a otra nota, y la B
 
 Aún no: aritmética (`precio * 2`), fórmulas, `if()`, `this` y las demás funciones de Obsidian. Una expresión con algo de eso no da una tabla a medias: da un error que dice qué no se entiende y en qué posición.
 
+## Vistas
+
+```yaml
+views:
+  - type: kanban
+    name: Tablero
+    groupBy: estado
+    groups: [pendiente, en curso, hecho]
+    order: [file.name, fecha]
+  - type: cards
+    name: Fichas
+  - type: calendar
+    name: Mes
+    date: fecha
+```
+
+- **Kanban**: una columna por cada valor de `groupBy`. Primero las de `groups`, aunque estén vacías; luego las demás por orden alfabético; al final «Sin valor», si alguna nota no lo tiene. Mayúsculas y minúsculas caen en la misma columna. Arrastrar una tarjeta a otra columna, o pulsar sus flechas, cambia la propiedad en su nota (en «Sin valor», la quita). No se mueven las tarjetas de una columna `file.*`, de una fórmula ni de una relación.
+- **Tarjetas**: una ficha por nota, con su portada (un color o degradado de `cover`; una imagen solo se marca, no se carga) y su icono.
+- **Calendario**: un mes, con cada nota en el día de su fecha (`AAAA-MM-DD`, con hora o sin ella). Se pasa de mes con las flechas; «Hoy» vuelve al actual. Arriba se cuentan las notas sin fecha.
+- En las tres, las tarjetas enseñan las columnas de `order` que tienen valor, y pulsar el nombre abre la nota. Como mucho se pintan 200 tarjetas por columna o vista, y 3 notas por día; el resto se cuenta.
+
 ## Orden y edición
 
 - Pulsar el título de una columna ordena por ella; otro clic, al revés. Es solo para esa sesión: el archivo no cambia.
@@ -93,4 +118,4 @@ Aún no: aritmética (`precio * 2`), fórmulas, `if()`, `this` y las demás func
 
 ## Desde la IA
 
-El servidor MCP tiene `query_base` (las filas de una Base, guardada o al vuelo, por páginas) y `create_base` (crea un `.base` sin pisar ninguno; se deshace con `undo_change`). Para cambiar una celda, `set_property` en esa nota; si el valor es un enlace (`[[Nota]]`, solo o en una lista), tiene que llevar a una nota que exista. `query_base` sigue las relaciones igual que la tabla, y su `definition` se lee como un bloque `consulta` (filtros sueltos o YAML): la IA puede probar una consulta antes de escribirla en la nota con `edit_note`.
+El servidor MCP tiene `query_base` (las filas de una Base, guardada o al vuelo, por páginas; con `type` de la vista, y en un kanban `group_by` con cada columna y su número de notas y el `group` de cada fila; en un calendario, el día de cada fila en `group`) y `create_base` (crea un `.base` sin pisar ninguno; se deshace con `undo_change`). Para cambiar una celda, `set_property` en esa nota; si el valor es un enlace (`[[Nota]]`, solo o en una lista), tiene que llevar a una nota que exista. `query_base` sigue las relaciones igual que la tabla, y su `definition` se lee como un bloque `consulta` (filtros sueltos o YAML): la IA puede probar una consulta antes de escribirla en la nota con `edit_note`.

@@ -12,6 +12,8 @@ use crate::{
 };
 use gpui::{UniformListScrollHandle, uniform_list};
 
+mod board;
+
 /// Pausa tras teclear en el YAML o guardar una nota antes de repetir la consulta.
 const PAUSE: Duration = Duration::from_millis(300);
 const ROW: f32 = 32.;
@@ -69,6 +71,8 @@ pub(super) struct BasesView {
     editing: Option<CellEdit>,
     /// Por qué no se guardó la última celda.
     problem: Option<String>,
+    /// Calendario: el primer día del mes que se ve; `None` es el de hoy.
+    month: Option<jiff::civil::Date>,
 }
 
 impl BasesView {
@@ -87,6 +91,7 @@ impl BasesView {
             stale: false,
             editing: None,
             problem: None,
+            month: None,
         };
         view.run(cx);
         view
@@ -279,7 +284,14 @@ impl BasesView {
                     && let Some(column) = table.columns.iter().position(|c| c.key == key)
                     && let Some(row) = table.rows.iter_mut().find(|r| r.path == path)
                 {
-                    row.cells[column] = value.map(|v| v.plain()).unwrap_or_default();
+                    row.cells[column] = value.clone().map(|v| v.plain()).unwrap_or_default();
+                }
+                // En un kanban, la tarjeta se va ya a su columna nueva.
+                if let Some(table) = &mut self.table
+                    && table.group.as_ref().is_some_and(|g| g.key == key)
+                    && let Some(row) = table.rows.iter_mut().find(|r| r.path == path)
+                {
+                    row.group = Some(value.map(|v| v.plain()).unwrap_or_default());
                 }
                 self.problem = None;
                 if self.editing.take().is_some() {
@@ -478,6 +490,15 @@ impl Render for BasesView {
                 .p(px(input::GUTTER))
                 .child(ui::problem(error.clone(), t))
                 .into_any_element(),
+            (Some(table), None) if table.kind == "kanban" && table.group.is_some() => {
+                self.kanban(table, t, cx).into_any_element()
+            }
+            (Some(table), None) if table.kind == "cards" => {
+                self.cards(table, t, cx).into_any_element()
+            }
+            (Some(table), None) if table.kind == "calendar" => {
+                self.calendar(table, t, cx).into_any_element()
+            }
             (Some(table), None) => {
                 let titles = table.columns.iter().enumerate().map(|(i, column)| {
                     let mark = match self.sort {

@@ -596,8 +596,11 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
          estado == \"hecho\", paginas > 300, file.inFolder(\"Libros\"), file.hasTag(\"x\"), \
          campo.contains(\"x\"). Sigue relaciones de un nivel en columnas, filtros y orden: \
          proyecto.estado (o proyecto.asFile().properties.estado) lee estado de la nota a la que \
-         enlaza la propiedad proyecto; una lista de enlaces da la lista de valores. Para \
-         cambiar una celda usa set_property en esa nota.",
+         enlaza la propiedad proyecto; una lista de enlaces da la lista de valores. Vistas \
+         type: table, cards, kanban (groupBy: propiedad, groups: [orden de columnas]; la \
+         respuesta trae group_by con cada columna y su número de notas, y el group de cada \
+         fila) y calendar (date: propiedad de fecha; cada fila trae su día en group). Para \
+         cambiar una celda o mover una tarjeta de columna usa set_property en esa nota.",
         &[
             VAULT,
             ("path", "Ruta del archivo .base", false),

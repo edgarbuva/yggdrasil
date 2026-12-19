@@ -715,6 +715,19 @@ pub const ALL: &[Feature] = &[
         ]),
     },
     Feature {
+        icon: "table",
+        title: "Kanban, tarjetas y calendario",
+        about: "Una Base también se ve como columnas que se arrastran, como fichas con \
+                portada o como un mes con cada nota en su día.",
+        since: "1.7.0",
+        control: Control::Tour(&[
+            "Abre una Base y pulsa el botón de código para ver su YAML.",
+            "Añade una vista: «- type: kanban» con «groupBy: estado».",
+            "Arrastra una tarjeta a otra columna: cambia el estado en su nota.",
+            "«type: cards» enseña fichas; «type: calendar» con «date: fecha», un mes.",
+        ]),
+    },
+    Feature {
         icon: "link",
         title: "Relaciones en las Bases",
         about: "Una propiedad que enlaza con otra nota deja ver las propiedades de esa nota \

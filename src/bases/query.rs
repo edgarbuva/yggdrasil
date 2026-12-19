@@ -34,11 +34,33 @@ pub struct Row {
     pub cells: Vec<String>,
     /// La nota a la que lleva cada celda de una relación; vacío si no hay relaciones.
     pub targets: Vec<Option<PathBuf>>,
+    /// Kanban: el valor de su columna («» sin valor). Calendario: su día, AAAA-MM-DD.
+    pub group: Option<String>,
+    /// Tarjetas: el icono y la portada de la nota.
+    pub icon: Option<String>,
+    pub cover: Option<String>,
+}
+
+/// Las columnas de un kanban.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Group {
+    pub key: String,
+    pub title: String,
+    pub kind: Kind,
+    /// Si mover una tarjeta cambia la propiedad: no en campos de archivo ni relaciones.
+    pub movable: bool,
+    /// Las columnas en orden: las de `groups`, las demás por orden alfabético y «» (sin
+    /// valor) al final, si alguna nota no lo tiene.
+    pub values: Vec<String>,
 }
 
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct Table {
     pub view: String,
+    /// `table`, `cards`, `kanban` o `calendar`.
+    pub kind: String,
+    /// Kanban: la propiedad de las columnas y sus valores.
+    pub group: Option<Group>,
     pub views: Vec<String>,
     pub columns: Vec<Column>,
     pub rows: Vec<Row>,
@@ -100,6 +122,17 @@ struct Hit {
     kinds: Vec<Option<Kind>>,
     /// Todas sus propiedades, solo si la vista no dice qué columnas quiere.
     props: Vec<(String, Value)>,
+    group: Option<String>,
+    group_kind: Option<Kind>,
+    icon: Option<String>,
+    cover: Option<String>,
+}
+
+/// El día de un valor de celda, AAAA-MM-DD, si empieza por una fecha.
+pub fn day_of(cell: &str) -> Option<String> {
+    let day = cell.trim().get(..10)?;
+    day.parse::<jiff::civil::Date>().ok()?;
+    Some(day.to_owned())
 }
 
 fn read(path: &Path, whole: bool) -> String {
@@ -321,6 +354,15 @@ pub fn query(root: &Path, base: &Base, view: Option<&str>) -> Result<Table, Stri
     let follower = any_relation.then(|| Follower::new(root));
     let follow_fn = |target: &str, from: &str| follower.as_ref()?.follow(target, from);
     let follow: Option<Follow> = any_relation.then_some(&follow_fn);
+    // Kanban y calendario agrupan por una propiedad; las tarjetas leen icono y portada.
+    let group_key = match chosen.kind.as_str() {
+        "kanban" => chosen.group.clone(),
+        "calendar" => chosen.date.clone(),
+        _ => None,
+    };
+    let group_expr = group_key.as_deref().and_then(column_expr);
+    let cards = chosen.kind == "cards";
+    let image = chosen.image.clone().unwrap_or_else(|| "cover".to_owned());
     let mut hits = Vec::new();
     let paths = if start.is_dir() {
         properties::notes(&start)
@@ -395,10 +437,40 @@ pub fn query(root: &Path, base: &Base, view: Option<&str>) -> Result<Table, Stri
         } else {
             Vec::new()
         };
+        let group = group_key
+            .as_deref()
+            .map(|k| cell(k, group_expr.as_ref(), &note));
+        let group = match (chosen.kind.as_str(), group) {
+            ("calendar", Some(text)) => day_of(&text),
+            (_, group) => group,
+        };
+        let group_kind = group_key
+            .as_deref()
+            .and_then(|k| props.iter().find(|p| p.key == k))
+            .map(|p| p.value.kind());
+        let prop_text = |key: &str| {
+            props
+                .iter()
+                .find(|p| p.key == key)
+                .map(|p| p.value.plain())
+                .filter(|v| !v.trim().is_empty())
+        };
+        let (icon, cover) = if cards {
+            (
+                prop_text("icon").filter(|i| crate::emoji::valid(i)),
+                prop_text(&image),
+            )
+        } else {
+            (None, None)
+        };
         hits.push(Hit {
             path,
             cells,
             targets,
+            group,
+            group_kind,
+            icon,
+            cover,
             keys,
             kinds,
             props: all,
@@ -428,6 +500,34 @@ pub fn query(root: &Path, base: &Base, view: Option<&str>) -> Result<Table, Stri
     if let Some(limit) = chosen.limit {
         hits.truncate(limit);
     }
+    let group = match (chosen.kind.as_str(), &group_key) {
+        ("kanban", Some(key)) => {
+            let mut values: Vec<String> = chosen.groups.clone();
+            let mut others: Vec<String> = hits
+                .iter()
+                .filter_map(|h| h.group.clone())
+                .filter(|g| !g.is_empty() && !values.iter().any(|v| v.eq_ignore_ascii_case(g)))
+                .collect();
+            others.sort_by_key(|g| g.to_lowercase());
+            others.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
+            values.extend(others);
+            if hits
+                .iter()
+                .any(|h| h.group.as_deref().is_none_or(str::is_empty))
+            {
+                values.push(String::new());
+            }
+            let relation = group_expr.as_ref().is_some_and(|e| e.relation().is_some());
+            Some(Group {
+                key: key.clone(),
+                title: base.names.get(key).cloned().unwrap_or_else(|| key.clone()),
+                kind: hits.iter().find_map(|h| h.group_kind).unwrap_or(Kind::Text),
+                movable: !key.starts_with("file.") && !key.starts_with("formula.") && !relation,
+                values,
+            })
+        }
+        _ => None,
+    };
     // Sin `order`: el nombre y las propiedades en el orden en que aparecen.
     let keys: Vec<String> = if chosen_order.is_empty() {
         let mut keys = vec!["file.name".to_owned()];
@@ -511,13 +611,33 @@ pub fn query(root: &Path, base: &Base, view: Option<&str>) -> Result<Table, Stri
                 path: h.path,
                 cells,
                 targets: h.targets,
+                group: h.group,
+                icon: h.icon,
+                cover: h.cover,
             }
         })
         .collect();
     let mut warnings = base.warnings.clone();
     warnings.extend(chosen.warnings.iter().cloned());
+    // Calendario sin `date`: la primera columna de fecha.
+    let mut rows: Vec<Row> = rows;
+    if chosen.kind == "calendar" && group_key.is_none() {
+        match columns.iter().position(|c| c.kind == Kind::Date) {
+            Some(i) => {
+                for row in &mut rows {
+                    row.group = row.cells.get(i).and_then(|c| day_of(c));
+                }
+            }
+            None => warnings.push(format!(
+                "La vista «{}» es un calendario sin date: di qué propiedad de fecha usar.",
+                chosen.name
+            )),
+        }
+    }
     Ok(Table {
         view: chosen.name.clone(),
+        kind: chosen.kind.clone(),
+        group,
         views: base.views.iter().map(|v| v.name.clone()).collect(),
         columns,
         rows,
@@ -773,6 +893,9 @@ mod tests {
             path: PathBuf::new(),
             cells: cells.map(str::to_owned).to_vec(),
             targets: Vec::new(),
+            group: None,
+            icon: None,
+            cover: None,
         };
         let mut rows = vec![
             row(["a", "10"]),
@@ -895,6 +1018,126 @@ mod tests {
             names(&query(dir.path(), &in_books, None).unwrap()),
             ["Año ñandú", "B", "C", "D"]
         );
+    }
+
+    fn board() -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        for (path, text) in [
+            (
+                "T/A.md",
+                "---\nestado: hecho\nfecha: 2026-03-02\nicon: 🐢\ncover: azul\n---\n",
+            ),
+            (
+                "T/B.md",
+                "---\nestado: en curso\nfecha: 2026-03-02 10:00\n---\n",
+            ),
+            (
+                "T/C.md",
+                "---\nestado: Hecho\nfecha: pronto\nicon: no\n---\n",
+            ),
+            ("T/D.md", "Sin propiedades"),
+        ] {
+            let path = dir.path().join(path);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
+        }
+        dir
+    }
+
+    fn view(dir: &tempfile::TempDir, yaml: &str) -> Table {
+        let order = if yaml.contains("order:") {
+            ""
+        } else {
+            "    order: [file.name, estado]\n"
+        };
+        let base = Base::parse(&format!(
+            "filters: file.inFolder(\"T\")\nviews:\n  - sort:\n      - property: file.name\n        direction: ASC\n{order}{yaml}"
+        ))
+        .unwrap();
+        query(dir.path(), &base, None).unwrap()
+    }
+
+    fn groups(table: &Table) -> Vec<(&str, Option<&str>)> {
+        table
+            .rows
+            .iter()
+            .map(|r| (r.cells[0].as_str(), r.group.as_deref()))
+            .collect()
+    }
+
+    #[test]
+    fn a_kanban_groups_by_a_property_in_order() {
+        let dir = board();
+        let table = view(
+            &dir,
+            "    type: kanban\n    groupBy:\n      property: note.estado\n    groups: [pendiente, hecho]\n",
+        );
+        assert_eq!(table.kind, "kanban");
+        let group = table.group.clone().unwrap();
+        assert_eq!(
+            (group.key.as_str(), group.kind, group.movable),
+            ("estado", Kind::Text, true)
+        );
+        // Las de `groups` primero, aunque estén vacías; «Hecho» cae en «hecho»; sin valor, al final.
+        assert_eq!(group.values, ["pendiente", "hecho", "en curso", ""]);
+        assert_eq!(
+            groups(&table),
+            [
+                ("A", Some("hecho")),
+                ("B", Some("en curso")),
+                ("C", Some("Hecho")),
+                ("D", Some(""))
+            ]
+        );
+        let by_file = view(&dir, "    type: kanban\n    groupBy: file.folder\n");
+        assert!(!by_file.group.unwrap().movable);
+        let missing = Base::parse("views:\n  - type: kanban\n").unwrap();
+        assert!(missing.views[0].warnings[0].contains("groupBy"));
+        assert!(
+            Base::parse("views:\n  - type: map\n").unwrap().views[0].warnings[0].contains("aún no")
+        );
+    }
+
+    #[test]
+    fn a_calendar_puts_each_note_on_its_day() {
+        let dir = board();
+        let table = view(&dir, "    type: calendar\n    date: fecha\n");
+        assert_eq!(
+            groups(&table),
+            [
+                ("A", Some("2026-03-02")),
+                ("B", Some("2026-03-02")),
+                ("C", None),
+                ("D", None)
+            ]
+        );
+        // Sin `date`, la primera columna de fecha; sin ninguna, un aviso.
+        let fallback = view(&dir, "    type: calendar\n    order: [file.name, fecha]\n");
+        assert_eq!(fallback.rows[0].group.as_deref(), Some("2026-03-02"));
+        let none = view(&dir, "    type: calendar\n");
+        assert!(none.warnings.iter().any(|w| w.contains("date")));
+    }
+
+    #[test]
+    fn cards_read_the_icon_and_cover() {
+        let dir = board();
+        let table = view(&dir, "    type: cards\n");
+        let heads: Vec<_> = table
+            .rows
+            .iter()
+            .map(|r| (r.icon.as_deref(), r.cover.as_deref()))
+            .collect();
+        assert_eq!(
+            heads,
+            [
+                (Some("🐢"), Some("azul")),
+                (None, None),
+                (None, None),
+                (None, None)
+            ]
+        );
+        assert_eq!(day_of("2026-03-02 10:00"), Some("2026-03-02".into()));
+        assert_eq!(day_of("pronto"), None);
     }
 
     #[test]

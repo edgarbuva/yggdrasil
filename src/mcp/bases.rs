@@ -61,7 +61,11 @@ impl Session {
                     .zip(&row.cells)
                     .map(|(c, v)| (c.key.clone(), json!(v)))
                     .collect();
-                json!({ "path": inside(&vault.root, &row.path), "values": values })
+                let mut out = json!({ "path": inside(&vault.root, &row.path), "values": values });
+                if table.kind == "kanban" || table.kind == "calendar" {
+                    out["group"] = json!(row.group);
+                }
+                out
             })
             .collect();
         let columns: Vec<Value> = table
@@ -73,12 +77,29 @@ impl Session {
             .collect();
         let mut out = json!({
             "view": table.view,
+            "type": table.kind,
             "views": table.views,
             "columns": columns,
             "rows": rows,
             "total": table.total,
             "warnings": table.warnings,
         });
+        if let Some(group) = &table.group {
+            let counts: Vec<Value> = group
+                .values
+                .iter()
+                .map(|v| {
+                    let n = table
+                        .rows
+                        .iter()
+                        .filter(|r| r.group.as_deref().unwrap_or("").eq_ignore_ascii_case(v))
+                        .count();
+                    json!({ "value": v, "count": n })
+                })
+                .collect();
+            out["group_by"] =
+                json!({ "key": group.key, "movable": group.movable, "columns": counts });
+        }
         if from + limit < shown {
             out["next_cursor"] = json!((from + limit).to_string());
         }

@@ -11,7 +11,7 @@ La rama sigue los pendientes del nivel 4 de [continua_1.6.0.md](continua_1.6.0.m
 | 4 | Relaciones entre notas | Hecho, con pruebas. Sin probar en la app ni medir la RAM |
 | 5 | Consultas vivas (bloque `consulta`) | Hecho, con pruebas. Sin probar en la app ni medir la RAM |
 | 6 | Tipos o «supertags» | Hecho, con pruebas. Sin probar en la app ni medir la RAM |
-| 7 | Bases: kanban, tarjetas y calendario | Sin empezar |
+| 7 | Bases: kanban, tarjetas y calendario | Hecho, con pruebas. Sin probar en la app ni medir la RAM |
 | 8 | Tableros: JSON Canvas | Sin empezar |
 | 9 | Tableros: notas, PDFs y webs | Sin empezar |
 | 10 | De tablero a nota | Sin empezar |
@@ -58,10 +58,22 @@ La rama sigue los pendientes del nivel 4 de [continua_1.6.0.md](continua_1.6.0.m
 
 *Pendiente:* probarlo en la app (crear un tipo, ver los campos en una nota con la etiqueta, rellenarlos, nota de un tipo, Base del tipo, borrar) y medir la RAM. Sin hacer: cambiar el nombre de un tipo no cambia la etiqueta en las notas (es «Renombrar etiqueta»); un campo de un tipo no se puede declarar obligatorio.
 
+## 7. Bases: kanban, tarjetas y calendario
+
+**Hecho (2026-12-19)**, formato en [bases.md](bases.md#vistas):
+
+- `src/bases.rs`: `View` lee `groupBy` (texto o `{ property }`), `groups`, `date` e `image`; `VIEW_KINDS` son los tipos que se ven. Un kanban sin `groupBy` avisa.
+- `src/bases/query.rs`: cada `Row` lleva `group` (el valor de la columna en un kanban; el día `AAAA-MM-DD` en un calendario, con `day_of`) y, solo en tarjetas, `icon` y `cover`. `Table` lleva `kind` y, en un kanban, `Group` (clave, tipo, si se puede mover, y las columnas en orden: `groups`, las demás alfabéticas sin distinguir mayúsculas, «» al final). Calendario sin `date`: la primera columna de fecha.
+- `src/workspace/bases_view/board.rs`: las tres vistas pintan de las filas ya consultadas, sin leer más (como mucho 200 tarjetas por columna o vista, 3 notas por día). Kanban: arrastrar (`CardDrag`) o las flechas de la tarjeta emiten `BaseEvent::Edit` con el valor leído con el tipo de la columna (vacío lo quita); `edited` cambia ya el grupo de la fila. Calendario: `BasesView::month` (sin guardar; `None` es el mes de hoy). Tarjetas: `header::paint` para colores y degradados; una imagen solo se marca.
+- MCP: `query_base` devuelve `type`, `group_by` (clave, si se mueve y cada columna con su número) y `group` en cada fila.
+- Pruebas: `a_kanban_groups_by_a_property_in_order`, `a_calendar_puts_each_note_on_its_day`, `cards_read_the_icon_and_cover` y `a_kanban_base_reports_its_columns_and_groups`.
+
+*Pendiente:* probarlo en la app (arrastrar entre columnas, flechas, meses, portadas) y medir la RAM. Sin hacer: reordenar tarjetas dentro de una columna (el orden es el de `sort`), crear una nota desde una columna o un día, cargar imágenes de portada en las tarjetas y la vista semanal.
+
 ## Para retomar
 
-1. Probar los puntos 4, 5 y 6 en la app y medir la RAM; anotar las cifras arriba.
-2. Seguir con el punto 7 (Bases: kanban, tarjetas y calendario).
+1. Probar los puntos 4 a 7 en la app y medir la RAM; anotar las cifras arriba.
+2. Seguir con el punto 8 (JSON Canvas).
 3. Cada función, al terminar: reglas de memoria y rendimiento (con su medida), `src/features.rs`, `CHANGELOG.md`, la guía (`docs/guia.md`) y, si aplica, el MCP.
 
 ## Comprobar

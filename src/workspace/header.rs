@@ -139,7 +139,7 @@ pub(crate) fn paints() -> impl Iterator<Item = &'static str> {
     colors.chain(BLENDS.iter().map(|(id, ..)| *id))
 }
 
-fn paint(name: &str) -> Option<Background> {
+pub(crate) fn paint(name: &str) -> Option<Background> {
     if let Some((.., color)) = COLORS.iter().find(|(id, ..)| *id == name) {
         return Some(rgb(*color).into());
     }

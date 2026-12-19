@@ -212,8 +212,19 @@ pub struct View {
     /// Clave y si va de mayor a menor.
     pub sort: Vec<(String, bool)>,
     pub limit: Option<usize>,
+    /// Kanban: la propiedad que hace las columnas (`groupBy`).
+    pub group: Option<String>,
+    /// Kanban: columnas en este orden, aunque estén vacías (`groups`).
+    pub groups: Vec<String>,
+    /// Calendario: la propiedad de fecha (`date`).
+    pub date: Option<String>,
+    /// Tarjetas: la propiedad con la portada (`image`); por defecto `cover`.
+    pub image: Option<String>,
     pub warnings: Vec<String>,
 }
+
+/// Tipos de vista que se pueden ver.
+pub const VIEW_KINDS: [&str; 4] = ["table", "cards", "kanban", "calendar"];
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Filter {
@@ -377,15 +388,37 @@ fn view(node: &Yaml) -> View {
                     .and_then(|n| usize::try_from(n).ok())
                     .filter(|n| *n > 0)
             }
+            // `groupBy: estado` o, como Obsidian, `groupBy: { property: estado }`.
+            "groupBy" => {
+                view.group = text(value)
+                    .or_else(|| value.as_mapping_get("property").and_then(text))
+                    .map(|k| key(&k))
+            }
+            "groups" => {
+                view.groups = value
+                    .as_vec()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(text)
+                    .collect()
+            }
+            "date" => view.date = text(value).map(|k| key(&k)),
+            "image" => view.image = text(value).map(|k| key(&k)),
             other => view
                 .warnings
                 .push(format!("«{other}» se conserva pero aún no se usa.")),
         }
     }
-    if view.kind != "table" {
+    if !VIEW_KINDS.contains(&view.kind.as_str()) {
         view.warnings.push(format!(
             "La vista «{}» es de tipo «{}», que aún no se puede ver.",
             view.name, view.kind
+        ));
+    }
+    if view.kind == "kanban" && view.group.is_none() {
+        view.warnings.push(format!(
+            "La vista «{}» es un kanban sin groupBy: di qué propiedad hace las columnas.",
+            view.name
         ));
     }
     view
@@ -475,7 +508,7 @@ views:
     #[test]
     fn unknown_keys_become_warnings() {
         let yaml = format!(
-            "formulas:\n  x: \"1\"\nsummaries:\n  y: 'values.mean()'\n{}    groupBy:\n      property: autor\n  - type: cards\n    name: Tarjetas\n",
+            "formulas:\n  x: \"1\"\nsummaries:\n  y: 'values.mean()'\n{}    groupBy:\n      property: autor\n    columnSize: 3\n  - type: map\n    name: Mapa\n",
             EXAMPLE
         );
         let base = Base::parse(&yaml).unwrap();
@@ -484,7 +517,9 @@ views:
             all.contains("formulas") && all.contains("summaries"),
             "{all}"
         );
-        assert!(base.views[0].warnings.join(" ").contains("groupBy"));
+        // groupBy ya se entiende (para un kanban); columnSize todavía no.
+        assert_eq!(base.views[0].group.as_deref(), Some("autor"));
+        assert!(base.views[0].warnings.join(" ").contains("columnSize"));
         assert!(base.views[1].warnings.join(" ").contains("aún no"));
     }
 
