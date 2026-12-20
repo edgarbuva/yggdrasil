@@ -959,6 +959,18 @@ pub const ALL: &[Feature] = &[
         ]),
     },
     Feature {
+        icon: "book",
+        title: "Manual de usuario",
+        about: "Todo lo que hace Drasil, por capítulos y sin salir de la app: desde los \
+                primeros pasos hasta los atajos.",
+        since: "1.7.1",
+        control: Control::Tour(&[
+            "Abre la paleta con ⌘K y busca «Manual de usuario».",
+            "También está en el menú Drasil y en Configuración › Actualizaciones y ayuda.",
+            "Elige un capítulo a la izquierda; ↑ y ↓ pasan de uno a otro y Escape lo cierra.",
+        ]),
+    },
+    Feature {
         icon: "spark",
         title: "Cambios de la IA en detalle",
         about: "Una ventana con lo que hicieron los agentes en la rama: cada cambio con las \

@@ -11,6 +11,7 @@ Cada apartado encabeza la página de su versión en GitHub. El proyecto sigue el
 - **Cambios de la IA en detalle**: el botón de la sección Agentes abre una ventana con el historial de la rama, aunque ahora no haya ningún agente conectado. Cada cambio enseña las líneas quitadas y añadidas, y se puede abrir la hoja o revertirlo.
 - La lista de hojas de la vista avanzada se rediseña: emoji o estado de la hoja a la izquierda, el principio de su texto, su estado, sus tareas, sus etiquetas como fichas y su carpeta. Al cambiar de sitio o de filtro, la lista entra con una animación.
 - Arrastrar una hoja enseña una tarjeta más ancha, con icono y el título entero, que cuelga del puntero con un hilo y se balancea como un péndulo.
+- **Manual de usuario** dentro de la app, por capítulos: se abre desde la paleta («Manual de usuario»), el menú Drasil o Configuración › Actualizaciones y ayuda. Incluye los primeros pasos, la vista avanzada, la Papelera y los cambios de la IA.
 
 ## [1.7.0] - 2026-12-20
 

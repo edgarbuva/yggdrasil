@@ -2,6 +2,17 @@
 
 [← Documentación](README.md)
 
+## Primeros pasos
+
+Drasil guarda tus **hojas** (archivos Markdown, `.md`) en **ramas**, que son carpetas normales de tu disco. Nada queda encerrado en la app: puedes abrir las mismas hojas con cualquier otro editor.
+
+1. Crea una rama nueva o abre una carpeta que ya tengas desde el selector de ramas, arriba a la izquierda.
+2. Pulsa **Nueva hoja** (⌘N) y escribe. Se guarda sola mientras escribes.
+3. Abre la **paleta** con ⌘K para buscar hojas por nombre o contenido y para cualquier orden de la app, también este manual.
+4. En **Configuración** (⌘,) eliges el tema, la letra, la vista de la barra lateral y todo lo demás.
+
+Este manual se abre desde la paleta («Manual de usuario»), desde el menú **Drasil › Manual de usuario** o desde **Configuración › Actualizaciones y ayuda**. ↑ y ↓ cambian de capítulo y Escape lo cierra.
+
 ## Ramas
 
 Crea una nueva o abre una carpeta que ya tengas. Son carpetas normales con archivos `.md`. Las hojas siguen siendo tuyas: puedes abrirlas con cualquier otro editor.
@@ -106,9 +117,9 @@ Un tipo es una etiqueta, como `#persona`, que declara los campos de sus hojas. E
 
 ### Notas al pie
 
-Escribe `[^1]` donde va la marca y `[^1]: el texto de la nota` en su propia línea, normalmente al final. Las líneas sangradas que siguen a una hoja son parte de ella. En el editor la marca se ve como un número volado y, al pasar el ratón por encima, aparece el texto de la hoja. Pulsar el número lleva a la hoja. Las definiciones se leen juntas en un recuadro «Notas al pie»: pulsa una para editarla en Markdown, o ↩ para volver a su marca en el texto.
+Escribe `[^1]` donde va la marca y `[^1]: el texto de la nota` en su propia línea, normalmente al final. Las líneas sangradas que siguen a una nota son parte de ella. En el editor la marca se ve como un número volado y, al pasar el ratón por encima, aparece el texto de la nota. Pulsar el número lleva a la nota. Las definiciones se leen juntas en un recuadro «Notas al pie»: pulsa una para editarla en Markdown, o ↩ para volver a su marca en el texto.
 
-Con `/` › **Nota al pie** se pone la marca con el siguiente número libre y el cursor salta a la hoja para escribirla. El nombre puede ser cualquier palabra sin espacios (`[^fuente]`); solo los números se ven volados.
+Con `/` › **Nota al pie** se pone la marca con el siguiente número libre y el cursor salta a la nota para escribirla. El nombre puede ser cualquier palabra sin espacios (`[^fuente]`); solo los números se ven volados.
 
 ### Bloqueo con contraseña
 
@@ -338,6 +349,41 @@ Abre las hojas que uses juntas y divide los paneles como te guste. En la paleta,
 
 Cada rama tiene sus espacios, hasta 20, y se guardan en la carpeta de datos, no en las hojas.
 
+## Vista avanzada
+
+En **Configuración › Apariencia** puedes cambiar la barra lateral por la vista avanzada: a la izquierda, secciones; a la derecha, la lista de hojas con lo que eliges en ellas.
+
+### Secciones
+
+Cada sección tiene su color para que se distinga de un vistazo: **Ramas**, **Estados**, **Marcadores**, **Etiquetas**, **Canvas**, **Agentes** y, al final, **Papelera**. Pulsa la cabecera para plegarla o desplegarla; la flecha de la derecha gira para indicarlo, y lo plegado se recuerda mientras la app está abierta. El número de la cabecera dice cuántas cosas hay dentro.
+
+- **Canvas** enseña los tableros más recientes de la rama; **Ver todos** los lista en el panel de la derecha y el **+** crea uno nuevo.
+- **Agentes** enseña los asistentes de IA conectados y lo último que cambiaron (ver «Cambios de la IA»).
+
+### La lista de hojas
+
+Cada hoja ocupa una fila compacta con lo importante a la vista: su icono o estado, el título, hace cuánto cambió, las primeras palabras del texto, sus estados, cuántas tareas lleva hechas, sus etiquetas y la carpeta donde está. La fila de la hoja abierta lleva una barra de color a la izquierda.
+
+### Arrastrar hojas
+
+Arrastra una hoja de la lista o del árbol hasta una carpeta para moverla. Mientras la llevas, cuelga del puntero como una tarjeta con su icono y el título completo, en dos líneas si es largo, y se balancea como un péndulo con el movimiento. Si tienes activado **Reducir movimiento** en el sistema, la tarjeta no se balancea.
+
+## Papelera de Drasil
+
+Cuando Drasil manda una hoja a la papelera (desde el árbol, desde una selección, al fusionar o porque lo pidió un asistente de IA) guarda antes una copia. La sección **Papelera**, al final de la vista avanzada, lista esas hojas con su carpeta y cuándo se borraron.
+
+- El botón del reloj (**Restaurar**) devuelve la hoja a su sitio y la abre. Si ya hay otra con ese nombre, no la pisa: vuelve como «Nombre (restaurada)».
+- La **✕** que aparece al pasar el ratón olvida la copia.
+- Las copias duran **30 días**. Solo están las hojas Markdown que borró Drasil, no lo que borraste con otro programa. Lo demás sigue en la papelera del sistema.
+
+## Cambios de la IA
+
+Cuando un asistente de IA cambia tus hojas a través del servidor MCP, Drasil apunta cada cambio. En la sección **Agentes** de la vista avanzada, el botón de ampliar abre **Cambios de la IA en detalle**, aunque ahora no haya ningún agente conectado.
+
+- A la izquierda, cada cambio con su hoja, qué hizo (crear, editar, mover, borrar) y cuándo. ↑ y ↓ pasan de uno a otro.
+- A la derecha, las líneas que cambiaron: en verde lo añadido, en rojo lo quitado, con unas líneas de contexto.
+- **Abrir la hoja** la abre en el editor y **Revertir** deshace ese cambio. Escape cierra la ventana.
+
 ## Paleta
 
 Con ⌘K, la paleta busca por nombre o contenido, ejecuta órdenes y crea hojas.
@@ -350,7 +396,7 @@ Desde la paleta («Exportar la hoja a…») o con clic derecho sobre la hoja, el
 - **Word**: un `.docx` con títulos, listas, tablas e imágenes como los de Word, que también abren Pages y LibreOffice.
 - **HTML**: un solo archivo con los estilos y las imágenes dentro. No carga nada de internet al abrirlo.
 
-Las notas al pie salen numeradas por orden de aparición: en Word como notas al pie de Word, al pie de cada página; en HTML como enlaces que van a la hoja y vuelven; en PDF con el número volado y las hojas en una lista al final.
+Las notas al pie salen numeradas por orden de aparición: en Word como notas al pie de Word, al pie de cada página; en HTML como enlaces que van a la nota y vuelven; en PDF con el número volado y las notas en una lista al final.
 
 Los enlaces a otras hojas quedan como texto. Las imágenes de internet no se descargan: en su lugar aparece su descripción.
 

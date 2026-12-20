@@ -57,13 +57,15 @@ pub(super) enum Command {
     SaveSpace,
     Spaces,
     DeleteSpace,
+    Manual,
 }
 
-const COMMANDS: [(Command, &str, &str, &str); 49] = [
+const COMMANDS: [(Command, &str, &str, &str); 50] = [
     (Command::NewNote, "note-plus", "Nueva hoja", "N"),
     (Command::Today, "calendar", "Hoja de hoy", "Mayús+D"),
     (Command::Journal, "calendar", "Diario continuo", "Mayús+J"),
     (Command::Timeline, "clock", "Historial de la hoja", ""),
+    (Command::Manual, "book", "Manual de usuario", ""),
     (Command::Unique, "stamp", "Nueva hoja única", ""),
     (
         Command::FromTemplate,
@@ -1004,6 +1006,7 @@ impl Workspace {
             Command::Properties => self.start_properties(window, cx),
             Command::Journal => self.open_journal(pane, window, cx),
             Command::Timeline => self.open_timeline(cx),
+            Command::Manual => crate::manual::open(cx),
             Command::SaveSpace => self.open_pick(super::reshaping::Pick::SaveSpace, window, cx),
             Command::Spaces | Command::DeleteSpace => {
                 let list = self.saved_spaces();

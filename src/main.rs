@@ -26,6 +26,7 @@ mod json_canvas;
 mod links;
 mod lock;
 mod lockscreen;
+mod manual;
 mod map;
 mod math;
 mod mcp;
@@ -838,6 +839,7 @@ fn main() {
             capture::init(cx);
             cx.on_action(quit);
             cx.on_action(|_: &settings::OpenSettings, cx| settings::open(cx));
+            cx.on_action(|_: &manual::OpenManual, cx| manual::open(cx));
             cx.bind_keys([
                 KeyBinding::new(input::shortcut("secondary-q"), Quit, None),
                 KeyBinding::new(input::shortcut("secondary-,"), settings::OpenSettings, None),
@@ -845,6 +847,7 @@ fn main() {
             cx.set_menus([
                 Menu::new("Drasil").items([
                     MenuItem::action("Configuración…", settings::OpenSettings),
+                    MenuItem::action("Manual de usuario", manual::OpenManual),
                     MenuItem::action("Salir de Drasil", Quit),
                 ]),
                 Menu::new("Edición").items(input::menu()),

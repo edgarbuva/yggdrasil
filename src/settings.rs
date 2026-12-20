@@ -919,24 +919,35 @@ impl Settings {
         .child(title("Ayuda", t))
         .child(group(
             t,
-            [row(
-                "Bienvenida",
-                "Vuelve a configurar la app paso a paso o mira lo nuevo.",
-                t,
-            )
-            .child(
-                div()
-                    .flex()
-                    .gap(px(8.))
-                    .child(
-                        ui::button("news", "Novedades", ui::Kind::Plain, true, t)
-                            .on_click(|_, _, cx| crate::welcome::open(Welcome::latest(), cx)),
-                    )
-                    .child(
-                        ui::button("setup", "Configurar", ui::Kind::Plain, true, t)
-                            .on_click(|_, _, cx| crate::welcome::open(Welcome::Setup, cx)),
-                    ),
-            )],
+            [
+                row(
+                    "Bienvenida",
+                    "Vuelve a configurar la app paso a paso o mira lo nuevo.",
+                    t,
+                )
+                .child(
+                    div()
+                        .flex()
+                        .gap(px(8.))
+                        .child(
+                            ui::button("news", "Novedades", ui::Kind::Plain, true, t)
+                                .on_click(|_, _, cx| crate::welcome::open(Welcome::latest(), cx)),
+                        )
+                        .child(
+                            ui::button("setup", "Configurar", ui::Kind::Plain, true, t)
+                                .on_click(|_, _, cx| crate::welcome::open(Welcome::Setup, cx)),
+                        ),
+                ),
+                row(
+                    "Manual de usuario",
+                    "Cómo se usa cada parte de Drasil, por capítulos.",
+                    t,
+                )
+                .child(
+                    ui::button("manual", "Abrir el manual", ui::Kind::Plain, true, t)
+                        .on_click(|_, _, cx| crate::manual::open(cx)),
+                ),
+            ],
         ))
     }
 
