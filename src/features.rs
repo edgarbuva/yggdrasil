@@ -791,6 +791,18 @@ pub const ALL: &[Feature] = &[
         ]),
     },
     Feature {
+        icon: "export",
+        title: "Arrastrar una nota a otra app",
+        about: "Arrastra una nota fuera de la ventana y suéltala en un asistente de IA, una \
+                terminal o el Finder: le llega el archivo de la nota (la terminal pega su ruta).",
+        since: "1.7.0",
+        control: Control::Tour(&[
+            "Arrastra una nota de la lista de notas o del explorador.",
+            "Sácala de la ventana de Yggdrasil y suéltala en la otra app.",
+            "Funciona en macOS y en Linux con Wayland.",
+        ]),
+    },
+    Feature {
         icon: "pencil",
         title: "Captura rápida",
         about: "Apunta una idea desde cualquier programa, sin abrir la bóveda: va con la hora \

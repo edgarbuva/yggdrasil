@@ -1190,6 +1190,15 @@ impl Workspace {
                         v.navigate(Navigation::Open(open.clone()), w, cx)
                     }),
                 )
+                // Arrastrada fuera de la ventana, la nota llega a otra app: a un agente, por
+                // ejemplo, que recibe su archivo.
+                .on_drag(note_drag::ListDrag(path.clone()), |drag, offset, _, cx| {
+                    let name = note_drag::name(&drag.0);
+                    cx.new(|_| note_drag::Leaving { name, offset })
+                })
+                .external_drag_payload(|drag: &note_drag::ListDrag, _, _| {
+                    note_drag::outbound(std::slice::from_ref(&drag.0))
+                })
                 .on_mouse_down(
                     MouseButton::Right,
                     cx.listener(move |v, e: &MouseDownEvent, w, cx| {

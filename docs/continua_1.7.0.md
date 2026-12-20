@@ -220,3 +220,13 @@ Probado en la app con un servidor MCP de verdad (`yggdrasil --mcp` con los datos
 - al cerrar el servidor desaparecen sus archivos y la sección pasa a «Ningún agente conectado ahora».
 
 RAM con la bóveda pequeña y la sección abierta: 49 MB. El trabajo no crece con la bóveda: cada 4 s se leen la carpeta `agentes` y, solo si cambió, como mucho 300 apuntes del historial. Por eso no se midió con la bóveda de 10.000 notas.
+
+## Vista avanzada (fase 6 de 7): arrastrar una nota a otra app
+
+**Hecho (2026-12-20)**, sin commit.
+
+- GPUI 0.3 ya permite que un arrastre interno salga de la ventana como archivos (`external_drag_payload` tras `on_drag`). Solo funciona en macOS y en Linux con Wayland; en Windows y X11 la nota no sale de la ventana.
+- `note_drag::outbound` entrega los archivos de las notas que existen. Se usa en el arrastre del explorador, que también mueve notas entre carpetas y ahora además sale de la ventana con toda la selección, y en un arrastre nuevo de la lista de la vista avanzada (`ListDrag`, con la etiqueta «Suéltala en otra app»), que dentro de la ventana no hace nada.
+- La nota se copia: el archivo sigue en la bóveda.
+
+Probado en la app: Bruno, arrastrado de la lista a un documento de texto enriquecido de TextEdit, llegó como adjunto. Con eventos de ratón sueltos (pulsar, mover, soltar) la sesión nativa empieza pero no recibe el soltar; con un arrastre continuo sí. Un documento de texto plano de TextEdit no acepta archivos. RAM justo después del arrastre: 55 MB (49 MB antes, por el icono de la sesión nativa).

@@ -21,6 +21,57 @@ pub(super) struct Preview {
 /// misma nota es un clic con mal pulso, no un movimiento.
 const SLIP: Duration = Duration::from_millis(450);
 
+/// Lo que reciben las demás apps cuando una nota sale arrastrada de la ventana: sus archivos.
+/// Un asistente de IA, una terminal o el Finder los reciben como si vinieran del Finder (una
+/// terminal pega la ruta). Solo macOS y Wayland lo permiten; en los demás la nota no sale.
+pub(super) fn outbound(paths: &[PathBuf]) -> Option<ExternalDragPayload> {
+    let files: Vec<(PathBuf, bool)> = paths
+        .iter()
+        .filter(|path| path.is_file())
+        .map(|path| (path.clone(), false))
+        .collect();
+    (!files.is_empty()).then(|| ExternalDragPayload::Files(FileDragPaths::new(files)))
+}
+
+/// Una nota arrastrada desde la lista de la vista avanzada: dentro de la ventana no va a
+/// ninguna parte; fuera, se suelta en otra app.
+pub(super) struct ListDrag(pub(super) PathBuf);
+
+/// La etiqueta que sigue al puntero mientras se arrastra una nota de la lista.
+pub(super) struct Leaving {
+    pub(super) name: String,
+    pub(super) offset: Point<Pixels>,
+}
+
+impl Render for Leaving {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = theme::of(cx);
+        div()
+            .relative()
+            .left(self.offset.x + px(12.))
+            .top(self.offset.y + px(12.))
+            .child(
+                ui::surface(t)
+                    .rounded(t.round(8.))
+                    .px(px(12.))
+                    .py(px(8.))
+                    .text_size(px(13.5))
+                    .text_color(t.text)
+                    .child(
+                        div()
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(self.name.clone()),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(12.5))
+                            .text_color(t.muted)
+                            .child("Suéltala en otra app"),
+                    ),
+            )
+    }
+}
+
 pub(super) fn name(path: &Path) -> String {
     path.file_stem()
         .unwrap_or_default()
@@ -372,7 +423,8 @@ impl Workspace {
                                 .ok();
                             preview
                         },
-                    );
+                    )
+                    .external_drag_payload(|drag: &DragNote, _, _| outbound(&drag.all));
             }
             let path = path.clone();
             let mut group = div()
@@ -425,5 +477,27 @@ impl Workspace {
             tree = tree.child(group);
         }
         tree
+    }
+}
+
+#[cfg(test)]
+mod outbound_tests {
+    use super::{ExternalDragPayload, outbound};
+    use std::{fs, io};
+
+    #[test]
+    fn only_notes_that_exist_leave_the_window() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let note = dir.path().join("Plan.md");
+        fs::write(&note, "# Plan\n")?;
+        let gone = dir.path().join("Borrada.md");
+        let Some(ExternalDragPayload::Files(files)) =
+            outbound(&[note.clone(), gone.clone(), dir.path().to_path_buf()])
+        else {
+            panic!("la nota que existe debe salir");
+        };
+        assert_eq!(files.entries(), &[(note, false)]);
+        assert_eq!(outbound(&[gone]), None);
+        Ok(())
     }
 }

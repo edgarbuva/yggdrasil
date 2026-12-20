@@ -27,6 +27,7 @@ Cada apartado encabeza la página de su versión en GitHub. El proyecto sigue el
 - La lista de notas de la vista avanzada enseña en dos líneas el estado y el título, y debajo hace cuánto se editó, un círculo con las tareas hechas («2 de 5 tareas» al pasar el ratón), dos etiquetas como mucho («+N» si hay más) y la carpeta.
 - En la vista avanzada, la flecha de «Nueva» abre un menú con «Nota vacía», cada plantilla de la bóveda, «Nueva plantilla…» y «Ver las plantillas». La nota nueva va a la carpeta que se está viendo.
 - Sección «Agentes» en la barra lateral de la vista avanzada, bajo las etiquetas: los asistentes conectados por MCP (con un punto verde si trabajan ahora), qué herramienta usaron y cuándo, y los últimos cambios que hicieron en la bóveda. Pulsar un cambio abre la nota y resalta la línea que cambió. Plegada, solo ocupa su título.
+- Arrastrar una nota fuera de la ventana, desde la lista de notas o el explorador, la entrega como archivo a otra app: un asistente de IA, una terminal (que pega su ruta) o el Finder. En macOS y en Linux con Wayland.
 - Servidor MCP: cada conexión se anuncia a la app mientras dura, y `list_changes` devuelve quién está conectado y los últimos cambios de una bóveda con su número para `undo_change`.
 - Servidor MCP: `set_status` pone o quita el estado de una nota, y `search_notes` acepta `status` para buscar por él.
 - Servidor MCP: `set_vault_look` pone el nombre y el icono de una bóveda, y `list_vaults` los devuelve.
