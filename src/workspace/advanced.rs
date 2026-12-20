@@ -168,6 +168,9 @@ fn select(
 }
 
 /// Hace cuánto: «hace 5 min», «ayer», «hace 3 semanas»…
+/// La capa de los menús que se abren sobre la nota: por encima de todo lo demás.
+const MENU_LAYER: usize = 3;
+
 pub(super) fn ago(now: u64, then: u64) -> String {
     let secs = now.saturating_sub(then);
     let (min, hour, day) = (60, 3600, 86_400);
@@ -522,7 +525,8 @@ impl Workspace {
                     ),
                 );
             }
-            // Encima de las propiedades que hay debajo, como los demás menús.
+            // Encima de las propiedades y de los paneles de la cabecera (icono, portada), que
+            // van en la capa 2.
             deferred(
                 anchored()
                     .anchor(Anchor::TopLeft)
@@ -530,7 +534,7 @@ impl Workspace {
                     .snap_to_window_with_margin(px(8.))
                     .child(card),
             )
-            .priority(1)
+            .priority(MENU_LAYER)
         });
         Some(
             div()
@@ -1034,7 +1038,7 @@ impl Workspace {
                     .snap_to_window_with_margin(px(8.))
                     .child(card),
             )
-            .priority(1),
+            .priority(MENU_LAYER),
         )
     }
 

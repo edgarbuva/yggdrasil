@@ -30,6 +30,17 @@ Cada nota de esta bóveda sirve para probar un punto de los niveles 3 y 4 de `do
 10. **De tablero a nota**: selecciona tarjetas › ⋯ › «Editar selección» › «Crear nota con la selección».
 11. **Captura rápida**: ⌃⌥Espacio desde otro programa. Lo apuntado va a `Diario/2026-12-19.md` (si hoy es ese día) o a [[Bandeja de entrada]].
 
+## Vista avanzada
+
+Actívala en Configuración › Apariencia › «Vista avanzada». Se cambia al momento, sin reiniciar.
+
+1. **Todas las bóvedas**: salen juntas en la barra lateral; un clic cambia de bóveda. Clic derecho › «Nombre e icono» les pone un emoji y otro nombre.
+2. **Lista de notas**: al lado, de la más reciente a la más antigua. Escribe `- [ ] una tarea` y `- [x] otra` en [[Borrador]]: su fila enseña el círculo de tareas hechas.
+3. **Estados**: bajo el título de [[Ana]], «Poner estado». En la barra lateral, «Estados» cuenta las notas de cada uno; pulsa uno, y luego una etiqueta, para filtrar con los dos.
+4. **Plantillas**: menú de [[Reunión de enero]] › «Convertir en plantilla». Después, la flecha de «Nueva» la ofrece, y la nota nueva va a la carpeta que se está viendo.
+5. **Agentes**: conecta un asistente de IA por MCP (Configuración › Inteligencia artificial) y pídele que edite una nota. Abre «Agentes», bajo las etiquetas: sale conectado y con su cambio. Pulsa el cambio para ver la línea resaltada.
+6. **Arrastrar a otra app**: arrastra una nota de la lista fuera de la ventana y suéltala en un asistente, una terminal o el Finder (macOS y Wayland).
+
 ## Carga grande
 
 Para probar la memoria con muchas notas, ejecuta `bash crear-carga.sh` junto a esta bóveda: crea 1 000 tareas en `Carga/T` y 50 proyectos en `Carga/P`, que lee `Carga.base`.

@@ -230,3 +230,29 @@ RAM con la bóveda pequeña y la sección abierta: 49 MB. El trabajo no crece co
 - La nota se copia: el archivo sigue en la bóveda.
 
 Probado en la app: Bruno, arrastrado de la lista a un documento de texto enriquecido de TextEdit, llegó como adjunto. Con eventos de ratón sueltos (pulsar, mover, soltar) la sesión nativa empieza pero no recibe el soltar; con un arrastre continuo sí. Un documento de texto plano de TextEdit no acepta archivos. RAM justo después del arrastre: 55 MB (49 MB antes, por el icono de la sesión nativa).
+
+## Vista avanzada (fase 7 de 7): repaso final
+
+**Hecho (2026-12-20)**, sin commit.
+
+- Los menús de estado y de «Nueva» van en la capa 3, por encima de los paneles de la cabecera (icono y portada, capa 2). Llegó una captura con las propiedades pintadas encima del menú de estado; con la versión actual no se reproduce (ni con el ratón encima ni justo después de cambiar el estado), así que esto es una protección, no el arreglo de un fallo visto.
+- La «Léeme» de `examples/boveda-pruebas` tiene un apartado «Vista avanzada» con qué probar de cada parte.
+- Repaso en la app con la bóveda de 10 000 notas: de avanzada a simple y de vuelta, sin reiniciar; cada vista sale entera.
+
+RAM (huella física), bóveda de 10 000 notas:
+
+| Situación | RAM |
+| --- | --- |
+| Vista simple, recién abierta | 57 MB (igual que antes de la vista avanzada) |
+| Vista avanzada, recién abierta | 67 MB |
+| Avanzada → simple → avanzada | 70 MB |
+
+Al volver a la vista simple se sueltan la lista, los filtros, los recuentos y la vigilancia de agentes. La huella no baja porque GPUI no devuelve al sistema la memoria donde pinta los elementos: se queda en el máximo alcanzado.
+
+### Lo que pedía el trabajo
+
+- Las dos vistas, cambiables sin reiniciar: sí.
+- Todas las bóvedas, icono y nombre, estados, menú de estados y de etiquetas que filtran, lista rica, estado desde la nota, panel de agentes, arrastrar una nota a un agente, menú de plantillas al crear, plantillas en `.yggdrasil/templates`: sí. Arrastrar fuera de la ventana solo en macOS y Wayland, por GPUI.
+- Cada función en `src/features.rs` y en el CHANGELOG: sí.
+- Equivalentes MCP: `set_vault_look`, `list_vaults` con nombre e icono, `set_status`, `search_notes` con `status`, `list_changes`; las plantillas ya tenían `list_templates` y `save_template`.
+- Queda abierto: «Todas las notas» cubre solo la bóveda abierta, no todas a la vez.
