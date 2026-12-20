@@ -156,3 +156,17 @@ cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
 ```
+
+## Vista avanzada (fase 1 de 7)
+
+**Hecho (2026-12-20)**, sin commit. Diseño, maqueta y fases en la carpeta de notas de la sesión (`vista-avanzada-maqueta.html`, `vista-avanzada-fases.md`).
+
+- `theme::advanced` / `set_advanced`: global `Advanced`, ajuste `layout` (`advanced` o `simple`), cambia al momento con `refresh_windows`. `settings::layout_choice` (dos tarjetas) va en Configuración › Apariencia y en la bienvenida (`Control::Layout`).
+- `storage::Vault` gana `title` e `icon` (opcionales, en `vaults.json`), `Vault::name()` y `storage::set_look`. Se ven en la barra avanzada, en el selector de bóvedas y en la pantalla de inicio.
+- `src/workspace/advanced.rs`: barra lateral con Todas las notas, Plantillas, todas las bóvedas (la abierta con sus carpetas de primer nivel; clic en otra cambia de bóveda; «…» o clic derecho abre el diálogo de nombre e icono), marcadores, etiquetas y plugins. Lista de notas en `uniform_list` desde un índice de ruta y fecha (`survey`, sin leer notas, tope 50 000) que se rehace con `survey_links` y se suelta al pasar a la vista simple (`rest`). Guardar sube la nota sin recorrer la bóveda (`touched`).
+- MCP: `set_vault_look`; `list_vaults` devuelve `title` e `icon`.
+- Pruebas: `a_vault_keeps_its_own_name_and_icon`, `a_vault_gets_its_own_name_and_icon`, `ago_reads_like_a_person`, `the_list_has_every_note_newest_first_and_templates_apart`, `a_saved_note_goes_first_without_a_new_survey`.
+
+*Probado en la app (macOS, compilación de depuración):* cambio de vista en vivo y tras reiniciar, abrir nota, carpeta, plantillas, cambiar de bóveda, icono desde el diálogo. *RAM* con una bóveda de 10 000 notas en 50 carpetas: 57 MB en vista simple, 65–66 MB en la avanzada (la lista desplazada no sube). Escribir el nombre en el diálogo no se pudo probar con control en segundo plano (GPUI no recibe esas teclas); la lógica está probada en `set_look` y en el MCP.
+
+*Pendiente para las fases 2 a 7:* estados y filtros, lista rica, plantillas desde «Nueva ▾» con menú propio (hoy abre la paleta), agentes en la barra lateral, arrastrar fuera de la app y medida final. «Todas las notas» es solo de la bóveda abierta mientras no se decida otra cosa.

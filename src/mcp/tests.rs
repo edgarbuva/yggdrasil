@@ -1813,3 +1813,28 @@ fn templates_are_saved_in_the_system_folder() -> io::Result<()> {
     assert_eq!(listed["templates"].as_array().map(Vec::len), Some(2));
     Ok(())
 }
+
+#[test]
+fn a_vault_gets_its_own_name_and_icon() -> io::Result<()> {
+    let mut b = setup()?;
+    let done = b
+        .run(
+            "set_vault_look",
+            json!({ "title": "Bitácora", "icon": "🌋" }),
+        )
+        .unwrap();
+    assert!(done.contains("🌋 Bitácora"), "{done}");
+    let listed: Value = serde_json::from_str(&b.run("list_vaults", json!({})).unwrap())?;
+    let row = &listed["vaults"][0];
+    assert_eq!(
+        (row["vault"].as_str(), row["title"].as_str()),
+        (Some("Notas"), Some("Bitácora"))
+    );
+    assert_eq!(row["icon"], "🌋");
+    // Las herramientas siguen usando el nombre de la carpeta.
+    assert!(b.run("list_notes", json!({})).is_ok());
+    assert!(b.run("set_vault_look", json!({ "icon": "x" })).is_err());
+    b.allow(|access| access.set(&b.root, Level::Read));
+    assert!(b.run("set_vault_look", json!({ "title": "Otra" })).is_err());
+    Ok(())
+}

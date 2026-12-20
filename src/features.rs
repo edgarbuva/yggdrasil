@@ -21,6 +21,8 @@ pub enum Control {
     Updates,
     /// Vista previa automática del Markdown puro.
     Preview,
+    /// Vista simple o avanzada.
+    Layout,
     /// Solo se explica cómo usarla, paso a paso.
     Tour(&'static [&'static str]),
 }
@@ -712,6 +714,28 @@ pub const ALL: &[Feature] = &[
             "Pulsa el botón de código para ver su YAML y añadir filtros, columnas (order) u orden.",
             "Pulsa una celda para cambiar esa propiedad en su nota; Intro guarda y Escape cancela.",
             "Pulsa el título de una columna para ordenar por ella; otro clic, al revés.",
+        ]),
+    },
+    Feature {
+        icon: "sidebar",
+        title: "Vista avanzada",
+        about: "Todas las bóvedas a la vez en la barra lateral y, al lado, la lista de notas \
+                de la carpeta elegida, de la más reciente a la más antigua. La vista simple \
+                sigue siendo la de siempre.",
+        since: "1.7.0",
+        control: Control::Layout,
+    },
+    Feature {
+        icon: "smile",
+        title: "Icono y nombre de cada bóveda",
+        about: "Ponle a cada bóveda un emoji y un nombre propio, sin cambiar su carpeta. Se \
+                ven en la vista avanzada, en el selector de bóvedas y al abrir la app.",
+        since: "1.7.0",
+        control: Control::Tour(&[
+            "Pasa a la vista avanzada en Configuración › Apariencia.",
+            "En la barra lateral, haz clic derecho sobre una bóveda, o pulsa sus tres puntos.",
+            "Elige un emoji y escribe el nombre que quieras ver; Intro lo guarda.",
+            "Déjalo vacío para volver al nombre de la carpeta.",
         ]),
     },
     Feature {

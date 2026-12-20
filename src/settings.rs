@@ -537,6 +537,7 @@ impl Settings {
             t,
             [
                 row("Tema", "Claro, oscuro o el del sistema.", t).child(ui::theme_switch(cx)),
+                row("Vista", "Se cambia al momento, sin reiniciar.", t).child(layout_choice(cx)),
                 colors,
                 make,
                 {
@@ -1235,6 +1236,84 @@ fn title(text: &'static str, t: &Theme) -> Div {
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(t.faint)
         .child(text.to_uppercase())
+}
+
+/// Elegir entre la vista simple y la avanzada, con un dibujo de cada una.
+pub(crate) fn layout_choice(cx: &App) -> Div {
+    let t = theme::of(cx);
+    let advanced = theme::advanced(cx);
+    let card = |id: &'static str, name: &'static str, about: &'static str, columns: &[f32], on| {
+        let mut sketch = div()
+            .flex()
+            .gap(px(3.))
+            .h(px(46.))
+            .p(px(4.))
+            .rounded(t.round(6.))
+            .bg(t.hover);
+        for (i, width) in columns.iter().enumerate() {
+            let column = div()
+                .h_full()
+                .rounded(t.round(3.))
+                .bg(if i + 1 == columns.len() {
+                    t.canvas
+                } else {
+                    t.active
+                });
+            sketch = sketch.child(if *width == 0. {
+                column.flex_1()
+            } else {
+                column.w(px(*width))
+            });
+        }
+        div()
+            .id(id)
+            .role(Role::RadioButton)
+            .aria_label(name)
+            .aria_selected(on)
+            .w(px(150.))
+            .p(px(if on { 7. } else { 8. }))
+            .flex()
+            .flex_col()
+            .gap(px(6.))
+            .rounded(t.round(10.))
+            .border_1()
+            .when(on, |d| d.border_2())
+            .border_color(if on { t.accent } else { t.line_strong })
+            .cursor_pointer()
+            .hover(|s| s.bg(t.hover))
+            .child(sketch)
+            .child(div().font_weight(FontWeight::SEMIBOLD).child(name))
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(t.muted)
+                    .line_height(px(16.))
+                    .child(about),
+            )
+    };
+    div()
+        .flex()
+        .gap(px(8.))
+        .child(
+            card(
+                "layout-simple",
+                "Vista simple",
+                "El árbol de la bóveda y la nota.",
+                &[34., 0.],
+                !advanced,
+            )
+            .on_click(|_, _, cx| theme::set_advanced(false, cx)),
+        )
+        .child(
+            card(
+                "layout-advanced",
+                "Vista avanzada",
+                "Todas las bóvedas y una lista de notas.",
+                &[24., 34., 0.],
+                advanced,
+            )
+            .on_click(|_, _, cx| theme::set_advanced(true, cx)),
+        )
 }
 
 pub(crate) fn group(t: &Theme, rows: impl IntoIterator<Item = Div>) -> Div {

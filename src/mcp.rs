@@ -670,6 +670,7 @@ impl Session {
             "move_note" => self.move_note(args),
             "delete_note" => self.delete_note(args),
             "set_look" => self.set_look(args),
+            "set_vault_look" => self.set_vault_look(args),
             "add_image" => self.add_image(args),
             "undo_change" => self.undo(args),
             _ => fail("No existe esa herramienta."),
@@ -678,12 +679,16 @@ impl Session {
 
     fn list_vaults(&self) -> io::Result<String> {
         let access = Access::load(&self.data);
+        let looks = storage::load(&storage::registry_in(&self.data)).unwrap_or_default();
         let rows: Vec<_> = self
             .vaults()?
             .iter()
             .map(|vault| {
+                let look = looks.iter().find(|v| v.path == vault.root);
                 json!({
                     "vault": vault.name,
+                    "title": look.and_then(|v| v.title.clone()),
+                    "icon": look.and_then(|v| v.icon.clone()),
                     "access": if vault.level == Level::Write { "write" } else { "read" },
                     "memory": access.memory.as_ref() == Some(&vault.root),
                     "available": vault.root.is_dir(),
@@ -696,6 +701,24 @@ impl Session {
             "can_delete_notes": access.delete,
         })
         .to_string())
+    }
+
+    fn set_vault_look(&self, args: &Value) -> io::Result<String> {
+        let vault = self.vault(args, true)?;
+        let title = args["title"].as_str();
+        let icon = args["icon"].as_str().map(str::trim);
+        if icon.is_some_and(|i| !i.is_empty() && !emoji::valid(i)) {
+            return fail("El icono tiene que ser un solo emoji.");
+        }
+        let vaults =
+            storage::set_look(&storage::registry_in(&self.data), &vault.root, title, icon)?;
+        let look = vaults.iter().find(|v| v.path == vault.root);
+        let name = look.map_or_else(|| vault.name.clone(), storage::Vault::name);
+        let icon = look.and_then(|v| v.icon.clone());
+        Ok(match icon {
+            Some(icon) => format!("La app enseña «{}» como {icon} {name}.", vault.name),
+            None => format!("La app enseña «{}» como {name}, sin icono.", vault.name),
+        })
     }
 
     fn create_vault(&self, args: &Value) -> io::Result<String> {

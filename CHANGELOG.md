@@ -21,6 +21,9 @@ Cada apartado encabeza la página de su versión en GitHub. El proyecto sigue el
 - Captura rápida: ⌃⌥Espacio (Ctrl+Alt+Espacio en Windows) abre desde cualquier programa una ventanita que apunta, con la hora, en la nota del día o en «Bandeja de entrada». En Linux, `yggdrasil --captura` en un atajo del escritorio. Se ajusta en Configuración › Escritura.
 - De tablero a nota: «Crear nota con la selección» en el tablero escribe junto a él una nota con las tarjetas elegidas, enlazada a cada una, la pone como tarjeta y la abre.
 - La barra de arriba de una nota ya no repite su nombre: solo enseña sus carpetas, porque el nombre está en grande encima del texto (ahí se renombra).
+- Vista avanzada, en Configuración › Apariencia o en la bienvenida: la barra lateral enseña todas las bóvedas a la vez (se cambia de una a otra con un clic, sin elegirla en un menú) y, al lado, la lista de notas de la bóveda, de una carpeta o de las plantillas, de la más reciente a la más antigua. Se pasa de una vista a otra al momento, sin reiniciar; la vista simple no cambia.
+- Cada bóveda puede llevar un emoji y un nombre propios, sin cambiar su carpeta: clic derecho sobre ella en la vista avanzada. Se ven también en el selector de bóvedas y en la pantalla de inicio.
+- Servidor MCP: `set_vault_look` pone el nombre y el icono de una bóveda, y `list_vaults` los devuelve.
 - Bóveda de ejemplo en `examples/boveda-pruebas`, con una nota «Léeme» que dice qué probar de cada función de la 1.6 y la 1.7.
 
 ## [1.6.0] - 2026-12-18

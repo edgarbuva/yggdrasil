@@ -327,6 +327,7 @@ impl Workspace {
         if self.scope_key(key, window, cx)
             || self.palette_key(key, window, cx)
             || self.keyboard_key(key, window, cx)
+            || self.look_key(key, window, cx)
             || self.dress_key(key, window, cx)
             || self.explorer_key(key, window, cx)
             || self.edit_key(key, window, cx)

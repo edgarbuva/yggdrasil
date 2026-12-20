@@ -28,7 +28,8 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
     (
         "list_vaults",
         Read,
-        "Bóvedas a las que tienes acceso y qué puedes hacer.",
+        "Bóvedas a las que tienes acceso y qué puedes hacer, con el nombre y el icono que les \
+         puso la persona.",
         &[],
     ),
     (
@@ -686,6 +687,21 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
         Replace,
         "Envía una nota a la papelera, si está permitido.",
         &[VAULT, PATH],
+    ),
+    (
+        "set_vault_look",
+        Add,
+        "Pone el nombre y el icono con que la app enseña una bóveda en su barra lateral. No cambia \
+         la carpeta ni el nombre que usan estas herramientas.",
+        &[
+            VAULT,
+            (
+                "title",
+                "Nombre que se enseña. Vacío vuelve al de la carpeta",
+                false,
+            ),
+            ICON,
+        ],
     ),
     (
         "set_look",

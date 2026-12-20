@@ -219,6 +219,7 @@ impl Workspace {
     /// Pone al día el grafo con lo que haya en el disco. Solo lee las notas que cambiaron.
     pub(super) fn survey_links(&mut self, cx: &mut Context<Self>) {
         self.survey_types(cx);
+        self.survey_notes(cx);
         if self.links.scanning {
             self.links.again = true;
             return;
@@ -348,6 +349,7 @@ impl Workspace {
 
     /// Apunta lo que dice ahora una nota.
     pub(super) fn learn(&mut self, path: &Path, text: &str, cx: &mut Context<Self>) {
+        self.advanced.touched(&self.vault.path, path);
         if crate::types::is_type_file(&self.vault.path, path) {
             self.survey_types(cx);
         }

@@ -1,3 +1,4 @@
+mod advanced;
 mod backlinks;
 mod bases_view;
 mod canvases;
@@ -405,6 +406,8 @@ pub(super) struct Workspace {
     keys: keyboard::Keys,
     /// Los tipos («supertags») de la bóveda.
     types: std::sync::Arc<[crate::types::Type]>,
+    /// La vista avanzada: lista de bóvedas e índice de notas, solo mientras está puesta.
+    advanced: advanced::Advanced,
 }
 
 impl Workspace {
@@ -444,6 +447,7 @@ impl Workspace {
             slides: None,
             keys: Default::default(),
             types: std::sync::Arc::new([]),
+            advanced: Default::default(),
         }
     }
     /// Hay un diálogo u operación que debe terminar antes de empezar otra cosa.
@@ -462,6 +466,7 @@ impl Workspace {
             || self.editing.pending.is_some()
             || self.editing.leaving.is_some()
             || self.editing.renaming
+            || self.advanced.look.is_some()
     }
 
     pub(super) fn exit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -703,6 +708,12 @@ impl Render for Workspace {
                 }
             }
         }
+        let advanced = theme::advanced(cx);
+        if advanced {
+            self.advanced.wake(cx.entity().downgrade(), cx);
+        } else {
+            self.advanced.rest();
+        }
         let t = theme::of(cx);
         let frame = div()
             .size_full()
@@ -744,33 +755,39 @@ impl Render for Workspace {
                 }),
             );
         let shown = self.motion.side();
-        let content = div()
-            .absolute()
-            .top_0()
-            .right_0()
-            .h_full()
-            .w(px(self.sidebar))
-            .flex()
-            .flex_col()
-            .bg(t.side)
-            .border_r_1()
-            .border_color(t.line_strong)
-            .child(ui::sheen(t, 220.))
-            .child(self.vault_header(cx))
-            .child(self.tree_header(cx))
-            .child(
-                div()
-                    .id("tree")
-                    .role(Role::Group)
-                    .aria_label("Notas de la bóveda")
-                    .overflow_y_scroll()
-                    .track_scroll(&self.keys.scroll)
-                    .min_h_0()
-                    .flex_1()
-                    .px(px(8.))
-                    .pb(px(12.))
-                    .when(self.entries.is_empty(), |d| {
-                        d.child(
+        let content =
+            div()
+                .absolute()
+                .top_0()
+                .right_0()
+                .h_full()
+                .w(px(self.sidebar))
+                .flex()
+                .flex_col()
+                .bg(t.side)
+                .border_r_1()
+                .border_color(t.line_strong)
+                .child(ui::sheen(t, 220.))
+                .when(advanced, |d| {
+                    d.child(self.advanced_header(cx))
+                        .child(self.advanced_nav(cx))
+                })
+                .when(!advanced, |d| d.child(self.vault_header(cx)))
+                .when(!advanced, |d| d.child(self.tree_header(cx)))
+                .when(!advanced, |d| {
+                    d.child(
+                        div()
+                            .id("tree")
+                            .role(Role::Group)
+                            .aria_label("Notas de la bóveda")
+                            .overflow_y_scroll()
+                            .track_scroll(&self.keys.scroll)
+                            .min_h_0()
+                            .flex_1()
+                            .px(px(8.))
+                            .pb(px(12.))
+                            .when(self.entries.is_empty(), |d| {
+                                d.child(
                             div()
                                 .px(px(8.))
                                 .py(px(6.))
@@ -778,22 +795,23 @@ impl Render for Workspace {
                                 .line_height(px(20.))
                                 .child("Aún no hay notas. Crea la primera con el botón de arriba."),
                         )
-                    })
-                    .children(self.bookmark_section(cx))
-                    .children(self.tag_section(cx))
-                    .child(self.tree(&self.entries, cx))
-                    .children(self.plugin_sections(cx)),
-            )
-            .child(
-                div()
-                    .flex_none()
-                    .flex()
-                    .px(px(8.))
-                    .py(px(7.))
-                    .child(ui::theme_switch(cx))
-                    .child(div().flex_1())
-                    .child(ui::settings_button(cx)),
-            );
+                            })
+                            .children(self.bookmark_section(cx))
+                            .children(self.tag_section(cx))
+                            .child(self.tree(&self.entries, cx))
+                            .children(self.plugin_sections(cx)),
+                    )
+                })
+                .child(
+                    div()
+                        .flex_none()
+                        .flex()
+                        .px(px(8.))
+                        .py(px(7.))
+                        .child(ui::theme_switch(cx))
+                        .child(div().flex_1())
+                        .child(ui::settings_button(cx)),
+                );
         // El contenido conserva su ancho y se desliza; solo cambia el hueco que ocupa.
         let sidebar = div()
             .relative()
@@ -833,6 +851,16 @@ impl Render for Workspace {
                     .min_h_0()
                     .relative()
                     .when(shown > 0., |d| d.child(sidebar))
+                    .when(advanced && shown > 0. && self.kit.focus.is_none(), |d| {
+                        d.child(
+                            div()
+                                .flex_none()
+                                .h_full()
+                                .overflow_hidden()
+                                .w(px(advanced::LIST * shown))
+                                .child(self.note_list(cx)),
+                        )
+                    })
                     .map(|d| match self.kit.focus {
                         // En modo foco solo se ve el panel en el que se escribe.
                         Some(_) => d.child(self.layout(
@@ -855,6 +883,9 @@ impl Render for Workspace {
             })
             .when_some(self.draft.as_ref(), |d, draft| {
                 d.child(self.dialog(draft, cx))
+            })
+            .when_some(self.advanced.look.as_ref(), |d, look| {
+                d.child(self.look_dialog(look, cx))
             })
             .when_some(self.prompt.as_ref(), |d, p| {
                 d.child(ui::layer(self.scope_dialog(p, cx)))
