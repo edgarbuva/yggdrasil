@@ -20,6 +20,8 @@ Cada apartado encabeza la página de su versión en GitHub. El proyecto sigue el
 - Servidor MCP: `create_canvas` acepta tarjetas `note`, `file` y `link`, y `read_canvas` las devuelve con su tipo.
 - Captura rápida: ⌃⌥Espacio (Ctrl+Alt+Espacio en Windows) abre desde cualquier programa una ventanita que apunta, con la hora, en la nota del día o en «Bandeja de entrada». En Linux, `yggdrasil --captura` en un atajo del escritorio. Se ajusta en Configuración › Escritura.
 - De tablero a nota: «Crear nota con la selección» en el tablero escribe junto a él una nota con las tarjetas elegidas, enlazada a cada una, la pone como tarjeta y la abre.
+- La barra de arriba de una nota ya no repite su nombre: solo enseña sus carpetas, porque el nombre está en grande encima del texto (ahí se renombra).
+- Bóveda de ejemplo en `examples/boveda-pruebas`, con una nota «Léeme» que dice qué probar de cada función de la 1.6 y la 1.7.
 
 ## [1.6.0] - 2026-12-18
 

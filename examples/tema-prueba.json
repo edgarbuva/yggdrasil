@@ -1,0 +1,18 @@
+{
+  "radius": 0,
+  "font": "Georgia",
+  "light": {
+    "canvas": "#f4f8f2",
+    "side": "#e6efe2",
+    "accent": "#2f7d4a",
+    "accent_text": "#24653b",
+    "accent_soft": "#d5ead9"
+  },
+  "dark": {
+    "canvas": "#14201a",
+    "side": "#1b2a22",
+    "accent": "#5fbf7f",
+    "accent_text": "#7fd49a",
+    "accent_soft": "#25402f"
+  }
+}
