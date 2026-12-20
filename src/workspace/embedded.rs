@@ -30,6 +30,10 @@ enum Signal {
     Moved(String),
     Title(String),
     Open(String),
+    /// Una tarjeta del tablero pide abrir esta nota o archivo de la bóveda.
+    Card(String),
+    /// Crear una nota con las tarjetas elegidas en el tablero: `{summary: [...], at}`.
+    Summary(serde_json::Value),
 }
 
 #[derive(Default)]
@@ -86,7 +90,8 @@ impl Surface {
         bounds: Bounds<Pixels>,
         url: String,
         content: Content,
-        owner: WeakEntity<Workspace>,
+        // El espacio de trabajo dueño y su ventana, que atiende las señales de la vista.
+        (owner, window): (WeakEntity<Workspace>, AnyWindowHandle),
         parent: raw_window_handle::WindowHandle<'_>,
         cx: &mut gpui::AsyncApp,
     ) {
@@ -138,7 +143,19 @@ impl Surface {
                     "active" => {
                         let _ = tx.try_send(Signal::Active);
                     }
-                    _ => {}
+                    // Abrir una tarjeta: {"open": ruta de la bóveda} o {"web": dirección}.
+                    body => {
+                        let Ok(card) = serde_json::from_str::<serde_json::Value>(body) else {
+                            return;
+                        };
+                        let signal = match (card["open"].as_str(), card["web"].as_str()) {
+                            (Some(file), _) => Signal::Card(file.to_owned()),
+                            (None, Some(url)) => Signal::Open(url.to_owned()),
+                            _ if card["summary"].is_array() => Signal::Summary(card),
+                            _ => return,
+                        };
+                        let _ = tx.try_send(signal);
+                    }
                 }),
             Content::Web => {
                 let (open, moved, title) = (tx.clone(), tx.clone(), tx.clone());
@@ -178,10 +195,10 @@ impl Surface {
                 cx.spawn(async move |cx| {
                     while let Some(signal) = rx.recv().await {
                         let Some(surface) = weak.upgrade() else { break };
-                        if owner
-                            .update(cx, |v, cx| v.signalled(&surface, signal, cx))
-                            .is_err()
-                        {
+                        let done = window.update(cx, |_, w, cx| {
+                            owner.update(cx, |v, cx| v.signalled(&surface, signal, w, cx))
+                        });
+                        if !matches!(done, Ok(Ok(()))) {
                             break;
                         }
                     }
@@ -198,7 +215,13 @@ impl Surface {
 }
 
 impl Workspace {
-    fn signalled(&mut self, surface: &Rc<Surface>, signal: Signal, cx: &mut Context<Self>) {
+    fn signalled(
+        &mut self,
+        surface: &Rc<Surface>,
+        signal: Signal,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(id) = self
             .panes
             .items
@@ -218,6 +241,21 @@ impl Workspace {
                 if web::allowed(&url) && pressed.is_some_and(|at| at.elapsed().as_secs() < 2) {
                     self.panes.active = id;
                     self.open_web(url, cx);
+                }
+            }
+            Signal::Card(file) => {
+                // Como las webs: solo justo después de pulsar dentro del tablero.
+                let pressed = surface.pressed.take();
+                if pressed.is_some_and(|at| at.elapsed().as_secs() < 2) {
+                    self.panes.active = id;
+                    self.open_card(&file, window, cx);
+                }
+            }
+            Signal::Summary(request) => {
+                let pressed = surface.pressed.take();
+                if pressed.is_some_and(|at| at.elapsed().as_secs() < 2) {
+                    self.panes.active = id;
+                    self.board_note(&request, window, cx);
                 }
             }
             Signal::Share => {
@@ -337,7 +375,7 @@ impl Workspace {
                         // SAFETY: resolved on this UI thread from the live parent above;
                         // there is no await or event dispatch before Wry takes the handle.
                         let parent = unsafe { raw_window_handle::WindowHandle::borrow_raw(raw) };
-                        surface.place(bounds, url, content, owner, parent, cx);
+                        surface.place(bounds, url, content, (owner, handle), parent, cx);
                     }
                 })
                 .detach();

@@ -68,6 +68,8 @@ struct Session {
     group: Option<String>,
     /// Manda una nota a la papelera. En las pruebas la borra, sin pedir nada al sistema.
     recycle: fn(&Path) -> io::Result<()>,
+    /// Lo que la app ve de esta conexión: quién es y qué hizo por última vez.
+    presence: Option<crate::agents::Presence>,
 }
 
 struct Vault {
@@ -140,18 +142,24 @@ fn place(path: &str) -> io::Result<(Vec<&str>, String)> {
 const CANVAS_SHAPES: [&str; 6] = ["Nota", "Texto", "Rectángulo", "Óvalo", "Rombo", "Triángulo"];
 const MAX_ITEMS: usize = 300;
 
-/// Separa la ruta de un tablero; la extensión `.ycanvas` se añade si falta.
+/// Separa la ruta de un tablero. Un `.canvas` (JSON Canvas, de Obsidian) se queda así; a
+/// lo demás se le añade `.ycanvas` si falta.
 fn split_canvas(path: &str) -> io::Result<(Vec<&str>, String)> {
     let mut parts = split(path)?;
     let name = parts
         .pop()
         .ok_or_else(|| io::Error::other("Falta la ruta del tablero."))?;
-    Ok((parts, file_name(name, "ycanvas")?))
+    let ext = if name.trim().ends_with(".canvas") {
+        "canvas"
+    } else {
+        "ycanvas"
+    };
+    Ok((parts, file_name(name, ext)?))
 }
 
 /// El JSON de un tablero nuevo. Cada elemento puede llevar un «id» propio para
 /// que las flechas lo nombren; los identificadores reales se generan aquí.
-fn canvas_text(items: &Value, links: &Value) -> io::Result<String> {
+fn canvas_text(root: &Path, items: &Value, links: &Value) -> io::Result<String> {
     let items = items.as_array().map(Vec::as_slice).unwrap_or_default();
     let links = links.as_array().map(Vec::as_slice).unwrap_or_default();
     if items.len() + links.len() > MAX_ITEMS {
@@ -163,9 +171,10 @@ fn canvas_text(items: &Value, links: &Value) -> io::Result<String> {
     let mut ids: HashMap<String, String> = HashMap::new();
     for (n, item) in items.iter().enumerate() {
         let kind = item["type"].as_str().unwrap_or("Nota");
-        if !CANVAS_SHAPES.contains(&kind) {
+        let card = canvas_card(root, kind, item, n + 1)?;
+        if card.is_none() && !CANVAS_SHAPES.contains(&kind) {
             return fail(format!(
-                "Tipo «{kind}» no válido. Usa: {}.",
+                "Tipo «{kind}» no válido. Usa: {}, note, file o link.",
                 CANVAS_SHAPES.join(", ")
             ));
         }
@@ -175,20 +184,21 @@ fn canvas_text(items: &Value, links: &Value) -> io::Result<String> {
                 .filter(|v| v.is_finite())
                 .unwrap_or(default)
         };
-        let (w, h) = match kind {
-            "Texto" => (200.0, 48.0),
-            "Nota" => (180.0, 120.0),
+        let (w, h) = match (&card, kind) {
+            (Some(card), _) => (
+                card["w"].as_f64().unwrap_or(260.0),
+                card["h"].as_f64().unwrap_or(72.0),
+            ),
+            (None, "Texto") => (200.0, 48.0),
+            (None, "Nota") => (180.0, 120.0),
             _ => (160.0, 90.0),
         };
-        let mut object = json!({
-            "type": kind,
-            "x": number("x", 220.0 * (n % 4) as f64),
-            "y": number("y", 160.0 * (n / 4) as f64),
-            "w": number("w", w).abs().max(8.0),
-            "h": number("h", h).abs().max(8.0),
-            "z": n + 1,
-            "size": 1,
-        });
+        let mut object = card.unwrap_or_else(|| json!({ "type": kind, "size": 1 }));
+        object["x"] = number("x", 220.0 * (n % 4) as f64).into();
+        object["y"] = number("y", 160.0 * (n / 4) as f64).into();
+        object["w"] = number("w", w).abs().max(8.0).into();
+        object["h"] = number("h", h).abs().max(8.0).into();
+        object["z"] = (n + 1).into();
         for key in ["text", "color", "fill"] {
             if let Some(value) = item[key].as_str() {
                 object[key] = value.into();
@@ -227,6 +237,49 @@ fn canvas_text(items: &Value, links: &Value) -> io::Result<String> {
     Ok(json!({ "version": 1, "objects": objects }).to_string())
 }
 
+/// Una tarjeta de `create_canvas`: `note` (ruta de una nota), `file` (ruta de un archivo,
+/// como un PDF) o `link` (una web). Lo de la bóveda tiene que existir. `None` si es una forma.
+fn canvas_card(root: &Path, kind: &str, item: &Value, n: usize) -> io::Result<Option<Value>> {
+    let vault_path = |note: bool| -> io::Result<String> {
+        let Some(path) = item["path"]
+            .as_str()
+            .map(str::trim)
+            .filter(|p| !p.is_empty())
+        else {
+            return fail(format!("La tarjeta {kind} {n} necesita path."));
+        };
+        let mut path = path.trim_start_matches('/').to_owned();
+        if note && Path::new(&path).extension().is_none() {
+            path.push_str(".md");
+        }
+        if note && !path.ends_with(".md") {
+            return fail(format!(
+                "La tarjeta note {n} es para notas (.md); usa file."
+            ));
+        }
+        crate::json_canvas::vault_file(root, &path).map_err(io::Error::other)?;
+        Ok(path.replace('\\', "/"))
+    };
+    let mut card = match kind {
+        "note" => crate::json_canvas::file_card(&vault_path(true)?),
+        "file" => crate::json_canvas::file_card(&vault_path(false)?),
+        "link" => {
+            let url = item["url"].as_str().unwrap_or_default().trim();
+            if !crate::json_canvas::is_web(url) {
+                return fail(format!(
+                    "La tarjeta link {n} necesita url que empiece por http(s)://."
+                ));
+            }
+            crate::json_canvas::link_card(url)
+        }
+        _ => return Ok(None),
+    };
+    if let Some(text) = item["text"].as_str().filter(|t| !t.trim().is_empty()) {
+        card["text"] = text.into();
+    }
+    Ok(Some(card))
+}
+
 /// Un resumen legible del tablero, sin las imágenes incrustadas.
 fn canvas_summary(text: &str) -> io::Result<String> {
     let doc: Value = serde_json::from_str(text)
@@ -240,6 +293,15 @@ fn canvas_summary(text: &str) -> io::Result<String> {
         let short = brief(id);
         if let (Some(a), Some(b)) = (o["start"].as_str(), o["end"].as_str()) {
             rows.push(format!("{kind} {short}: {} → {}", brief(a), brief(b)));
+        } else if let (Some(file), false) = (o["file"].as_str(), o["data"].is_string()) {
+            let card = if file.ends_with(".md") {
+                "Tarjeta de nota"
+            } else {
+                "Tarjeta de archivo"
+            };
+            rows.push(format!("{card} {short}: {file}"));
+        } else if let Some(url) = o["url"].as_str() {
+            rows.push(format!("Tarjeta web {short}: {url}"));
         } else if o["data"].is_string() {
             rows.push(format!("{kind} {short}: archivo adjunto"));
         } else if let Some(text) = o["text"].as_str() {
@@ -333,6 +395,7 @@ impl Session {
             known: HashMap::new(),
             graphs: HashMap::new(),
             group: None,
+            presence: None,
             recycle: if cfg!(test) {
                 |path| fs::remove_file(path)
             } else {
@@ -355,6 +418,7 @@ impl Session {
                 if let Some(name) = params["clientInfo"]["name"].as_str() {
                     self.who = name.chars().filter(|c| !c.is_control()).take(40).collect();
                 }
+                self.presence = crate::agents::Presence::start(&self.data, &self.who).ok();
                 let asked = params["protocolVersion"].as_str().unwrap_or_default();
                 let version = VERSIONS.iter().find(|v| **v == asked);
                 json!({
@@ -372,6 +436,13 @@ impl Session {
             "tools/list" => json!({ "tools": tools::all() }),
             "tools/call" => {
                 let name = params["name"].as_str().unwrap_or_default();
+                // Un cliente que no se presentó también cuenta como conectado.
+                if self.presence.is_none() {
+                    self.presence = crate::agents::Presence::start(&self.data, &self.who).ok();
+                }
+                if let Some(presence) = &self.presence {
+                    presence.touch(name);
+                }
                 let (text, failed) = match self.call(name, &params["arguments"]) {
                     Ok(text) => (text, false),
                     Err(e) => (e.to_string(), true),
@@ -557,6 +628,7 @@ impl Session {
             "list_snapshots" => self.list_snapshots(args),
             "read_snapshot" => self.read_snapshot(args),
             "list_templates" => self.list_templates(args),
+            "list_types" => self.list_types(args),
             "save_template" => self.save_template(args),
             "random_note" => self.random_note(args),
             "list_bookmarks" => self.list_bookmarks(args),
@@ -567,6 +639,7 @@ impl Session {
             "tag_note" => self.tag_note(args),
             "rename_tag" => self.rename_tag(args),
             "set_property" => self.set_property(args),
+            "set_status" => self.set_status(args),
             "unlinked_mentions" => self.unlinked_mentions(args),
             "link_mention" => self.link_mention(args),
             "list_properties" => self.list_properties(args),
@@ -609,20 +682,26 @@ impl Session {
             "move_note" => self.move_note(args),
             "delete_note" => self.delete_note(args),
             "set_look" => self.set_look(args),
+            "set_vault_look" => self.set_vault_look(args),
             "add_image" => self.add_image(args),
             "undo_change" => self.undo(args),
+            "list_changes" => self.list_changes(args),
             _ => fail("No existe esa herramienta."),
         }
     }
 
     fn list_vaults(&self) -> io::Result<String> {
         let access = Access::load(&self.data);
+        let looks = storage::load(&storage::registry_in(&self.data)).unwrap_or_default();
         let rows: Vec<_> = self
             .vaults()?
             .iter()
             .map(|vault| {
+                let look = looks.iter().find(|v| v.path == vault.root);
                 json!({
                     "vault": vault.name,
+                    "title": look.and_then(|v| v.title.clone()),
+                    "icon": look.and_then(|v| v.icon.clone()),
                     "access": if vault.level == Level::Write { "write" } else { "read" },
                     "memory": access.memory.as_ref() == Some(&vault.root),
                     "available": vault.root.is_dir(),
@@ -635,6 +714,24 @@ impl Session {
             "can_delete_notes": access.delete,
         })
         .to_string())
+    }
+
+    fn set_vault_look(&self, args: &Value) -> io::Result<String> {
+        let vault = self.vault(args, true)?;
+        let title = args["title"].as_str();
+        let icon = args["icon"].as_str().map(str::trim);
+        if icon.is_some_and(|i| !i.is_empty() && !emoji::valid(i)) {
+            return fail("El icono tiene que ser un solo emoji.");
+        }
+        let vaults =
+            storage::set_look(&storage::registry_in(&self.data), &vault.root, title, icon)?;
+        let look = vaults.iter().find(|v| v.path == vault.root);
+        let name = look.map_or_else(|| vault.name.clone(), storage::Vault::name);
+        let icon = look.and_then(|v| v.icon.clone());
+        Ok(match icon {
+            Some(icon) => format!("La app enseña «{}» como {icon} {name}.", vault.name),
+            None => format!("La app enseña «{}» como {name}, sin icono.", vault.name),
+        })
     }
 
     fn create_vault(&self, args: &Value) -> io::Result<String> {
@@ -655,6 +752,55 @@ impl Session {
         Ok(text)
     }
 
+    /// Quién está conectado y lo último que cambiaron los agentes en una bóveda: lo mismo que
+    /// la persona ve en la sección «Agentes» de la app.
+    fn list_changes(&self, args: &Value) -> io::Result<String> {
+        let vault = self.vault(args, false)?;
+        let when = |ms: u64| {
+            jiff::Timestamp::from_millisecond(ms as i64)
+                .map(|t| {
+                    t.to_zoned(jiff::tz::TimeZone::system())
+                        .strftime("%Y-%m-%d %H:%M")
+                        .to_string()
+                })
+                .unwrap_or_default()
+        };
+        let now = jiff::Timestamp::now().as_millisecond() as u64;
+        let agents: Vec<String> = crate::agents::connected(&self.data)
+            .into_iter()
+            .map(|agent| {
+                let state = if agent.busy(now) {
+                    "trabajando"
+                } else {
+                    "conectado"
+                };
+                format!("{} ({state})", agent.who)
+            })
+            .collect();
+        let mut rows = vec![if agents.is_empty() {
+            "Conectados: ninguno.".to_owned()
+        } else {
+            format!("Conectados: {}.", agents.join(", "))
+        }];
+        let changes = crate::history::recent(&self.data, &vault.root, 20);
+        if changes.is_empty() {
+            rows.push("Ningún cambio de un agente en esta bóveda.".into());
+        }
+        for change in changes {
+            let to = change.to.map(|to| format!(" → {to}")).unwrap_or_default();
+            let undone = if change.undone { " (deshecho)" } else { "" };
+            rows.push(format!(
+                "{} · {} · {} · {} {}{to}{undone}",
+                change.id,
+                when(change.when),
+                change.who,
+                change.action.label(),
+                change.path
+            ));
+        }
+        Ok(rows.join("\n"))
+    }
+
     fn list_notes(&self, args: &Value) -> io::Result<String> {
         let vault = self.vault(args, false)?;
         let folder = args["folder"].as_str().unwrap_or_default();
@@ -663,7 +809,9 @@ impl Session {
         while let Some(dir) = pending.pop() {
             for entry in fs::read_dir(&dir)?.flatten() {
                 let path = entry.path();
-                if path.extension().is_some_and(|x| x == "ycanvas")
+                if path
+                    .extension()
+                    .is_some_and(|x| x == "ycanvas" || x == "canvas")
                     && entry.file_type().is_ok_and(|t| t.is_file())
                     && rows.len() < MAX_ROWS
                 {
@@ -711,8 +859,22 @@ impl Session {
             return fail(format!("«{tag}» no es una etiqueta válida."));
         }
         let filters = props::filters(args)?;
-        if query.is_empty() && tag.is_none() && filters.is_empty() {
-            return fail("Escribe algo que buscar, una etiqueta en tag o una condición en where.");
+        let status = match args["status"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            Some(word) => match crate::status::Status::parse(word) {
+                Some(status) => Some(status),
+                None => return fail(props::NOT_A_STATUS),
+            },
+            None => None,
+        };
+        if query.is_empty() && tag.is_none() && filters.is_empty() && status.is_none() {
+            return fail(
+                "Escribe algo que buscar, una etiqueta en tag, un estado en status o una \
+                 condición en where.",
+            );
         }
         let vaults = if args["vault"].is_string() {
             vec![self.vault(args, false)?]
@@ -732,7 +894,7 @@ impl Session {
                     let name = format!("{} › {}", vault.name, inside(&vault.root, &path));
                     // Buscar no descarga lo que solo está en la nube.
                     let remote = fs::metadata(&path).is_ok_and(|meta| storage::remote(&meta));
-                    if tag.is_some() || !filters.is_empty() {
+                    if tag.is_some() || !filters.is_empty() || status.is_some() {
                         // Con etiqueta o condiciones solo cuentan las notas que las cumplen.
                         let text = if remote {
                             String::new()
@@ -744,7 +906,8 @@ impl Session {
                                 .iter()
                                 .any(|t| crate::tags::within(t, tag))
                         });
-                        if !tagged || !filters.iter().all(|f| f.matches(&text)) {
+                        let fits = status.is_none_or(|s| crate::status::of(&text) == Some(s));
+                        if !tagged || !fits || !filters.iter().all(|f| f.matches(&text)) {
                             continue;
                         }
                         if query.is_empty() {
@@ -807,6 +970,23 @@ impl Session {
             return fail("El texto es demasiado grande para una nota.");
         }
         let (path, text) = self.new_note(&vault, args, text)?;
+        // Un enlace en las propiedades dadas tiene que llevar a una nota que exista.
+        if !args["properties"].is_null() {
+            let mut missing = Vec::new();
+            for prop in crate::properties::parse(&text) {
+                missing.extend(self.missing_links(&vault, &path, &prop.value)?);
+            }
+            if !missing.is_empty() {
+                return fail(format!(
+                    "No existe ninguna nota {} en la bóveda.",
+                    missing
+                        .iter()
+                        .map(|m| format!("«{m}»"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ));
+            }
+        }
         let text = self.dress(&vault, text, args)?;
         let id = self.create_at(&vault, &path, text)?;
         Ok(format!(
@@ -818,12 +998,14 @@ impl Session {
     /// Crea un tablero `.ycanvas`, vacío o con notas, formas y flechas ya colocadas.
     fn create_canvas(&mut self, args: &Value) -> io::Result<String> {
         let vault = self.vault(args, true)?;
-        let mut parts = split(arg(args, "path")?)?;
-        let name = parts
-            .pop()
-            .ok_or_else(|| io::Error::other("Falta la ruta del tablero."))?;
-        let name = file_name(name, "ycanvas")?;
-        let text = canvas_text(&args["items"], &args["links"])?;
+        let (parts, name) = split_canvas(arg(args, "path")?)?;
+        let mut text = canvas_text(&vault.root, &args["items"], &args["links"])?;
+        // En JSON Canvas, cada forma es una tarjeta de texto.
+        if crate::json_canvas::is_json_canvas(Path::new(&name)) {
+            text = crate::json_canvas::from_ycanvas(&text)
+                .map_err(io::Error::other)?
+                .text;
+        }
         let path = ensure(&vault.root, &parts)?.join(name);
         let mut change = self.change(&vault, &path, Action::Create);
         change.after = Some(text.clone());
@@ -843,7 +1025,16 @@ impl Session {
     fn read_canvas(&self, args: &Value) -> io::Result<String> {
         let vault = self.vault(args, false)?;
         let (dirs, name) = split_canvas(arg(args, "path")?)?;
-        let text = read_note(&directory(&vault.root, &dirs)?.join(name))?;
+        let path = directory(&vault.root, &dirs)?.join(name);
+        let text = read_note(&path)?;
+        if crate::json_canvas::is_json_canvas(&path) {
+            let board = crate::json_canvas::to_ycanvas(&text).map_err(io::Error::other)?;
+            let summary = canvas_summary(&board.text)?;
+            return Ok(match crate::json_canvas::dropped_note(board.dropped) {
+                Some(note) => format!("{summary}\n{note}"),
+                None => summary,
+            });
+        }
         canvas_summary(&text)
     }
     fn create_folder(&self, args: &Value) -> io::Result<String> {

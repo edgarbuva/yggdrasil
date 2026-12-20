@@ -82,6 +82,8 @@ pub(super) struct Body {
     pub(super) pictures: Pictures,
     /// Notas, apartados y bloques incrustados con `![[…]]`.
     pub(super) embeds: super::embeds::Embeds,
+    /// Consultas vivas, bloques ```consulta.
+    pub(super) queries: super::queries::Queries,
     origin: Cell<Point<Pixels>>,
     /// Desplazamiento que había cuando se apuntó `origin`.
     scrolled: Cell<Pixels>,
@@ -1559,6 +1561,7 @@ impl TextInput {
             root: root.to_owned(),
             pictures: Pictures::default(),
             embeds: Default::default(),
+            queries: Default::default(),
             origin: Cell::default(),
             scrolled: Cell::default(),
             keys: Rc::default(),
@@ -1614,6 +1617,7 @@ impl TextInput {
         if let Some(body) = &self.body {
             body.pictures.rest();
             body.embeds.rest();
+            body.queries.rest();
         }
     }
 
@@ -2918,10 +2922,21 @@ impl TextInput {
                     )
                 })
                 .filter(|(_, made)| made.is_ok());
+            // Un bloque ```consulta se ve como la lista de notas que cumplen.
+            let live = block
+                .inside
+                .clone()
+                .filter(|_| {
+                    block.code
+                        && !active
+                        && self.language(block).as_deref() == Some(crate::bases::QUERY_LANGUAGE)
+                })
+                .map(|inside| self.content[inside].to_owned());
             if block.code
                 && drawn.is_none()
                 && sketched.is_none()
                 && composed.is_none()
+                && live.is_none()
                 && !sketching
             {
                 row = row
@@ -2967,6 +2982,10 @@ impl TextInput {
                 row = row.child(self.formula_view(&latex, at, cx));
             } else if let Some((at, made, key)) = drawn {
                 row = row.child(self.diagram_view(made, at, key, cx));
+            } else if let Some(query) = live {
+                let card;
+                (card, settled) = self.query_view(&query, start, t, cx);
+                row = row.child(card);
             } else if let Some(target) = block.embed.as_ref().filter(|_| !active) {
                 let card;
                 (card, settled) = self.embed_view(target, start, t, cx);
@@ -3185,6 +3204,7 @@ impl TextInput {
         }
         self.body.as_ref().unwrap().pictures.sweep();
         self.body.as_ref().unwrap().embeds.sweep();
+        self.body.as_ref().unwrap().queries.sweep();
         let body = body.on_children_prepainted(move |bounds, window, _| {
             let mut heights = heights.borrow_mut();
             let Some(width) = bounds.first().map(|b| b.size.width) else {

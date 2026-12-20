@@ -149,6 +149,17 @@ pub struct Names {
 }
 
 impl Names {
+    /// Los nombres de unas notas, sin leerlas: bastan para resolver enlaces.
+    pub fn of_paths(root: &Path, paths: &[PathBuf]) -> Self {
+        let mut names = Self::default();
+        for path in paths {
+            if let Some(id) = id(root, path) {
+                names.insert(&id, None, None);
+            }
+        }
+        names
+    }
+
     fn insert(&mut self, id: &Id, icon: Option<SharedString>, title: Option<SharedString>) {
         let same = self.all.entry(name(id).to_lowercase().into()).or_default();
         if let Err(at) = same.binary_search(id) {
@@ -293,6 +304,10 @@ struct Note {
     tags: Arc<[Box<str>]>,
     /// Claves de sus propiedades con su tipo, sin los valores: bastan para contar.
     props: Arc<[(Box<str>, crate::properties::Kind)]>,
+    /// Activa, en espera, completada o descartada; ninguno si no lo dice.
+    status: Option<crate::status::Status>,
+    /// Casillas marcadas y casillas en total.
+    tasks: (u16, u16),
 }
 
 fn props_of(text: &str) -> Arc<[(Box<str>, crate::properties::Kind)]> {
@@ -379,6 +394,8 @@ impl Graph {
                 let links = targets(&text);
                 let tags = tags_of(&text);
                 let props = props_of(&text);
+                let status = crate::status::of(&text);
+                let tasks = crate::status::tasks(&text);
                 notes.insert(
                     id,
                     Note {
@@ -386,6 +403,8 @@ impl Graph {
                         links,
                         tags,
                         props,
+                        status,
+                        tasks,
                     },
                 );
             }
@@ -401,6 +420,8 @@ impl Graph {
     pub fn learn(&mut self, id: &Id, text: &str) -> bool {
         let (icon, links, tags) = (header::icon_of(text), targets(text), tags_of(text));
         let (props, title) = (props_of(text), header::title_of(text));
+        let status = crate::status::of(text);
+        let tasks = crate::status::tasks(text);
         let known = self.notes.get(id);
         let renamed = known.is_none()
             || self.names.icon(id) != icon.as_ref()
@@ -411,7 +432,8 @@ impl Graph {
         // Con enlaces puede haber cambiado la línea que se enseña en otra nota.
         let linked = !links.is_empty();
         let changed = known.is_none_or(|note| note.links != links || note.tags != tags);
-        let reshaped = known.is_none_or(|note| note.props != props);
+        let reshaped = known
+            .is_none_or(|note| note.props != props || note.status != status || note.tasks != tasks);
         if changed || reshaped {
             self.notes.insert(
                 id.clone(),
@@ -420,10 +442,12 @@ impl Graph {
                     links,
                     tags,
                     props,
+                    status,
+                    tasks,
                 },
             );
         }
-        renamed || changed || linked
+        renamed || changed || linked || reshaped
     }
 
     pub fn forget(&mut self, id: &str) {
@@ -468,6 +492,25 @@ impl Graph {
             .collect();
         all.sort_by_cached_key(|id| (name(id).to_lowercase(), id.clone()));
         all
+    }
+
+    /// El estado de una nota, si lo dice.
+    pub fn status_of(&self, id: &str) -> Option<crate::status::Status> {
+        self.notes.get(id)?.status
+    }
+
+    /// Casillas marcadas y en total de una nota.
+    pub fn tasks_of(&self, id: &str) -> (u16, u16) {
+        self.notes.get(id).map_or((0, 0), |note| note.tasks)
+    }
+
+    /// Cuántas notas hay en cada estado, en el orden de `Status::ALL`.
+    pub fn status_counts(&self) -> [usize; 4] {
+        let mut counts = [0; 4];
+        for status in self.notes.values().filter_map(|note| note.status) {
+            counts[status as usize] += 1;
+        }
+        counts
     }
 
     /// Etiquetas de una nota.

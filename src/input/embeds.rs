@@ -144,10 +144,14 @@ impl TextInput {
 
     /// Se guardó `path` con `text`: si esta nota lo incrusta, se vuelve a pintar.
     pub fn embed_changed(&mut self, path: &Path, text: &str, cx: &mut Context<Self>) {
-        if let Some(body) = self.body.as_ref()
-            && body.embeds.changed(path, text)
-        {
-            cx.notify();
+        if let Some(body) = self.body.as_ref() {
+            // Las consultas vivas pueden cambiar con cualquier nota, salvo con esta, que
+            // no sale en su propia lista: escribir en ella no repite sus consultas.
+            let mine = links::path(&body.root, &body.around.from) == path;
+            let queries = !mine && body.queries.stale();
+            if body.embeds.changed(path, text) || queries {
+                cx.notify();
+            }
         }
     }
 

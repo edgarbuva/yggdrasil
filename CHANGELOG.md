@@ -2,6 +2,37 @@
 
 Cada apartado encabeza la página de su versión en GitHub. El proyecto sigue el [versionado semántico](https://semver.org/lang/es/).
 
+## [1.7.0] - 2026-12-20
+
+- Relaciones en las Bases: una propiedad que enlaza con otra nota (`proyecto: "[[Alfa]]"`) deja leer las propiedades de esa nota con `proyecto.estado`, o con la forma de Obsidian `proyecto.asFile().properties.estado`, en columnas, filtros y orden. Una lista de enlaces da la lista de valores. La columna de una relación abre la nota enlazada. La tabla se rehace sola cuando sus notas o las enlazadas cambian, también desde otro programa.
+- Servidor MCP: `set_property` rechaza un enlace a una nota que no existe, y `query_base` sigue las relaciones.
+- Consultas vivas: un bloque `consulta` dentro de una nota (con «/» › Consulta) lista las notas que cumplen sus filtros (por etiqueta, propiedad, carpeta o texto) y se rehace solo al guardar cualquier nota. Es una Base en línea: admite también su YAML entero. Al exportar sale como la lista de ese momento.
+- Bases: `file.hasText("palabra")` filtra por el texto de la nota.
+- Servidor MCP: la `definition` de `query_base` se lee como un bloque `consulta`, para probarlo antes de escribirlo.
+- Tipos («supertags»): una etiqueta como `#persona` declara sus campos y su plantilla en `.yggdrasil/types/persona.md`. Las notas con esa etiqueta enseñan bajo el título los campos que les faltan, para rellenarlos. En la paleta: «Nuevo tipo», «Nueva nota de un tipo», «Editar un tipo», «Borrar un tipo» y «Abrir la Base de un tipo», una tabla de sus notas con sus campos como columnas.
+- Vaciar el valor de una propiedad bajo el título la quita de la nota.
+- Servidor MCP: `list_types`; `create_note` acepta `type` y `properties`, valida los campos del tipo y aplica su plantilla.
+- Bases: vistas kanban (`groupBy`: columnas por el valor de una propiedad; arrastrar una tarjeta lo cambia en la nota), tarjetas (con portada e icono) y calendario (`date`: cada nota en su día del mes).
+- Servidor MCP: `query_base` dice el tipo de la vista y, en un kanban o un calendario, el grupo de cada fila.
+- Tableros de Obsidian (JSON Canvas, `.canvas`): salen en el explorador y al abrirlos se importan a un `.ycanvas` al lado. «Exportar tablero a JSON Canvas (Obsidian)» en la paleta escribe el `.canvas` del tablero abierto. El aviso dice cuántos elementos no tenían equivalente.
+- Servidor MCP: `create_canvas` y `read_canvas` aceptan rutas `.canvas`.
+- Tableros: tarjetas que llevan a una nota de la bóveda, a un PDF o imagen, o a una web. En la paleta, «Añadir nota al tablero» y «Añadir PDF o imagen al tablero»; en el tablero, la herramienta «Enlace» crea una tarjeta web. Doble clic abre la tarjeta. Van y vuelven como tarjetas `file` y `link` de JSON Canvas.
+- Servidor MCP: `create_canvas` acepta tarjetas `note`, `file` y `link`, y `read_canvas` las devuelve con su tipo.
+- Captura rápida: ⌃⌥Espacio (Ctrl+Alt+Espacio en Windows) abre desde cualquier programa una ventanita que apunta, con la hora, en la nota del día o en «Bandeja de entrada». En Linux, `yggdrasil --captura` en un atajo del escritorio. Se ajusta en Configuración › Escritura.
+- De tablero a nota: «Crear nota con la selección» en el tablero escribe junto a él una nota con las tarjetas elegidas, enlazada a cada una, la pone como tarjeta y la abre.
+- La barra de arriba de una nota ya no repite su nombre: solo enseña sus carpetas, porque el nombre está en grande encima del texto (ahí se renombra).
+- Vista avanzada, en Configuración › Apariencia o en la bienvenida: la barra lateral enseña todas las bóvedas a la vez (se cambia de una a otra con un clic, sin elegirla en un menú) y, al lado, la lista de notas de la bóveda, de una carpeta o de las plantillas, de la más reciente a la más antigua. Se pasa de una vista a otra al momento, sin reiniciar; la vista simple no cambia.
+- Cada bóveda puede llevar un emoji y un nombre propios, sin cambiar su carpeta: clic derecho sobre ella en la vista avanzada. Se ven también en el selector de bóvedas y en la pantalla de inicio.
+- Estados de las notas en la vista avanzada: activa, en espera, completada o descartada, con su icono de color. Se cambian bajo el título de la nota y se guardan en la propiedad `estado` (se lee también un `status` de otra app). La barra lateral cuenta las notas de cada estado; pulsar un estado o una etiqueta filtra la lista, y los dos filtros se suman.
+- La lista de notas de la vista avanzada enseña en dos líneas el estado y el título, y debajo hace cuánto se editó, un círculo con las tareas hechas («2 de 5 tareas» al pasar el ratón), dos etiquetas como mucho («+N» si hay más) y la carpeta.
+- En la vista avanzada, la flecha de «Nueva» abre un menú con «Nota vacía», cada plantilla de la bóveda, «Nueva plantilla…» y «Ver las plantillas». La nota nueva va a la carpeta que se está viendo.
+- Sección «Agentes» en la barra lateral de la vista avanzada, bajo las etiquetas: los asistentes conectados por MCP (con un punto verde si trabajan ahora), qué herramienta usaron y cuándo, y los últimos cambios que hicieron en la bóveda. Pulsar un cambio abre la nota y resalta la línea que cambió. Plegada, solo ocupa su título.
+- Arrastrar una nota fuera de la ventana, desde la lista de notas o el explorador, la entrega como archivo a otra app: un asistente de IA, una terminal (que pega su ruta) o el Finder. En macOS y en Linux con Wayland.
+- Servidor MCP: cada conexión se anuncia a la app mientras dura, y `list_changes` devuelve quién está conectado y los últimos cambios de una bóveda con su número para `undo_change`.
+- Servidor MCP: `set_status` pone o quita el estado de una nota, y `search_notes` acepta `status` para buscar por él.
+- Servidor MCP: `set_vault_look` pone el nombre y el icono de una bóveda, y `list_vaults` los devuelve.
+- Bóveda de ejemplo en `examples/boveda-pruebas`, con una nota «Léeme» que dice qué probar de cada función de la 1.6 y la 1.7.
+
 ## [1.6.0] - 2026-12-18
 
 - Al dividir la ventana, los paneles ya no se ven blanquecinos con las ventanas translúcidas: la línea que los separa ocupa solo 1 px.

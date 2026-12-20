@@ -28,7 +28,8 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
     (
         "list_vaults",
         Read,
-        "Bóvedas a las que tienes acceso y qué puedes hacer.",
+        "Bóvedas a las que tienes acceso y qué puedes hacer, con el nombre y el icono que les \
+         puso la persona.",
         &[],
     ),
     (
@@ -170,6 +171,15 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
         &[VAULT],
     ),
     (
+        "list_types",
+        Read,
+        "Tipos («supertags») de la bóveda: etiquetas como #persona que declaran sus campos \
+         (clave, tipo y valor por defecto) y su plantilla. Para guardar personas, libros o \
+         reuniones con la forma que la persona definió, usa create_note con type y \
+         properties.",
+        &[VAULT],
+    ),
+    (
         "save_template",
         Add,
         "Guarda una plantilla en la carpeta de sistema de la bóveda (.yggdrasil/templates): \
@@ -265,6 +275,11 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
                 "Etiqueta, con o sin #. «viaje» incluye «viaje/japón»",
                 false,
             ),
+            (
+                "status",
+                "Solo las notas en este estado: activa, en espera, completada o descartada",
+                false,
+            ),
             ("vault", "Solo en esta bóveda", false),
             (
                 "formulas",
@@ -323,10 +338,26 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
         &[VAULT],
     ),
     (
+        "set_status",
+        Add,
+        "Pone el estado de una nota (activa, en espera, completada o descartada), el mismo que \
+         la persona ve y filtra en la app. Se guarda en la propiedad «estado».",
+        &[
+            VAULT,
+            PATH,
+            (
+                "status",
+                "activa, en espera, completada o descartada. Vacío lo quita",
+                true,
+            ),
+        ],
+    ),
+    (
         "set_property",
         Add,
         "Cambia o quita una propiedad del principio de una nota, sin tocar el resto. El tipo se \
-         valida: si ya existía, se mantiene salvo que des otro.",
+         valida: si ya existía, se mantiene salvo que des otro. Un enlace («[[Nota]]», solo o en \
+         una lista) tiene que llevar a una nota que exista: así las Bases pueden seguirlo.",
         &[
             VAULT,
             PATH,
@@ -512,6 +543,18 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
                 false,
             ),
             ("unique", "true para una nota única con fecha y hora", false),
+            (
+                "type",
+                "Nombre de un tipo de list_types: la nota nace con su etiqueta, sus valores por \
+                 defecto y su plantilla. No con template",
+                false,
+            ),
+            (
+                "properties",
+                "Objeto con propiedades del principio, p. ej. { \"empresa\": \"Acme\" }. Con \
+                 type, los campos del tipo se validan con su tipo; un [[enlace]] tiene que existir",
+                false,
+            ),
             ICON,
             COVER,
         ],
@@ -572,11 +615,22 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
          Da path (un archivo .base) o definition (su YAML al vuelo, para probar una consulta \
          antes de guardarla). Filtros como en Obsidian: and/or/not con expresiones como \
          estado == \"hecho\", paginas > 300, file.inFolder(\"Libros\"), file.hasTag(\"x\"), \
-         campo.contains(\"x\"). Para cambiar una celda usa set_property en esa nota.",
+         campo.contains(\"x\"). Sigue relaciones de un nivel en columnas, filtros y orden: \
+         proyecto.estado (o proyecto.asFile().properties.estado) lee estado de la nota a la que \
+         enlaza la propiedad proyecto; una lista de enlaces da la lista de valores. Vistas \
+         type: table, cards, kanban (groupBy: propiedad, groups: [orden de columnas]; la \
+         respuesta trae group_by con cada columna y su número de notas, y el group de cada \
+         fila) y calendar (date: propiedad de fecha; cada fila trae su día en group). Para \
+         cambiar una celda o mover una tarjeta de columna usa set_property en esa nota.",
         &[
             VAULT,
             ("path", "Ruta del archivo .base", false),
-            ("definition", "YAML de la Base, si no se da path", false),
+            (
+                "definition",
+                "Si no se da path: el YAML de una Base, o filtros sueltos (uno por línea, se \
+                 cumplen todos), igual que dentro de un bloque ```consulta de una nota",
+                false,
+            ),
             ("view", "Nombre de la vista; si no, la primera", false),
             ("limit", "Filas por página (50 si no se dice)", false),
             ("cursor", "next_cursor de la página anterior", false),
@@ -603,8 +657,12 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
     (
         "create_canvas",
         Add,
-        "Crea un tablero libre (.ycanvas), vacío o con elementos ya colocados. items: lista de \
-         {id, type, text, x, y, w, h, color, fill}; type es Nota, Texto, Rectángulo, Óvalo, Rombo \
+        "Crea un tablero libre (.ycanvas), vacío o con elementos ya colocados; con una ruta \
+         .canvas lo escribe en JSON Canvas, el formato de Obsidian (cada forma es una tarjeta \
+         de texto). Tarjetas que llevan a algo: type note con path (una nota de la bóveda), \
+         file con path (un PDF, imagen u otro archivo de la bóveda) o link con url (una web); \
+         lo de la bóveda tiene que existir. items: lista de \
+         {id, type, text, x, y, w, h, color, fill, path, url}; type es Nota, Texto, Rectángulo, Óvalo, Rombo \
          o Triángulo, y x, y, w, h van en píxeles del tablero (separa los elementos unos 220 en \
          horizontal y 160 en vertical). links: flechas {from, to} con los id de items. Nunca \
          pisa un tablero que ya exista.",
@@ -612,7 +670,7 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
             VAULT,
             (
                 "path",
-                "Ruta del tablero, p. ej. «Ideas/Lluvia.ycanvas»",
+                "Ruta del tablero, p. ej. «Ideas/Lluvia.ycanvas» o «Ideas/Lluvia.canvas»",
                 true,
             ),
             ("items", "Elementos iniciales", false),
@@ -622,7 +680,10 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
     (
         "read_canvas",
         Read,
-        "Textos, formas y flechas de un tablero .ycanvas, sin las imágenes adjuntas.",
+        "Textos, formas, flechas y tarjetas (de nota, de archivo y web, con su ruta o dirección) \
+         de un tablero .ycanvas, o de un .canvas de Obsidian (JSON Canvas), sin las imágenes \
+         adjuntas. Para resumir varias tarjetas en una nota, léelas con read_note y crea la \
+         nota con create_note, enlazando cada una con [[...]].",
         &[VAULT, ("path", "Ruta del tablero", true)],
     ),
     (
@@ -648,6 +709,21 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
         &[VAULT, PATH],
     ),
     (
+        "set_vault_look",
+        Add,
+        "Pone el nombre y el icono con que la app enseña una bóveda en su barra lateral. No cambia \
+         la carpeta ni el nombre que usan estas herramientas.",
+        &[
+            VAULT,
+            (
+                "title",
+                "Nombre que se enseña. Vacío vuelve al de la carpeta",
+                false,
+            ),
+            ICON,
+        ],
+    ),
+    (
         "set_look",
         Add,
         "Pone el icono y la cabecera de una nota.",
@@ -661,6 +737,13 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
             VAULT,
             ("source", "Ruta completa de la imagen en este equipo", true),
         ],
+    ),
+    (
+        "list_changes",
+        Read,
+        "Quién está conectado a la app por MCP y los últimos cambios de los agentes en una \
+         bóveda, del más nuevo al más viejo, con el número que acepta undo_change.",
+        &[VAULT],
     ),
     (
         "undo_change",
@@ -677,6 +760,9 @@ pub fn all() -> Vec<Value> {
             let mut properties = Map::new();
             for (field, about, _) in *fields {
                 let shape = match *field {
+                    "properties" if *name == "create_note" => {
+                        json!({ "type": "object", "description": about })
+                    }
                     "memory" | "diff" | "unique" | "create" => {
                         json!({ "type": "boolean", "description": about })
                     }

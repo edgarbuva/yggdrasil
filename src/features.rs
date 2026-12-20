@@ -21,6 +21,8 @@ pub enum Control {
     Updates,
     /// Vista previa automática del Markdown puro.
     Preview,
+    /// Vista simple o avanzada.
+    Layout,
     /// Solo se explica cómo usarla, paso a paso.
     Tour(&'static [&'static str]),
 }
@@ -712,6 +714,202 @@ pub const ALL: &[Feature] = &[
             "Pulsa el botón de código para ver su YAML y añadir filtros, columnas (order) u orden.",
             "Pulsa una celda para cambiar esa propiedad en su nota; Intro guarda y Escape cancela.",
             "Pulsa el título de una columna para ordenar por ella; otro clic, al revés.",
+        ]),
+    },
+    Feature {
+        icon: "sidebar",
+        title: "Vista avanzada",
+        about: "Todas las bóvedas a la vez en la barra lateral y, al lado, la lista de notas \
+                de la carpeta elegida, de la más reciente a la más antigua. La vista simple \
+                sigue siendo la de siempre.",
+        since: "1.7.0",
+        control: Control::Layout,
+    },
+    Feature {
+        icon: "smile",
+        title: "Icono y nombre de cada bóveda",
+        about: "Ponle a cada bóveda un emoji y un nombre propio, sin cambiar su carpeta. Se \
+                ven en la vista avanzada, en el selector de bóvedas y al abrir la app.",
+        since: "1.7.0",
+        control: Control::Tour(&[
+            "Pasa a la vista avanzada en Configuración › Apariencia.",
+            "En la barra lateral, haz clic derecho sobre una bóveda, o pulsa sus tres puntos.",
+            "Elige un emoji y escribe el nombre que quieras ver; Intro lo guarda.",
+            "Déjalo vacío para volver al nombre de la carpeta.",
+        ]),
+    },
+    Feature {
+        icon: "status-active",
+        title: "Estados de las notas",
+        about: "Marca cada nota como activa, en espera, completada o descartada, y filtra la \
+                lista por estado y por etiqueta a la vez. El estado va en la propiedad «estado» \
+                del archivo.",
+        since: "1.7.0",
+        control: Control::Tour(&[
+            "Pasa a la vista avanzada en Configuración › Apariencia.",
+            "Abre una nota y pulsa «Poner estado» bajo su título.",
+            "En la barra lateral, pulsa un estado o una etiqueta para ver solo esas notas.",
+            "Pulsa otra vez, o el aspa sobre la lista, para quitar el filtro.",
+        ]),
+    },
+    Feature {
+        icon: "note",
+        title: "Lista de notas con lo esencial",
+        about: "Cada nota de la lista enseña su estado, hace cuánto se editó, un círculo con las \
+                tareas hechas, sus etiquetas y su carpeta.",
+        since: "1.7.0",
+        control: Control::Tour(&[
+            "Pasa a la vista avanzada en Configuración › Apariencia.",
+            "Pasa el ratón por el círculo de una nota para ver cuántas tareas lleva hechas.",
+            "Con más de dos etiquetas, «+N» dice cuántas quedan.",
+        ]),
+    },
+    Feature {
+        icon: "copy",
+        title: "Nueva nota desde una plantilla",
+        about: "La flecha junto a «Nueva», en la lista de notas, enseña las plantillas de la \
+                bóveda: elige una y la nota nace con su texto, en la carpeta que estás viendo.",
+        since: "1.7.0",
+        control: Control::Tour(&[
+            "Pasa a la vista avanzada en Configuración › Apariencia.",
+            "Pulsa la flecha junto a «Nueva», arriba de la lista de notas.",
+            "Elige una plantilla, o «Nueva plantilla…» para crear una.",
+            "Las plantillas viven en la carpeta .yggdrasil/templates de cada bóveda.",
+        ]),
+    },
+    Feature {
+        icon: "spark",
+        title: "Agentes en la barra lateral",
+        about: "Mira qué asistentes de IA están conectados por MCP, cuáles trabajan ahora y qué \
+                cambiaron hace poco en la bóveda; un clic lleva a la línea que cambiaron.",
+        since: "1.7.0",
+        control: Control::Tour(&[
+            "Pasa a la vista avanzada en Configuración › Apariencia.",
+            "Abre «Agentes», bajo las etiquetas. Plegada, solo ocupa su título.",
+            "Un punto verde dice que ese agente usó una herramienta hace menos de dos minutos.",
+            "Pulsa un cambio para abrir la nota con la línea resaltada.",
+        ]),
+    },
+    Feature {
+        icon: "export",
+        title: "Arrastrar una nota a otra app",
+        about: "Arrastra una nota fuera de la ventana y suéltala en un asistente de IA, una \
+                terminal o el Finder: le llega el archivo de la nota (la terminal pega su ruta).",
+        since: "1.7.0",
+        control: Control::Tour(&[
+            "Arrastra una nota de la lista de notas o del explorador.",
+            "Sácala de la ventana de Yggdrasil y suéltala en la otra app.",
+            "Funciona en macOS y en Linux con Wayland.",
+        ]),
+    },
+    Feature {
+        icon: "pencil",
+        title: "Captura rápida",
+        about: "Apunta una idea desde cualquier programa, sin abrir la bóveda: va con la hora \
+                a la nota del día o a la bandeja de entrada.",
+        since: "1.7.0",
+        control: Control::Tour(&[
+            if cfg!(target_os = "macos") {
+                "Pulsa ⌃⌥Espacio en cualquier programa, o «Captura rápida» en la paleta."
+            } else if cfg!(windows) {
+                "Pulsa Ctrl+Alt+Espacio en cualquier programa, o «Captura rápida» en la paleta."
+            } else {
+                "Pon «yggdrasil --captura» en un atajo del escritorio, o usa la paleta."
+            },
+            "Elige arriba «Nota del día» o «Bandeja de entrada».",
+            "Escribe y pulsa Intro: se apunta como viñeta con la hora.",
+            "En Configuración › Escritura eliges el sitio y quitas el atajo.",
+        ]),
+    },
+    Feature {
+        icon: "note-plus",
+        title: "De tablero a nota",
+        about: "Elige tarjetas de un tablero y crea con ellas una nota resumen, enlazada a \
+                cada una.",
+        since: "1.7.0",
+        control: Control::Tour(&[
+            "En un tablero, selecciona varias tarjetas o textos.",
+            "Abre «Editar selección» y elige «Crear nota con la selección».",
+            "Nace «Resumen de…» junto al tablero, con un enlace por tarjeta, y se abre.",
+            "La nota aparece también en el tablero, al lado de lo elegido.",
+        ]),
+    },
+    Feature {
+        icon: "note",
+        title: "Notas, PDFs y webs en los tableros",
+        about: "Pon en un tablero tarjetas que llevan a una nota, a un PDF o a una web, y \
+                ábrelas con doble clic.",
+        since: "1.7.0",
+        control: Control::Tour(&[
+            "Abre un tablero y elige en la paleta «Añadir nota al tablero».",
+            "Elige la nota: sale como tarjeta a la derecha del tablero.",
+            "«Añadir PDF o imagen al tablero» trae un archivo; Herramientas › Enlace, una web.",
+            "Doble clic en una tarjeta la abre; Alt + doble clic cambia su texto.",
+        ]),
+    },
+    Feature {
+        icon: "export",
+        title: "Tableros de Obsidian",
+        about: "Abre los tableros .canvas de Obsidian y exporta los tuyos a ese formato \
+                abierto, JSON Canvas.",
+        since: "1.7.0",
+        control: Control::Tour(&[
+            "Copia un .canvas de Obsidian a tu bóveda: sale en el explorador.",
+            "Ábrelo: se importa a un tablero de Yggdrasil con el mismo nombre.",
+            "Con un tablero abierto, elige en la paleta «Exportar tablero a JSON Canvas».",
+            "Se escribe el .canvas a su lado, listo para abrir en Obsidian.",
+        ]),
+    },
+    Feature {
+        icon: "table",
+        title: "Kanban, tarjetas y calendario",
+        about: "Una Base también se ve como columnas que se arrastran, como fichas con \
+                portada o como un mes con cada nota en su día.",
+        since: "1.7.0",
+        control: Control::Tour(&[
+            "Abre una Base y pulsa el botón de código para ver su YAML.",
+            "Añade una vista: «- type: kanban» con «groupBy: estado».",
+            "Arrastra una tarjeta a otra columna: cambia el estado en su nota.",
+            "«type: cards» enseña fichas; «type: calendar» con «date: fecha», un mes.",
+        ]),
+    },
+    Feature {
+        icon: "link",
+        title: "Relaciones en las Bases",
+        about: "Una propiedad que enlaza con otra nota deja ver las propiedades de esa nota \
+                en la tabla: el estado del proyecto de cada tarea, por ejemplo.",
+        since: "1.7.0",
+        control: Control::Tour(&[
+            "Pon en una nota una propiedad de enlace, como «proyecto: [[Alfa]]».",
+            "En el YAML de la Base, añade «proyecto.estado» a order: sale el estado de Alfa.",
+            "Filtra con «proyecto.estado == \"activo\"» u ordena por esa columna en sort.",
+            "Pulsa una celda de la relación para abrir la nota enlazada.",
+        ]),
+    },
+    Feature {
+        icon: "search",
+        title: "Consultas vivas",
+        about: "Un bloque dentro de la nota que lista las notas que cumplen unos filtros y \
+                se mantiene al día solo.",
+        since: "1.7.0",
+        control: Control::Tour(&[
+            "Escribe «/» y elige «Consulta»: sale un bloque con file.hasTag(\"\").",
+            "Pon una etiqueta entre las comillas y sal del bloque: ves la lista de notas.",
+            "Añade más filtros, uno por línea, como estado != \"hecho\" o file.hasText(\"idea\").",
+            "Pulsa una nota de la lista para abrirla, o el recuadro para editar la consulta.",
+        ]),
+    },
+    Feature {
+        icon: "hash",
+        title: "Tipos",
+        about: "Una etiqueta como #persona declara los campos de sus notas: al ponerla, \
+                aparecen bajo el título para rellenarlos.",
+        since: "1.7.0",
+        control: Control::Tour(&[
+            "Elige «Nuevo tipo» en la paleta y escribe una etiqueta, como persona.",
+            "En el tipo, pon un campo por línea: «empresa: texto», «cumpleaños: fecha».",
+            "Pon #persona en una nota: sus campos salen bajo el título para rellenarlos.",
+            "«Abrir la Base de un tipo» enseña todas sus notas en una tabla.",
         ]),
     },
     #[cfg(any(windows, target_os = "macos"))]

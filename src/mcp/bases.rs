@@ -25,15 +25,16 @@ fn place(path: &str) -> io::Result<(Vec<&str>, String)> {
 impl Session {
     pub(super) fn query_base(&mut self, args: &Value) -> io::Result<String> {
         let vault = self.vault(args, false)?;
-        let yaml = match (args["path"].as_str(), args["definition"].as_str()) {
+        // Una definición se lee como un bloque `consulta`: así se prueba antes de escribirlo.
+        let base = match (args["path"].as_str(), args["definition"].as_str()) {
             (Some(path), _) => {
                 let (dirs, name) = place(path)?;
-                read_note(&directory(&vault.root, &dirs)?.join(name))?
+                Base::parse(&read_note(&directory(&vault.root, &dirs)?.join(name))?)
             }
-            (None, Some(definition)) => definition.to_owned(),
+            (None, Some(definition)) => crate::bases::inline(definition),
             (None, None) => return fail("Da path (una Base guardada) o definition (YAML)."),
-        };
-        let base = Base::parse(&yaml).map_err(io::Error::other)?;
+        }
+        .map_err(io::Error::other)?;
         let table =
             query::query(&vault.root, &base, args["view"].as_str()).map_err(io::Error::other)?;
         let limit = args["limit"]
@@ -60,7 +61,11 @@ impl Session {
                     .zip(&row.cells)
                     .map(|(c, v)| (c.key.clone(), json!(v)))
                     .collect();
-                json!({ "path": inside(&vault.root, &row.path), "values": values })
+                let mut out = json!({ "path": inside(&vault.root, &row.path), "values": values });
+                if table.kind == "kanban" || table.kind == "calendar" {
+                    out["group"] = json!(row.group);
+                }
+                out
             })
             .collect();
         let columns: Vec<Value> = table
@@ -72,12 +77,29 @@ impl Session {
             .collect();
         let mut out = json!({
             "view": table.view,
+            "type": table.kind,
             "views": table.views,
             "columns": columns,
             "rows": rows,
             "total": table.total,
             "warnings": table.warnings,
         });
+        if let Some(group) = &table.group {
+            let counts: Vec<Value> = group
+                .values
+                .iter()
+                .map(|v| {
+                    let n = table
+                        .rows
+                        .iter()
+                        .filter(|r| r.group.as_deref().unwrap_or("").eq_ignore_ascii_case(v))
+                        .count();
+                    json!({ "value": v, "count": n })
+                })
+                .collect();
+            out["group_by"] =
+                json!({ "key": group.key, "movable": group.movable, "columns": counts });
+        }
         if from + limit < shown {
             out["next_cursor"] = json!((from + limit).to_string());
         }

@@ -337,9 +337,132 @@ fn undo_one(
     Ok(message)
 }
 
+/// Un cambio sin el texto de antes ni el de después: lo que enseña la barra lateral.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Brief {
+    pub id: String,
+    /// Milisegundos desde 1970.
+    pub when: u64,
+    /// Desde la raíz de la bóveda, con `/`.
+    pub path: String,
+    pub to: Option<String>,
+    pub action: Action,
+    pub who: String,
+    pub undone: bool,
+}
+
+/// Archivos del historial que se miran como mucho para buscar los de una bóveda.
+const LOOK: usize = 300;
+
+/// Los últimos cambios en una bóveda, del más nuevo al más viejo, sin sus textos.
+pub fn recent(data: &Path, vault: &Path, max: usize) -> Vec<Brief> {
+    let mut ids: Vec<String> = fs::read_dir(folder(data))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|item| {
+            Some(
+                item.file_name()
+                    .into_string()
+                    .ok()?
+                    .strip_suffix(".json")?
+                    .to_owned(),
+            )
+        })
+        .collect();
+    ids.sort_by(|a, b| b.cmp(a));
+    ids.truncate(LOOK);
+    let mut found: Vec<Brief> = ids
+        .iter()
+        .filter_map(|id| get(data, id).ok())
+        .filter(|change| change.vault == vault)
+        .take(max)
+        .map(|change| Brief {
+            id: change.id,
+            when: change.when,
+            path: change.path,
+            to: change.to,
+            action: change.action,
+            who: change.who,
+            undone: change.undone,
+        })
+        .collect();
+    found.shrink_to_fit();
+    found
+}
+
+/// Cuándo cambió por última vez la carpeta del historial: si no cambió, no hay que releerla.
+pub fn stamp(data: &Path) -> Option<SystemTime> {
+    fs::metadata(folder(data)).and_then(|m| m.modified()).ok()
+}
+
+/// La primera línea con texto que cambió, tal como quedó, para llevar a ella. Nada si la
+/// nota se creó o se borró entera, o si el cambio solo quitó texto.
+pub fn changed_line(before: Option<&str>, after: Option<&str>) -> Option<String> {
+    let (before, after) = (before?, after?);
+    if before == after {
+        return None;
+    }
+    let prefix = before
+        .char_indices()
+        .zip(after.chars())
+        .find(|((_, a), b)| a != b)
+        .map_or(before.len().min(after.len()), |((i, _), _)| i);
+    // Lo común del final, sin solaparse con lo común del principio.
+    let room = before.len().min(after.len()) - prefix;
+    let suffix = before
+        .chars()
+        .rev()
+        .zip(after.chars().rev())
+        .take_while(|(a, b)| a == b)
+        .map(|(a, _)| a.len_utf8())
+        .scan(0, |sum, n| {
+            *sum += n;
+            Some(*sum)
+        })
+        .take_while(|sum| *sum <= room)
+        .last()
+        .unwrap_or(0);
+    let end = after.len() - suffix;
+    let mut at = after[..prefix].rfind('\n').map_or(0, |i| i + 1);
+    // La primera línea con texto dentro de lo que cambió; si no hay, la del cambio.
+    let mut first = None;
+    while at <= end && at < after.len() {
+        let stop = after[at..].find('\n').map_or(after.len(), |i| at + i);
+        let line = after[at..stop].trim();
+        if !line.is_empty() {
+            first = Some(line);
+            break;
+        }
+        at = stop + 1;
+    }
+    first.map(|line| line.chars().take(200).collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_changed_line_is_the_one_to_go_to() {
+        let before = "# Plan\n\nUno.\nDos.\n";
+        let after = "# Plan\n\nUno.\nDos y tres.\n";
+        assert_eq!(
+            changed_line(Some(before), Some(after)).as_deref(),
+            Some("Dos y tres.")
+        );
+        assert_eq!(
+            changed_line(Some("a\n"), Some("a\nb\n")).as_deref(),
+            Some("b")
+        );
+        assert_eq!(changed_line(None, Some("nueva")), None);
+        assert_eq!(changed_line(Some("x"), None), None);
+        assert_eq!(changed_line(Some("igual"), Some("igual")), None);
+        assert_eq!(
+            changed_line(Some("á\né"), Some("á\nb")).as_deref(),
+            Some("b")
+        );
+    }
 
     fn edit(data: &Path, vault: &Path, after: &str) -> io::Result<String> {
         let path = vault.join("a.md");

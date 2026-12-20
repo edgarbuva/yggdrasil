@@ -1,0 +1,24 @@
+filters:
+  and:
+    - file.inFolder("Tareas")
+properties:
+  proyecto.estado:
+    displayName: Estado del proyecto
+views:
+  - type: table
+    name: Tabla
+    order: [file.name, estado, proyecto, proyecto.estado, fecha, urgente, horas]
+    sort:
+      - property: fecha
+        direction: ASC
+  - type: kanban
+    name: Kanban
+    groupBy: estado
+    groups: [pendiente, en curso, hecho]
+    order: [file.name, proyecto, fecha]
+  - type: cards
+    name: Tarjetas
+    order: [estado, fecha]
+  - type: calendar
+    name: Calendario
+    date: fecha

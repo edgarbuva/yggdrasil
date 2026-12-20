@@ -33,6 +33,28 @@ Con una nota o con varias, «Mover a otra bóveda…» lista las demás bóvedas
 2. En Windows y macOS dibuja directamente en la pestaña del canvas. En Linux, o si el motor integrado no está disponible, pulsa **Abrir editor en el navegador**. Mantén la pestaña de Yggdrasil abierta. Puedes trabajar sin internet y sin compartir.
 3. Dibuja con **Pluma** o toca la pluma inferior para elegir un instrumento. El color y el grosor permanecen visibles abajo. Para mover el lienzo usa **Mano**. Con **Seleccionar** y **Editar** puedes modificar objetos. En **Menú** puedes guardar el encuadre como escena, activar la cuadrícula o elegir **Solo lápiz**.
 
+### Tarjetas de notas, PDFs y webs
+
+Una tarjeta lleva a algo: una nota de la bóveda, un archivo (un PDF o una imagen) o una página web. Se ve como una ficha con un icono (📝 nota, 📕 PDF, 🖼️ imagen, 🔗 web) y su nombre, y se mueve, se une con flechas y se colorea como cualquier forma.
+
+- **Nota:** con el tablero abierto, elige **Añadir nota al tablero** en la paleta y luego la nota.
+- **PDF o imagen:** **Añadir PDF o imagen al tablero** abre el selector de archivos. Si el archivo está fuera de la bóveda, se copia a `adjuntos`.
+- **Web:** en el tablero, **Herramientas → Enlace** y escribe la dirección.
+
+Las tarjetas nuevas aparecen a la derecha de lo que ya hay. **Doble clic** abre la tarjeta: la nota en una pestaña nueva junto al tablero, el PDF con la app del sistema y la web en el visor. Con **Alt + doble clic** se cambia el texto que enseña. **Editar selección → Abrir en Yggdrasil** (o **Abrir web**) hace lo mismo que el doble clic.
+
+El tablero guarda solo la ruta o la dirección, no el contenido: quien entra por la red local ve la tarjeta pero no puede abrir notas de tu bóveda, solo las webs.
+
+### De tablero a nota
+
+Selecciona varias tarjetas o textos y elige **Editar selección → Crear nota con la selección**. Junto al tablero nace «Resumen de <tablero>.md» (o «… 2», «… 3» si ya existe; nunca pisa una nota) con una viñeta por tarjeta, en orden de lectura, de arriba abajo y de izquierda a derecha:
+
+- una tarjeta de nota es un `[[enlace]]` a ella;
+- una imagen se ve dentro de la nota, y un PDF o una web son un enlace;
+- un texto o una nota adhesiva es su texto.
+
+La nota nueva aparece en el tablero como tarjeta, a la derecha de lo elegido, y se abre en una pestaña para que escribas el resumen. Solo se puede desde Yggdrasil, no desde el navegador de un invitado.
+
 ### Invitar desde una tablet o un teléfono
 
 Conecta los dispositivos a la misma red local. Desde el editor integrado abre **Compartir y exportar → Compartir en la red local**. En el panel de Yggdrasil confirma el acceso a la red y escanea el QR con la cámara del dispositivo o usa **Copiar enlace**. Abre la dirección completa en el navegador del invitado. Pulsa **Volver al lienzo** para seguir dibujando sin interrumpir la sesión. Si no conecta, comprueba que la red permita comunicación entre dispositivos y que el cortafuegos del anfitrión permita a Yggdrasil recibir conexiones en esa red privada.
@@ -48,6 +70,18 @@ Si Yggdrasil avisa que hay cambios pendientes al cerrar, pulsa **Cancelar** para
 Si se interrumpe la conexión, sigue dibujando con la página cargada. Cuando vuelva la misma sesión, el editor reintentará guardar. **Antes de recargar o cerrar la página**, usa **Menú → Archivo editable** para conservar una copia local de los cambios pendientes. El navegador puede descartar una pestaña suspendida. Si el anfitrión cerró la sesión, coloca la copia en una carpeta de la bóveda con otro nombre y ábrela desde el explorador.
 
 El archivo completo admite hasta 32 MiB, incluidos los adjuntos codificados. Si se informa de un conflicto externo, guarda una copia editable antes de volver a abrir el original. PNG y PDF contienen una imagen estática del tablero. SVG conserva elementos vectoriales. Conserva el archivo `.ycanvas` para seguir editando los objetos.
+
+### Tableros de Obsidian (JSON Canvas)
+
+Los tableros de Obsidian son archivos `.canvas`, en el formato abierto [JSON Canvas](https://jsoncanvas.org), y salen en el explorador junto a los demás. Al abrir uno, Yggdrasil lo **importa** a un `.ycanvas` con el mismo nombre, en la misma carpeta, y abre ese; el `.canvas` no se toca. Si ese `.ycanvas` ya existe, se abre el que hay, sin pisarlo: para importar de nuevo, bórralo o cámbiale el nombre.
+
+Para llevar un tablero a Obsidian, ábrelo y elige **Exportar tablero a JSON Canvas (Obsidian)** en la paleta: se escribe `Nombre.canvas` a su lado. Si ya había uno, el anterior va a la papelera.
+
+Qué pasa de un formato a otro:
+
+- Las tarjetas de texto de Obsidian son rectángulos con su texto. Las de archivo y de enlace también, con la ruta o la dirección escrita; al exportar vuelven a ser de archivo y de enlace. Los grupos son rectángulos sin relleno, debajo de lo demás. Las aristas son flechas, con su etiqueta, su color y sus puntas.
+- Al exportar, cada forma con o sin texto es una tarjeta de texto (se pierde si era un óvalo o un rombo), y una nota sin color sale amarilla.
+- No tienen equivalente: los dibujos a mano, las imágenes adjuntas, las flechas que no unen dos tarjetas y los lados de las aristas de Obsidian. El aviso dice cuántos elementos se quedaron fuera.
 
 ## Edición por bloques
 
@@ -65,6 +99,10 @@ Pasa el ratón por el título de una nota y pulsa **Añadir propiedad**. Escribe
 Se guardan en el principio YAML de la nota (`---` … `---`), así que otros programas las leen igual. Solo se reescribe la línea de la propiedad que cambias: lo que no se sabe mostrar (bloques anidados, comentarios) se queda tal cual.
 
 **Propiedades de la bóveda** (en la paleta) lista cada nombre con cuántas notas lo usan y su tipo. Elige uno para renombrarlo en todas las notas; las que ya tienen el nombre nuevo no se tocan.
+
+### Tipos
+
+Un tipo es una etiqueta, como `#persona`, que declara los campos de sus notas. Elige **Nuevo tipo** en la paleta y escribe la etiqueta: se abre el tipo para que pongas sus campos, uno por línea en el principio (`empresa: texto`, `cumpleaños: fecha`, o un valor de partida como `estado: pendiente`), y debajo el texto con el que nacen sus notas. Desde entonces, cualquier nota con `#persona` enseña bajo el título los campos que le faltan, en gris, para rellenarlos con un clic. **Nueva nota de un tipo** crea una ya con su etiqueta y su plantilla, y **Abrir la Base de un tipo** enseña todas sus notas en una tabla. El formato está en [Tipos](tipos.md).
 
 ### Notas al pie
 
@@ -172,7 +210,15 @@ Una Base es una tabla de notas con sus propiedades como columnas. Elige **Nueva 
 
 En la tabla, pulsa el nombre para abrir la nota y una celda para cambiar esa propiedad: Intro guarda en la nota y Escape cancela. Si el valor no vale para el tipo de la columna, te lo dice y no se guarda. Pulsa el título de una columna para ordenar por ella (otro clic, al revés). Con varias vistas, se eligen arriba.
 
+Una propiedad que enlaza con otra nota, como `proyecto: "[[Alfa]]"`, deja leer las propiedades de esa nota: añade `proyecto.estado` a `order` para ver el estado del proyecto de cada tarea, o filtra con `proyecto.estado == "activo"`. Esa columna no se edita: pulsarla abre el proyecto.
+
+Una Base también se ve como **kanban**, **tarjetas** o **calendario**: añade una vista con `type: kanban` y `groupBy: estado` y arrastra las tarjetas entre columnas para cambiar el estado de cada nota; `type: cards` enseña fichas con la portada y el icono; `type: calendar` con `date: fecha` pone cada nota en su día del mes. Arriba se elige la vista.
+
 El archivo sigue el formato de las Bases de Obsidian. Lo que Yggdrasil entiende está en [Bases](bases.md); lo demás se conserva.
+
+### Consultas en una nota
+
+Escribe «/» y elige **Consulta**: sale un bloque `consulta` con `file.hasTag("")`. Pon la etiqueta entre las comillas y sal del bloque: se ve la lista de notas que la llevan, y se rehace sola al guardar cualquier nota. Puedes poner más filtros, uno por línea, como `estado != "hecho"` o `file.hasText("palabra")`, o el YAML entero de una Base. Pulsa una nota para abrirla, o el recuadro para volver a editar la consulta. Al exportar, sale la lista tal como estaba.
 
 ### Menciones sin enlazar
 
@@ -215,6 +261,15 @@ La página solo está viva mientras la ves: al cambiar de pestaña se suelta de 
 **⌘⇧J** (Ctrl+Mayús+J en Windows y Linux), o **Diario continuo** en la paleta, abre una pestaña con todos los días del diario uno tras otro, del más reciente al más antiguo. Pulsa la fecha de un día para abrirlo y editarlo en otra pestaña; lo que cambies se ve enseguida en el diario. Si hoy aún no tiene nota, **Escribir hoy** la crea.
 
 Cuentan las notas de la carpeta del diario cuyo nombre sigue el formato de Configuración › Escritura. Solo se leen los días que están cerca de la vista: los que se alejan se sueltan de la memoria.
+
+### Captura rápida
+
+Para apuntar algo sin dejar lo que estás haciendo: **⌃⌥Espacio** en macOS (Ctrl+Alt+Espacio en Windows) abre una ventanita desde cualquier programa mientras Yggdrasil está abierto. También está **Captura rápida** en la paleta. Escribe y pulsa **Intro**: se añade como viñeta con la hora (`- 09:05 Llamar a Ana`) a la nota del día o a «Bandeja de entrada», en la raíz de la bóveda; los botones de arriba eligen cuál, y la elección se recuerda. Esc cierra sin apuntar.
+
+- Va a la bóveda de la ventana en la que estabas. Si tienes varias, pulsa su nombre para pasar a la siguiente.
+- Si la nota del día no existe, nace con su plantilla. Si esa nota está abierta, lo apuntado aparece en ella.
+- En Linux, o con Yggdrasil cerrado, pon `yggdrasil --captura` en un atajo de tu escritorio: abre solo la ventanita, sin la bóveda, y se cierra al apuntar.
+- El atajo se quita en Configuración › Escritura › Captura rápida, donde también se elige dónde se apunta.
 
 ## Escribir con calma
 

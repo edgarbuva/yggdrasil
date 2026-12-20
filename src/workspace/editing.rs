@@ -949,12 +949,23 @@ impl Workspace {
             .text_size(px(13.))
             .text_color(t.muted);
         let mut trail = div().flex_1().min_w_0().flex().items_center().gap(px(7.));
+        // Una nota ya lleva su nombre en grande encima del texto, también para renombrarla:
+        // aquí solo van sus carpetas.
+        let big_title = tab.editor.is_some() && !tab.is_base() && !tab.is_sql();
+        let mut folders = 0;
         for part in crumbs(&self.vault.path, path) {
-            trail = trail
-                .child(div().min_w_0().truncate().child(part))
-                .child(div().flex_none().text_color(t.faint).child("/"));
+            if folders > 0 {
+                trail = trail.child(div().flex_none().text_color(t.faint).child("/"));
+            }
+            trail = trail.child(div().min_w_0().truncate().child(part));
+            folders += 1;
         }
-        trail = if let Some(edit) = self
+        if folders > 0 && !big_title {
+            trail = trail.child(div().flex_none().text_color(t.faint).child("/"));
+        }
+        trail = if big_title {
+            trail
+        } else if let Some(edit) = self
             .editing
             .title
             .as_ref()

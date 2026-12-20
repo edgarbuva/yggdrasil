@@ -4,16 +4,21 @@
 use super::*;
 use crate::bases::{
     Base,
-    query::{Table, query, sort_rows},
+    query::{Table, fingerprint, query, sort_rows, watched},
 };
 use crate::{
     properties::{self, Kind, Value},
     theme::Theme,
 };
 use gpui::{UniformListScrollHandle, uniform_list};
+use std::sync::Arc;
+
+mod board;
 
 /// Pausa tras teclear en el YAML o guardar una nota antes de repetir la consulta.
 const PAUSE: Duration = Duration::from_millis(300);
+/// Cada cuánto se mira si las notas de la tabla cambiaron por fuera, como el explorador.
+const LOOK: Duration = Duration::from_secs(2);
 const ROW: f32 = 32.;
 /// Ancho de la primera columna, la del nombre.
 const NAME: f32 = 240.;
@@ -69,6 +74,13 @@ pub(super) struct BasesView {
     editing: Option<CellEdit>,
     /// Por qué no se guardó la última celda.
     problem: Option<String>,
+    /// Calendario: el primer día del mes que se ve; `None` es el de hoy.
+    month: Option<jiff::civil::Date>,
+    /// Las notas de las filas y de sus relaciones, con la huella de cuando se consultaron:
+    /// si otro programa cambia una, la tabla se repite.
+    watch: Arc<[PathBuf]>,
+    print: u64,
+    _looking: Task<()>,
 }
 
 impl BasesView {
@@ -87,6 +99,10 @@ impl BasesView {
             stale: false,
             editing: None,
             problem: None,
+            month: None,
+            watch: Arc::from([]),
+            print: 0,
+            _looking: Self::look(cx),
         };
         view.run(cx);
         view
@@ -108,7 +124,9 @@ impl BasesView {
     /// Una nota se guardó: las filas pueden haber cambiado.
     pub(super) fn changed(&mut self, path: &Path, cx: &mut Context<Self>) {
         let scope = self.table.as_ref().map_or(&self.root, |t| &t.scope);
-        if path.extension().is_some_and(|e| e == "md") && path.starts_with(scope) {
+        // Con relaciones, la nota enlazada puede estar fuera de la carpeta que se recorre.
+        let follows = self.table.as_ref().is_some_and(|t| t.follows);
+        if path.extension().is_some_and(|e| e == "md") && (follows || path.starts_with(scope)) {
             self.later(cx);
         }
     }
@@ -128,11 +146,44 @@ impl BasesView {
         }));
     }
 
+    /// Mientras la vista exista, mira cada `LOOK` la huella de sus notas en segundo plano.
+    fn look(cx: &mut Context<Self>) -> Task<()> {
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(LOOK).await;
+                let Ok(watch) = this.update(cx, |view, _| {
+                    (view.query.is_none() && !view.watch.is_empty())
+                        .then(|| (view.watch.clone(), view.print))
+                }) else {
+                    return;
+                };
+                let Some((files, old)) = watch else { continue };
+                let new = cx
+                    .background_executor()
+                    .spawn(async move { fingerprint(&files) })
+                    .await;
+                if new != old
+                    && this
+                        .update(cx, |view, cx| {
+                            view.print = new;
+                            view.later(cx);
+                        })
+                        .is_err()
+                {
+                    return;
+                }
+            }
+        })
+    }
+
     fn run(&mut self, cx: &mut Context<Self>) {
         let (root, text, view) = (self.root.clone(), self.text.clone(), self.view.clone());
         let job = cx.background_executor().spawn(async move {
             let base = Base::parse(&text)?;
-            query(&root, &base, view.as_deref())
+            let table = query(&root, &base, view.as_deref())?;
+            let files = watched(&table);
+            let print = fingerprint(&files);
+            Ok::<_, String>((table, files, print))
         });
         self.query = Some(cx.spawn(async move |this, cx| {
             let result = job.await;
@@ -142,7 +193,9 @@ impl BasesView {
                     view.run(cx);
                 }
                 match result {
-                    Ok(mut table) => {
+                    Ok((mut table, files, print)) => {
+                        view.watch = files.into();
+                        view.print = print;
                         if let Some((column, back)) = view.sort
                             && column < table.columns.len()
                         {
@@ -277,7 +330,14 @@ impl BasesView {
                     && let Some(column) = table.columns.iter().position(|c| c.key == key)
                     && let Some(row) = table.rows.iter_mut().find(|r| r.path == path)
                 {
-                    row.cells[column] = value.map(|v| v.plain()).unwrap_or_default();
+                    row.cells[column] = value.clone().map(|v| v.plain()).unwrap_or_default();
+                }
+                // En un kanban, la tarjeta se va ya a su columna nueva.
+                if let Some(table) = &mut self.table
+                    && table.group.as_ref().is_some_and(|g| g.key == key)
+                    && let Some(row) = table.rows.iter_mut().find(|r| r.path == path)
+                {
+                    row.group = Some(value.map(|v| v.plain()).unwrap_or_default());
                 }
                 self.problem = None;
                 if self.editing.take().is_some() {
@@ -333,6 +393,23 @@ impl BasesView {
                         .cursor_pointer()
                         .on_click(
                             cx.listener(move |_, _, _, cx| cx.emit(BaseEvent::Open(open.clone()))),
+                        )
+                        .child(div().truncate().child(cell.clone()))
+                }
+                _ if row.targets.get(i).is_some_and(Option::is_some) => {
+                    // Una relación no se edita aquí: lleva a la nota enlazada.
+                    let target = row.targets[i].clone().unwrap_or_default();
+                    let title = table.columns.get(i).map_or("", |c| c.title.as_str());
+                    cell_div
+                        .role(Role::Link)
+                        .aria_label(SharedString::from(format!("{title}: {cell}")))
+                        .text_color(t.muted)
+                        .cursor_pointer()
+                        .hover(|s| s.bg(t.hover).text_color(t.text))
+                        .on_click(
+                            cx.listener(move |_, _, _, cx| {
+                                cx.emit(BaseEvent::Open(target.clone()))
+                            }),
                         )
                         .child(div().truncate().child(cell.clone()))
                 }
@@ -459,6 +536,15 @@ impl Render for BasesView {
                 .p(px(input::GUTTER))
                 .child(ui::problem(error.clone(), t))
                 .into_any_element(),
+            (Some(table), None) if table.kind == "kanban" && table.group.is_some() => {
+                self.kanban(table, t, cx).into_any_element()
+            }
+            (Some(table), None) if table.kind == "cards" => {
+                self.cards(table, t, cx).into_any_element()
+            }
+            (Some(table), None) if table.kind == "calendar" => {
+                self.calendar(table, t, cx).into_any_element()
+            }
             (Some(table), None) => {
                 let titles = table.columns.iter().enumerate().map(|(i, column)| {
                     let mark = match self.sort {

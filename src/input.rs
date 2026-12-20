@@ -5,6 +5,7 @@ mod effects;
 mod embeds;
 mod fold;
 mod markdown;
+mod queries;
 mod sketching;
 mod table;
 mod typing;

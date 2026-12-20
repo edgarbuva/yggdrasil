@@ -1,11 +1,13 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
 mod access;
+mod agents;
 mod assets;
 mod bases;
 mod blocks;
 mod bookmarks;
 mod budget;
+mod capture;
 mod change_scope;
 mod chart;
 mod comments;
@@ -20,6 +22,7 @@ mod formula;
 mod history;
 mod input;
 mod journal;
+mod json_canvas;
 mod links;
 mod lock;
 mod lockscreen;
@@ -49,10 +52,12 @@ mod snapshots;
 mod spaces;
 mod splash;
 mod sql;
+mod status;
 mod tags;
 mod theme;
 mod themes;
 mod trim;
+mod types;
 mod ui;
 use storage::{Scope, Vault};
 use yggdrasil::storage;
@@ -797,6 +802,18 @@ fn main() {
         }
         return;
     }
+    // Solo la ventanita de la captura rápida, para un atajo del sistema (Linux).
+    if std::env::args().nth(1).as_deref() == Some("--captura") {
+        gpui_platform::application()
+            .with_assets(assets::Assets)
+            .with_quit_mode(QuitMode::LastWindowClosed)
+            .run(|cx: &mut App| {
+                theme::init(cx);
+                input::bind(cx);
+                capture::open(true, cx);
+            });
+        return;
+    }
     yggdrasil::memory::start_local();
     gpui_platform::application()
         .with_assets(assets::Assets)
@@ -817,6 +834,7 @@ fn main() {
             lockscreen::init(cx);
             motion::sync(cx);
             input::bind(cx);
+            capture::init(cx);
             cx.on_action(quit);
             cx.on_action(|_: &settings::OpenSettings, cx| settings::open(cx));
             cx.bind_keys([

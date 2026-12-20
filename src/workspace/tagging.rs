@@ -93,6 +93,7 @@ impl Workspace {
         cx: &Context<Self>,
     ) {
         let t = theme::of(cx);
+        let advanced = theme::advanced(cx);
         for node in level {
             let expanded = self.tagging.expanded.contains(&node.path);
             let (path, toggle) = (node.path.clone(), node.path.clone());
@@ -152,8 +153,16 @@ impl Workspace {
                             .text_color(t.faint)
                             .child(node.count.to_string()),
                     )
+                    .when(advanced && self.tag_filtered(&node.path), |d| {
+                        d.bg(t.accent_soft)
+                    })
                     .on_click(cx.listener(move |view, _, window, cx| {
-                        view.open_palette_with(&format!("#{path}"), window, cx);
+                        // En la vista avanzada acota la lista; en la simple, busca.
+                        if theme::advanced(cx) {
+                            view.toggle_tag_filter(&path, cx);
+                        } else {
+                            view.open_palette_with(&format!("#{path}"), window, cx);
+                        }
                     })),
             );
             if expanded {
