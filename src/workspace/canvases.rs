@@ -75,11 +75,16 @@ fn qr_image(url: &str) -> impl IntoElement + use<> {
     .flex_none()
 }
 
+// Lo de la nota resumen lo pide el tablero web, que solo existe en Windows y macOS.
+
 /// Tarjetas que entran como mucho en una nota resumen, y letras de cada texto.
+#[cfg(any(windows, target_os = "macos", test))]
 const MAX_PICKED: usize = 200;
+#[cfg(any(windows, target_os = "macos", test))]
 const MAX_PICKED_TEXT: usize = 2000;
 
 /// Una tarjeta elegida en el tablero para la nota resumen.
+#[cfg(any(windows, target_os = "macos", test))]
 #[derive(Debug, Default, PartialEq)]
 pub(super) struct Picked {
     pub file: Option<String>,
@@ -88,6 +93,7 @@ pub(super) struct Picked {
 }
 
 /// Las tarjetas que manda el tablero web (`{file, url, text}`), sin las vacías.
+#[cfg(any(windows, target_os = "macos", test))]
 pub(super) fn picked(items: &[serde_json::Value]) -> Vec<Picked> {
     items
         .iter()
@@ -114,6 +120,7 @@ pub(super) fn picked(items: &[serde_json::Value]) -> Vec<Picked> {
 }
 
 /// La ruta de `file` (desde la raíz) vista desde la carpeta `dir` (también desde la raíz).
+#[cfg(any(windows, target_os = "macos", test))]
 fn relative(dir: &str, file: &str) -> String {
     let from: Vec<&str> = dir.split('/').filter(|p| !p.is_empty()).collect();
     let to: Vec<&str> = file.split('/').filter(|p| !p.is_empty()).collect();
@@ -124,6 +131,7 @@ fn relative(dir: &str, file: &str) -> String {
 }
 
 /// Una ruta en un enlace Markdown: entre `<>` si tiene espacios o paréntesis.
+#[cfg(any(windows, target_os = "macos", test))]
 fn target(path: &str) -> String {
     if path.contains([' ', '(', ')']) {
         format!("<{path}>")
@@ -135,6 +143,7 @@ fn target(path: &str) -> String {
 /// El texto de la nota resumen: un título y una viñeta por tarjeta, enlazada a lo que
 /// lleva. `dir` es la carpeta de la nota desde la raíz y `link` da el texto de
 /// `[[enlace]]` a una nota (su id, sin `.md`).
+#[cfg(any(windows, target_os = "macos", test))]
 pub(super) fn summary_text(
     title: &str,
     dir: &str,
@@ -307,6 +316,7 @@ impl Workspace {
 
     /// Abre la nota o el archivo de una tarjeta del tablero: lo que Yggdrasil sabe abrir, en
     /// una pestaña nueva junto al tablero; lo demás (un PDF), con la app del sistema.
+    #[cfg(any(windows, target_os = "macos"))]
     pub(super) fn open_card(&mut self, file: &str, w: &mut Window, cx: &mut Context<Self>) {
         let path = match json_canvas::vault_file(&self.vault.path, file) {
             Ok(path) => path,
@@ -401,6 +411,7 @@ impl Workspace {
     /// De tablero a nota: escribe «Resumen de <tablero>.md» junto al tablero con las
     /// tarjetas elegidas, la pone como tarjeta al lado de ellas y la abre. Nunca pisa una
     /// nota: si el nombre está cogido, prueba con «2», «3»…
+    #[cfg(any(windows, target_os = "macos"))]
     pub(super) fn board_note(
         &mut self,
         request: &serde_json::Value,
