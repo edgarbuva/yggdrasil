@@ -183,3 +183,13 @@ cargo test --locked
 - Decidido: la propiedad es `estado`; los filtros se suman y pulsar el puesto lo quita.
 
 *Probado en la app:* recuentos por estado, filtro por estado, filtro por etiqueta sumado, fichas, icono en cada fila, botón y menú de estado en la nota, cambio de estado escrito desde fuera (como por MCP) que llega a la lista, los recuentos y la nota abierta, y el filtro que se reinicia al cambiar de bóveda. *RAM* con la bóveda de 10 000 notas en vista avanzada: 62 MB. Elegir una opción del menú con el ratón no se pudo probar con control en segundo plano (los `MenuItem` de GPUI no responden a AXPress, igual que los demás menús de la app); la escritura que hace está probada en `status::set`.
+
+## Vista avanzada (fase 3 de 7): lista rica
+
+**Hecho (2026-12-20)**, sin commit.
+
+- `status::tasks` cuenta las casillas de una nota (listas con `-`, `*`, `+` o número; salta bloques de código y el principio). El grafo las guarda por nota (`tasks_of`, cuatro bytes), leídas en la misma pasada que el estado.
+- Fila de dos líneas: estado y título; debajo, fecha, círculo de tareas (iconos `ring` y `ring-1`…`ring-7` en octavos, verde al terminar, «N de N tareas» de pista), dos etiquetas y «+N», y la carpeta a la derecha en «Todas las notas». Todo sale del grafo y solo para las filas visibles.
+- La bóveda no se enseña en la fila: la lista es de una sola bóveda mientras «Todas las notas» no las junte.
+
+*Probado en la app* con la bóveda de 10 000 notas: anillo a medias, aro verde con todas hechas, dos etiquetas y «+1», carpeta a la derecha. *RAM:* 66 MB (antes 62–66 MB). La pista «N de N tareas» no se pudo ver: el control en segundo plano no pasa el ratón por encima. Las notas que se crean desde fuera en carpetas que no están a la vista llegan al volver a la ventana o al cambiar de bóveda, como ya pasaba con el árbol: la app solo vigila las carpetas visibles.

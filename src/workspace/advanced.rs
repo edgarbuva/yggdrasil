@@ -185,6 +185,47 @@ pub(super) fn ago(now: u64, then: u64) -> String {
     }
 }
 
+/// El círculo de tareas de una fila: la parte hecha, en octavos, sobre un aro tenue. «2 de 5
+/// tareas» al pasar el ratón.
+fn ring(id: (&'static str, usize), done: u16, total: u16, cx: &App) -> Stateful<Div> {
+    let t = theme::of(cx);
+    let eighths = (u32::from(done) * 8 / u32::from(total.max(1))) as usize;
+    let arc = match eighths {
+        1 => Some("ring-1"),
+        2 => Some("ring-2"),
+        3 => Some("ring-3"),
+        4 => Some("ring-4"),
+        5 => Some("ring-5"),
+        6 => Some("ring-6"),
+        7 => Some("ring-7"),
+        _ => None,
+    };
+    let finished = done >= total;
+    let label = format!("{done} de {total} tareas");
+    div()
+        .id(id)
+        .flex_none()
+        .relative()
+        .size(px(12.))
+        .aria_label(label.clone())
+        .tooltip(ui::hint(label, None))
+        .child(ui::icon(
+            "ring",
+            12.,
+            if finished {
+                Status::Done.color(theme::dark(cx))
+            } else {
+                t.line_strong
+            },
+        ))
+        .children((!finished).then_some(arc).flatten().map(|arc| {
+            div()
+                .absolute()
+                .inset_0()
+                .child(ui::icon(arc, 12., t.accent))
+        }))
+}
+
 fn now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -942,11 +983,20 @@ impl Workspace {
         let folder = crumbs(&self.vault.path, &row.path).join(" / ");
         let menu_path = path.clone();
         let open = path.clone();
-        let status = self
+        let known = self
             .links
             .graph()
-            .zip(crate::links::id(&self.vault.path, &path))
-            .and_then(|(graph, id)| graph.status_of(&id));
+            .zip(crate::links::id(&self.vault.path, &path));
+        let status = known.as_ref().and_then(|(graph, id)| graph.status_of(id));
+        let (done, total) = known
+            .as_ref()
+            .map_or((0, 0), |(graph, id)| graph.tasks_of(id));
+        // Dos etiquetas como mucho; el resto, en «+N».
+        let (tags, more) = known.as_ref().map_or((String::new(), 0), |(graph, id)| {
+            let all = graph.tags_of(id);
+            let shown: Vec<String> = all.iter().take(2).map(|t| format!("#{t}")).collect();
+            (shown.join(" "), all.len().saturating_sub(2))
+        });
         Some(
             div()
                 .id(("note-row", i))
@@ -984,12 +1034,37 @@ impl Workspace {
                 .child(
                     div()
                         .flex()
-                        .gap(px(8.))
+                        .items_center()
+                        .gap(px(7.))
+                        .when(status.is_some(), |d| d.pl(px(19.)))
                         .text_size(px(12.))
                         .text_color(t.faint)
+                        .whitespace_nowrap()
                         .child(div().flex_none().child(ago(now, row.modified)))
+                        .when(total > 0, |d| d.child(ring(("ring", i), done, total, cx)))
+                        .when(!tags.is_empty(), |d| {
+                            d.child(
+                                div()
+                                    .min_w_0()
+                                    .flex()
+                                    .gap(px(4.))
+                                    .child(
+                                        div().min_w_0().truncate().text_color(t.muted).child(tags),
+                                    )
+                                    .when(more > 0, |d| {
+                                        d.child(div().flex_none().child(format!("+{more}")))
+                                    }),
+                            )
+                        })
                         .when(!folder.is_empty() && state.place == Place::All, |d| {
-                            d.child(div().min_w_0().truncate().child(folder))
+                            d.child(
+                                div()
+                                    .ml_auto()
+                                    .pl(px(4.))
+                                    .min_w_0()
+                                    .truncate()
+                                    .child(folder),
+                            )
                         }),
                 )
                 .on_mouse_down(MouseButton::Left, |_, w, _| w.prevent_default())
@@ -1290,7 +1365,7 @@ mod tests {
             ("a.md", "---\nestado: activa\ntags: [viaje/japón]\n---\n"),
             ("b.md", "---\nestado: activa\n---\n#casa\n"),
             ("c.md", "---\nstatus: done\n---\n#viaje\n"),
-            ("d.md", "Sin estado.\n"),
+            ("d.md", "Sin estado.\n- [x] uno\n- [ ] dos\n"),
         ] {
             fs::write(root.join(name), text)?;
         }
@@ -1335,6 +1410,8 @@ mod tests {
             ["a.md"]
         );
         assert_eq!(graph.status_counts(), [2, 0, 1, 0]);
+        assert_eq!(graph.tasks_of("d"), (1, 2));
+        assert_eq!(graph.tasks_of("a"), (0, 0));
         // Sin grafo todavía, un filtro no deja pasar ninguna nota.
         let early = Filter {
             status: active,

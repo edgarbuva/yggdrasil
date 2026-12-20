@@ -306,6 +306,8 @@ struct Note {
     props: Arc<[(Box<str>, crate::properties::Kind)]>,
     /// Activa, en espera, completada o descartada; ninguno si no lo dice.
     status: Option<crate::status::Status>,
+    /// Casillas marcadas y casillas en total.
+    tasks: (u16, u16),
 }
 
 fn props_of(text: &str) -> Arc<[(Box<str>, crate::properties::Kind)]> {
@@ -393,6 +395,7 @@ impl Graph {
                 let tags = tags_of(&text);
                 let props = props_of(&text);
                 let status = crate::status::of(&text);
+                let tasks = crate::status::tasks(&text);
                 notes.insert(
                     id,
                     Note {
@@ -401,6 +404,7 @@ impl Graph {
                         tags,
                         props,
                         status,
+                        tasks,
                     },
                 );
             }
@@ -417,6 +421,7 @@ impl Graph {
         let (icon, links, tags) = (header::icon_of(text), targets(text), tags_of(text));
         let (props, title) = (props_of(text), header::title_of(text));
         let status = crate::status::of(text);
+        let tasks = crate::status::tasks(text);
         let known = self.notes.get(id);
         let renamed = known.is_none()
             || self.names.icon(id) != icon.as_ref()
@@ -427,7 +432,8 @@ impl Graph {
         // Con enlaces puede haber cambiado la línea que se enseña en otra nota.
         let linked = !links.is_empty();
         let changed = known.is_none_or(|note| note.links != links || note.tags != tags);
-        let reshaped = known.is_none_or(|note| note.props != props || note.status != status);
+        let reshaped = known
+            .is_none_or(|note| note.props != props || note.status != status || note.tasks != tasks);
         if changed || reshaped {
             self.notes.insert(
                 id.clone(),
@@ -437,6 +443,7 @@ impl Graph {
                     tags,
                     props,
                     status,
+                    tasks,
                 },
             );
         }
@@ -490,6 +497,11 @@ impl Graph {
     /// El estado de una nota, si lo dice.
     pub fn status_of(&self, id: &str) -> Option<crate::status::Status> {
         self.notes.get(id)?.status
+    }
+
+    /// Casillas marcadas y en total de una nota.
+    pub fn tasks_of(&self, id: &str) -> (u16, u16) {
+        self.notes.get(id).map_or((0, 0), |note| note.tasks)
     }
 
     /// Cuántas notas hay en cada estado, en el orden de `Status::ALL`.

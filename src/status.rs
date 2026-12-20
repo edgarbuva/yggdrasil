@@ -116,9 +116,67 @@ pub fn set(text: &str, status: Option<Status>) -> Result<String, String> {
     properties::set(&text, KEY, value.as_ref())
 }
 
+/// Casillas de la nota: cuántas están marcadas y cuántas hay. No cuenta las que van en un
+/// bloque de código ni en el principio del archivo.
+pub fn tasks(text: &str) -> (u16, u16) {
+    let (mut done, mut total) = (0u16, 0u16);
+    let mut fence: Option<&str> = None;
+    let body = properties::body(text);
+    for line in body.lines() {
+        let trimmed = line.trim_start();
+        let marker = ["```", "~~~"].into_iter().find(|m| trimmed.starts_with(m));
+        match (fence, marker) {
+            (None, Some(m)) => {
+                fence = Some(m);
+                continue;
+            }
+            (Some(open), Some(m)) if open == m => {
+                fence = None;
+                continue;
+            }
+            (Some(_), _) => continue,
+            _ => {}
+        }
+        let rest = if let Some(rest) = trimmed
+            .strip_prefix("- ")
+            .or_else(|| trimmed.strip_prefix("* "))
+            .or_else(|| trimmed.strip_prefix("+ "))
+        {
+            rest
+        } else {
+            let digits = trimmed.bytes().take_while(u8::is_ascii_digit).count();
+            match trimmed[digits..]
+                .strip_prefix(". ")
+                .or(trimmed[digits..].strip_prefix(") "))
+            {
+                Some(rest) if digits > 0 => rest,
+                _ => continue,
+            }
+        };
+        let checked = match rest.get(..3) {
+            Some("[ ]") => false,
+            Some("[x]" | "[X]") => true,
+            _ => continue,
+        };
+        if rest[3..].is_empty() || rest[3..].starts_with(' ') {
+            total = total.saturating_add(1);
+            done = done.saturating_add(checked as u16);
+        }
+    }
+    (done, total)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Status, of, set};
+    use super::{Status, of, set, tasks};
+
+    #[test]
+    fn counts_the_boxes_of_a_note() {
+        let text = "---\ntags: [a]\n---\n- [x] pan\n- [ ] leche\n  * [X] dentro\n1. [ ] uno\n\
+                    - [x]pegado\n- normal\n```\n- [ ] en código\n```\n+ [ ]\n";
+        assert_eq!(tasks(text), (2, 5));
+        assert_eq!(tasks("Sin casillas.\n"), (0, 0));
+    }
 
     #[test]
     fn reads_what_a_person_writes() {

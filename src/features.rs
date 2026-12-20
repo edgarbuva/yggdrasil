@@ -753,6 +753,18 @@ pub const ALL: &[Feature] = &[
         ]),
     },
     Feature {
+        icon: "note",
+        title: "Lista de notas con lo esencial",
+        about: "Cada nota de la lista enseña su estado, hace cuánto se editó, un círculo con las \
+                tareas hechas, sus etiquetas y su carpeta.",
+        since: "1.7.0",
+        control: Control::Tour(&[
+            "Pasa a la vista avanzada en Configuración › Apariencia.",
+            "Pasa el ratón por el círculo de una nota para ver cuántas tareas lleva hechas.",
+            "Con más de dos etiquetas, «+N» dice cuántas quedan.",
+        ]),
+    },
+    Feature {
         icon: "pencil",
         title: "Captura rápida",
         about: "Apunta una idea desde cualquier programa, sin abrir la bóveda: va con la hora \
