@@ -739,6 +739,13 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
         ],
     ),
     (
+        "list_changes",
+        Read,
+        "Quién está conectado a la app por MCP y los últimos cambios de los agentes en una \
+         bóveda, del más nuevo al más viejo, con el número que acepta undo_change.",
+        &[VAULT],
+    ),
+    (
         "undo_change",
         Replace,
         "Deshace un cambio por su número, sin perder lo que se escribió después.",

@@ -812,6 +812,7 @@ impl Workspace {
         self.editing = Default::default();
         self.menu = None;
         self.advanced.reset();
+        self.agents.forget_vault();
         self.reset_links(cx);
         w.focus(&self.focus, cx);
     }

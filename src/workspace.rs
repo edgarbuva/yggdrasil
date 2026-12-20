@@ -1,4 +1,5 @@
 mod advanced;
+mod agents_panel;
 mod backlinks;
 mod bases_view;
 mod canvases;
@@ -408,6 +409,7 @@ pub(super) struct Workspace {
     types: std::sync::Arc<[crate::types::Type]>,
     /// La vista avanzada: lista de bóvedas e índice de notas, solo mientras está puesta.
     advanced: advanced::Advanced,
+    agents: agents_panel::Agents,
 }
 
 impl Workspace {
@@ -448,6 +450,7 @@ impl Workspace {
             keys: Default::default(),
             types: std::sync::Arc::new([]),
             advanced: Default::default(),
+            agents: Default::default(),
         }
     }
     /// Hay un diálogo u operación que debe terminar antes de empezar otra cosa.
@@ -714,8 +717,10 @@ impl Render for Workspace {
             let rev = self.links.rev();
             self.advanced
                 .follow(self.links.graph().map(|g| &**g), &self.vault.path, rev);
+            self.watch_agents(cx);
         } else {
             self.advanced.rest();
+            self.agents.rest();
         }
         let t = theme::of(cx);
         let frame = div()

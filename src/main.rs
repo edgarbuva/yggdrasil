@@ -1,6 +1,7 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
 mod access;
+mod agents;
 mod assets;
 mod bases;
 mod blocks;

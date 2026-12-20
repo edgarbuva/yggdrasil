@@ -482,6 +482,7 @@ impl Workspace {
 
     /// Va al título que pedía el enlace con el que se abrió `path`.
     pub(super) fn jump(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
+        self.reveal_change(path, window, cx);
         let Some((_, title)) = self.links.jump.take_if(|(wanted, _)| wanted == path) else {
             return;
         };

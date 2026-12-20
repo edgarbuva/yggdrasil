@@ -745,6 +745,7 @@ impl Workspace {
             .child(div().h(px(8.)))
             .children(self.bookmark_section(cx))
             .children(self.tag_section(cx))
+            .child(self.agents_section(cx))
             .children(self.plugin_sections(cx))
     }
 

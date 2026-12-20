@@ -203,3 +203,20 @@ cargo test --locked
 - Las plantillas viven en `.yggdrasil/templates`, que ya nacía con cada bóveda desde la 1.6; las bóvedas antiguas sin esa carpeta funcionan igual (la lista la da por vacía).
 
 *Probado en la app:* el menú se abre bajo la flecha con «Reunión» de `.yggdrasil/templates`, se cierra al pulsar fuera, y «Nueva» abre el diálogo en la raíz o en la carpeta que se está viendo («Trabajo / Proyectos»). *RAM:* 50 MB en una bóveda pequeña. Pulsar una opción del menú no se pudo probar en segundo plano (los `MenuItem` no responden a AXPress); crear desde plantilla es el mismo `create_from` que ya usaba la paleta.
+
+## Vista avanzada (fase 5 de 7): agentes en la barra lateral
+
+**Hecho (2026-12-20)**, sin commit.
+
+- `src/agents.rs`: cada servidor MCP crea en `datos/agentes/` un `<id>.json` (quién, desde cuándo, última herramienta y hora) y un `<id>.lock` que tiene bloqueado (`File::try_lock`) mientras vive. `connected` borra los que la app consigue bloquear: su proceso ya no existe. Se borran también al cerrarse la sesión (`Drop`). Sin dependencias nuevas y igual en los tres sistemas.
+- `history::recent` (los últimos cambios de una bóveda sin sus textos, mirando como mucho 300 apuntes), `history::stamp` (la fecha de la carpeta, para no releerla si no cambió) y `history::changed_line`.
+- `src/workspace/agents_panel.rs`: sección «Agentes» plegable bajo Etiquetas. Mientras la vista avanzada está puesta se mira cada 4 s en segundo plano; se repinta solo si algo cambió (y cada minuto con la sección abierta, por las horas). En la vista simple la tarea se cancela y se suelta todo. Pulsar un cambio abre la nota y resalta la primera línea que cambió (`reveal_change`, que espera a que la nota tenga texto).
+- MCP: `list_changes`.
+- Los cambios que se enseñan son los de la bóveda abierta.
+
+Probado en la app con un servidor MCP de verdad (`yggdrasil --mcp` con los datos de prueba), que se presentó como «claude» e hizo dos cambios:
+- plegada, la sección ocupa una línea con el punto verde y el número de agentes; abierta, enseña «claude · ahora» y los dos cambios;
+- pulsar «Editó «Bruno»» abre la nota y resalta la línea que añadió el agente;
+- al cerrar el servidor desaparecen sus archivos y la sección pasa a «Ningún agente conectado ahora».
+
+RAM con la bóveda pequeña y la sección abierta: 49 MB. El trabajo no crece con la bóveda: cada 4 s se leen la carpeta `agentes` y, solo si cambió, como mucho 300 apuntes del historial. Por eso no se midió con la bóveda de 10.000 notas.

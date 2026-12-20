@@ -778,6 +778,19 @@ pub const ALL: &[Feature] = &[
         ]),
     },
     Feature {
+        icon: "spark",
+        title: "Agentes en la barra lateral",
+        about: "Mira qué asistentes de IA están conectados por MCP, cuáles trabajan ahora y qué \
+                cambiaron hace poco en la bóveda; un clic lleva a la línea que cambiaron.",
+        since: "1.7.0",
+        control: Control::Tour(&[
+            "Pasa a la vista avanzada en Configuración › Apariencia.",
+            "Abre «Agentes», bajo las etiquetas. Plegada, solo ocupa su título.",
+            "Un punto verde dice que ese agente usó una herramienta hace menos de dos minutos.",
+            "Pulsa un cambio para abrir la nota con la línea resaltada.",
+        ]),
+    },
+    Feature {
         icon: "pencil",
         title: "Captura rápida",
         about: "Apunta una idea desde cualquier programa, sin abrir la bóveda: va con la hora \

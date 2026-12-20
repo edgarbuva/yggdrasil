@@ -68,6 +68,8 @@ struct Session {
     group: Option<String>,
     /// Manda una nota a la papelera. En las pruebas la borra, sin pedir nada al sistema.
     recycle: fn(&Path) -> io::Result<()>,
+    /// Lo que la app ve de esta conexión: quién es y qué hizo por última vez.
+    presence: Option<crate::agents::Presence>,
 }
 
 struct Vault {
@@ -393,6 +395,7 @@ impl Session {
             known: HashMap::new(),
             graphs: HashMap::new(),
             group: None,
+            presence: None,
             recycle: if cfg!(test) {
                 |path| fs::remove_file(path)
             } else {
@@ -415,6 +418,7 @@ impl Session {
                 if let Some(name) = params["clientInfo"]["name"].as_str() {
                     self.who = name.chars().filter(|c| !c.is_control()).take(40).collect();
                 }
+                self.presence = crate::agents::Presence::start(&self.data, &self.who).ok();
                 let asked = params["protocolVersion"].as_str().unwrap_or_default();
                 let version = VERSIONS.iter().find(|v| **v == asked);
                 json!({
@@ -432,6 +436,13 @@ impl Session {
             "tools/list" => json!({ "tools": tools::all() }),
             "tools/call" => {
                 let name = params["name"].as_str().unwrap_or_default();
+                // Un cliente que no se presentó también cuenta como conectado.
+                if self.presence.is_none() {
+                    self.presence = crate::agents::Presence::start(&self.data, &self.who).ok();
+                }
+                if let Some(presence) = &self.presence {
+                    presence.touch(name);
+                }
                 let (text, failed) = match self.call(name, &params["arguments"]) {
                     Ok(text) => (text, false),
                     Err(e) => (e.to_string(), true),
@@ -674,6 +685,7 @@ impl Session {
             "set_vault_look" => self.set_vault_look(args),
             "add_image" => self.add_image(args),
             "undo_change" => self.undo(args),
+            "list_changes" => self.list_changes(args),
             _ => fail("No existe esa herramienta."),
         }
     }
@@ -738,6 +750,55 @@ impl Session {
             text += &format!(" Empieza por «{}».", access::INDEX_NAME);
         }
         Ok(text)
+    }
+
+    /// Quién está conectado y lo último que cambiaron los agentes en una bóveda: lo mismo que
+    /// la persona ve en la sección «Agentes» de la app.
+    fn list_changes(&self, args: &Value) -> io::Result<String> {
+        let vault = self.vault(args, false)?;
+        let when = |ms: u64| {
+            jiff::Timestamp::from_millisecond(ms as i64)
+                .map(|t| {
+                    t.to_zoned(jiff::tz::TimeZone::system())
+                        .strftime("%Y-%m-%d %H:%M")
+                        .to_string()
+                })
+                .unwrap_or_default()
+        };
+        let now = jiff::Timestamp::now().as_millisecond() as u64;
+        let agents: Vec<String> = crate::agents::connected(&self.data)
+            .into_iter()
+            .map(|agent| {
+                let state = if agent.busy(now) {
+                    "trabajando"
+                } else {
+                    "conectado"
+                };
+                format!("{} ({state})", agent.who)
+            })
+            .collect();
+        let mut rows = vec![if agents.is_empty() {
+            "Conectados: ninguno.".to_owned()
+        } else {
+            format!("Conectados: {}.", agents.join(", "))
+        }];
+        let changes = crate::history::recent(&self.data, &vault.root, 20);
+        if changes.is_empty() {
+            rows.push("Ningún cambio de un agente en esta bóveda.".into());
+        }
+        for change in changes {
+            let to = change.to.map(|to| format!(" → {to}")).unwrap_or_default();
+            let undone = if change.undone { " (deshecho)" } else { "" };
+            rows.push(format!(
+                "{} · {} · {} · {} {}{to}{undone}",
+                change.id,
+                when(change.when),
+                change.who,
+                change.action.label(),
+                change.path
+            ));
+        }
+        Ok(rows.join("\n"))
     }
 
     fn list_notes(&self, args: &Value) -> io::Result<String> {

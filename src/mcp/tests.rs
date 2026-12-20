@@ -1875,3 +1875,20 @@ fn a_note_gets_a_status_and_is_found_by_it() -> io::Result<()> {
     assert_eq!(fs::read_to_string(b.root.join("Viaje.md"))?, "# Viaje\n");
     Ok(())
 }
+
+#[test]
+fn the_changes_and_who_is_connected_can_be_listed() -> io::Result<()> {
+    let mut b = setup()?;
+    let empty = b.run("list_changes", json!({})).unwrap();
+    assert!(empty.contains("Ningún cambio"), "{empty}");
+    b.run(
+        "create_note",
+        json!({ "path": "Viaje.md", "text": "# Viaje\n" }),
+    )
+    .unwrap();
+    let listed = b.run("list_changes", json!({})).unwrap();
+    // La sesión de prueba ya usó herramientas: está conectada.
+    assert!(listed.contains("Conectados: IA (trabajando)"), "{listed}");
+    assert!(listed.contains("Viaje.md"), "{listed}");
+    Ok(())
+}
