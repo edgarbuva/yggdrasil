@@ -765,6 +765,19 @@ pub const ALL: &[Feature] = &[
         ]),
     },
     Feature {
+        icon: "copy",
+        title: "Nueva nota desde una plantilla",
+        about: "La flecha junto a «Nueva», en la lista de notas, enseña las plantillas de la \
+                bóveda: elige una y la nota nace con su texto, en la carpeta que estás viendo.",
+        since: "1.7.0",
+        control: Control::Tour(&[
+            "Pasa a la vista avanzada en Configuración › Apariencia.",
+            "Pulsa la flecha junto a «Nueva», arriba de la lista de notas.",
+            "Elige una plantilla, o «Nueva plantilla…» para crear una.",
+            "Las plantillas viven en la carpeta .yggdrasil/templates de cada bóveda.",
+        ]),
+    },
+    Feature {
         icon: "pencil",
         title: "Captura rápida",
         about: "Apunta una idea desde cualquier programa, sin abrir la bóveda: va con la hora \

@@ -25,6 +25,7 @@ Cada apartado encabeza la página de su versión en GitHub. El proyecto sigue el
 - Cada bóveda puede llevar un emoji y un nombre propios, sin cambiar su carpeta: clic derecho sobre ella en la vista avanzada. Se ven también en el selector de bóvedas y en la pantalla de inicio.
 - Estados de las notas en la vista avanzada: activa, en espera, completada o descartada, con su icono de color. Se cambian bajo el título de la nota y se guardan en la propiedad `estado` (se lee también un `status` de otra app). La barra lateral cuenta las notas de cada estado; pulsar un estado o una etiqueta filtra la lista, y los dos filtros se suman.
 - La lista de notas de la vista avanzada enseña en dos líneas el estado y el título, y debajo hace cuánto se editó, un círculo con las tareas hechas («2 de 5 tareas» al pasar el ratón), dos etiquetas como mucho («+N» si hay más) y la carpeta.
+- En la vista avanzada, la flecha de «Nueva» abre un menú con «Nota vacía», cada plantilla de la bóveda, «Nueva plantilla…» y «Ver las plantillas». La nota nueva va a la carpeta que se está viendo.
 - Servidor MCP: `set_status` pone o quita el estado de una nota, y `search_notes` acepta `status` para buscar por él.
 - Servidor MCP: `set_vault_look` pone el nombre y el icono de una bóveda, y `list_vaults` los devuelve.
 - Bóveda de ejemplo en `examples/boveda-pruebas`, con una nota «Léeme» que dice qué probar de cada función de la 1.6 y la 1.7.

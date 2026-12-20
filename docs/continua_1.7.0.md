@@ -193,3 +193,13 @@ cargo test --locked
 - La bóveda no se enseña en la fila: la lista es de una sola bóveda mientras «Todas las notas» no las junte.
 
 *Probado en la app* con la bóveda de 10 000 notas: anillo a medias, aro verde con todas hechas, dos etiquetas y «+1», carpeta a la derecha. *RAM:* 66 MB (antes 62–66 MB). La pista «N de N tareas» no se pudo ver: el control en segundo plano no pasa el ratón por encima. Las notas que se crean desde fuera en carpetas que no están a la vista llegan al volver a la ventana o al cambiar de bóveda, como ya pasaba con el árbol: la app solo vigila las carpetas visibles.
+
+## Vista avanzada (fase 4 de 7): plantillas al crear
+
+**Hecho (2026-12-20)**, sin commit.
+
+- La flecha de «Nueva» abre un menú propio (`new_menu`, con `deferred` + `anchored` como los demás menús): «Nota vacía», cada plantilla (`journal::templates`, leídas al abrirlo y soltadas al cerrarlo), «Nueva plantilla…» y «Ver las plantillas». Crear desde plantilla usa `create_from`, el mismo camino que la paleta.
+- «Nueva» y el menú crean en la carpeta que se está viendo (`new_note_dir`), o en la raíz.
+- Las plantillas viven en `.yggdrasil/templates`, que ya nacía con cada bóveda desde la 1.6; las bóvedas antiguas sin esa carpeta funcionan igual (la lista la da por vacía).
+
+*Probado en la app:* el menú se abre bajo la flecha con «Reunión» de `.yggdrasil/templates`, se cierra al pulsar fuera, y «Nueva» abre el diálogo en la raíz o en la carpeta que se está viendo («Trabajo / Proyectos»). *RAM:* 50 MB en una bóveda pequeña. Pulsar una opción del menú no se pudo probar en segundo plano (los `MenuItem` no responden a AXPress); crear desde plantilla es el mismo `create_from` que ya usaba la paleta.

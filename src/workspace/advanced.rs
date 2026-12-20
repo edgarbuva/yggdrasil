@@ -74,6 +74,8 @@ pub(super) struct Advanced {
     pub look: Option<Look>,
     /// La pestaña con el menú de estados abierto.
     status_menu: Option<usize>,
+    /// Las plantillas del menú de «Nueva», mientras está abierto.
+    new_menu: Option<Vec<crate::journal::Template>>,
 }
 
 /// El diálogo para poner nombre e icono a una bóveda.
@@ -240,6 +242,7 @@ impl Advanced {
             self.vaults = None;
             self.shown = Vec::new();
             self.look = None;
+            self.new_menu = None;
             self.epoch += 1;
             self.scanning = false;
         }
@@ -266,6 +269,7 @@ impl Advanced {
         self.place = Place::All;
         self.filter = Filter::default();
         self.counts.set(None);
+        self.new_menu = None;
         self.look = None;
         self.epoch += 1;
         self.scanning = false;
@@ -818,13 +822,17 @@ impl Workspace {
                     .hover(|s| s.bg(t.hover))
                     .child(ui::icon("plus", 13., t.text))
                     .child("Nueva")
-                    .on_click(cx.listener(|v, _, w, cx| v.run(palette::Command::NewNote, w, cx))),
+                    .on_click(cx.listener(|v, _, w, cx| {
+                        let dir = v.new_note_dir();
+                        v.start_create(v.panes.active, dir, false, w, cx)
+                    })),
             )
             .child(
                 div()
                     .id("list-template")
                     .role(Role::Button)
                     .aria_label("Nueva nota desde plantilla")
+                    .aria_expanded(self.advanced.new_menu.is_some())
                     .tooltip(ui::hint("Nueva nota desde plantilla", None))
                     .flex()
                     .items_center()
@@ -834,10 +842,9 @@ impl Workspace {
                     .cursor_pointer()
                     .hover(|s| s.bg(t.hover))
                     .child(ui::icon("chevron-down", 13., t.muted))
-                    .on_click(
-                        cx.listener(|v, _, w, cx| v.run(palette::Command::FromTemplate, w, cx)),
-                    ),
-            );
+                    .on_click(cx.listener(|v, _, _, cx| v.toggle_new_menu(cx))),
+            )
+            .children(self.new_menu(cx));
         let head = div()
             .flex_none()
             .h(px(ui::BAR + 4.))
@@ -886,8 +893,8 @@ impl Workspace {
                 .child(match state.place {
                     _ if state.filter.any() => "Ninguna nota cumple el filtro.",
                     Place::Templates => {
-                        "Aún no hay plantillas. Crea una con «Nueva plantilla» \
-                                         en la paleta."
+                        "Aún no hay plantillas. Crea una desde la flecha de \
+                         «Nueva»: «Nueva plantilla…»."
                     }
                     _ => "Aquí no hay notas todavía.",
                 })
@@ -919,6 +926,115 @@ impl Workspace {
             .child(head)
             .children(chips)
             .child(body)
+    }
+
+    /// Dónde va una nota nueva desde la lista: a la carpeta que se está viendo, o a la raíz.
+    fn new_note_dir(&self) -> PathBuf {
+        match &self.advanced.place {
+            Place::Folder(dir) => dir.clone(),
+            _ => self.vault.path.clone(),
+        }
+    }
+
+    /// Abre o cierra el menú de «Nueva». Las plantillas se leen al abrirlo (una carpeta
+    /// pequeña) y se sueltan al cerrarlo.
+    fn toggle_new_menu(&mut self, cx: &mut Context<Self>) {
+        let menu = &mut self.advanced.new_menu;
+        *menu = match menu {
+            Some(_) => None,
+            None => Some(crate::journal::templates(
+                &self.vault.path,
+                &crate::journal::Kit::current(),
+            )),
+        };
+        cx.notify();
+    }
+
+    /// El menú de «Nueva ▾»: una nota vacía, una desde cada plantilla, o una plantilla nueva.
+    fn new_menu(&self, cx: &Context<Self>) -> Option<impl IntoElement> {
+        let templates = self.advanced.new_menu.as_ref()?;
+        let t = theme::of(cx);
+        let close = |v: &mut Self| v.advanced.new_menu = None;
+        let mut card = ui::menu(t)
+            .id("new-menu")
+            .role(Role::Menu)
+            .aria_label("Nueva nota")
+            .w(px(240.))
+            .flex()
+            .flex_col()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_mouse_down_out(cx.listener(move |v, _, _, cx| {
+                close(v);
+                cx.notify();
+            }))
+            .child(
+                ui::menu_item("new-empty", "note", "Nota vacía", t).on_click(cx.listener(
+                    move |v, _, w, cx| {
+                        close(v);
+                        let dir = v.new_note_dir();
+                        v.start_create(v.panes.active, dir, false, w, cx);
+                    },
+                )),
+            )
+            .child(div().h(px(1.)).my(px(4.)).bg(t.line))
+            .child(
+                div()
+                    .px(px(9.))
+                    .py(px(4.))
+                    .text_size(px(11.5))
+                    .text_color(t.faint)
+                    .child("Desde una plantilla"),
+            );
+        if templates.is_empty() {
+            card = card.child(
+                div()
+                    .px(px(9.))
+                    .pb(px(6.))
+                    .text_size(px(12.5))
+                    .text_color(t.muted)
+                    .child("Aún no hay ninguna."),
+            );
+        }
+        for (i, template) in templates.iter().enumerate() {
+            let path = template.path.clone();
+            card = card.child(
+                ui::menu_item(("new-from", i), "copy", template.name.clone(), t).on_click(
+                    cx.listener(move |v, _, w, cx| {
+                        close(v);
+                        let dir = v.new_note_dir();
+                        v.create_from(dir, path.clone(), w, cx);
+                    }),
+                ),
+            );
+        }
+        card = card
+            .child(div().h(px(1.)).my(px(4.)).bg(t.line))
+            .child(
+                ui::menu_item("new-template", "note-plus", "Nueva plantilla…", t).on_click(
+                    cx.listener(move |v, _, w, cx| {
+                        close(v);
+                        v.run(palette::Command::NewTemplate, w, cx);
+                    }),
+                ),
+            )
+            .child(
+                ui::menu_item("see-templates", "folder", "Ver las plantillas", t).on_click(
+                    cx.listener(move |v, _, _, cx| {
+                        close(v);
+                        v.show_place(Place::Templates, cx);
+                    }),
+                ),
+            );
+        Some(
+            deferred(
+                anchored()
+                    .anchor(Anchor::TopRight)
+                    .offset(point(px(0.), px(30.)))
+                    .snap_to_window_with_margin(px(8.))
+                    .child(card),
+            )
+            .priority(1),
+        )
     }
 
     /// Los filtros puestos, encima de la lista, cada uno con su aspa para quitarlo.
