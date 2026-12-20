@@ -275,6 +275,8 @@ pub fn init(cx: &mut App) {
         .and_then(|v| v.as_bool())
         .unwrap_or(false);
     cx.set_global(Wide(wide));
+    let advanced = storage::setting(LAYOUT).and_then(|v| v.as_str().map(|v| v == ADVANCED));
+    cx.set_global(Advanced(advanced.unwrap_or(false)));
     let glass = storage::setting(GLASS_KEY)
         .and_then(|v| v.as_bool())
         .unwrap_or(false);
@@ -408,6 +410,25 @@ pub fn wide(cx: &App) -> bool {
 pub fn set_wide(on: bool, cx: &mut App) {
     cx.set_global(Wide(on));
     storage::remember(cx, WIDE, on.into());
+    cx.refresh_windows();
+}
+
+/// La vista avanzada: todas las bóvedas, una lista de notas y más control. Sin ella, la simple.
+struct Advanced(bool);
+impl Global for Advanced {}
+
+const LAYOUT: &str = "layout";
+const ADVANCED: &str = "advanced";
+
+pub fn advanced(cx: &App) -> bool {
+    cx.global::<Advanced>().0
+}
+
+/// Cambia de vista al momento y lo recuerda para la próxima sesión.
+pub fn set_advanced(on: bool, cx: &mut App) {
+    cx.set_global(Advanced(on));
+    let key = if on { ADVANCED } else { "simple" };
+    storage::remember(cx, LAYOUT, key.into());
     cx.refresh_windows();
 }
 

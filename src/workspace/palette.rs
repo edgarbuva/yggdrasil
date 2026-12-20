@@ -32,6 +32,15 @@ pub(super) enum Command {
     SaveAsTemplate,
     EditTemplate,
     DeleteTemplate,
+    NewType,
+    FromType,
+    EditType,
+    TypeBase,
+    DeleteType,
+    ExportCanvas,
+    Capture,
+    NoteCard,
+    FileCard,
     Random,
     CustomTitle,
     Focus,
@@ -50,7 +59,7 @@ pub(super) enum Command {
     DeleteSpace,
 }
 
-const COMMANDS: [(Command, &str, &str, &str); 40] = [
+const COMMANDS: [(Command, &str, &str, &str); 49] = [
     (Command::NewNote, "note-plus", "Nueva nota", "N"),
     (Command::Today, "calendar", "Nota de hoy", "Mayús+D"),
     (Command::Journal, "calendar", "Diario continuo", "Mayús+J"),
@@ -71,6 +80,25 @@ const COMMANDS: [(Command, &str, &str, &str); 40] = [
     ),
     (Command::EditTemplate, "pencil", "Editar una plantilla", ""),
     (Command::DeleteTemplate, "trash", "Borrar una plantilla", ""),
+    (Command::FromType, "hash", "Nueva nota de un tipo", ""),
+    (Command::NewType, "hash", "Nuevo tipo", ""),
+    (Command::EditType, "pencil", "Editar un tipo", ""),
+    (Command::TypeBase, "table", "Abrir la Base de un tipo", ""),
+    (Command::DeleteType, "trash", "Borrar un tipo", ""),
+    (
+        Command::ExportCanvas,
+        "export",
+        "Exportar tablero a JSON Canvas (Obsidian)",
+        "",
+    ),
+    (Command::Capture, "pencil", "Captura rápida", ""),
+    (Command::NoteCard, "note", "Añadir nota al tablero", ""),
+    (
+        Command::FileCard,
+        "image",
+        "Añadir PDF o imagen al tablero",
+        "",
+    ),
     (Command::Random, "shuffle", "Abrir una nota al azar", ""),
     (
         Command::CustomTitle,
@@ -204,6 +232,8 @@ enum Hit {
     SaveSpace(String),
     /// Crear una plantilla vacía con este nombre.
     NewTemplate(String),
+    /// Crear un tipo con este nombre.
+    NewType(String),
 }
 
 /// Para qué se elige una plantilla en la paleta.
@@ -215,6 +245,24 @@ pub(super) enum TemplateUse {
     Edit,
     /// Enviarla a la papelera.
     Delete,
+    /// Crear una nota de un tipo en esta carpeta.
+    TypeNote(PathBuf),
+    /// Abrir un tipo para cambiarlo.
+    TypeEdit,
+    /// Abrir la Base de un tipo.
+    TypeBase,
+    /// Enviar un tipo a la papelera.
+    TypeDelete,
+}
+
+impl TemplateUse {
+    /// Si se elige entre los tipos y no entre las plantillas.
+    fn types(&self) -> bool {
+        matches!(
+            self,
+            Self::TypeNote(_) | Self::TypeEdit | Self::TypeBase | Self::TypeDelete
+        )
+    }
 }
 
 pub(super) struct Palette {
@@ -506,14 +554,28 @@ impl Workspace {
         }
         self.menu = None;
         self.explorer.dismiss();
-        let templates =
-            crate::journal::templates(&self.vault.path, &crate::journal::Kit::current());
+        // Un tipo se elige igual que una plantilla: un nombre y su archivo.
+        let templates = if purpose.types() {
+            self.types
+                .iter()
+                .map(|t| crate::journal::Template {
+                    name: t.name.clone(),
+                    path: t.path.clone(),
+                })
+                .collect()
+        } else {
+            crate::journal::templates(&self.vault.path, &crate::journal::Kit::current())
+        };
         let field = cx.new(|cx| {
             let mut field = input::new(cx);
             field.placeholder = match purpose {
                 TemplateUse::Create(_) => "Elige una plantilla",
                 TemplateUse::Edit => "Plantilla que abrir para cambiarla",
                 TemplateUse::Delete => "Plantilla que enviar a la papelera",
+                TemplateUse::TypeNote(_) => "Elige el tipo de la nota",
+                TemplateUse::TypeEdit => "Tipo que abrir para cambiarlo",
+                TemplateUse::TypeBase => "Tipo cuya Base abrir",
+                TemplateUse::TypeDelete => "Tipo que enviar a la papelera",
             }
             .into();
             field.bare = true;
@@ -643,12 +705,25 @@ impl Workspace {
                         .into_iter()
                         .collect();
                 }
+                Some(super::reshaping::Pick::NewType) => {
+                    let name = query.trim().trim_start_matches('#');
+                    palette.hits = (!name.is_empty())
+                        .then(|| Hit::NewType(name.to_owned()))
+                        .into_iter()
+                        .collect();
+                }
                 Some(super::reshaping::Pick::RenameProperty(key)) => {
                     let name = query.trim();
                     palette.hits = (!name.is_empty() && name != key)
                         .then(|| Hit::Rename(name.to_owned()))
                         .into_iter()
                         .collect();
+                }
+                Some(super::reshaping::Pick::Card(board)) => {
+                    let docs = palette.docs.as_deref().unwrap_or_default();
+                    palette.hits.retain(
+                        |hit| matches!(hit, Hit::Note(doc, _) if docs[*doc].path != *board),
+                    );
                 }
                 Some(super::reshaping::Pick::Merge(gone)) => {
                     let docs = palette.docs.as_deref().unwrap_or_default();
@@ -752,6 +827,11 @@ impl Workspace {
                         self.extract_into(source, range, path, window, cx);
                         return;
                     }
+                    Some(super::reshaping::Pick::Card(_)) => {
+                        self.close_palette(window, cx);
+                        self.add_note_card(&path, cx);
+                        return;
+                    }
                     _ => {}
                 }
                 self.close_palette(window, cx);
@@ -775,8 +855,18 @@ impl Workspace {
                 match purpose {
                     TemplateUse::Create(dir) => self.create_from(dir, template, window, cx),
                     TemplateUse::Edit => self.open_in_tab(template, window, cx),
-                    TemplateUse::Delete => self.ask_trash(vec![template], window, cx),
+                    TemplateUse::Delete | TemplateUse::TypeDelete => {
+                        self.ask_trash(vec![template], window, cx)
+                    }
+                    TemplateUse::TypeNote(dir) => self.create_from(dir, template, window, cx),
+                    TemplateUse::TypeEdit => self.open_in_tab(template, window, cx),
+                    TemplateUse::TypeBase => self.open_type_base(template, window, cx),
                 }
+            }
+            Some(Hit::NewType(name)) => {
+                let name = name.clone();
+                self.close_palette(window, cx);
+                self.new_type(name, window, cx);
             }
             Some(Hit::NewTemplate(name)) => {
                 let name = name.clone();
@@ -893,6 +983,15 @@ impl Workspace {
             },
             Command::EditTemplate => self.pick_template(TemplateUse::Edit, window, cx),
             Command::DeleteTemplate => self.pick_template(TemplateUse::Delete, window, cx),
+            Command::NewType => self.open_pick(super::reshaping::Pick::NewType, window, cx),
+            Command::FromType => self.pick_template(TemplateUse::TypeNote(root), window, cx),
+            Command::EditType => self.pick_template(TemplateUse::TypeEdit, window, cx),
+            Command::TypeBase => self.pick_template(TemplateUse::TypeBase, window, cx),
+            Command::DeleteType => self.pick_template(TemplateUse::TypeDelete, window, cx),
+            Command::ExportCanvas => self.export_canvas(cx),
+            Command::Capture => crate::capture::open(false, cx),
+            Command::NoteCard => self.start_note_card(window, cx),
+            Command::FileCard => self.start_file_card(cx),
             Command::Random => self.open_random(window, cx),
             Command::CustomTitle => self.start_custom_title(window, cx),
             Command::Focus => self.toggle_focus(window, cx),
@@ -1036,6 +1135,12 @@ impl Workspace {
                     String::new(),
                     None,
                 ),
+                Hit::NewType(name) => (
+                    "hash",
+                    format!("Crear el tipo #{name}"),
+                    String::new(),
+                    None,
+                ),
                 Hit::Rename(name) => (
                     "pencil",
                     format!("Renombrar a «{name}» en todas las notas"),
@@ -1107,8 +1212,12 @@ impl Workspace {
             )
             .map(|d| {
                 if palette.hits.is_empty() {
-                    let text = if let Some((_, all)) = &palette.templates {
-                        if all.is_empty() {
+                    let text = if let Some((purpose, all)) = &palette.templates {
+                        if purpose.types() && all.is_empty() {
+                            "No hay tipos. Crea uno con «Nuevo tipo»: una etiqueta como #persona con sus campos.".to_owned()
+                        } else if purpose.types() {
+                            format!("Ningún tipo se llama «{query}».")
+                        } else if all.is_empty() {
                             "No hay plantillas. Crea una con «Nueva plantilla» o convierte una nota con «Convertir la nota en plantilla».".to_owned()
                         } else {
                             format!("Ninguna plantilla se llama «{query}».")

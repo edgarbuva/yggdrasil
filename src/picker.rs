@@ -39,6 +39,23 @@ pub fn image(cx: &App) -> Task<Result<Option<PathBuf>, String>> {
     })
 }
 
+/// Un archivo cualquiera, con el texto dado en el botón del diálogo.
+pub fn file(cx: &App, prompt: &'static str) -> Task<Result<Option<PathBuf>, String>> {
+    let dialog = cx.prompt_for_paths(PathPromptOptions {
+        files: true,
+        directories: false,
+        multiple: false,
+        prompt: Some(prompt.into()),
+    });
+    cx.background_executor().spawn(async move {
+        let paths = dialog
+            .await
+            .map_err(|e| e.to_string())?
+            .map_err(|e| e.to_string())?;
+        Ok(paths.and_then(|mut paths| paths.pop()))
+    })
+}
+
 pub fn package(cx: &App) -> Task<Result<Option<PathBuf>, String>> {
     let dialog = cx.prompt_for_paths(PathPromptOptions {
         files: true,

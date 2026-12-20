@@ -676,6 +676,125 @@ fn creates_and_reads_a_canvas() -> io::Result<()> {
 }
 
 #[test]
+fn canvas_cards_lead_to_notes_files_and_webs() -> io::Result<()> {
+    let mut b = setup()?;
+    fs::create_dir_all(b.root.join("Ñu"))?;
+    fs::write(b.root.join("Ñu/Año.md"), "")?;
+    fs::write(b.root.join("guía.pdf"), "%PDF-1.4")?;
+    b.run(
+        "create_canvas",
+        json!({
+            "path": "Mapa",
+            "items": [
+                { "id": "n", "type": "note", "path": "Ñu/Año" },
+                { "id": "f", "type": "file", "path": "guía.pdf", "text": "La guía" },
+                { "id": "w", "type": "link", "url": "https://jsoncanvas.org" },
+            ],
+            "links": [{ "from": "n", "to": "f" }],
+        }),
+    )
+    .unwrap();
+    let doc: Value = serde_json::from_str(&fs::read_to_string(b.root.join("Mapa.ycanvas"))?)?;
+    let objects: Vec<&Value> = doc["objects"].as_object().unwrap().values().collect();
+    assert!(
+        objects
+            .iter()
+            .any(|o| o["file"] == "Ñu/Año.md" && o["text"] == "Año")
+    );
+    assert!(
+        objects
+            .iter()
+            .any(|o| o["file"] == "guía.pdf" && o["text"] == "La guía")
+    );
+    assert!(objects.iter().any(|o| o["url"] == "https://jsoncanvas.org"));
+    let read = b.run("read_canvas", json!({ "path": "Mapa" })).unwrap();
+    assert!(
+        read.contains("Tarjeta de nota") && read.contains("Ñu/Año.md"),
+        "{read}"
+    );
+    assert!(
+        read.contains("Tarjeta de archivo") && read.contains("Tarjeta web"),
+        "{read}"
+    );
+    // En JSON Canvas son tarjetas file y link.
+    b.run(
+        "create_canvas",
+        json!({ "path": "Mapa.canvas", "items": [
+            { "type": "note", "path": "Ñu/Año.md" },
+            { "type": "link", "url": "https://a.b" },
+        ] }),
+    )
+    .unwrap();
+    let canvas: Value = serde_json::from_str(&fs::read_to_string(b.root.join("Mapa.canvas"))?)?;
+    assert_eq!(canvas["nodes"][0]["type"], "file");
+    assert_eq!(canvas["nodes"][0]["file"], "Ñu/Año.md");
+    assert!(canvas["nodes"][0]["color"].is_null());
+    assert_eq!(canvas["nodes"][1]["type"], "link");
+    // Lo que no existe o no es una web no entra, y no se crea nada.
+    for bad in [
+        json!({ "type": "note", "path": "Nadie" }),
+        json!({ "type": "note", "path": "guía.pdf" }),
+        json!({ "type": "file", "path": "../fuera.pdf" }),
+        json!({ "type": "link", "url": "javascript:alert(1)" }),
+        json!({ "type": "file" }),
+    ] {
+        assert!(
+            b.run(
+                "create_canvas",
+                json!({ "path": "Malo", "items": [bad.clone()] })
+            )
+            .is_err(),
+            "{bad}"
+        );
+    }
+    assert!(!b.root.join("Malo.ycanvas").exists());
+    Ok(())
+}
+
+#[test]
+fn json_canvas_boards_are_created_and_read() -> io::Result<()> {
+    let mut b = setup()?;
+    let made = b
+        .run(
+            "create_canvas",
+            json!({
+                "path": "Mapas/Año.canvas",
+                "items": [
+                    { "id": "a", "type": "Nota", "text": "Idea ñ", "x": 0, "y": 0 },
+                    { "id": "b", "type": "Rombo", "text": "Meta", "fill": "#44cf6e" },
+                ],
+                "links": [{ "from": "a", "to": "b" }],
+            }),
+        )
+        .unwrap();
+    assert!(made.contains("Mapas/Año.canvas"), "{made}");
+    let doc: Value = serde_json::from_str(&fs::read_to_string(b.root.join("Mapas/Año.canvas"))?)?;
+    assert_eq!(doc["nodes"][0]["type"], "text");
+    assert_eq!(doc["nodes"][0]["color"], "3");
+    assert_eq!(doc["nodes"][1]["color"], "4");
+    assert_eq!(doc["edges"].as_array().unwrap().len(), 1);
+    assert!(
+        b.run("create_canvas", json!({ "path": "Mapas/Año.canvas" }))
+            .is_err()
+    );
+
+    fs::write(
+        b.root.join("Obsidian.canvas"),
+        r#"{"nodes":[{"id":"n","type":"file","file":"Ideas.md","x":0,"y":0,"width":200,"height":100},{"id":"v","type":"vídeo","x":0,"y":0}],"edges":[]}"#,
+    )?;
+    let read = b
+        .run("read_canvas", json!({ "path": "Obsidian.canvas" }))
+        .unwrap();
+    assert!(
+        read.contains("Ideas.md") && read.contains("1 elemento"),
+        "{read}"
+    );
+    let listed = b.run("list_notes", json!({})).unwrap();
+    assert!(listed.contains("Obsidian.canvas (tablero)"), "{listed}");
+    Ok(())
+}
+
+#[test]
 fn a_canvas_is_never_overwritten_and_rejects_bad_input() -> io::Result<()> {
     let mut b = setup()?;
     b.run("create_canvas", json!({ "path": "Vacio.ycanvas" }))
@@ -1202,6 +1321,163 @@ fn a_locked_app_answers_nothing() -> io::Result<()> {
 }
 
 #[test]
+fn types_are_listed_and_notes_are_created_with_their_fields() -> io::Result<()> {
+    let mut b = setup()?;
+    let types = b.root.join(".yggdrasil/types");
+    fs::create_dir_all(&types)?;
+    fs::write(
+        types.join("persona.md"),
+        "---\nempresa: texto\ncumpleaños: fecha\nestado: pendiente\n---\n## Sobre {{titulo}}\n",
+    )?;
+    fs::write(b.root.join("Acme.md"), "")?;
+    let listed: Value = serde_json::from_str(&b.run("list_types", json!({})).unwrap())?;
+    assert_eq!(listed["types"][0]["tag"], "#persona");
+    assert_eq!(listed["types"][0]["fields"][1]["type"], "fecha");
+    assert_eq!(listed["types"][0]["fields"][2]["default"], "pendiente");
+
+    b.run(
+        "create_note",
+        json!({
+            "path": "Gente/Ana.md",
+            "type": "Persona",
+            "properties": { "cumpleaños": "1990-05-01", "trabajo": "[[Acme]]" },
+            "content": "Conocida en 2024.",
+        }),
+    )
+    .unwrap();
+    let text = fs::read_to_string(b.root.join("Gente/Ana.md"))?;
+    assert_eq!(
+        text,
+        "---\ntags: [persona]\ncumpleaños: 1990-05-01\nestado: pendiente\ntrabajo: \"[[Acme]]\"\n---\n## Sobre Ana\n\nConocida en 2024."
+    );
+    // El campo se valida con su tipo, y nada se crea.
+    let error = b
+        .run(
+            "create_note",
+            json!({ "path": "Luis.md", "type": "persona", "properties": { "cumpleaños": "ayer" } }),
+        )
+        .unwrap_err();
+    assert!(error.contains("cumpleaños"), "{error}");
+    assert!(!b.root.join("Luis.md").exists());
+    let error = b
+        .run(
+            "create_note",
+            json!({ "path": "Luis.md", "properties": { "jefe": "[[Nadie]]" } }),
+        )
+        .unwrap_err();
+    assert!(error.contains("«Nadie»"), "{error}");
+    assert!(
+        b.run("create_note", json!({ "path": "X.md", "type": "nada" }))
+            .is_err()
+    );
+    assert!(
+        b.run(
+            "create_note",
+            json!({ "path": "X.md", "type": "persona", "template": "otra" })
+        )
+        .is_err()
+    );
+    // Sin tipo, las propiedades se escriben como vienen.
+    b.run(
+        "create_note",
+        json!({ "path": "Libre.md", "properties": { "horas": 3 } }),
+    )
+    .unwrap();
+    assert_eq!(
+        fs::read_to_string(b.root.join("Libre.md"))?,
+        "---\nhoras: 3\n---\n"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_kanban_base_reports_its_columns_and_groups() -> io::Result<()> {
+    let mut b = setup()?;
+    fs::write(b.root.join("A.md"), "---\nestado: hecho\n---\n")?;
+    fs::write(
+        b.root.join("B.md"),
+        "---\nestado: pendiente\nfecha: 2026-05-04\n---\n",
+    )?;
+    let kanban =
+        "views:\n  - type: kanban\n    groupBy: estado\n    groups: [pendiente, en curso, hecho]\n";
+    let out: Value = serde_json::from_str(
+        &b.run("query_base", json!({ "definition": kanban }))
+            .unwrap(),
+    )?;
+    assert_eq!(out["type"], "kanban");
+    assert_eq!(out["group_by"]["key"], "estado");
+    assert_eq!(
+        out["group_by"]["columns"][1],
+        json!({ "value": "en curso", "count": 0 })
+    );
+    assert_eq!(out["group_by"]["columns"][2]["count"], 1);
+    assert!(
+        out["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["group"] == "pendiente")
+    );
+    let calendar = "views:\n  - type: calendar\n    date: fecha\n";
+    let out: Value = serde_json::from_str(
+        &b.run("query_base", json!({ "definition": calendar }))
+            .unwrap(),
+    )?;
+    assert_eq!(out["type"], "calendar");
+    assert!(
+        out["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["group"] == "2026-05-04")
+    );
+    assert!(out["group_by"].is_null());
+    Ok(())
+}
+
+#[test]
+fn links_in_properties_must_exist_and_bases_follow_them() -> io::Result<()> {
+    let mut b = setup()?;
+    fs::create_dir(b.root.join("Proyectos"))?;
+    fs::create_dir(b.root.join("Tareas"))?;
+    fs::write(
+        b.root.join("Proyectos/Alfa.md"),
+        "---\nestado: activo\n---\n",
+    )?;
+    fs::write(b.root.join("Tareas/Uno.md"), "Sin propiedades.\n")?;
+    let set = |value: Value| json!({ "path": "Tareas/Uno.md", "key": "proyecto", "value": value });
+    let error = b.run("set_property", set(json!("[[Nadie]]"))).unwrap_err();
+    assert!(error.contains("«Nadie»"), "{error}");
+    let error = b
+        .run("set_property", set(json!(["[[Alfa]]", "[[Nadie]]"])))
+        .unwrap_err();
+    assert!(
+        error.contains("«Nadie»") && !error.contains("«Alfa»"),
+        "{error}"
+    );
+    assert!(!fs::read_to_string(b.root.join("Tareas/Uno.md"))?.contains("proyecto"));
+    b.run("set_property", set(json!("[[Alfa|el proyecto]]")))
+        .unwrap();
+    // El texto sin corchetes no es un enlace: no se valida.
+    b.run(
+        "set_property",
+        json!({ "path": "Tareas/Uno.md", "key": "cliente", "value": "Nadie" }),
+    )
+    .unwrap();
+
+    let table: Value = serde_json::from_str(
+        &b.run(
+            "query_base",
+            json!({ "definition": "filters:\n  and:\n    - file.inFolder(\"Tareas\")\n    - proyecto.estado == \"activo\"\nviews:\n  - type: table\n    order: [file.name, proyecto.estado]\n" }),
+        )
+        .unwrap(),
+    )?;
+    assert_eq!(table["total"], 1);
+    assert_eq!(table["rows"][0]["values"]["proyecto.estado"], "activo");
+    Ok(())
+}
+
+#[test]
 fn properties_are_read_typed_changed_listed_searched_and_renamed() -> io::Result<()> {
     let mut b = setup()?;
     let carpeta = b.root.join("Años");
@@ -1535,5 +1811,84 @@ fn templates_are_saved_in_the_system_folder() -> io::Result<()> {
     let listed: Value = serde_json::from_str(&b.run("list_templates", json!({})).unwrap())?;
     assert_eq!(listed["folder"], ".yggdrasil/templates");
     assert_eq!(listed["templates"].as_array().map(Vec::len), Some(2));
+    Ok(())
+}
+
+#[test]
+fn a_vault_gets_its_own_name_and_icon() -> io::Result<()> {
+    let mut b = setup()?;
+    let done = b
+        .run(
+            "set_vault_look",
+            json!({ "title": "Bitácora", "icon": "🌋" }),
+        )
+        .unwrap();
+    assert!(done.contains("🌋 Bitácora"), "{done}");
+    let listed: Value = serde_json::from_str(&b.run("list_vaults", json!({})).unwrap())?;
+    let row = &listed["vaults"][0];
+    assert_eq!(
+        (row["vault"].as_str(), row["title"].as_str()),
+        (Some("Notas"), Some("Bitácora"))
+    );
+    assert_eq!(row["icon"], "🌋");
+    // Las herramientas siguen usando el nombre de la carpeta.
+    assert!(b.run("list_notes", json!({})).is_ok());
+    assert!(b.run("set_vault_look", json!({ "icon": "x" })).is_err());
+    b.allow(|access| access.set(&b.root, Level::Read));
+    assert!(b.run("set_vault_look", json!({ "title": "Otra" })).is_err());
+    Ok(())
+}
+
+#[test]
+fn a_note_gets_a_status_and_is_found_by_it() -> io::Result<()> {
+    let mut b = setup()?;
+    fs::write(b.root.join("Viaje.md"), "# Viaje\n")?;
+    fs::write(b.root.join("Casa.md"), "---\nstatus: done\n---\n# Casa\n")?;
+    let done = b
+        .run(
+            "set_status",
+            json!({ "path": "Viaje.md", "status": "En espera" }),
+        )
+        .unwrap();
+    assert!(done.contains("en espera"), "{done}");
+    let text = fs::read_to_string(b.root.join("Viaje.md"))?;
+    assert!(text.starts_with("---\nestado: en espera\n---\n"), "{text}");
+    let found = b
+        .run("search_notes", json!({ "status": "en espera" }))
+        .unwrap();
+    assert!(
+        found.contains("Viaje.md") && !found.contains("Casa.md"),
+        "{found}"
+    );
+    // El `status` de otra app también cuenta.
+    let found = b
+        .run("search_notes", json!({ "status": "completada" }))
+        .unwrap();
+    assert!(found.contains("Casa.md"), "{found}");
+    assert!(b.run("search_notes", json!({ "status": "quizá" })).is_err());
+    assert!(
+        b.run("set_status", json!({ "path": "Viaje.md", "status": "x" }))
+            .is_err()
+    );
+    b.run("set_status", json!({ "path": "Viaje.md", "status": "" }))
+        .unwrap();
+    assert_eq!(fs::read_to_string(b.root.join("Viaje.md"))?, "# Viaje\n");
+    Ok(())
+}
+
+#[test]
+fn the_changes_and_who_is_connected_can_be_listed() -> io::Result<()> {
+    let mut b = setup()?;
+    let empty = b.run("list_changes", json!({})).unwrap();
+    assert!(empty.contains("Ningún cambio"), "{empty}");
+    b.run(
+        "create_note",
+        json!({ "path": "Viaje.md", "text": "# Viaje\n" }),
+    )
+    .unwrap();
+    let listed = b.run("list_changes", json!({})).unwrap();
+    // La sesión de prueba ya usó herramientas: está conectada.
+    assert!(listed.contains("Conectados: IA (trabajando)"), "{listed}");
+    assert!(listed.contains("Viaje.md"), "{listed}");
     Ok(())
 }

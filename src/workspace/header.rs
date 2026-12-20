@@ -139,7 +139,7 @@ pub(crate) fn paints() -> impl Iterator<Item = &'static str> {
     colors.chain(BLENDS.iter().map(|(id, ..)| *id))
 }
 
-fn paint(name: &str) -> Option<Background> {
+pub(crate) fn paint(name: &str) -> Option<Background> {
     if let Some((.., color)) = COLORS.iter().find(|(id, ..)| *id == name) {
         return Some(rgb(*color).into());
     }
@@ -171,6 +171,12 @@ pub(crate) fn adopt(root: &Path, source: &Path) -> io::Result<String> {
             "Elige una imagen PNG, JPG, GIF, WebP, SVG, BMP o TIFF.",
         ));
     }
+    copy_in(root, source)
+}
+
+/// Copia un archivo a `adjuntos` de la bóveda y devuelve su ruta desde la raíz. Si ya estaba
+/// dentro, lo usa donde está; si ya se copió igual, no lo copia otra vez.
+pub(crate) fn copy_in(root: &Path, source: &Path) -> io::Result<String> {
     let inside = |path: &Path| {
         path.iter()
             .map(|part| part.to_string_lossy().into_owned())
@@ -220,7 +226,7 @@ pub(crate) fn adopt(root: &Path, source: &Path) -> io::Result<String> {
         return Ok(format!("{FOLDER}/{name}"));
     }
     Err(io::Error::other(
-        "Ya hay demasiadas imágenes con ese nombre.",
+        "Ya hay demasiados archivos con ese nombre en adjuntos.",
     ))
 }
 
@@ -648,6 +654,7 @@ impl Workspace {
                                 ),
                             }),
                     )
+                    .children(self.status_pill(id, &text, cx))
                     .child(self.props_block(id, &text, cx)),
             )
             .children(cover_panel)

@@ -498,6 +498,11 @@ pub fn parse(text: &str) -> Vec<Prop> {
     out
 }
 
+/// El texto que va tras el principio YAML.
+pub fn body(text: &str) -> &str {
+    &text[front(text)..]
+}
+
 /// Las propiedades que se muestran en la cabecera de la nota.
 pub fn shown(text: &str) -> Vec<Prop> {
     parse(text)

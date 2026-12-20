@@ -34,6 +34,12 @@ pub struct Vault {
     pub(crate) scope_version: u64,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) excluded: Vec<PathBuf>,
+    /// Nombre que se enseña en la barra lateral. Sin él, el de la carpeta.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// Un emoji propio de la bóveda.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
     #[serde(flatten)]
     extra: serde_json::Map<String, Value>,
     #[serde(skip)]
@@ -59,9 +65,21 @@ impl Vault {
             destination: None,
             scope_version: 0,
             excluded: vec![],
+            title: None,
+            icon: None,
             extra: Default::default(),
             problem: None,
         }
+    }
+    /// El nombre que se enseña: el propio o el de la carpeta.
+    pub fn name(&self) -> String {
+        self.title.clone().unwrap_or_else(|| {
+            self.path
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned()
+        })
     }
     pub fn pending_at(path: PathBuf) -> Self {
         Self {
@@ -350,6 +368,45 @@ pub fn confirm_scope(file: &Path, vault: &Vault, scope: Scope) -> io::Result<Vau
     Ok(updated)
 }
 
+/// Nombre e icono propios de una bóveda. Vacío o `None` vuelve al de la carpeta o lo quita.
+pub fn set_look(
+    file: &Path,
+    path: &Path,
+    title: Option<&str>,
+    icon: Option<&str>,
+) -> io::Result<Vec<Vault>> {
+    let title = title.map(str::trim).filter(|t| !t.is_empty());
+    let icon = icon.map(str::trim).filter(|i| !i.is_empty());
+    if title.is_some_and(|t| t.chars().count() > 60) {
+        return Err(io::Error::other("El nombre no puede pasar de 60 letras."));
+    }
+    // Quien llama comprueba que sea un emoji; aquí solo se descarta lo que no puede serlo.
+    if icon.is_some_and(|i| i.chars().count() > 10 || i.chars().any(|c| c.is_ascii_alphanumeric()))
+    {
+        return Err(io::Error::other("El icono tiene que ser un solo emoji."));
+    }
+    let _lock = lock_registry(file)?;
+    let mut data = Registry::read(file)?;
+    let key = path_key(path);
+    let entry = data
+        .vaults
+        .iter_mut()
+        .find(|v| v.path == path || path_key(&v.path) == key)
+        .ok_or_else(|| io::Error::other("La bóveda ya no está registrada."))?;
+    let folder = entry
+        .path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned());
+    entry.title = title
+        .filter(|t| folder.as_deref() != Some(*t))
+        .map(str::to_owned);
+    entry.icon = icon.map(str::to_owned);
+    // Solo cambia cómo se ve: no hace falta avisar a la memoria.
+    data.validate()?;
+    prepare(file, &data)?.persist(file)?;
+    Ok(data.vaults)
+}
+
 pub fn forget(file: &Path, path: &Path) -> io::Result<Vec<Vault>> {
     let _lock = lock_registry(file)?;
     let mut data = Registry::read(file)?;
@@ -412,6 +469,30 @@ pub fn rename(file: &Path, old: &Path, name: &str, retry: bool) -> io::Result<Re
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_vault_keeps_its_own_name_and_icon() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let file = dir.path().join("vaults.json");
+        let folder = dir.path().join("Notas");
+        fs::create_dir(&folder)?;
+        register(&file, &Vault::new(folder.clone(), Scope::Global))?;
+        let vaults = set_look(&file, &folder, Some(" Bitácora "), Some("🌋"))?;
+        assert_eq!(vaults[0].name(), "Bitácora");
+        assert_eq!(vaults[0].icon.as_deref(), Some("🌋"));
+        assert_eq!(load(&file)?[0].name(), "Bitácora");
+        assert!(set_look(&file, &folder, None, Some("no")).is_err());
+        assert!(set_look(&file, &folder, Some(&"x".repeat(61)), None).is_err());
+        // El nombre de la carpeta, o vacío, vuelve al de la carpeta.
+        let vaults = set_look(&file, &folder, Some("Notas"), None)?;
+        assert_eq!(
+            (vaults[0].title.as_ref(), vaults[0].icon.as_ref()),
+            (None, None)
+        );
+        assert_eq!(vaults[0].name(), "Notas");
+        assert!(set_look(&file, &dir.path().join("otra"), None, None).is_err());
+        Ok(())
+    }
 
     #[test]
     fn legacy_migration_is_atomic_and_defers_publication() -> io::Result<()> {

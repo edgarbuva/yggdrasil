@@ -154,6 +154,14 @@ impl Welcome {
                 )
                 .into_any_element()
             }
+            Control::Layout => settings::group(
+                t,
+                [
+                    settings::row("Vista", "Puedes cambiarla cuando quieras.", t)
+                        .child(settings::layout_choice(cx)),
+                ],
+            )
+            .into_any_element(),
             Control::Preview => {
                 let on = crate::input::preview_default();
                 settings::group(

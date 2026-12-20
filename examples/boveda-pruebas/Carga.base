@@ -1,0 +1,11 @@
+filters:
+  and:
+    - file.inFolder("Carga/T")
+views:
+  - type: table
+    name: Tabla
+    order: [file.name, estado, proyecto, proyecto.estado, fecha]
+  - type: kanban
+    name: Kanban
+    groupBy: estado
+    groups: [pendiente, en curso, hecho]

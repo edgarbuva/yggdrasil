@@ -4,7 +4,7 @@
 //! se filtra a medias.
 use crate::properties::{Prop, Value};
 use jiff::civil::DateTime;
-use std::cmp::Ordering;
+use std::{cmp::Ordering, path::PathBuf, rc::Rc};
 
 /// Un valor al evaluar.
 #[derive(Debug, Clone, PartialEq)]
@@ -17,6 +17,16 @@ pub enum Val {
     List(Vec<Val>),
 }
 
+/// Una nota enlazada desde una propiedad, ya leída: su ruta y sus propiedades.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Linked {
+    pub path: PathBuf,
+    pub props: Vec<Prop>,
+}
+
+/// Sigue un enlace: el destino tal como se escribió y la ruta de la nota que enlaza.
+pub type Follow<'a> = &'a dyn Fn(&str, &str) -> Option<Rc<Linked>>;
+
 /// Lo que una expresión puede preguntar de una nota.
 pub struct Note<'a> {
     /// Ruta dentro de la bóveda, con `/` y extensión.
@@ -26,9 +36,13 @@ pub struct Note<'a> {
     pub tags: Option<&'a [String]>,
     /// Destinos de los `[[enlaces]]`, si se leyeron.
     pub links: Option<&'a [String]>,
+    /// El texto de la nota (hasta 256 KB), si se leyó.
+    pub text: Option<&'a str>,
     pub size: u64,
     pub mtime: Option<DateTime>,
     pub ctime: Option<DateTime>,
+    /// Para seguir las relaciones (`proyecto.estado`); sin él valen vacío.
+    pub follow: Option<Follow<'a>>,
 }
 
 /// Campos de `file.` que se pueden leer.
@@ -40,6 +54,8 @@ const FILE_FIELDS: [&str; 9] = [
 enum Node {
     Lit(Val),
     Prop(String),
+    /// Una propiedad de la nota enlazada desde otra: `proyecto.estado`.
+    Rel(String, String),
     File(&'static str),
     FileFn(&'static str, Vec<Node>),
     Method(Box<Node>, &'static str, Vec<Node>),
@@ -59,6 +75,10 @@ enum Partial {
     Value(Node),
     File,
     NoteObj,
+    /// `proyecto.asFile()`
+    Linked(String),
+    /// `proyecto.asFile().properties`
+    LinkedProps(String),
 }
 
 /// Cuántos paréntesis o «!» seguidos se admiten: más agotaría la pila.
@@ -293,7 +313,7 @@ impl Parser<'_> {
                 let call = self.eat("(");
                 partial = match (partial, call) {
                     (Partial::File, true) => {
-                        let Some(f) = ["inFolder", "hasTag", "hasLink", "hasProperty"]
+                        let Some(f) = ["inFolder", "hasTag", "hasLink", "hasProperty", "hasText"]
                             .into_iter()
                             .find(|f| *f == name)
                         else {
@@ -312,6 +332,28 @@ impl Parser<'_> {
                         Partial::Value(Node::File(field))
                     }
                     (Partial::NoteObj, false) => Partial::Value(Node::Prop(name)),
+                    (Partial::Value(Node::Prop(link)), true) if name == "asFile" => {
+                        if !self.eat(")") {
+                            return self.error("«.asFile()» no lleva valores", at);
+                        }
+                        Partial::Linked(link)
+                    }
+                    (Partial::Value(Node::Prop(link)), false) => {
+                        Partial::Value(Node::Rel(link, name))
+                    }
+                    (Partial::Linked(link), false) if name == "properties" => {
+                        Partial::LinkedProps(link)
+                    }
+                    (Partial::Linked(_), _) => {
+                        return self.error(
+                            "De la nota enlazada solo se leen sus propiedades («.properties»)",
+                            at,
+                        );
+                    }
+                    (Partial::LinkedProps(link), false) => Partial::Value(Node::Rel(link, name)),
+                    (Partial::Value(Node::Rel(..)), false) => {
+                        return self.error("Solo se sigue un nivel de relación", at);
+                    }
                     (Partial::Value(node), true) => {
                         let Some(m) = ["contains", "isEmpty"].into_iter().find(|m| *m == name)
                         else {
@@ -327,7 +369,7 @@ impl Parser<'_> {
                 };
                 continue;
             }
-            if matches!(partial, Partial::NoteObj) && self.eat("[") {
+            if matches!(partial, Partial::NoteObj | Partial::LinkedProps(_)) && self.eat("[") {
                 let q = self.peek();
                 let Some(quote) = q.filter(|c| *c == '"' || *c == '\'') else {
                     return self.error("Falta el nombre entre comillas", self.at);
@@ -337,7 +379,10 @@ impl Parser<'_> {
                 if !self.eat("]") {
                     return self.error("Falta «]»", close);
                 }
-                partial = Partial::Value(Node::Prop(name));
+                partial = Partial::Value(match partial {
+                    Partial::LinkedProps(link) => Node::Rel(link, name),
+                    _ => Node::Prop(name),
+                });
                 continue;
             }
             break;
@@ -398,6 +443,35 @@ fn eval(node: &Node, note: &Note) -> Result<Val, String> {
             .iter()
             .find(|p| p.key == *key)
             .map_or(Val::Null, |p| value_of(&p.value)),
+        Node::Rel(link, field) => {
+            let (Some(follow), Some(prop)) =
+                (note.follow, note.props.iter().find(|p| p.key == *link))
+            else {
+                return Ok(Val::Null);
+            };
+            let mut found = Vec::new();
+            for target in targets(&prop.value) {
+                let Some(linked) = follow(&target, path) else {
+                    continue;
+                };
+                match linked
+                    .props
+                    .iter()
+                    .find(|p| p.key == *field)
+                    .map(|p| value_of(&p.value))
+                {
+                    Some(Val::List(items)) => found.extend(items),
+                    Some(value) => found.push(value),
+                    None => {}
+                }
+            }
+            // Un enlace da su valor; una lista de enlaces, la lista de sus valores.
+            if matches!(prop.value, Value::List(_)) {
+                Val::List(found)
+            } else {
+                found.into_iter().next().unwrap_or(Val::Null)
+            }
+        }
         Node::File(field) => match *field {
             "name" => Val::Text(name.to_owned()),
             "basename" => Val::Text(name.rsplit_once('.').map_or(name, |(b, _)| b).to_owned()),
@@ -438,6 +512,10 @@ fn eval(node: &Node, note: &Note) -> Result<Val, String> {
                         let target = fold(l.split(['#', '|']).next().unwrap_or(l).trim());
                         target == want || crate::links::name(&target) == want
                     })
+                }
+                "hasText" => {
+                    let want = fold(wanted[0].trim());
+                    !want.is_empty() && note.text.is_some_and(|t| fold(t).contains(&want))
                 }
                 _ => note.props.iter().any(|p| p.key == wanted[0]),
             })
@@ -544,9 +622,22 @@ impl Expr {
         walk(&self.0, &mut |n| {
             matches!(
                 n,
-                Node::File("tags") | Node::FileFn("hasTag" | "hasLink", _)
+                Node::File("tags") | Node::FileFn("hasTag" | "hasLink" | "hasText", _)
             )
         })
+    }
+
+    /// Si sigue alguna relación: hay que saber resolver enlaces.
+    pub fn follows(&self) -> bool {
+        walk(&self.0, &mut |n| matches!(n, Node::Rel(..)))
+    }
+
+    /// La propiedad de enlace, si la expresión es exactamente una relación.
+    pub fn relation(&self) -> Option<&str> {
+        match &self.0 {
+            Node::Rel(link, _) => Some(link),
+            _ => None,
+        }
     }
 
     /// La carpeta, si la expresión es exactamente `file.inFolder("X")`.
@@ -558,6 +649,28 @@ impl Expr {
             },
             _ => None,
         }
+    }
+}
+
+/// Los destinos de los enlaces de una propiedad, sin `[[ ]]` ni lo que va tras «|».
+pub fn targets(value: &Value) -> Vec<String> {
+    let clean = |t: &str| t.split('|').next().unwrap_or(t).trim().to_owned();
+    match value {
+        Value::Link(name) => vec![clean(name)],
+        Value::List(items) => items
+            .iter()
+            .filter_map(|i| i.trim().strip_prefix("[[")?.strip_suffix("]]").map(clean))
+            .filter(|t| !t.is_empty())
+            .collect(),
+        Value::Text(t) => t
+            .trim()
+            .strip_prefix("[[")
+            .and_then(|r| r.strip_suffix("]]"))
+            .map(clean)
+            .into_iter()
+            .filter(|t| !t.is_empty())
+            .collect(),
+        _ => Vec::new(),
     }
 }
 
@@ -607,9 +720,11 @@ mod tests {
             props,
             tags: Some(tags),
             links: Some(links),
+            text: Some("Un texto con Ñandú dentro."),
             size: 10,
             mtime: None,
             ctime: None,
+            follow: None,
         }
     }
 
@@ -668,6 +783,7 @@ mod tests {
             "file.hasTag(\"a\", \"#novela/negra\")",
             "file.hasLink(\"Plan\")",
             "file.hasProperty(\"estado\")",
+            "file.hasText(\"ñandú DENTRO\")",
             "estado.contains(\"ech\")",
             "autores.contains(\"ana\")",
             "!estado.isEmpty()",
@@ -678,6 +794,8 @@ mod tests {
             assert!(is(yes, &n), "{yes}");
         }
         assert!(!is("file.hasTag(\"nove\")", &n));
+        assert!(!is("file.hasText(\"\")", &n) && !is("file.hasText(\"otro\")", &n));
+        assert!(Expr::parse("file.hasText(\"x\")").unwrap().needs_body());
         let sub = Note {
             path: "Libros/Sub/x.md",
             ..note(&p, &tags, &links)
@@ -778,6 +896,81 @@ mod tests {
         assert!(is("estado != null", &full));
     }
 
+    /// `proyecto.estado` y la forma de Obsidian siguen el enlace; un enlace da su valor
+    /// y una lista de enlaces, la lista de valores.
+    #[test]
+    fn relations_follow_one_link() {
+        let linked = |name: &str| {
+            let text = match name {
+                "Alfa" => "estado: activo\nhoras: 3\nequipo: [Ana, Luis]",
+                "Beta" => "estado: parado",
+                _ => return None,
+            };
+            Some(Rc::new(Linked {
+                path: PathBuf::from(format!("{name}.md")),
+                props: props(text),
+            }))
+        };
+        let follow = |target: &str, _: &str| linked(target);
+        let p = props(
+            "proyecto: \"[[Alfa|el proyecto]]\"\nvarios: [\"[[Alfa]]\", \"[[Beta]]\", \"[[Nada]]\"]\nroto: \"[[Nada]]\"",
+        );
+        let n = Note {
+            follow: Some(&follow),
+            ..note(&p, &[], &[])
+        };
+        for yes in [
+            "proyecto.estado == \"activo\"",
+            "note.proyecto.estado == \"activo\"",
+            "proyecto.asFile().properties.estado == \"activo\"",
+            "proyecto.asFile().properties[\"horas\"] > 2",
+            "proyecto.equipo.contains(\"ana\")",
+            "varios.estado.contains(\"parado\")",
+            "roto.estado == null",
+            "falta.estado == null",
+            "!proyecto.estado.isEmpty()",
+        ] {
+            assert!(is(yes, &n), "{yes}");
+        }
+        assert_eq!(
+            Expr::parse("varios.estado").unwrap().eval(&n),
+            Ok(Val::List(vec![
+                Val::Text("activo".into()),
+                Val::Text("parado".into())
+            ]))
+        );
+        // Sin quien siga los enlaces, una relación vale vacío.
+        assert!(is("proyecto.estado == null", &note(&p, &[], &[])));
+        let e = Expr::parse("proyecto.asFile().properties.estado").unwrap();
+        assert_eq!(e.relation(), Some("proyecto"));
+        assert!(e.follows());
+        assert!(!Expr::parse("estado == 1").unwrap().follows());
+        for bad in [
+            "proyecto.cliente.estado",
+            "proyecto.asFile().name",
+            "proyecto.asFile(1)",
+        ] {
+            let error = Expr::parse(bad).unwrap_err();
+            assert!(error.contains("posición"), "{bad}: {error}");
+        }
+    }
+
+    #[test]
+    fn link_targets_of_a_value() {
+        assert_eq!(targets(&Value::Link("A|alias".into())), ["A"]);
+        assert_eq!(
+            targets(&Value::List(vec![
+                "[[A]]".into(),
+                "texto".into(),
+                "[[B#x]]".into()
+            ])),
+            ["A", "B#x"]
+        );
+        assert_eq!(targets(&Value::Text("[[C]]".into())), ["C"]);
+        assert!(targets(&Value::Text("C".into())).is_empty());
+        assert!(targets(&Value::Number("3".into())).is_empty());
+    }
+
     /// Miles de paréntesis o de «!» dan un error, no acaban con la pila.
     #[test]
     fn deep_nesting_is_an_error() {
@@ -796,8 +989,30 @@ mod tests {
     #[test]
     fn no_combination_of_pieces_panics() {
         const PIECES: [&str; 24] = [
-            "estado", " ", "==", "!=", ">=", "\"", "'", "(", ")", "!", "&&", "||", "file.",
-            "inFolder", "hasTag", ",", "ñ", "3", ".5", "\t", "\r\n", "[", "]", "note",
+            "estado",
+            " ",
+            "==",
+            "!=",
+            ">=",
+            "\"",
+            "'",
+            "(",
+            ")",
+            "!",
+            "&&",
+            "||",
+            "file.",
+            "inFolder",
+            "hasTag",
+            ",",
+            "ñ",
+            "3",
+            ".5",
+            ".asFile()",
+            ".properties",
+            "[",
+            "]",
+            "note",
         ];
         let p = props("estado: hecho\npaginas: 3");
         let n = note(&p, &[], &[]);

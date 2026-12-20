@@ -500,7 +500,9 @@ impl Workspace {
         let new = if let Some(field) = &form.name {
             let content = &field.read(cx).content;
             match if is_canvas(&form.path) {
-                canvases::filename(content)
+                // Un .canvas sigue siendo .canvas al renombrarlo.
+                let ext = form.path.extension().unwrap_or_default().to_string_lossy();
+                canvases::filename(content, &ext)
             } else {
                 controls::note_name(content)
             } {
@@ -809,6 +811,8 @@ impl Workspace {
         self.branches.clear();
         self.editing = Default::default();
         self.menu = None;
+        self.advanced.reset();
+        self.agents.forget_vault();
         self.reset_links(cx);
         w.focus(&self.focus, cx);
     }
@@ -852,6 +856,65 @@ impl Workspace {
 
 impl Workspace {
     /// Cabecera de la barra lateral: bóveda activa, buscador y botón para plegarla.
+    pub(super) fn search_button(&self, cx: &Context<Self>) -> Stateful<Div> {
+        let t = theme::of(cx);
+        div()
+            .id("search")
+            .role(Role::Button)
+            .aria_label("Buscar")
+            .mx(px(8.))
+            .flex()
+            .items_center()
+            .gap(px(9.))
+            .h(px(32.))
+            .px(px(8.))
+            .rounded(t.round(6.))
+            .bg(t.hover)
+            .text_color(t.muted)
+            .cursor_pointer()
+            .child(motion::hover(t.hover, 6.))
+            .child(ui::icon("search", 16., t.muted))
+            .child(div().flex_1().child("Buscar"))
+            .child(div().text_xs().child(ui::keys("K")))
+            .on_click(cx.listener(|v, _, w, cx| v.open_palette(w, cx)))
+    }
+
+    pub(super) fn memory_row(&self, cx: &Context<Self>) -> Div {
+        let t = theme::of(cx);
+        let memory = div()
+            .id("consult-memory")
+            .flex_1()
+            .min_w_0()
+            .role(Role::Button)
+            .aria_label("Consultar memorias")
+            .mx(px(8.))
+            .px(px(8.))
+            .h(px(32.))
+            .rounded(t.round(6.))
+            .flex()
+            .items_center()
+            .gap(px(9.))
+            .cursor_pointer()
+            .hover(|s| s.bg(t.hover))
+            .child(ui::icon("tree", 16., t.accent_text))
+            .child(div().flex_1().min_w_0().truncate().child("Memorias"))
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(t.muted)
+                    .child(ui::keys("Mayús+F")),
+            )
+            .on_mouse_down(MouseButton::Left, |_, w, cx| {
+                w.prevent_default();
+                cx.stop_propagation();
+            })
+            .on_click(cx.listener(|v, _, w, cx| v.open_lookup(w, cx)));
+        div().flex().items_center().pr_2().child(memory).child(
+            ui::icon_button("memory-status", "more", "Estado de memoria", None, t)
+                .on_click(cx.listener(|v, _, w, cx| v.open_maintenance(w, cx))),
+        )
+    }
+
     pub(super) fn vault_header(&self, cx: &Context<Self>) -> Div {
         let t = theme::of(cx);
         let hover = t.hover;
@@ -907,57 +970,8 @@ impl Workspace {
                         .child(motion::enter("vault-list", self.picker(paths, cx))),
                 ))
             });
-        let search = div()
-            .id("search")
-            .role(Role::Button)
-            .aria_label("Buscar")
-            .mx(px(8.))
-            .flex()
-            .items_center()
-            .gap(px(9.))
-            .h(px(32.))
-            .px(px(8.))
-            .rounded(t.round(6.))
-            .bg(t.hover)
-            .text_color(t.muted)
-            .cursor_pointer()
-            .child(motion::hover(t.hover, 6.))
-            .child(ui::icon("search", 16., t.muted))
-            .child(div().flex_1().child("Buscar"))
-            .child(div().text_xs().child(ui::keys("K")))
-            .on_click(cx.listener(|v, _, w, cx| v.open_palette(w, cx)));
-        let memory = div()
-            .id("consult-memory")
-            .flex_1()
-            .min_w_0()
-            .role(Role::Button)
-            .aria_label("Consultar memorias")
-            .mx(px(8.))
-            .px(px(8.))
-            .h(px(32.))
-            .rounded(t.round(6.))
-            .flex()
-            .items_center()
-            .gap(px(9.))
-            .cursor_pointer()
-            .hover(|s| s.bg(t.hover))
-            .child(ui::icon("tree", 16., t.accent_text))
-            .child(div().flex_1().min_w_0().truncate().child("Memorias"))
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(t.muted)
-                    .child(ui::keys("Mayús+F")),
-            )
-            .on_mouse_down(MouseButton::Left, |_, w, cx| {
-                w.prevent_default();
-                cx.stop_propagation();
-            })
-            .on_click(cx.listener(|v, _, w, cx| v.open_lookup(w, cx)));
-        let memory = div().flex().items_center().pr_2().child(memory).child(
-            ui::icon_button("memory-status", "more", "Estado de memoria", None, t)
-                .on_click(cx.listener(|v, _, w, cx| v.open_maintenance(w, cx))),
-        );
+        let search = self.search_button(cx);
+        let memory = self.memory_row(cx);
         let header = div().flex_none().flex().flex_col().gap(px(6.));
         if cfg!(target_os = "macos") {
             header
@@ -1102,10 +1116,14 @@ impl Workspace {
             let duplicate = paths
                 .iter()
                 .any(|p| p.path != *path && p.path.file_name() == path.file_name());
-            let name = if duplicate {
-                ui::short_path(path)
-            } else {
-                label(path)
+            let name = match (&vault.title, duplicate) {
+                (Some(_), _) => vault.name(),
+                (None, true) => ui::short_path(path),
+                (None, false) => label(path),
+            };
+            let name = match &vault.icon {
+                Some(icon) => format!("{icon}  {name}"),
+                None => name,
             };
             list = list.child(
                 ui::menu_item(("vault", i), "vault", name, t)

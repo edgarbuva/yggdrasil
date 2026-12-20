@@ -1,0 +1,96 @@
+{
+  "nodes": [
+    {
+      "id": "g1",
+      "type": "group",
+      "x": -40,
+      "y": -60,
+      "width": 760,
+      "height": 420,
+      "label": "Proyecto Alfa",
+      "color": "4"
+    },
+    {
+      "id": "t1",
+      "type": "text",
+      "x": 0,
+      "y": 0,
+      "width": 260,
+      "height": 120,
+      "text": "# Objetivo\nRediseñar la web del cliente.",
+      "color": "1"
+    },
+    {
+      "id": "f1",
+      "type": "file",
+      "x": 320,
+      "y": 0,
+      "width": 340,
+      "height": 260,
+      "file": "Proyectos/Alfa.md"
+    },
+    {
+      "id": "f2",
+      "type": "file",
+      "x": 0,
+      "y": 160,
+      "width": 260,
+      "height": 160,
+      "file": "adjuntos/folleto.pdf"
+    },
+    {
+      "id": "l1",
+      "type": "link",
+      "x": 800,
+      "y": 0,
+      "width": 320,
+      "height": 200,
+      "url": "https://jsoncanvas.org"
+    },
+    {
+      "id": "i1",
+      "type": "file",
+      "x": 800,
+      "y": 240,
+      "width": 160,
+      "height": 160,
+      "file": "adjuntos/logo.png"
+    },
+    {
+      "id": "t2",
+      "type": "text",
+      "x": 800,
+      "y": 440,
+      "width": 260,
+      "height": 80,
+      "text": "Idea suelta fuera del grupo",
+      "color": "#3a7bd5"
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "fromNode": "t1",
+      "fromSide": "right",
+      "toNode": "f1",
+      "toSide": "left",
+      "label": "detalle"
+    },
+    {
+      "id": "e2",
+      "fromNode": "f1",
+      "fromSide": "right",
+      "toNode": "l1",
+      "toSide": "left",
+      "toEnd": "arrow",
+      "color": "2"
+    },
+    {
+      "id": "e3",
+      "fromNode": "t1",
+      "fromSide": "bottom",
+      "toNode": "f2",
+      "toSide": "top"
+    }
+  ]
+}

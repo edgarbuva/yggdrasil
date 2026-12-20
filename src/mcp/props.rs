@@ -14,7 +14,7 @@ pub(super) fn json_of(text: &str) -> Value {
 }
 
 /// Un valor JSON leído como propiedad. Con `kind`, se valida contra ese tipo.
-fn value_of(value: &Value, kind: Option<Kind>) -> Result<Prop, String> {
+pub(super) fn value_of(value: &Value, kind: Option<Kind>) -> Result<Prop, String> {
     let text = match value {
         Value::Bool(on) => return check(Prop::Check(*on), kind),
         Value::Number(n) => return check(Prop::Number(n.to_string()), kind),
@@ -50,7 +50,34 @@ fn check(value: Prop, kind: Option<Kind>) -> Result<Prop, String> {
     }
 }
 
+pub(super) const NOT_A_STATUS: &str =
+    "El estado es activa, en espera, completada o descartada (vacío lo quita).";
+
 impl Session {
+    /// El estado de una nota, en la propiedad `estado`, como lo pone la app.
+    pub(super) fn set_status(&mut self, args: &Value) -> io::Result<String> {
+        use crate::status::{self, Status};
+        let vault = self.vault(args, true)?;
+        let path = self.note(&vault, args, "path")?;
+        let wanted = match args["status"].as_str().map(str::trim) {
+            None | Some("") => None,
+            Some(word) => match Status::parse(word) {
+                Some(status) => Some(status),
+                None => return fail(NOT_A_STATUS),
+            },
+        };
+        let disk = read_note(&path)?;
+        let new = status::set(&disk, wanted).map_err(io::Error::other)?;
+        if new == disk {
+            return Ok("La nota ya estaba así.".into());
+        }
+        let saved = self.save(&vault, &path, &disk, new)?;
+        Ok(match wanted {
+            Some(status) => format!("Estado: {}. {saved}", status.word()),
+            None => format!("Se quitó el estado. {saved}"),
+        })
+    }
+
     pub(super) fn set_property(&mut self, args: &Value) -> io::Result<String> {
         let vault = self.vault(args, true)?;
         let path = self.note(&vault, args, "path")?;
@@ -73,6 +100,21 @@ impl Session {
             Value::Null => None,
             value => Some(value_of(value, kind).map_err(io::Error::other)?),
         };
+        // Un enlace tiene que llevar a una nota que exista: las Bases lo siguen.
+        if let Some(value) = &value {
+            let missing = self.missing_links(&vault, &path, value)?;
+            if !missing.is_empty() {
+                return fail(format!(
+                    "No existe ninguna nota {} en la bóveda. Créala antes o escribe el valor \
+                     como texto, sin [[ ]].",
+                    missing
+                        .iter()
+                        .map(|m| format!("«{m}»"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ));
+            }
+        }
         let new = properties::set(&disk, &key, value.as_ref()).map_err(io::Error::other)?;
         if new == disk {
             return Ok("La nota ya estaba así.".into());
@@ -82,6 +124,25 @@ impl Session {
             Some(v) => format!("{key} = {} ({}). {saved}", v.json(), v.kind().name()),
             None => format!("Se quitó {key}. {saved}"),
         })
+    }
+
+    /// Los destinos de los enlaces de un valor que no llevan a ninguna nota.
+    pub(super) fn missing_links(
+        &mut self,
+        vault: &super::Vault,
+        path: &std::path::Path,
+        value: &Prop,
+    ) -> io::Result<Vec<String>> {
+        let wanted = crate::bases::expr::targets(value);
+        if wanted.is_empty() {
+            return Ok(Vec::new());
+        }
+        let from = crate::links::id(&vault.root, path).unwrap_or_default();
+        let names = self.graph(vault).names.clone();
+        Ok(wanted
+            .into_iter()
+            .filter(|t| names.resolve(t, &from).is_none())
+            .collect())
     }
 
     pub(super) fn list_properties(&mut self, args: &Value) -> io::Result<String> {

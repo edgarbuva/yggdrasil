@@ -157,7 +157,10 @@ pub fn write(
     place: &Place,
     dest: &Path,
 ) -> Result<(), String> {
-    let document = doc::parse_with(title, text, &crate::math::vault_macros(&place.root));
+    // Las consultas vivas salen como la lista que se veía al exportar.
+    let me = place.base.join(format!("{title}.md"));
+    let text = crate::bases::expand_queries(text, &place.root, &me);
+    let document = doc::parse_with(title, &text, &crate::math::vault_macros(&place.root));
     let bytes = match format {
         Format::Html => Ok(html::write(&document, place).into_bytes()),
         Format::Word => docx::write(&document, place).map_err(|e| e.to_string()),

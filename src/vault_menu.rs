@@ -60,11 +60,7 @@ impl Home {
             cx.notify();
         }));
         let target = path.to_owned();
-        let name = path
-            .file_name()
-            .unwrap_or_default()
-            .to_string_lossy()
-            .into_owned();
+        let name = vault.name();
         let (hover, ring) = (t.hover, t.accent);
         let lit = t.accent.opacity(0.5);
         div()
@@ -102,7 +98,10 @@ impl Home {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .child(ui::icon("vault", 22., t.accent_text)),
+                    .child(match vault.icon.clone() {
+                        Some(icon) => div().text_size(px(22.)).child(icon).into_any_element(),
+                        None => ui::icon("vault", 22., t.accent_text).into_any_element(),
+                    }),
             )
             .child(
                 div()

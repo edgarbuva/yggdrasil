@@ -34,11 +34,22 @@ Una aplicación de escritorio para escribir por bloques, encontrar lo que guarda
 | ✍️ | **Escribir por bloques.** Títulos, listas, tareas, citas, tablas, código e imágenes con `+` o `/`, sin ver los símbolos de Markdown. Arrastra `⠿` para reordenar. |
 | 🗂️ | **Conservar tus archivos.** Una bóveda es una carpeta normal con archivos `.md`. Ábrela con cualquier otro programa cuando quieras. |
 | 🔗 | **Enlazar tus notas.** Escribe `[[` y elige una. Cada nota muestra cuáles la mencionan, las menciones aún sin enlazar y las notas parecidas, y los enlaces se corrigen solos al renombrar. |
-| 🏷️ | **Ordenar con propiedades y etiquetas.** Propiedades con tipo bajo el título, `#etiquetas` en árbol y Bases: tablas de notas que se editan en su sitio. |
-| 📅 | **Llevar un diario.** La nota de hoy con su plantilla, un diario continuo con todos los días seguidos y plantillas con fecha y hora. |
+| 🏷️ | **Ordenar con propiedades y etiquetas.** Propiedades con tipo bajo el título, `#etiquetas` en árbol, tipos que dan campos a las notas de una etiqueta y Bases: tablas, kanban, tarjetas y calendario de notas que se editan en su sitio. |
+| 🧭 | **Pensar en tableros.** Lienzos con formas, textos y tarjetas que abren notas, PDFs y webs; se convierten en una nota resumen y se abren y guardan en el formato JSON Canvas de Obsidian. |
+| 📅 | **Llevar un diario.** La nota de hoy con su plantilla, un diario continuo con todos los días seguidos, plantillas con fecha y hora y una captura rápida desde cualquier programa. |
 | 🪟 | **Trabajar con varias notas.** Pestañas, paneles divididos, espacios de trabajo con nombre y guardado automático. |
 | 🌳 | **Consultar tus memorias.** Busca en todas las bóvedas globales y copia citas que llevan a su nota original. Las bóvedas aisladas quedan aparte. |
 | 🤖 | **Conectar una IA.** Un asistente como Claude trabaja solo en las bóvedas que elijas. Viene apagado y sus cambios se pueden revertir. |
+
+## Novedades de la 1.7
+
+- **Relaciones en las Bases**: `proyecto.estado` lee las propiedades de la nota enlazada, en columnas, filtros y orden.
+- **Consultas vivas**: un bloque `consulta` dentro de una nota es una lista que se rehace sola.
+- **Tipos** («supertags»): una etiqueta como `#persona` declara campos y plantilla para sus notas.
+- **Kanban, tarjetas y calendario** como vistas de una Base.
+- **Tableros de Obsidian**: abre y guarda archivos `.canvas` (JSON Canvas).
+- **Notas, PDFs y webs en los tableros**, y **de tablero a nota**: elige tarjetas y crea con ellas una nota resumen.
+- **Captura rápida**: ⌃⌥Espacio (Ctrl+Alt+Espacio en Windows) apunta en la nota del día o en la bandeja de entrada sin abrir la bóveda.
 
 ## Novedades de la 1.6
 
