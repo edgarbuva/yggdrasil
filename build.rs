@@ -26,10 +26,10 @@ BEGIN
     BEGIN
         BLOCK "040904b0"
         BEGIN
-            VALUE "FileDescription", "Yggdrasil"
+            VALUE "FileDescription", "Drasil"
             VALUE "FileVersion", "{version}"
             VALUE "OriginalFilename", "yggdrasil.exe"
-            VALUE "ProductName", "Yggdrasil"
+            VALUE "ProductName", "Drasil"
             VALUE "ProductVersion", "{version}"
         END
     END

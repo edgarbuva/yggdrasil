@@ -200,7 +200,7 @@ pub fn open_page(cx: &mut App) {
 pub(crate) fn curl() -> Command {
     let mut command = Command::new(if cfg!(windows) { "curl.exe" } else { "curl" });
     command.args(["--fail", "--silent", "--show-error", "--location"]);
-    command.args(["--max-time", "600", "--user-agent", "Yggdrasil"]);
+    command.args(["--max-time", "600", "--user-agent", "Drasil"]);
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;

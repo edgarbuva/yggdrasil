@@ -392,7 +392,7 @@ pub fn read(kind: Kind, input: &str) -> Result<Value, String> {
         Kind::Link => {
             let name = s.trim_start_matches("[[").trim_end_matches("]]").trim();
             if name.is_empty() {
-                Err("Escribe el nombre de la nota.".into())
+                Err("Escribe el nombre de la hoja.".into())
             } else {
                 Ok(Value::Link(name.to_owned()))
             }

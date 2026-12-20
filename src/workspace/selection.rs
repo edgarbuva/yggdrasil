@@ -51,9 +51,9 @@ pub(super) fn pick(
 /// «1 nota», «3 notas».
 pub(super) fn count(n: usize) -> String {
     if n == 1 {
-        "1 nota".into()
+        "1 hoja".into()
     } else {
-        format!("{n} notas")
+        format!("{n} hojas")
     }
 }
 
@@ -81,7 +81,7 @@ pub(super) fn transfer(src: &Path, dest: &Path, base: Option<&str>) -> io::Resul
         .parent()
         .ok_or_else(|| io::Error::other("Destino inválido."))?;
     if !fs::symlink_metadata(dir)?.is_dir() {
-        return Err(io::Error::other("La bóveda de destino no está disponible."));
+        return Err(io::Error::other("La rama de destino no está disponible."));
     }
     let moved = match storage::move_exclusive(src, dest) {
         Err(e) if e.kind() == io::ErrorKind::CrossesDevices => across(src, dest, storage::recycle),
@@ -91,7 +91,7 @@ pub(super) fn transfer(src: &Path, dest: &Path, base: Option<&str>) -> io::Resul
         if e.kind() == io::ErrorKind::AlreadyExists {
             io::Error::new(
                 e.kind(),
-                "Ya hay una nota con ese nombre en la bóveda de destino.",
+                "Ya hay una hoja con ese nombre en la rama de destino.",
             )
         } else {
             e
@@ -279,7 +279,7 @@ impl Workspace {
                                 .collect(),
                         )
                     }
-                    Err(e) => m.error = Some(format!("No se pudo leer el listado de bóvedas. {e}")),
+                    Err(e) => m.error = Some(format!("No se pudo leer el listado de ramas. {e}")),
                 }
                 cx.notify();
             })
@@ -453,7 +453,7 @@ impl Workspace {
             return;
         }
         let Some(parent) = m.parent.clone() else {
-            m.error = Some("Elige dónde crear la bóveda.".into());
+            m.error = Some("Elige dónde crear la rama.".into());
             cx.notify();
             return;
         };
@@ -465,7 +465,7 @@ impl Workspace {
                 if e.kind() == io::ErrorKind::AlreadyExists {
                     "Ya existe una carpeta con ese nombre ahí.".to_string()
                 } else {
-                    format!("No se pudo crear la bóveda. {e}")
+                    format!("No se pudo crear la rama. {e}")
                 }
             })?;
             // La carpeta de sistema de las plantillas nace con la bóveda.
@@ -527,12 +527,12 @@ impl Workspace {
                 let path = chosen.canonicalize().map_err(|e| e.to_string())?;
                 let here = here.canonicalize().unwrap_or(here);
                 if path.starts_with(&here) {
-                    return Err("Esa carpeta está dentro de esta bóveda.".to_string());
+                    return Err("Esa carpeta está dentro de esta rama.".to_string());
                 }
                 storage::registry()
                     .and_then(|file| storage::register(&file, &Vault::pending_at(path.clone())))
                     .map(|_| path)
-                    .map_err(|e| format!("No se pudo añadir la carpeta como bóveda. {e}"))
+                    .map_err(|e| format!("No se pudo añadir la carpeta como rama. {e}"))
             });
             let result = job.await;
             this.update_in(cx, |v, w, cx| v.after_target(result, w, cx))
@@ -619,9 +619,9 @@ impl Workspace {
         }
         let t = theme::of(cx);
         let text = if n == 1 {
-            "1 nota elegida".to_string()
+            "1 hoja elegida".to_string()
         } else {
-            format!("{n} notas elegidas")
+            format!("{n} hojas elegidas")
         };
         Some(
             div()
@@ -644,7 +644,7 @@ impl Workspace {
                         .child(text),
                 )
                 .child(
-                    ui::icon_button("selection-move", "vault", "Mover a otra bóveda", None, t)
+                    ui::icon_button("selection-move", "vault", "Mover a otra rama", None, t)
                         .on_click(cx.listener(|v, _, w, cx| {
                             v.ask_move(v.explorer.selection.notes.clone(), w, cx)
                         })),
@@ -724,15 +724,15 @@ impl Workspace {
                     .flex()
                     .flex_col()
                     .gap_3()
-                    .child(ui::heading("¿Mover notas excluidas de la memoria?"))
+                    .child(ui::heading("¿Mover hojas excluidas de la memoria?"))
                     .child(div().text_color(t.muted).child(format!(
-                        "{} {} excluidas de la memoria en esta bóveda. En «{}» la memoria podrá consultarlas.",
+                        "{} {} excluidas de la memoria en esta rama. En «{}» la memoria podrá consultarlas.",
                         names(paths),
                         if paths.len() == 1 { "está" } else { "están" },
                         label(vault)
                     )))
                     .child(actions(confirm));
-                ui::modal("batch-consent", "Mover notas excluidas", card, t)
+                ui::modal("batch-consent", "Mover hojas excluidas", card, t)
             }
             Dialog::Move(m) => self.mover_view(m, cx),
         }
@@ -741,8 +741,8 @@ impl Workspace {
     fn mover_view(&self, m: &Mover, cx: &Context<Self>) -> Div {
         let t = theme::of(cx);
         let title = match m.paths.as_slice() {
-            [one] => format!("Mover «{}» a otra bóveda", note_drag::name(one)),
-            many => format!("Mover {} a otra bóveda", count(many.len())),
+            [one] => format!("Mover «{}» a otra rama", note_drag::name(one)),
+            many => format!("Mover {} a otra rama", count(many.len())),
         };
         let mut list = div()
             .id("move-targets")
@@ -757,7 +757,7 @@ impl Workspace {
                         .px(px(9.))
                         .py(px(6.))
                         .text_color(t.muted)
-                        .child("Leyendo las bóvedas…"),
+                        .child("Leyendo las ramas…"),
                 )
             }
             Some(vaults) if vaults.is_empty() => {
@@ -766,7 +766,7 @@ impl Workspace {
                         .px(px(9.))
                         .py(px(6.))
                         .text_color(t.muted)
-                        .child("No hay otras bóvedas. Crea una o elige una carpeta."),
+                        .child("No hay otras ramas. Crea una o elige una carpeta."),
                 )
             }
             Some(vaults) => {
@@ -811,7 +811,7 @@ impl Workspace {
                     div()
                         .text_size(px(13.))
                         .font_weight(FontWeight::MEDIUM)
-                        .child("Nueva bóveda"),
+                        .child("Nueva rama"),
                 )
                 .child(field.clone())
                 .child(
@@ -868,7 +868,7 @@ impl Workspace {
                 .items_center()
                 .gap_2()
                 .child(
-                    ui::button("new-vault", "Nueva bóveda…", ui::Kind::Plain, !m.busy, t)
+                    ui::button("new-vault", "Nueva rama…", ui::Kind::Plain, !m.busy, t)
                         .on_click(cx.listener(|v, _, w, cx| v.start_new_vault(w, cx))),
                 )
                 .child(
@@ -888,13 +888,13 @@ impl Workspace {
             .w(px(480.))
             .child(ui::heading(title))
             .child(div().text_size(px(13.)).text_color(t.muted).child(
-                "Van a la raíz de la bóveda elegida. Los enlaces que apunten a ellas desde esta bóveda dejarán de funcionar.",
+                "Van a la raíz de la rama elegida. Los enlaces que apunten a ellas desde esta rama dejarán de funcionar.",
             ))
             .child(list)
             .children(m.error.clone().map(|e| ui::problem(e, t)))
             .child(ui::separator(t))
             .child(footer);
-        ui::modal("move-vault", "Mover a otra bóveda", card, t)
+        ui::modal("move-vault", "Mover a otra rama", card, t)
     }
 }
 
@@ -951,8 +951,8 @@ mod tests {
             free_name(dir.path(), "Plan", "pdf"),
             dir.path().join("Plan (3).pdf")
         );
-        assert_eq!(count(1), "1 nota");
-        assert_eq!(count(3), "3 notas");
+        assert_eq!(count(1), "1 hoja");
+        assert_eq!(count(3), "3 hojas");
         Ok(())
     }
 

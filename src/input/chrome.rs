@@ -141,7 +141,7 @@ const CATALOG: &[(Insert, &str, &str, &str)] = &[
         Insert::Query,
         "search",
         "Consulta",
-        "lista notas filtro base buscar etiqueta",
+        "lista hojas filtro base buscar etiqueta",
     ),
 ];
 
@@ -830,7 +830,7 @@ impl TextInput {
         let query = shown(&self.content[part.clone()]);
         let field = cx.new(|cx| {
             let mut field = super::with_name(cx, query);
-            field.placeholder = "Busca una nota".into();
+            field.placeholder = "Busca una hoja".into();
             field.bare = true;
             field
         });
@@ -1735,7 +1735,7 @@ impl TextInput {
                         .on_click(cx.listener(|input, _, window, cx| input.open_link(window, cx))),
                 )
                 .child(
-                    ui::icon_button("Enlazar nota", "note", "Enlazar nota", None, t)
+                    ui::icon_button("Enlazar hoja", "note", "Enlazar hoja", None, t)
                         .on_click(cx.listener(|input, _, window, cx| input.open_find(window, cx))),
                 )
             })

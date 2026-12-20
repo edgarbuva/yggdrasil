@@ -20,7 +20,7 @@ const GAP: u64 = 5 * 60 * 1000;
 /// Una nota mayor que esto no se copia.
 const MAX: usize = 4 * 1024 * 1024;
 /// De qué nota son las copias de una carpeta.
-const OWNER: &str = "nota.json";
+const OWNER: &str = "hoja.json";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limits {
@@ -125,7 +125,7 @@ pub fn read(data: &Path, note: &Path, at: u64) -> io::Result<String> {
 /// igual: una copia nunca impide editar.
 pub fn keep(data: &Path, note: &Path, text: &str) {
     if let Err(error) = keep_at(data, note, text, now()) {
-        eprintln!("No se pudo guardar una copia de la nota. {error}");
+        eprintln!("No se pudo guardar una copia de la hoja. {error}");
     }
 }
 

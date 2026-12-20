@@ -1355,7 +1355,7 @@ pub fn with_name(cx: &mut Context<TextInput>, name: String) -> TextInput {
         selected_range: 0..name.len(),
         focus_handle: cx.focus_handle(),
         content: name.into(),
-        placeholder: "Nombre de la bóveda".into(),
+        placeholder: "Nombre de la rama".into(),
         typewriter: false,
 
         selection_reversed: false,

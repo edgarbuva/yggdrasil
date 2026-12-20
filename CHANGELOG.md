@@ -2,6 +2,10 @@
 
 Cada apartado encabeza la página de su versión en GitHub. El proyecto sigue el [versionado semántico](https://semver.org/lang/es/).
 
+## [1.7.1] - sin publicar
+
+- Yggdrasil ahora se llama **Drasil**, más fácil de pronunciar. Con el nombre cambian dos palabras en toda la app: las bóvedas son **ramas** y las notas son **hojas**. Las carpetas, los archivos y la carpeta `.yggdrasil` de cada rama no cambian, y las actualizaciones siguen llegando igual.
+
 ## [1.7.0] - 2026-12-20
 
 - Relaciones en las Bases: una propiedad que enlaza con otra nota (`proyecto: "[[Alfa]]"`) deja leer las propiedades de esa nota con `proyecto.estado`, o con la forma de Obsidian `proyecto.asFile().properties.estado`, en columnas, filtros y orden. Una lista de enlaces da la lista de valores. La columna de una relación abre la nota enlazada. La tabla se rehace sola cuando sus notas o las enlazadas cambian, también desde otro programa.

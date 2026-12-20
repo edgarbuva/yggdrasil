@@ -108,7 +108,7 @@ impl BasesView {
         } = group;
         if !movable {
             self.problem = Some(format!(
-                "«{key}» no se cambia desde aquí: mueve las tarjetas en la nota."
+                "«{key}» no se cambia desde aquí: mueve las tarjetas en la hoja."
             ));
             cx.notify();
             return;
@@ -467,8 +467,8 @@ impl BasesView {
                         .text_size(px(12.5))
                         .text_color(t.faint)
                         .child(match undated {
-                            1 => "1 nota sin fecha".to_owned(),
-                            n => format!("{n} notas sin fecha"),
+                            1 => "1 hoja sin fecha".to_owned(),
+                            n => format!("{n} hojas sin fecha"),
                         }),
                 )
             });

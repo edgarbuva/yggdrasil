@@ -1,4 +1,4 @@
-# Yggdrasil
+# Drasil
 
 Editor de notas Markdown nativo, en Rust con GPUI. El código, los comentarios, la interfaz y los commits van en español.
 

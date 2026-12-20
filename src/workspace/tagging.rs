@@ -102,7 +102,7 @@ impl Workspace {
                 div()
                     .id(SharedString::from(format!("tag-{}", node.path)))
                     .role(Role::Button)
-                    .aria_label(format!("#{}, {} notas", node.path, node.count))
+                    .aria_label(format!("#{}, {} hojas", node.path, node.count))
                     .flex()
                     .items_center()
                     .gap(px(6.))

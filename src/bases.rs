@@ -164,7 +164,7 @@ fn listed(source: &str, root: &Path, me: &Path) -> String {
         .map(|table| found_of(table, root, me, EXPORTED));
     match found {
         Err(why) => format!("*Consulta: {why}*\n"),
-        Ok(found) if found.hits.is_empty() => "*Ninguna nota cumple la consulta.*\n".into(),
+        Ok(found) if found.hits.is_empty() => "*Ninguna hoja cumple la consulta.*\n".into(),
         Ok(found) => {
             let mut out = String::new();
             for hit in &found.hits {
@@ -461,7 +461,7 @@ mod tests {
             out.starts_with("# Ideas\n\n- Dos\n- Una (estado: hecho)\n"),
             "{out}"
         );
-        assert!(out.contains("*Ninguna nota cumple la consulta.*"), "{out}");
+        assert!(out.contains("*Ninguna hoja cumple la consulta.*"), "{out}");
         assert!(out.contains("*Consulta: El filtro «estado >»"), "{out}");
         assert!(out.contains("```rust\nconsulta\n```"), "{out}");
         assert_eq!(expand_queries("sin nada", root, &me), "sin nada");

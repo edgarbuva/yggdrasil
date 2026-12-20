@@ -2,13 +2,13 @@
 ; Lo llama package.ps1, que define Version y Numbers.
 [Setup]
 AppId={{20D8B7C5-6E35-4B8F-9A0B-6C1F6B5E8A41}
-AppName=Yggdrasil
+AppName=Drasil
 AppVersion={#Version}
-AppPublisher=Yggdrasil
+AppPublisher=Drasil
 AppPublisherURL=https://github.com/edgarbuva/yggdrasil
 VersionInfoVersion={#Numbers}
 DefaultDirName={autopf}\Yggdrasil
-DefaultGroupName=Yggdrasil
+DefaultGroupName=Drasil
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
@@ -31,8 +31,8 @@ Source: "..\..\target\x86_64-pc-windows-msvc\release\yggdrasil.exe"; DestDir: "{
 Source: "..\..\LICENSE-GPUI"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{autoprograms}\Yggdrasil"; Filename: "{app}\yggdrasil.exe"
-Name: "{autodesktop}\Yggdrasil"; Filename: "{app}\yggdrasil.exe"; Tasks: desktopicon
+Name: "{autoprograms}\Drasil"; Filename: "{app}\yggdrasil.exe"
+Name: "{autodesktop}\Drasil"; Filename: "{app}\yggdrasil.exe"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\yggdrasil.exe"; Description: "{cm:LaunchProgram,Yggdrasil}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\yggdrasil.exe"; Description: "{cm:LaunchProgram,Drasil}"; Flags: nowait postinstall skipifsilent

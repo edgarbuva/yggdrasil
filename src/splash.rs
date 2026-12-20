@@ -163,7 +163,7 @@ pub fn view(cx: &App, calm: bool) -> impl IntoElement {
                                     .text_size(px(30.))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(ink)
-                                    .child("Yggdrasil"),
+                                    .child("Drasil"),
                             ),
                     ),
             )

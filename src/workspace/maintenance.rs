@@ -29,11 +29,11 @@ fn unavailable(error: &memory::Error) -> &'static str {
             "El motor local no pudo iniciarse. Puedes seguir editando y guardando."
         }
         memory::Error::Suspended => {
-            "Cambio de contexto pendiente. Reinténtalo desde el administrador de bóvedas."
+            "Cambio de contexto pendiente. Reinténtalo desde el administrador de ramas."
         }
         memory::Error::Pending => "Elige un contexto de memoria en el administrador.",
-        memory::Error::Denied => "La bóveda ya no está autorizada. Revisa el registro.",
-        _ => "No se pudo verificar el registro. Revisa el acceso a las bóvedas.",
+        memory::Error::Denied => "La rama ya no está autorizada. Revisa el registro.",
+        _ => "No se pudo verificar el registro. Revisa el acceso a las ramas.",
     }
 }
 
@@ -169,7 +169,7 @@ impl Workspace {
         };
         let status = engine.status(scope.target);
         let title = match scope.target {
-            Target::Global => format!("Índice global compartido · {} bóvedas", scope.sources.len()),
+            Target::Global => format!("Índice global compartido · {} ramas", scope.sources.len()),
             Target::Isolated(id) => format!("Índice aislado · {id}"),
         };
         let mut body = div().flex().flex_col().gap_2().child(title);
@@ -205,8 +205,8 @@ impl Workspace {
         for (id, name) in &scope.sources {
             let count = status.scan.as_ref().and_then(|s| s.counts.get(id));
             let note = match count {
-                Some((n, true)) => format!("{n} notas"),
-                Some((n, false)) => format!("{n} notas · incompleta"),
+                Some((n, true)) => format!("{n} hojas"),
+                Some((n, false)) => format!("{n} hojas · incompleta"),
                 None => "Sin recuento".into(),
             };
             let mut row = div()
@@ -280,7 +280,7 @@ impl Workspace {
                     actions = actions.child(
                         ui::button(
                             "manager-from-status",
-                            "Administrar bóvedas",
+                            "Administrar ramas",
                             ui::Kind::Plain,
                             true,
                             t,
@@ -303,12 +303,12 @@ impl Workspace {
                 } else if p.confirm.as_ref() == Some(scope) {
                     let impact = match scope.target {
                         Target::Global => {
-                            format!("todas las bóvedas globales ({})", scope.sources.len())
+                            format!("todas las ramas globales ({})", scope.sources.len())
                         }
-                        Target::Isolated(id) => format!("solo la bóveda aislada {id}"),
+                        Target::Isolated(id) => format!("solo la rama aislada {id}"),
                     };
                     content=div().id("confirm-body").max_h(px(178.)).overflow_y_scroll()
-                        .child(format!("Se sustituirá el índice de {impact} desde Markdown guardado. Se respetarán las exclusiones y se descartarán las referencias anteriores. Las notas se conservarán."));
+                        .child(format!("Se sustituirá el índice de {impact} desde Markdown guardado. Se respetarán las exclusiones y se descartarán las referencias anteriores. Las hojas se conservarán."));
                     let selected = scope.clone();
                     actions = actions
                         .child(

@@ -10,11 +10,11 @@ pub fn options<V: 'static>(selected: Scope, select: fn(&mut V, Scope), cx: &Cont
     for (value, hint) in [
         (
             Scope::Global,
-            "Comparte consultas con las demás bóvedas globales de este equipo.",
+            "Comparte consultas con las demás ramas globales de este equipo.",
         ),
         (
             Scope::Isolated,
-            "Solo consulta sus propias notas. Las demás bóvedas tampoco podrán consultarlas.",
+            "Solo consulta sus propias hojas. Las demás ramas tampoco podrán consultarlas.",
         ),
     ] {
         let active = selected == value;

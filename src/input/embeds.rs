@@ -33,9 +33,9 @@ pub(crate) fn shown(text: &str, part: Option<&str>) -> Result<String, String> {
     let out = crate::peek::excerpt(text, part);
     match part {
         Some(id) if id.starts_with('^') && out.is_empty() => {
-            Err(format!("Esa nota no tiene ningún bloque «{id}»."))
+            Err(format!("Esa hoja no tiene ningún bloque «{id}»."))
         }
-        _ if out.trim().is_empty() => Err("La nota está vacía.".to_owned()),
+        _ if out.trim().is_empty() => Err("La hoja está vacía.".to_owned()),
         _ => Ok(out),
     }
 }
@@ -100,7 +100,7 @@ impl TextInput {
         window: &mut gpui::Window,
         cx: &mut Context<Self>,
     ) -> Result<String, &'static str> {
-        let body = self.body.as_ref().ok_or("Esta pestaña no es una nota.")?;
+        let body = self.body.as_ref().ok_or("Esta pestaña no es una hoja.")?;
         let from = body.around.from.clone();
         let note = body
             .around
@@ -166,7 +166,7 @@ impl TextInput {
         if let Some(embed) = body.embeds.cache.borrow().get(target) {
             return match &embed.state {
                 State::Loading => None,
-                State::Missing => Some(Err("Esa nota no existe.".into())),
+                State::Missing => Some(Err("Esa hoja no existe.".into())),
                 State::Ready(found) => Some(found.clone()),
             };
         }
@@ -311,6 +311,6 @@ mod tests {
         assert_eq!(shown(text, Some("Hoy")).unwrap(), "## Hoy\nDos");
         assert!(shown(text, None).unwrap().starts_with("# Plan"));
         assert!(shown(text, Some("^b")).unwrap_err().contains("«^b»"));
-        assert_eq!(shown("", None).unwrap_err(), "La nota está vacía.");
+        assert_eq!(shown("", None).unwrap_err(), "La hoja está vacía.");
     }
 }

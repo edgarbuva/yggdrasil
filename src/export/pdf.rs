@@ -1441,7 +1441,7 @@ fn render(
         Metadata::new()
             .title(doc.title.clone())
             .language("es".into())
-            .creator("Yggdrasil".into()),
+            .creator("Drasil".into()),
     );
     let mut cache: HashMap<usize, Font> = HashMap::new();
     let settings = PageSettings::from_wh(PAGE.0, PAGE.1).ok_or("Tamaño de página no válido.")?;

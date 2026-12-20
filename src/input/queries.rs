@@ -139,9 +139,9 @@ impl TextInput {
         let settled = state.is_some();
         let count = match &state {
             Some(Ok(found)) => match found.total {
-                0 => "ninguna nota".to_owned(),
-                1 => "1 nota".to_owned(),
-                n => format!("{n} notas"),
+                0 => "ninguna hoja".to_owned(),
+                1 => "1 hoja".to_owned(),
+                n => format!("{n} hojas"),
             },
             _ => String::new(),
         };
@@ -183,7 +183,7 @@ impl TextInput {
             Some(Ok(found)) if found.hits.is_empty() => card.child(
                 div()
                     .text_color(t.faint)
-                    .child("Ninguna nota cumple la consulta."),
+                    .child("Ninguna hoja cumple la consulta."),
             ),
             Some(Ok(found)) => {
                 let more = found.total.saturating_sub(found.hits.len());

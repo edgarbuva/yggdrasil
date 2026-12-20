@@ -213,7 +213,7 @@ pub fn view(window: &mut Window, cx: &mut App) -> Div {
                     div()
                         .text_size(px(18.))
                         .font_weight(FontWeight::SEMIBOLD)
-                        .child("Yggdrasil está bloqueada"),
+                        .child("Drasil está bloqueada"),
                 )
                 .child(
                     div()

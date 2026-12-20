@@ -142,7 +142,7 @@ impl Workspace {
         self.start_create(self.panes.active, dir, false, window, cx);
         if let Some(draft) = &mut self.draft {
             draft.name.update(cx, |field, _| {
-                field.placeholder = format!("Nombre de la nota ({})", stem(&template)).into()
+                field.placeholder = format!("Nombre de la hoja ({})", stem(&template)).into()
             });
             draft.template = Some(template);
         }
@@ -179,7 +179,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         if path.extension().is_none_or(|e| e != "md") {
-            self.announce("Solo una nota puede ser una plantilla.", cx);
+            self.announce("Solo una hoja puede ser una plantilla.", cx);
             return;
         }
         let text = match self.note_text(&path, cx) {
@@ -213,7 +213,7 @@ impl Workspace {
         let task = cx.background_executor().spawn(async move {
             pick(&root, current.as_deref())
                 .map(|path| (path, None))
-                .ok_or_else(|| io::Error::other("No hay otras notas en la bóveda."))
+                .ok_or_else(|| io::Error::other("No hay otras hojas en la rama."))
         });
         self.born(task, window, cx);
     }
@@ -355,7 +355,7 @@ impl Workspace {
                     .py(px(6.))
                     .text_color(t.muted)
                     .line_height(px(20.))
-                    .child("Esta nota aún no tiene títulos."),
+                    .child("Esta hoja aún no tiene títulos."),
             );
         }
         let hover = t.hover;
@@ -503,7 +503,7 @@ impl Workspace {
             .fold(self.vault.path.clone(), |path, part| path.join(part));
         if !path.is_file() {
             self.explorer.error = Some(format!(
-                "«{}» ya no está en la bóveda. Quita el marcador con su botón.",
+                "«{}» ya no está en la rama. Quita el marcador con su botón.",
                 mark.label()
             ));
             cx.notify();

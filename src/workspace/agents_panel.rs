@@ -216,7 +216,7 @@ impl Workspace {
                 .pb(px(2.))
                 .text_size(px(11.))
                 .text_color(t.faint)
-                .child("Últimos cambios en esta bóveda"),
+                .child("Últimos cambios en esta rama"),
         );
         match &state.recent {
             None => section.child(note("Leyendo…")),
@@ -296,7 +296,7 @@ impl Workspace {
         let mut file = self.vault.path.clone();
         file.extend(path.split('/'));
         if gone || !file.is_file() {
-            self.announce("Esa nota ya no está en la bóveda.", cx);
+            self.announce("Esa hoja ya no está en la rama.", cx);
             return;
         }
         let job = cx.background_executor().spawn(async move {

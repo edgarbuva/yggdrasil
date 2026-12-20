@@ -31,7 +31,7 @@ impl Session {
         let text = read_note(&path)?;
         let all = comments::read(&text);
         if all.is_empty() {
-            return Ok("La nota no tiene comentarios.".into());
+            return Ok("La hoja no tiene comentarios.".into());
         }
         let quotes = comments::quotes(&text);
         let every = args["all"].as_str() == Some("sí");

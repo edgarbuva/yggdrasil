@@ -491,7 +491,7 @@ impl Workspace {
             let mut card = ui::menu(t)
                 .id("status-menu")
                 .role(Role::Menu)
-                .aria_label("Estado de la nota")
+                .aria_label("Estado de la hoja")
                 .w(px(200.))
                 .flex()
                 .flex_col()
@@ -565,7 +565,7 @@ impl Workspace {
                 div()
                     .id(SharedString::from(status.icon()))
                     .role(Role::Button)
-                    .aria_label(format!("{}, {count} notas", status.label()))
+                    .aria_label(format!("{}, {count} hojas", status.label()))
                     .aria_selected(on)
                     .flex_none()
                     .h(px(30.))
@@ -638,7 +638,7 @@ impl Workspace {
         let mut nav = div()
             .id("advanced-nav")
             .role(Role::Group)
-            .aria_label("Bóvedas y carpetas")
+            .aria_label("Ramas y carpetas")
             .overflow_y_scroll()
             .min_h_0()
             .flex_1()
@@ -648,7 +648,7 @@ impl Workspace {
             .flex_col()
             .gap(px(1.))
             .child(
-                self.nav_item("all-notes", "note", "Todas las notas", count(notes), 0., cx)
+                self.nav_item("all-notes", "note", "Todas las hojas", count(notes), 0., cx)
                     .when(state.place == Place::All, |d| d.bg(t.accent_soft))
                     .on_click(cx.listener(|v, _, _, cx| v.show_place(Place::All, cx))),
             )
@@ -658,8 +658,8 @@ impl Workspace {
                     .on_click(cx.listener(|v, _, _, cx| v.show_place(Place::Templates, cx))),
             )
             .child(
-                self.section_title("Bóvedas", cx).child(
-                    ui::icon_button("add-vault", "plus", "Añadir o crear una bóveda", None, t)
+                self.section_title("Ramas", cx).child(
+                    ui::icon_button("add-vault", "plus", "Añadir o crear una rama", None, t)
                         .on_click(cx.listener(|v, _, w, cx| v.manage(w, cx))),
                 ),
             );
@@ -803,7 +803,7 @@ impl Workspace {
         let t = theme::of(cx);
         let state = &self.advanced;
         let title: SharedString = match &state.place {
-            Place::All => "Todas las notas".into(),
+            Place::All => "Todas las hojas".into(),
             Place::Templates => "Plantillas".into(),
             Place::Folder(dir) => label(dir).into(),
         };
@@ -818,7 +818,7 @@ impl Workspace {
                 div()
                     .id("list-new")
                     .role(Role::Button)
-                    .aria_label("Nueva nota")
+                    .aria_label("Nueva hoja")
                     .flex()
                     .items_center()
                     .gap(px(5.))
@@ -836,9 +836,9 @@ impl Workspace {
                 div()
                     .id("list-template")
                     .role(Role::Button)
-                    .aria_label("Nueva nota desde plantilla")
+                    .aria_label("Nueva hoja desde plantilla")
                     .aria_expanded(self.advanced.new_menu.is_some())
-                    .tooltip(ui::hint("Nueva nota desde plantilla", None))
+                    .tooltip(ui::hint("Nueva hoja desde plantilla", None))
                     .flex()
                     .items_center()
                     .px(px(5.))
@@ -886,7 +886,7 @@ impl Workspace {
                 .text_color(t.muted)
                 .child(motion::pulse(
                     "list-loading",
-                    div().child("Leyendo las notas…"),
+                    div().child("Leyendo las hojas…"),
                 ))
                 .into_any_element()
         } else if count == 0 {
@@ -896,12 +896,12 @@ impl Workspace {
                 .text_color(t.muted)
                 .line_height(px(20.))
                 .child(match state.place {
-                    _ if state.filter.any() => "Ninguna nota cumple el filtro.",
+                    _ if state.filter.any() => "Ninguna hoja cumple el filtro.",
                     Place::Templates => {
                         "Aún no hay plantillas. Crea una desde la flecha de \
                          «Nueva»: «Nueva plantilla…»."
                     }
-                    _ => "Aquí no hay notas todavía.",
+                    _ => "Aquí no hay hojas todavía.",
                 })
                 .into_any_element()
         } else {
@@ -963,7 +963,7 @@ impl Workspace {
         let mut card = ui::menu(t)
             .id("new-menu")
             .role(Role::Menu)
-            .aria_label("Nueva nota")
+            .aria_label("Nueva hoja")
             .w(px(240.))
             .flex()
             .flex_col()
@@ -973,7 +973,7 @@ impl Workspace {
                 cx.notify();
             }))
             .child(
-                ui::menu_item("new-empty", "note", "Nota vacía", t).on_click(cx.listener(
+                ui::menu_item("new-empty", "note", "Hoja vacía", t).on_click(cx.listener(
                     move |v, _, w, cx| {
                         close(v);
                         let dir = v.new_note_dir();
@@ -1358,7 +1358,7 @@ impl Workspace {
             );
         let free = !look.saving;
         let card = div()
-            .child(ui::heading("Nombre e icono de la bóveda"))
+            .child(ui::heading("Nombre e icono de la rama"))
             .child(
                 div()
                     .flex()
@@ -1425,7 +1425,7 @@ impl Workspace {
                             .on_click(cx.listener(|v, _, w, cx| v.save_look(w, cx))),
                     ),
             );
-        ui::modal("vault-look", "Nombre e icono de la bóveda", card, t)
+        ui::modal("vault-look", "Nombre e icono de la rama", card, t)
     }
 }
 

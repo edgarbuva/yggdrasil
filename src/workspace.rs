@@ -171,7 +171,7 @@ fn open_registered(path: &Path) -> io::Result<(Vault, Vec<Entry>)> {
     let vault = records
         .into_iter()
         .find(|v| v.path == path || same_file::is_same_file(&v.path, path).unwrap_or(false))
-        .ok_or_else(|| io::Error::other("La bóveda ya no está registrada."))?;
+        .ok_or_else(|| io::Error::other("La rama ya no está registrada."))?;
     let entries = browse(&vault.path)?;
     Ok((vault, entries))
 }
@@ -227,10 +227,7 @@ impl Home {
                             WindowOptions {
                                 #[cfg(target_os = "linux")]
                                 window_decorations: Some(WindowDecorations::Client),
-                                titlebar: Some(ui::titlebar(format!(
-                                    "{} · Yggdrasil",
-                                    label(&root)
-                                ))),
+                                titlebar: Some(ui::titlebar(format!("{} · Drasil", label(&root)))),
                                 app_owns_titlebar_drag: cfg!(target_os = "macos"),
                                 app_id: Some(crate::APP_ID.into()),
                                 window_min_size: Some(size(px(640.), px(420.))),
@@ -637,7 +634,7 @@ impl Workspace {
         let task = cx.background_executor().spawn(async move {
             let result = fs::symlink_metadata(&path).and_then(|meta| {
                 if !meta.is_file() {
-                    return Err(io::Error::other("Nota no disponible."));
+                    return Err(io::Error::other("Hoja no disponible."));
                 }
                 fs::read_to_string(&path)
             });
@@ -787,7 +784,7 @@ impl Render for Workspace {
                         div()
                             .id("tree")
                             .role(Role::Group)
-                            .aria_label("Notas de la bóveda")
+                            .aria_label("Hojas de la rama")
                             .overflow_y_scroll()
                             .track_scroll(&self.keys.scroll)
                             .min_h_0()
@@ -801,7 +798,7 @@ impl Render for Workspace {
                                 .py(px(6.))
                                 .text_color(t.muted)
                                 .line_height(px(20.))
-                                .child("Aún no hay notas. Crea la primera con el botón de arriba."),
+                                .child("Aún no hay hojas. Crea la primera con el botón de arriba."),
                         )
                             })
                             .children(self.bookmark_section(cx))

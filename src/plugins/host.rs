@@ -209,7 +209,7 @@ impl Host {
     fn serve(&mut self, msg: FromPlugin, root: &Path) -> Result<Value, (i64, String)> {
         match msg {
             FromPlugin::VaultList { folder } => {
-                self.allowed(Permission::VaultRead, "leer la bóveda")?;
+                self.allowed(Permission::VaultRead, "leer la rama")?;
                 let dir = mcp::directory(root, &parts(&folder)?).map_err(failed)?;
                 let rows: Vec<_> = children(&dir)
                     .map_err(failed)?
@@ -222,12 +222,12 @@ impl Host {
                 Ok(json!(rows))
             }
             FromPlugin::VaultRead { path } => {
-                self.allowed(Permission::VaultRead, "leer la bóveda")?;
+                self.allowed(Permission::VaultRead, "leer la rama")?;
                 let path = file(root, &path)?;
                 mcp::read_note(&path).map(Value::from).map_err(failed)
             }
             FromPlugin::VaultWrite { path, text } => {
-                self.allowed(Permission::VaultWrite, "escribir en la bóveda")?;
+                self.allowed(Permission::VaultWrite, "escribir en la rama")?;
                 let path = file(root, &path)?;
                 let saved = if path.exists() {
                     let disk = mcp::read_note(&path).map_err(failed)?;
@@ -270,9 +270,9 @@ fn failed(e: io::Error) -> (i64, String) {
 /// de carpetas ocultas.
 fn parts(path: &str) -> Result<Vec<&str>, (i64, String)> {
     if path.starts_with(['/', '\\']) || path.contains(':') {
-        return Err(denied("salir de la bóveda"));
+        return Err(denied("salir de la rama"));
     }
-    mcp::split(path).map_err(|_| denied("salir de la bóveda"))
+    mcp::split(path).map_err(|_| denied("salir de la rama"))
 }
 
 /// Un archivo dentro de una carpeta que ya existe en la bóveda.

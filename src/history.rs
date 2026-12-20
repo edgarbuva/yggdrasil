@@ -31,7 +31,7 @@ const ACTIONS: [(Action, &str, &str); 7] = [
     (Action::Delete, "delete", "Borró"),
     (Action::Folder, "folder", "Creó la carpeta"),
     (Action::Image, "image", "Añadió la imagen"),
-    (Action::Vault, "vault", "Creó la bóveda"),
+    (Action::Vault, "vault", "Creó la rama"),
 ];
 
 impl Action {
@@ -295,32 +295,32 @@ fn undo_one(
     let message = match change.action {
         Action::Edit => {
             let now = outside::read(&path)
-                .map_err(|_| io::Error::other("La nota ya no está en ese sitio."))?;
+                .map_err(|_| io::Error::other("La hoja ya no está en ese sitio."))?;
             if merge(&after, &before, &now).is_none() {
                 return Err(io::Error::other(
                     "Lo que cambió la IA se volvió a editar después. Corrígelo a mano.",
                 ));
             }
             outside::save(Some(&storage::registry_in(data)), &path, &after, &before)?;
-            "La nota volvió a como estaba, con lo que se escribió después."
+            "La hoja volvió a como estaba, con lo que se escribió después."
         }
         Action::Create => {
             if outside::read(&path)
-                .map_err(|_| io::Error::other("La nota ya no está en ese sitio."))?
+                .map_err(|_| io::Error::other("La hoja ya no está en ese sitio."))?
                 != after
             {
                 return Err(io::Error::other(
-                    "La nota se editó después de crearla. Bórrala a mano si ya no la quieres.",
+                    "La hoja se editó después de crearla. Bórrala a mano si ya no la quieres.",
                 ));
             }
             recycle(&path)?;
-            "La nota está en la papelera."
+            "La hoja está en la papelera."
         }
         Action::Move => {
             let from = place(&change.vault, change.to.as_deref().unwrap_or_default())?;
             explorer::check_directory(&change.vault, from.parent().unwrap())?;
             if !fs::symlink_metadata(&from)?.is_file() {
-                return Err(io::Error::other("La nota ya no está en ese sitio."));
+                return Err(io::Error::other("La hoja ya no está en ese sitio."));
             }
             storage::move_exclusive(&from, &path)?;
             crate::snapshots::moved(data, &from, &path);
@@ -328,7 +328,7 @@ fn undo_one(
         }
         Action::Delete => {
             outside::restore(&change.vault, &path, &before)?;
-            "La nota volvió a la bóveda."
+            "La hoja volvió a la rama."
         }
         _ => unreachable!(),
     };

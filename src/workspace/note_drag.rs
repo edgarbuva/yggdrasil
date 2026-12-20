@@ -110,7 +110,7 @@ impl Render for Preview {
                     )
                     .when_some(self.target.as_ref(), |d, path| {
                         let title = if path == &self.root {
-                            "la raíz de la bóveda".into()
+                            "la raíz de la rama".into()
                         } else {
                             format!("«{}»", label(path))
                         };
@@ -207,7 +207,7 @@ impl Workspace {
             .border_color(if over { t.accent } else { t.line_strong })
             .text_color(if over { t.accent_text } else { t.muted })
             .when(over, |d| d.bg(t.accent_soft))
-            .child("Soltar en la raíz de la bóveda");
+            .child("Soltar en la raíz de la rama");
         div()
             .h(px(44.))
             .flex_none()

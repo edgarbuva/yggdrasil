@@ -71,7 +71,7 @@ pub(super) fn verify(path: &Path, base: &str) -> io::Result<fs::Permissions> {
     let meta = fs::symlink_metadata(path)?;
     if !meta.is_file() || fs::read(path)? != base.as_bytes() {
         return Err(io::Error::other(
-            "El archivo cambió fuera de Yggdrasil. Se conserva tu borrador.",
+            "El archivo cambió fuera de Drasil. Se conserva tu borrador.",
         ));
     }
     Ok(meta.permissions())
@@ -684,9 +684,9 @@ impl Workspace {
         let field = cx.new(|cx| {
             let mut field = input::with_name(cx, name);
             field.placeholder = if custom {
-                "Título de la nota (vacío: el nombre del archivo)"
+                "Título de la hoja (vacío: el nombre del archivo)"
             } else {
-                "Nombre de la nota"
+                "Nombre de la hoja"
             }
             .into();
             field.bare = large;
@@ -761,7 +761,7 @@ impl Workspace {
         };
         let new = old.with_file_name(file);
         if new != old && self.panes.tabs().any(|tab| tab.path() == Some(&new)) {
-            edit.error = Some("Ya hay una nota abierta con ese nombre.".into());
+            edit.error = Some("Ya hay una hoja abierta con ese nombre.".into());
             cx.notify();
             return;
         }
@@ -780,7 +780,7 @@ impl Workspace {
             let mut relinked = None;
             let result = fs::symlink_metadata(&old).and_then(|meta| {
                 if !meta.is_file() {
-                    return Err(io::Error::other("Nota no disponible."));
+                    return Err(io::Error::other("Hoja no disponible."));
                 }
                 let file = registry()?;
                 let moved = yggdrasil::memory::guarded_move(&file, &old, &new, false, || {
@@ -990,7 +990,7 @@ impl Workspace {
                 div()
                     .id("title")
                     .role(Role::Button)
-                    .aria_label("Renombrar la nota")
+                    .aria_label("Renombrar la hoja")
                     .min_w_0()
                     .truncate()
                     .mx(px(-5.))
@@ -1103,7 +1103,7 @@ impl Workspace {
                 ui::icon_button(
                     ("outline", id),
                     "outline",
-                    "Esquema de la nota",
+                    "Esquema de la hoja",
                     Some(ui::keys("Mayús+O")),
                     t,
                 )
@@ -1297,7 +1297,7 @@ impl Workspace {
             .when_some(self.editing.errors.get(path), |d, error| {
                 let retry = path.to_owned();
                 let action = if self.editing.gone(path) {
-                    "Restaurar nota"
+                    "Restaurar hoja"
                 } else {
                     "Reintentar"
                 };

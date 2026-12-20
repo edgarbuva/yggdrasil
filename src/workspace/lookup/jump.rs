@@ -166,7 +166,7 @@ impl Workspace {
                 &location.evidence,
             ) else {
                 self.announce(
-                    "La nota abierta difiere de la revisión guardada. Se conservó el texto.",
+                    "La hoja abierta difiere de la revisión guardada. Se conservó el texto.",
                     cx,
                 );
                 return;

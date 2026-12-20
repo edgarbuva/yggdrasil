@@ -364,7 +364,7 @@ pub fn reveal_note(path: &Path) -> io::Result<()> {
     if Command::new("open").arg("-R").arg(path).status()?.success() {
         Ok(())
     } else {
-        Err(io::Error::other("No se pudo mostrar la nota."))
+        Err(io::Error::other("No se pudo mostrar la hoja."))
     }
 }
 

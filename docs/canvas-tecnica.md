@@ -1,4 +1,4 @@
-# Canvas colaborativo en Yggdrasil
+# Canvas colaborativo en Drasil
 
 Implementación y validación local del 16 de diciembre de 2026. Consultar la [guía](guia.md#canvas-colaborativo) y la [matriz de herramientas](canvas-paridad.md).
 

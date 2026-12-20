@@ -396,7 +396,7 @@ fn read_notes_reads_several_at_once() -> io::Result<()> {
         "{text}"
     );
     assert!(
-        text.contains("===== No.md\n(No existe esa nota.)"),
+        text.contains("===== No.md\n(No existe esa hoja.)"),
         "{text}"
     );
     assert!(text.contains("===== Suelta.md\nNadie me enlaza."), "{text}");
@@ -709,7 +709,7 @@ fn canvas_cards_lead_to_notes_files_and_webs() -> io::Result<()> {
     assert!(objects.iter().any(|o| o["url"] == "https://jsoncanvas.org"));
     let read = b.run("read_canvas", json!({ "path": "Mapa" })).unwrap();
     assert!(
-        read.contains("Tarjeta de nota") && read.contains("Ñu/Año.md"),
+        read.contains("Tarjeta de hoja") && read.contains("Ñu/Año.md"),
         "{read}"
     );
     assert!(
@@ -1184,7 +1184,7 @@ fn tags_list_search_change_and_rename_at_once() -> io::Result<()> {
     let renamed = b
         .run("rename_tag", json!({ "from": "#viaje", "to": "viajes" }))
         .unwrap();
-    assert!(renamed.contains("2 notas"), "{renamed}");
+    assert!(renamed.contains("2 hojas"), "{renamed}");
     assert_eq!(
         fs::read_to_string(b.root.join("Japón.md"))?,
         "Templos #viajes/japón y #idea\n"
@@ -1242,7 +1242,7 @@ fn merging_and_extracting_fix_links_and_undo_at_once() -> io::Result<()> {
     let merged = b
         .run("merge_notes", json!({ "from": "Ñu", "into": "Año" }))
         .unwrap();
-    assert!(merged.contains("1 notas más"), "{merged}");
+    assert!(merged.contains("1 hojas más"), "{merged}");
     assert!(!b.root.join("Ñu.md").exists());
     let ano = fs::read_to_string(b.root.join("Año.md"))?;
     assert_eq!(
@@ -1550,7 +1550,7 @@ fn properties_are_read_typed_changed_listed_searched_and_renamed() -> io::Result
         .run("rename_property", json!({ "from": "estado", "to": "fase" }))
         .unwrap();
     assert!(fs::read_to_string(b.root.join("Otra.md"))?.contains("fase: pendiente"));
-    let first = renamed.contains("2 notas");
+    let first = renamed.contains("2 hojas");
     assert!(first, "{renamed}");
     Ok(())
 }

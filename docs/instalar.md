@@ -20,7 +20,7 @@ Abre el instalador. Si aparece SmartScreen, pulsa **Más información** y **Ejec
 
 ## macOS
 
-Abre el `.dmg` y arrastra Yggdrasil a Aplicaciones. Si macOS impide abrirla, ve a Ajustes del Sistema → Privacidad y seguridad y pulsa **Abrir igualmente**.
+Abre el `.dmg` y arrastra Drasil a Aplicaciones. Si macOS impide abrirla, ve a Ajustes del Sistema → Privacidad y seguridad y pulsa **Abrir igualmente**.
 
 ## Linux
 
@@ -37,7 +37,7 @@ mkdir -p ~/.local
 tar -xzf yggdrasil-*-linux-x64.tar.gz --strip-components=1 -C ~/.local
 ```
 
-`~/.local/bin` debe estar en el `PATH`. Yggdrasil necesita un controlador de Vulkan.
+`~/.local/bin` debe estar en el `PATH`. Drasil necesita un controlador de Vulkan.
 
 ## Comprobar la descarga
 

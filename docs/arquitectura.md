@@ -2,7 +2,7 @@
 
 [← Documentación](README.md)
 
-Yggdrasil es un solo ejecutable de Rust. Abre ventanas con [GPUI](https://www.gpui.rs/) o, con `--mcp`, atiende a un asistente de IA sin interfaz.
+Drasil es un solo ejecutable de Rust. Abre ventanas con [GPUI](https://www.gpui.rs/) o, con `--mcp`, atiende a un asistente de IA sin interfaz.
 
 ```mermaid
 flowchart TB

@@ -1936,14 +1936,14 @@ impl TextInput {
                 card.child(
                     div()
                         .text_color(t.faint)
-                        .child("Esta nota aún no existe: al abrir el enlace se crea."),
+                        .child("Esta hoja aún no existe: al abrir el enlace se crea."),
                 ),
             );
         }
         if text.trim().is_empty() {
             let why = match peek.target.split_once("#^") {
-                Some((_, id)) => format!("Esa nota no tiene ningún bloque «^{}».", id.trim()),
-                None => "La nota está vacía.".to_owned(),
+                Some((_, id)) => format!("Esa hoja no tiene ningún bloque «^{}».", id.trim()),
+                None => "La hoja está vacía.".to_owned(),
             };
             return Some(card.child(div().text_color(t.faint).child(why)));
         }
@@ -1989,7 +1989,7 @@ impl TextInput {
             crate::footnotes::body(text, label).map(|body| rich(&body, &Around::default(), t).text);
         let (body, color) = match shown {
             Some(body) if !body.trim().is_empty() => (body, t.text),
-            _ => ("Esta nota aún no tiene texto.".to_owned(), t.faint),
+            _ => ("Esta hoja aún no tiene texto.".to_owned(), t.faint),
         };
         Some(
             ui::menu(t)
@@ -2001,7 +2001,7 @@ impl TextInput {
                 .gap(px(4.))
                 .text_size(px(13.))
                 .child(div().text_size(px(11.5)).text_color(t.faint).child(format!(
-                    "Nota {label} · {} para ir a ella",
+                    "Hoja {label} · {} para ir a ella",
                     ui::keys("clic")
                 )))
                 .child(div().text_color(color).child(body)),
@@ -2624,7 +2624,7 @@ impl TextInput {
             .text_size(px(13.))
             .line_height(px(20.))
             .child(
-                crumb("zoom-out".into(), "Nota entera".into())
+                crumb("zoom-out".into(), "Hoja entera".into())
                     .child(ui::icon("back", 13., t.muted))
                     .on_click(cx.listener(|input, _, _, cx| {
                         input.body.as_mut().unwrap().zoom = None;
