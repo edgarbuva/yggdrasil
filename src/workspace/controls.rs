@@ -328,6 +328,7 @@ impl Workspace {
             || self.palette_key(key, window, cx)
             || self.keyboard_key(key, window, cx)
             || self.look_key(key, window, cx)
+            || self.review_key(key, window, cx)
             || self.dress_key(key, window, cx)
             || self.explorer_key(key, window, cx)
             || self.edit_key(key, window, cx)

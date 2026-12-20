@@ -512,35 +512,45 @@ impl Workspace {
         self.open_at(path, mark.heading, window, cx);
     }
 
-    /// Los marcadores en la barra lateral, encima de las notas. Sin marcadores, no se ve.
+    /// Los marcadores en la barra lateral, encima de las hojas. Sin marcadores, no se ve.
     pub(super) fn bookmark_section(&self, cx: &Context<Self>) -> Option<Div> {
+        let rows = self.bookmark_rows(cx)?;
+        let t = theme::of(cx);
+        Some(
+            div()
+                .flex()
+                .flex_col()
+                .pb(px(8.))
+                .mb(px(4.))
+                .border_b_1()
+                .border_color(t.line)
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(6.))
+                        .px(px(8.))
+                        .pt(px(4.))
+                        .pb(px(4.))
+                        .text_size(px(11.5))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(t.muted)
+                        .child(ui::icon("bookmark", 13., t.muted))
+                        .child("Marcadores"),
+                )
+                .children(rows),
+        )
+    }
+
+    /// Una fila por marcador. Sin marcadores, nada.
+    pub(super) fn bookmark_rows(&self, cx: &Context<Self>) -> Option<Vec<AnyElement>> {
         let (_, marks) = self.kit.marks.as_ref()?;
         if marks.is_empty() {
             return None;
         }
         let t = theme::of(cx);
         let hover = t.hover;
-        let mut section = div()
-            .flex()
-            .flex_col()
-            .pb(px(8.))
-            .mb(px(4.))
-            .border_b_1()
-            .border_color(t.line)
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(6.))
-                    .px(px(8.))
-                    .pt(px(4.))
-                    .pb(px(4.))
-                    .text_size(px(11.5))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(t.muted)
-                    .child(ui::icon("bookmark", 13., t.muted))
-                    .child("Marcadores"),
-            );
+        let mut rows = Vec::new();
         for (i, mark) in marks.iter().enumerate() {
             let group = SharedString::from(format!("mark-{i}"));
             let (open, remove) = (mark.clone(), mark.clone());
@@ -549,7 +559,7 @@ impl Workspace {
             } else {
                 "note"
             };
-            section = section.child(
+            rows.push(
                 div()
                     .id(("mark", i))
                     .group(group.clone())
@@ -575,10 +585,11 @@ impl Workspace {
                                 })),
                         ),
                     )
-                    .on_click(cx.listener(move |v, _, w, cx| v.open_mark(open.clone(), w, cx))),
+                    .on_click(cx.listener(move |v, _, w, cx| v.open_mark(open.clone(), w, cx)))
+                    .into_any_element(),
             );
         }
-        Some(section)
+        Some(rows)
     }
 }
 

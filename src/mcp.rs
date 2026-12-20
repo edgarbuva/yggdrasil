@@ -397,7 +397,7 @@ impl Session {
             recycle: if cfg!(test) {
                 |path| fs::remove_file(path)
             } else {
-                storage::recycle
+                crate::trash::discard
             },
         }
     }
@@ -1133,7 +1133,7 @@ impl Session {
         let path = self.note(&vault, args, "path")?;
         let mut change = self.change(&vault, &path, Action::Delete);
         change.before = Some(read_note(&path)?);
-        let (id, ()) = change.run(&self.data, |_| storage::recycle(&path))?;
+        let (id, ()) = change.run(&self.data, |_| crate::trash::discard(&path))?;
         self.known.remove(&path);
         Ok(format!("Enviada a la papelera. Cambio {id}."))
     }

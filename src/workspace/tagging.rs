@@ -15,7 +15,7 @@ pub(super) struct Tagging {
 }
 
 impl Workspace {
-    fn tag_tree(&self) -> Option<Rc<Vec<Node>>> {
+    pub(super) fn tag_tree(&self) -> Option<Rc<Vec<Node>>> {
         let graph = self.links.graph()?;
         let rev = self.links.rev();
         let mut cached = self.tagging.tree.borrow_mut();
@@ -85,7 +85,7 @@ impl Workspace {
         Some(section)
     }
 
-    fn tag_rows(
+    pub(super) fn tag_rows(
         &self,
         level: &[Node],
         depth: usize,

@@ -17,16 +17,18 @@ const MAX_CHANGES: usize = 12;
 #[derive(Default)]
 pub(super) struct Agents {
     /// La sección está abierta. Plegada, solo se ve su título.
-    open: bool,
+    pub(super) open: bool,
     connected: Vec<Agent>,
     recent: Option<Vec<Brief>>,
     /// Cuándo cambió el historial la última vez que se leyó.
-    stamp: Option<SystemTime>,
+    pub(super) stamp: Option<SystemTime>,
     /// De qué bóveda es `recent`.
     vault: PathBuf,
     watch: Option<Task<()>>,
     /// La línea a la que llevar cuando se abra la nota del cambio.
     reveal: Option<(PathBuf, String)>,
+    /// El diálogo con los cambios de la IA en detalle, mientras está abierto.
+    pub(super) review: Option<super::agent_review::Review>,
 }
 
 impl Agents {
@@ -48,7 +50,7 @@ impl Agents {
     }
 }
 
-fn now_ms() -> u64 {
+pub(super) fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_millis() as u64)
@@ -113,69 +115,48 @@ impl Workspace {
         }));
     }
 
-    /// La sección «Agentes». Plegada, solo ocupa su título; un punto dice si alguno trabaja.
-    pub(super) fn agents_section(&self, cx: &Context<Self>) -> Div {
+    /// La sección «Agentes». Plegada, solo ocupa su título; un punto dice si alguno trabaja. El
+    /// botón de la cabecera abre los cambios en detalle en cuanto hay historial, aunque ahora no
+    /// haya ningún agente conectado.
+    pub(super) fn agents_card(&self, cx: &Context<Self>) -> Div {
         let t = theme::of(cx);
         let dark = theme::dark(cx);
         let state = &self.agents;
         let now = now_ms();
         let busy = state.connected.iter().any(|a| a.busy(now));
         let green = crate::status::Status::Done.color(dark);
-        let open = state.open;
-        let mut section = div().flex().flex_col().pb(px(8.)).child(
-            div()
-                .id("agents-head")
-                .role(Role::Button)
-                .aria_label(format!("Agentes, {} conectados", state.connected.len()))
-                .aria_expanded(open)
-                .flex()
-                .items_center()
-                .gap(px(6.))
-                .px(px(8.))
-                .py(px(4.))
-                .rounded(t.round(6.))
-                .cursor_pointer()
-                .hover(|s| s.bg(t.hover))
-                .text_size(px(11.5))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(t.muted)
-                .child(ui::icon("spark", 13., t.muted))
-                .child(div().flex_1().child("Agentes"))
-                .when(busy, |d| {
-                    d.child(div().size(px(7.)).rounded_full().bg(green))
-                })
-                .child(
-                    div()
-                        .text_color(t.faint)
-                        .child(state.connected.len().to_string()),
+        let mut head = sections::Head::count(state.connected.len());
+        head.dot = busy.then_some(green);
+        let history = state.recent.as_ref().is_some_and(|r| !r.is_empty());
+        if history {
+            head = head.action(
+                ui::icon_button(
+                    "agents-review",
+                    "maximize",
+                    "Ver los cambios de la IA en detalle",
+                    None,
+                    t,
                 )
-                .child(ui::icon(
-                    if open {
-                        "chevron-down"
-                    } else {
-                        "chevron-right"
-                    },
-                    12.,
-                    t.faint,
-                ))
-                .on_click(cx.listener(|view, _, _, cx| {
-                    view.agents.open = !view.agents.open;
-                    cx.notify();
-                })),
-        );
-        if !open {
-            return section;
+                .on_click(cx.listener(|view, _, w, cx| view.open_review(None, w, cx))),
+            );
         }
-        let note = |text: &'static str| {
-            div()
-                .px(px(8.))
-                .py(px(4.))
-                .text_size(px(12.))
-                .text_color(t.faint)
-                .child(text)
-        };
+        self.section_card(
+            sections::Section::Agents,
+            head,
+            || self.agents_rows(now, cx),
+            cx,
+        )
+    }
+
+    fn agents_rows(&self, now: u64, cx: &Context<Self>) -> Vec<AnyElement> {
+        let t = theme::of(cx);
+        let dark = theme::dark(cx);
+        let state = &self.agents;
+        let green = crate::status::Status::Done.color(dark);
+        let note = |text: &'static str| self.section_note(text, cx);
+        let mut rows: Vec<AnyElement> = Vec::new();
         if state.connected.is_empty() {
-            section = section.child(note("Ningún agente conectado ahora."));
+            rows.push(note("Ningún agente conectado ahora."));
         }
         for (i, agent) in state.connected.iter().enumerate() {
             let working = agent.busy(now);
@@ -189,7 +170,7 @@ impl Workspace {
             } else {
                 format!("{}: usó {} {}", agent.who, agent.tool, when)
             };
-            section = section.child(
+            rows.push(
                 div()
                     .id(("agent", i))
                     .aria_label(hint.clone())
@@ -200,54 +181,49 @@ impl Workspace {
                     .flex()
                     .items_center()
                     .gap(px(8.))
-                    .child(div().size(px(7.)).rounded_full().bg(if working {
-                        green
+                    .child(if working {
+                        motion::pulse(
+                            ("agent-dot", i),
+                            div().size(px(7.)).rounded_full().bg(green),
+                        )
+                        .into_any_element()
                     } else {
-                        t.line_strong
-                    }))
+                        div()
+                            .size(px(7.))
+                            .rounded_full()
+                            .bg(t.line_strong)
+                            .into_any_element()
+                    })
                     .child(div().flex_1().min_w_0().truncate().child(agent.who.clone()))
-                    .child(div().text_size(px(12.)).text_color(t.faint).child(when)),
+                    .child(div().text_size(px(12.)).text_color(t.faint).child(when))
+                    .into_any_element(),
             );
         }
-        section = section.child(
+        rows.push(
             div()
                 .px(px(8.))
                 .pt(px(8.))
                 .pb(px(2.))
                 .text_size(px(11.))
                 .text_color(t.faint)
-                .child("Últimos cambios en esta rama"),
+                .child("Últimos cambios en esta rama")
+                .into_any_element(),
         );
         match &state.recent {
-            None => section.child(note("Leyendo…")),
+            None => rows.push(note("Leyendo…")),
             Some(recent) if recent.is_empty() => {
-                section.child(note("Ningún agente ha cambiado nada aquí todavía."))
+                rows.push(note("Ningún agente ha cambiado nada aquí todavía."))
             }
             Some(recent) => {
                 for (i, change) in recent.iter().enumerate() {
-                    let shown = change.to.as_deref().unwrap_or(&change.path);
-                    let name = shown
-                        .rsplit('/')
-                        .next()
-                        .unwrap_or(shown)
-                        .trim_end_matches(".md")
-                        .to_owned();
+                    let name = change_name(change);
                     let (id, path, gone) = (
                         change.id.clone(),
-                        shown.to_owned(),
+                        change.to.as_deref().unwrap_or(&change.path).to_owned(),
                         change.action == history::Action::Delete,
                     );
-                    let who = if change.who.is_empty() {
-                        "IA"
-                    } else {
-                        &change.who
-                    };
-                    let mut meta =
-                        format!("{who} · {}", advanced::ago(now / 1000, change.when / 1000));
-                    if change.undone {
-                        meta.push_str(" · deshecho");
-                    }
-                    section = section.child(
+                    let meta = change_meta(change, now);
+                    rows.push(
                         div()
                             .id(("agent-change", i))
                             .role(Role::Button)
@@ -260,7 +236,7 @@ impl Workspace {
                             .justify_center()
                             .rounded(t.round(6.))
                             .cursor_pointer()
-                            .hover(|s| s.bg(t.hover))
+                            .child(motion::hover(t.hover, 6.))
                             .child(
                                 div()
                                     .truncate()
@@ -276,16 +252,17 @@ impl Workspace {
                             )
                             .on_click(cx.listener(move |view, _, w, cx| {
                                 view.open_change(id.clone(), &path, gone, w, cx)
-                            })),
+                            }))
+                            .into_any_element(),
                     );
                 }
-                section
             }
         }
+        rows
     }
 
     /// Abre la nota de un cambio y resalta la primera línea que cambió.
-    fn open_change(
+    pub(super) fn open_change(
         &mut self,
         id: String,
         path: &str,
@@ -347,4 +324,32 @@ impl Workspace {
             }
         });
     }
+}
+
+/// El nombre de la hoja de un cambio, sin carpetas ni extensión.
+pub(super) fn change_name(change: &Brief) -> String {
+    let shown = change.to.as_deref().unwrap_or(&change.path);
+    shown
+        .rsplit('/')
+        .next()
+        .unwrap_or(shown)
+        .trim_end_matches(".md")
+        .to_owned()
+}
+
+/// Quién y cuándo: «claude · hace 3 min · deshecho».
+pub(super) fn change_meta(change: &Brief, now_ms: u64) -> String {
+    let who = if change.who.is_empty() {
+        "IA"
+    } else {
+        &change.who
+    };
+    let mut meta = format!(
+        "{who} · {}",
+        advanced::ago(now_ms / 1000, change.when / 1000)
+    );
+    if change.undone {
+        meta.push_str(" · deshecho");
+    }
+    meta
 }

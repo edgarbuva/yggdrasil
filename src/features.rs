@@ -923,6 +923,75 @@ pub const ALL: &[Feature] = &[
             "Lo que antes era una nota ahora es una hoja: el mismo archivo .md.",
         ]),
     },
+    Feature {
+        icon: "sidebar",
+        title: "Secciones con color",
+        about: "En la vista avanzada, cada sección de la barra lateral (Ramas, Estados, \
+                Etiquetas, Canvas, Agentes, Papelera) va en su tarjeta de color y se pliega \
+                con un clic en su título.",
+        since: "1.7.1",
+        control: Control::Tour(&[
+            "Pon la vista avanzada en Configuración › Apariencia.",
+            "Pulsa el título de una sección para plegarla; la flecha gira para decírtelo.",
+        ]),
+    },
+    Feature {
+        icon: "canvas",
+        title: "Canvas en la barra lateral",
+        about: "La vista avanzada lista los canvas de la rama, los más recientes primero, \
+                con un + para crear otro.",
+        since: "1.7.1",
+        control: Control::Tour(&[
+            "Abre la sección Canvas de la barra lateral avanzada.",
+            "Pulsa uno para abrirlo, o «Ver todos» para tenerlos en la lista.",
+        ]),
+    },
+    Feature {
+        icon: "trash",
+        title: "Papelera de Drasil",
+        about: "Las hojas que borras desde Drasil (tú o una IA conectada) esperan 30 días al \
+                final de la barra lateral avanzada, listas para volver a su sitio.",
+        since: "1.7.1",
+        control: Control::Tour(&[
+            "Borra una hoja: va a la papelera del sistema y, con una copia, a la de Drasil.",
+            "En la sección Papelera, pulsa el reloj de una hoja para restaurarla.",
+            "Si ya hay otra con su nombre, vuelve como «Nombre (restaurada)».",
+        ]),
+    },
+    Feature {
+        icon: "spark",
+        title: "Cambios de la IA en detalle",
+        about: "Una ventana con lo que hicieron los agentes en la rama: cada cambio con las \
+                líneas que quitaron y las que añadieron, para abrirlo o revertirlo.",
+        since: "1.7.1",
+        control: Control::Tour(&[
+            "En la sección Agentes, pulsa el cuadro de su título. Sale aunque no haya ningún \
+             agente conectado, siempre que haya historial.",
+            "Recorre los cambios con ↑ y ↓; «Revertir» lo deshace sin perder lo posterior.",
+        ]),
+    },
+    Feature {
+        icon: "note",
+        title: "Hojas mejor presentadas",
+        about: "La lista de la vista avanzada enseña de cada hoja su emoji o su estado, el \
+                principio de su texto, sus tareas, etiquetas y carpeta.",
+        since: "1.7.1",
+        control: Control::Tour(&[
+            "Pon un icono a una hoja: sale a la izquierda de su fila.",
+            "La segunda línea es el principio de la hoja, sin propiedades ni marcas.",
+        ]),
+    },
+    Feature {
+        icon: "grip",
+        title: "Arrastrar con péndulo",
+        about: "Al arrastrar una hoja, su tarjeta cuelga del puntero con un hilo, enseña el \
+                título entero y se balancea al moverla.",
+        since: "1.7.1",
+        control: Control::Tour(&[
+            "Arrastra una hoja desde la lista o desde el explorador.",
+            "Con «Reducir movimiento» del sistema, cuelga recta.",
+        ]),
+    },
     #[cfg(any(windows, target_os = "macos"))]
     Feature {
         icon: "link",

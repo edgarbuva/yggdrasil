@@ -5,6 +5,12 @@ Cada apartado encabeza la página de su versión en GitHub. El proyecto sigue el
 ## [1.7.1] - sin publicar
 
 - Yggdrasil ahora se llama **Drasil**, más fácil de pronunciar. Con el nombre cambian dos palabras en toda la app: las bóvedas son **ramas** y las notas son **hojas**. Las carpetas, los archivos y la carpeta `.yggdrasil` de cada rama no cambian, y las actualizaciones siguen llegando igual.
+- Vista avanzada: cada sección de la barra lateral (Ramas, Estados, Marcadores, Etiquetas, Canvas, Agentes y Papelera) va en una tarjeta de su color, con su icono y su número, y se pliega o despliega pulsando su título; la flecha gira y el contenido entra con una animación breve.
+- Vista avanzada: sección **Canvas** con los tableros de la rama, los más recientes primero, un + para crear otro y «Ver todos», que los pone en la lista.
+- **Papelera de Drasil**, al final de la barra lateral avanzada: las hojas que borra Drasil (tú, o una IA por MCP) se guardan 30 días y vuelven a su sitio con un clic; si ya hay otra con su nombre, vuelven como «Nombre (restaurada)». No enseña lo que se borró con otros programas.
+- **Cambios de la IA en detalle**: el botón de la sección Agentes abre una ventana con el historial de la rama, aunque ahora no haya ningún agente conectado. Cada cambio enseña las líneas quitadas y añadidas, y se puede abrir la hoja o revertirlo.
+- La lista de hojas de la vista avanzada se rediseña: emoji o estado de la hoja a la izquierda, el principio de su texto, su estado, sus tareas, sus etiquetas como fichas y su carpeta. Al cambiar de sitio o de filtro, la lista entra con una animación.
+- Arrastrar una hoja enseña una tarjeta más ancha, con icono y el título entero, que cuelga del puntero con un hilo y se balancea como un péndulo.
 
 ## [1.7.0] - 2026-12-20
 

@@ -596,7 +596,8 @@ impl Workspace {
                 })
             } else {
                 let _mutation = yggdrasil::memory::note_mutation();
-                change_on_disk(&path, None, base.as_deref(), storage::recycle).map(|_| Some(None))
+                change_on_disk(&path, None, base.as_deref(), crate::trash::discard)
+                    .map(|_| Some(None))
             };
             (path, new, result, relinked)
         });
@@ -1296,10 +1297,20 @@ impl Workspace {
         let card = div()
             .child(ui::heading(title))
             .when(!rename, |d| {
-                d.child(div().text_color(t.muted).child(format!(
-                    "«{}» se podrá recuperar desde la papelera del sistema.",
-                    note_drag::name(&f.path)
-                )))
+                d.child(div().text_color(t.muted).child(
+                    if f.path.extension().is_some_and(|x| x == "md") {
+                        format!(
+                            "«{}» se podrá restaurar durante 30 días desde la Papelera de la \
+                             vista avanzada, o desde la papelera del sistema.",
+                            note_drag::name(&f.path)
+                        )
+                    } else {
+                        format!(
+                            "«{}» se podrá recuperar desde la papelera del sistema.",
+                            note_drag::name(&f.path)
+                        )
+                    },
+                ))
             })
             .children(f.name.clone())
             .children(f.error.clone().map(|e| ui::problem(e, t)))

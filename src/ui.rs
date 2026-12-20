@@ -252,7 +252,7 @@ pub fn button(
         .when(!enabled, |d| d.opacity(0.45).cursor_default())
 }
 
-fn lift(t: &Theme, far: f32) -> Vec<BoxShadow> {
+pub fn lift(t: &Theme, far: f32) -> Vec<BoxShadow> {
     vec![
         BoxShadow::new(px(0.), px(far / 3.), t.shadow).blur_radius(px(far)),
         BoxShadow::new(px(0.), px(1.), t.shadow.opacity(0.6)).blur_radius(px(2.)),

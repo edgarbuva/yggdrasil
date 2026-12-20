@@ -1,4 +1,5 @@
 mod advanced;
+mod agent_review;
 mod agents_panel;
 mod backlinks;
 mod bases_view;
@@ -29,11 +30,13 @@ mod privacy;
 mod props_view;
 mod reshaping;
 mod schema_map;
+mod sections;
 mod selection;
 mod spacing;
 mod sql_files;
 mod tagging;
 mod timeline;
+mod trash_view;
 mod typed;
 pub(crate) mod web;
 use super::*;
@@ -891,6 +894,9 @@ impl Render for Workspace {
             })
             .when_some(self.advanced.look.as_ref(), |d, look| {
                 d.child(self.look_dialog(look, cx))
+            })
+            .when_some(self.agents.review.as_ref(), |d, review| {
+                d.child(self.review_dialog(review, cx))
             })
             .when_some(self.prompt.as_ref(), |d, p| {
                 d.child(ui::layer(self.scope_dialog(p, cx)))

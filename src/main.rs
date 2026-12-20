@@ -56,6 +56,7 @@ mod status;
 mod tags;
 mod theme;
 mod themes;
+mod trash;
 mod trim;
 mod types;
 mod ui;

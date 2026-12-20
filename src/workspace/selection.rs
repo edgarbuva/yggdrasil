@@ -353,8 +353,13 @@ impl Workspace {
                 let result = match (&work, &registry) {
                     (Op::Trash, _) => {
                         let _mutation = yggdrasil::memory::note_mutation();
-                        explorer::change_on_disk(&path, None, base.as_deref(), storage::recycle)
-                            .map(|_| true)
+                        explorer::change_on_disk(
+                            &path,
+                            None,
+                            base.as_deref(),
+                            crate::trash::discard,
+                        )
+                        .map(|_| true)
                     }
                     (Op::Move { .. }, Some(Err(e))) => Err(io::Error::new(e.kind(), e.to_string())),
                     (Op::Move { vault, consent }, Some(Ok(file))) => {
@@ -701,7 +706,8 @@ impl Workspace {
                     .gap_3()
                     .child(ui::heading(title))
                     .child(div().text_color(t.muted).child(format!(
-                        "{}. Se podrán recuperar desde la papelera del sistema.",
+                        "{}. Se podrán restaurar durante 30 días desde la Papelera de la vista avanzada, \
+                         o desde la papelera del sistema.",
                         names(paths)
                     )))
                     .child(actions(confirm));

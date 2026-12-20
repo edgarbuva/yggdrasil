@@ -1199,7 +1199,7 @@ impl Settings {
                     cx.listener(move |view, _, _, cx| {
                         let id = id.clone();
                         view.run(cx, move || {
-                            history::undo(&storage::data()?, &id, storage::recycle).map(Some)
+                            history::undo(&storage::data()?, &id, crate::trash::discard).map(Some)
                         })
                     }),
                 ),

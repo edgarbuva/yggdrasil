@@ -439,6 +439,92 @@ pub fn changed_line(before: Option<&str>, after: Option<&str>) -> Option<String>
     first.map(|line| line.chars().take(200).collect())
 }
 
+/// Cómo quedó cada línea al comparar dos textos.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mark {
+    Same,
+    Added,
+    Removed,
+    /// Líneas iguales que no se enseñan, para no llenar la vista de contexto.
+    Skipped,
+}
+
+/// Las líneas de antes y de después, marcadas: lo que se quitó, lo que se añadió y, alrededor,
+/// unas pocas iguales de contexto. Los textos enormes se comparan solo en su parte distinta y
+/// esa parte se corta en `max` líneas por lado, para no gastar memoria ni tiempo.
+pub fn line_diff(before: &str, after: &str, max: usize) -> Vec<(Mark, String)> {
+    const CONTEXT: usize = 2;
+    let old: Vec<&str> = before.lines().collect();
+    let new: Vec<&str> = after.lines().collect();
+    let head = old.iter().zip(&new).take_while(|(a, b)| a == b).count();
+    let tail = old[head..]
+        .iter()
+        .rev()
+        .zip(new[head..].iter().rev())
+        .take_while(|(a, b)| a == b)
+        .count();
+    let (a, b) = (&old[head..old.len() - tail], &new[head..new.len() - tail]);
+    let (a, b) = (&a[..a.len().min(max)], &b[..b.len().min(max)]);
+    // La subsecuencia común más larga de la parte distinta, de abajo arriba.
+    let width = b.len() + 1;
+    let mut table = vec![0u32; (a.len() + 1) * width];
+    for i in (0..a.len()).rev() {
+        for j in (0..b.len()).rev() {
+            table[i * width + j] = if a[i] == b[j] {
+                table[(i + 1) * width + j + 1] + 1
+            } else {
+                table[(i + 1) * width + j].max(table[i * width + j + 1])
+            };
+        }
+    }
+    let mut middle = Vec::new();
+    let (mut i, mut j) = (0, 0);
+    while i < a.len() || j < b.len() {
+        if i < a.len() && j < b.len() && a[i] == b[j] {
+            middle.push((Mark::Same, a[i]));
+            i += 1;
+            j += 1;
+        } else if i < a.len()
+            && (j == b.len() || table[(i + 1) * width + j] >= table[i * width + j + 1])
+        {
+            // Lo que se quitó va antes que lo que lo sustituye.
+            middle.push((Mark::Removed, a[i]));
+            i += 1;
+        } else {
+            middle.push((Mark::Added, b[j]));
+            j += 1;
+        }
+    }
+    drop(table);
+    let mut all: Vec<(Mark, &str)> = Vec::new();
+    all.extend(old[..head].iter().map(|l| (Mark::Same, *l)));
+    all.extend(middle);
+    all.extend(old[old.len() - tail..].iter().map(|l| (Mark::Same, *l)));
+    // Solo el contexto cerca de un cambio; el resto se resume en una línea.
+    let near: Vec<bool> = (0..all.len())
+        .map(|k| {
+            let from = k.saturating_sub(CONTEXT);
+            let to = (k + CONTEXT + 1).min(all.len());
+            all[from..to].iter().any(|(m, _)| *m != Mark::Same)
+        })
+        .collect();
+    let mut out: Vec<(Mark, String)> = Vec::new();
+    for (k, (mark, line)) in all.into_iter().enumerate() {
+        if mark == Mark::Same && !near[k] {
+            match out.last_mut() {
+                Some((Mark::Skipped, count)) => {
+                    let n: usize = count.parse().unwrap_or(0) + 1;
+                    *count = n.to_string();
+                }
+                _ => out.push((Mark::Skipped, "1".into())),
+            }
+        } else {
+            out.push((mark, line.to_owned()));
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -520,5 +606,47 @@ mod tests {
         assert_eq!(after, ["3", "2", "1"]);
         assert_eq!(fs::read_dir(folder(dir.path()))?.count(), 3);
         Ok(())
+    }
+
+    #[test]
+    fn the_diff_marks_what_changed_with_a_little_context() {
+        use super::{Mark, line_diff};
+        let before = "uno\ndos\ntres\ncuatro\ncinco\nseis\nsiete\nocho\n";
+        let after = "uno\ndos\ntres\ncuatro\nCINCO ñ\nseis\nsiete\nocho\nnueve\n";
+        let diff = line_diff(before, after, 400);
+        let marks: Vec<(Mark, &str)> = diff.iter().map(|(m, l)| (*m, l.as_str())).collect();
+        assert_eq!(
+            marks,
+            [
+                (Mark::Skipped, "2"),
+                (Mark::Same, "tres"),
+                (Mark::Same, "cuatro"),
+                (Mark::Removed, "cinco"),
+                (Mark::Added, "CINCO ñ"),
+                (Mark::Same, "seis"),
+                (Mark::Same, "siete"),
+                (Mark::Same, "ocho"),
+                (Mark::Added, "nueve"),
+            ]
+        );
+        // Igual, vacío o todo nuevo.
+        assert!(
+            line_diff("a\nb", "a\nb", 400)
+                .iter()
+                .all(|(m, _)| *m == Mark::Skipped)
+        );
+        assert_eq!(line_diff("", "", 400), []);
+        assert_eq!(
+            line_diff("", "hola", 400),
+            [(Mark::Added, "hola".to_owned())]
+        );
+        assert_eq!(
+            line_diff("adiós", "", 400),
+            [(Mark::Removed, "adiós".to_owned())]
+        );
+        // Un texto enorme se corta en `max` líneas distintas por lado.
+        let big: String = (0..5000).map(|n| format!("{n}\n")).collect();
+        let cut = line_diff("", &big, 100);
+        assert_eq!(cut.len(), 100);
     }
 }
