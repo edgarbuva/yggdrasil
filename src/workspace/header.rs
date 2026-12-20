@@ -654,6 +654,7 @@ impl Workspace {
                                 ),
                             }),
                     )
+                    .children(self.status_pill(id, &text, cx))
                     .child(self.props_block(id, &text, cx)),
             )
             .children(cover_panel)

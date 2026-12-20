@@ -157,7 +157,12 @@ impl Workspace {
     /// Las filas de propiedades de la nota, con el botón para añadir otra.
     pub(super) fn props_block(&self, tab: usize, text: &str, cx: &Context<Self>) -> Div {
         let t = theme::of(cx);
-        let props = properties::shown(text);
+        // En la vista avanzada el estado tiene su propio botón bajo el título.
+        let advanced = theme::advanced(cx);
+        let props: Vec<_> = properties::shown(text)
+            .into_iter()
+            .filter(|p| !(advanced && p.key == crate::status::KEY))
+            .collect();
         let edit = self.editing.prop.as_ref().filter(|e| e.tab == tab);
         let field_of = |edit: &PropEdit| {
             div()

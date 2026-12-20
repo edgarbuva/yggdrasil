@@ -170,3 +170,16 @@ cargo test --locked
 *Probado en la app (macOS, compilación de depuración):* cambio de vista en vivo y tras reiniciar, abrir nota, carpeta, plantillas, cambiar de bóveda, icono desde el diálogo. *RAM* con una bóveda de 10 000 notas en 50 carpetas: 57 MB en vista simple, 65–66 MB en la avanzada (la lista desplazada no sube). Escribir el nombre en el diálogo no se pudo probar con control en segundo plano (GPUI no recibe esas teclas); la lógica está probada en `set_look` y en el MCP.
 
 *Pendiente para las fases 2 a 7:* estados y filtros, lista rica, plantillas desde «Nueva ▾» con menú propio (hoy abre la paleta), agentes en la barra lateral, arrastrar fuera de la app y medida final. «Todas las notas» es solo de la bóveda abierta mientras no se decida otra cosa.
+
+## Vista avanzada (fase 2 de 7): estados y filtros
+
+**Hecho (2026-12-20)**, sin commit.
+
+- `src/status.rs`: `Status` (activa, en espera, completada, descartada), `of` y `set` sobre la propiedad `estado`; lee también `status` (y palabras en inglés) y al cambiarlo lo pasa a `estado`. Iconos `status-*.svg` rellenos, coloreados con `Status::color` (tono claro u oscuro).
+- El grafo (`links.rs`) guarda el estado de cada nota al leerla, sin otra lectura: `status_of`, `status_counts`. `learn` devuelve cambio si cambió el estado, para que suba la versión.
+- `advanced.rs`: `Filter { status, tag }` que se suma al sitio; `select` consulta el grafo (sin grafo, un filtro no deja pasar nada). La lista se rehace cuando sube la versión del grafo (`follow`) y los recuentos se guardan por versión. Sección «Estados» en la barra; las etiquetas filtran en vez de abrir la paleta en la vista avanzada; fichas con aspa sobre la lista; icono de estado en cada fila.
+- Botón de estado bajo el título de la nota (`status_pill`) con menú de los cuatro y «Quitar el estado»; reescribe el texto del editor, así que se deshace y se guarda como cualquier cambio. En la vista avanzada la propiedad `estado` no se repite en el bloque de propiedades.
+- MCP: `set_status`; `search_notes` con `status`.
+- Decidido: la propiedad es `estado`; los filtros se suman y pulsar el puesto lo quita.
+
+*Probado en la app:* recuentos por estado, filtro por estado, filtro por etiqueta sumado, fichas, icono en cada fila, botón y menú de estado en la nota, cambio de estado escrito desde fuera (como por MCP) que llega a la lista, los recuentos y la nota abierta, y el filtro que se reinicia al cambiar de bóveda. *RAM* con la bóveda de 10 000 notas en vista avanzada: 62 MB. Elegir una opción del menú con el ratón no se pudo probar con control en segundo plano (los `MenuItem` de GPUI no responden a AXPress, igual que los demás menús de la app); la escritura que hace está probada en `status::set`.

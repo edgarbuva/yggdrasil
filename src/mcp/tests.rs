@@ -1838,3 +1838,40 @@ fn a_vault_gets_its_own_name_and_icon() -> io::Result<()> {
     assert!(b.run("set_vault_look", json!({ "title": "Otra" })).is_err());
     Ok(())
 }
+
+#[test]
+fn a_note_gets_a_status_and_is_found_by_it() -> io::Result<()> {
+    let mut b = setup()?;
+    fs::write(b.root.join("Viaje.md"), "# Viaje\n")?;
+    fs::write(b.root.join("Casa.md"), "---\nstatus: done\n---\n# Casa\n")?;
+    let done = b
+        .run(
+            "set_status",
+            json!({ "path": "Viaje.md", "status": "En espera" }),
+        )
+        .unwrap();
+    assert!(done.contains("en espera"), "{done}");
+    let text = fs::read_to_string(b.root.join("Viaje.md"))?;
+    assert!(text.starts_with("---\nestado: en espera\n---\n"), "{text}");
+    let found = b
+        .run("search_notes", json!({ "status": "en espera" }))
+        .unwrap();
+    assert!(
+        found.contains("Viaje.md") && !found.contains("Casa.md"),
+        "{found}"
+    );
+    // El `status` de otra app también cuenta.
+    let found = b
+        .run("search_notes", json!({ "status": "completada" }))
+        .unwrap();
+    assert!(found.contains("Casa.md"), "{found}");
+    assert!(b.run("search_notes", json!({ "status": "quizá" })).is_err());
+    assert!(
+        b.run("set_status", json!({ "path": "Viaje.md", "status": "x" }))
+            .is_err()
+    );
+    b.run("set_status", json!({ "path": "Viaje.md", "status": "" }))
+        .unwrap();
+    assert_eq!(fs::read_to_string(b.root.join("Viaje.md"))?, "# Viaje\n");
+    Ok(())
+}

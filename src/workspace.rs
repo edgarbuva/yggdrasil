@@ -711,6 +711,9 @@ impl Render for Workspace {
         let advanced = theme::advanced(cx);
         if advanced {
             self.advanced.wake(cx.entity().downgrade(), cx);
+            let rev = self.links.rev();
+            self.advanced
+                .follow(self.links.graph().map(|g| &**g), &self.vault.path, rev);
         } else {
             self.advanced.rest();
         }

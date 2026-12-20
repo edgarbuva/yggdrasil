@@ -739,6 +739,20 @@ pub const ALL: &[Feature] = &[
         ]),
     },
     Feature {
+        icon: "status-active",
+        title: "Estados de las notas",
+        about: "Marca cada nota como activa, en espera, completada o descartada, y filtra la \
+                lista por estado y por etiqueta a la vez. El estado va en la propiedad «estado» \
+                del archivo.",
+        since: "1.7.0",
+        control: Control::Tour(&[
+            "Pasa a la vista avanzada en Configuración › Apariencia.",
+            "Abre una nota y pulsa «Poner estado» bajo su título.",
+            "En la barra lateral, pulsa un estado o una etiqueta para ver solo esas notas.",
+            "Pulsa otra vez, o el aspa sobre la lista, para quitar el filtro.",
+        ]),
+    },
+    Feature {
         icon: "pencil",
         title: "Captura rápida",
         about: "Apunta una idea desde cualquier programa, sin abrir la bóveda: va con la hora \

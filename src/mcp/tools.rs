@@ -275,6 +275,11 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
                 "Etiqueta, con o sin #. «viaje» incluye «viaje/japón»",
                 false,
             ),
+            (
+                "status",
+                "Solo las notas en este estado: activa, en espera, completada o descartada",
+                false,
+            ),
             ("vault", "Solo en esta bóveda", false),
             (
                 "formulas",
@@ -331,6 +336,21 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
         "Propiedades de la bóveda (el principio YAML de las notas): cada clave, en cuántas \
          notas sale y su tipo. Sirve para usar las mismas claves que ya usa la persona.",
         &[VAULT],
+    ),
+    (
+        "set_status",
+        Add,
+        "Pone el estado de una nota (activa, en espera, completada o descartada), el mismo que \
+         la persona ve y filtra en la app. Se guarda en la propiedad «estado».",
+        &[
+            VAULT,
+            PATH,
+            (
+                "status",
+                "activa, en espera, completada o descartada. Vacío lo quita",
+                true,
+            ),
+        ],
     ),
     (
         "set_property",

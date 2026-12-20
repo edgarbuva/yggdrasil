@@ -304,6 +304,17 @@ pub fn menu_item(
     label: impl Into<SharedString>,
     t: &Theme,
 ) -> Stateful<Div> {
+    tinted_menu_item(id, name, t.muted, label, t)
+}
+
+/// Una opción de menú con el icono de un color propio, como los estados de una nota.
+pub fn tinted_menu_item(
+    id: impl Into<ElementId>,
+    name: &'static str,
+    tint: Hsla,
+    label: impl Into<SharedString>,
+    t: &Theme,
+) -> Stateful<Div> {
     let (hover, active) = (t.hover, t.active);
     let label = label.into();
     div()
@@ -323,7 +334,7 @@ pub fn menu_item(
         .cursor_pointer()
         .active(move |s| s.bg(active))
         .child(motion::hover(hover, 8.))
-        .child(icon(name, 16., t.muted))
+        .child(icon(name, 16., tint))
         .child(div().flex_1().min_w_0().truncate().child(label))
 }
 

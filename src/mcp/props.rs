@@ -50,7 +50,34 @@ fn check(value: Prop, kind: Option<Kind>) -> Result<Prop, String> {
     }
 }
 
+pub(super) const NOT_A_STATUS: &str =
+    "El estado es activa, en espera, completada o descartada (vacío lo quita).";
+
 impl Session {
+    /// El estado de una nota, en la propiedad `estado`, como lo pone la app.
+    pub(super) fn set_status(&mut self, args: &Value) -> io::Result<String> {
+        use crate::status::{self, Status};
+        let vault = self.vault(args, true)?;
+        let path = self.note(&vault, args, "path")?;
+        let wanted = match args["status"].as_str().map(str::trim) {
+            None | Some("") => None,
+            Some(word) => match Status::parse(word) {
+                Some(status) => Some(status),
+                None => return fail(NOT_A_STATUS),
+            },
+        };
+        let disk = read_note(&path)?;
+        let new = status::set(&disk, wanted).map_err(io::Error::other)?;
+        if new == disk {
+            return Ok("La nota ya estaba así.".into());
+        }
+        let saved = self.save(&vault, &path, &disk, new)?;
+        Ok(match wanted {
+            Some(status) => format!("Estado: {}. {saved}", status.word()),
+            None => format!("Se quitó el estado. {saved}"),
+        })
+    }
+
     pub(super) fn set_property(&mut self, args: &Value) -> io::Result<String> {
         let vault = self.vault(args, true)?;
         let path = self.note(&vault, args, "path")?;

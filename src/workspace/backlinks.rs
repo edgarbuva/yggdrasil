@@ -349,7 +349,8 @@ impl Workspace {
 
     /// Apunta lo que dice ahora una nota.
     pub(super) fn learn(&mut self, path: &Path, text: &str, cx: &mut Context<Self>) {
-        self.advanced.touched(&self.vault.path, path);
+        self.advanced
+            .touched(&self.vault.path, path, self.links.graph.as_deref());
         if crate::types::is_type_file(&self.vault.path, path) {
             self.survey_types(cx);
         }

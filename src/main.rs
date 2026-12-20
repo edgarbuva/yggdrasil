@@ -51,6 +51,7 @@ mod snapshots;
 mod spaces;
 mod splash;
 mod sql;
+mod status;
 mod tags;
 mod theme;
 mod themes;

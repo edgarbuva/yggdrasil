@@ -4,6 +4,9 @@
 //! La lista sale de un índice ligero (ruta y fecha de cada nota, sin leer ninguna) que se hace
 //! en segundo plano y se suelta al volver a la vista simple.
 use super::*;
+use crate::links::Graph;
+use crate::status::Status;
+use std::cell::Cell;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Ancho de la columna de la lista de notas.
@@ -25,6 +28,20 @@ pub(super) enum Place {
     Templates,
 }
 
+/// Lo que acota la lista además del sitio. Los dos filtros se suman: «activas con #viaje».
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(super) struct Filter {
+    pub status: Option<Status>,
+    /// Una etiqueta entera; vale también para sus subetiquetas.
+    pub tag: Option<String>,
+}
+
+impl Filter {
+    fn any(&self) -> bool {
+        self.status.is_some() || self.tag.is_some()
+    }
+}
+
 /// Una nota del índice. El título sale del nombre del archivo al pintarla.
 #[derive(Debug)]
 pub(super) struct Row {
@@ -39,6 +56,11 @@ pub(super) struct Advanced {
     /// Las bóvedas registradas, con su nombre e icono.
     vaults: Option<Vec<Vault>>,
     place: Place,
+    filter: Filter,
+    /// Versión del grafo con la que se filtró: si cambia, el estado de alguna nota pudo cambiar.
+    seen: u64,
+    /// Cuántas notas hay en cada estado, por versión del grafo, para no contarlas en cada cuadro.
+    counts: Cell<Option<(u64, [usize; 4])>>,
     rows: Option<Vec<Row>>,
     /// Las filas de `rows` que caben en `place`, en orden.
     shown: Vec<u32>,
@@ -50,6 +72,8 @@ pub(super) struct Advanced {
     epoch: u64,
     scroll: UniformListScrollHandle,
     pub look: Option<Look>,
+    /// La pestaña con el menú de estados abierto.
+    status_menu: Option<usize>,
 }
 
 /// El diálogo para poner nombre e icono a una bóveda.
@@ -103,8 +127,32 @@ pub(super) fn survey(root: &Path) -> Vec<Row> {
     rows
 }
 
-/// Las filas que caben en un sitio, por su posición en `rows`.
-fn select(rows: &[Row], place: &Place) -> Vec<u32> {
+/// Las filas que caben en un sitio y en el filtro, por su posición en `rows`. El estado y las
+/// etiquetas salen del grafo; sin él, ninguna nota pasa un filtro.
+fn select(
+    rows: &[Row],
+    place: &Place,
+    filter: &Filter,
+    graph: Option<&Graph>,
+    root: &Path,
+) -> Vec<u32> {
+    let fits = |row: &Row| {
+        if !filter.any() {
+            return true;
+        }
+        let (Some(graph), Some(id)) = (graph, crate::links::id(root, &row.path)) else {
+            return false;
+        };
+        filter
+            .status
+            .is_none_or(|status| graph.status_of(&id) == Some(status))
+            && filter.tag.as_deref().is_none_or(|tag| {
+                graph
+                    .tags_of(&id)
+                    .iter()
+                    .any(|t| crate::tags::within(t, tag))
+            })
+    };
     rows.iter()
         .enumerate()
         .filter(|(_, row)| match place {
@@ -112,6 +160,7 @@ fn select(rows: &[Row], place: &Place) -> Vec<u32> {
             Place::Templates => row.template,
             Place::Folder(dir) => !row.template && row.path.starts_with(dir),
         })
+        .filter(|(_, row)| fits(row))
         .map(|(i, _)| i as u32)
         .collect()
 }
@@ -174,21 +223,47 @@ impl Advanced {
         self.rows = None;
         self.shown = Vec::new();
         self.place = Place::All;
+        self.filter = Filter::default();
+        self.counts.set(None);
         self.look = None;
         self.epoch += 1;
         self.scanning = false;
     }
 
-    fn refilter(&mut self) {
+    fn refilter(&mut self, graph: Option<&Graph>, root: &Path) {
         self.shown = self
             .rows
             .as_deref()
-            .map(|rows| select(rows, &self.place))
+            .map(|rows| select(rows, &self.place, &self.filter, graph, root))
             .unwrap_or_default();
     }
 
+    /// El grafo cambió: con un filtro puesto, la lista se rehace por si una nota cambió de
+    /// estado o de etiquetas.
+    pub(super) fn follow(&mut self, graph: Option<&Graph>, root: &Path, rev: u64) {
+        if self.seen != rev {
+            self.seen = rev;
+            if self.filter.any() {
+                self.refilter(graph, root);
+            }
+        }
+    }
+
+    /// Cuántas notas hay en cada estado.
+    fn status_counts(&self, graph: Option<&Graph>, rev: u64) -> [usize; 4] {
+        match (self.counts.get(), graph) {
+            (Some((at, counts)), _) if at == rev => counts,
+            (_, Some(graph)) => {
+                let counts = graph.status_counts();
+                self.counts.set(Some((rev, counts)));
+                counts
+            }
+            _ => [0; 4],
+        }
+    }
+
     /// Una nota se acaba de guardar: sube la primera sin volver a recorrer la bóveda.
-    pub(super) fn touched(&mut self, root: &Path, path: &Path) {
+    pub(super) fn touched(&mut self, root: &Path, path: &Path, graph: Option<&Graph>) {
         let Some(rows) = self.rows.as_mut() else {
             return;
         };
@@ -212,7 +287,7 @@ impl Advanced {
                 ..row
             },
         );
-        self.refilter();
+        self.refilter(graph, root);
     }
 }
 
@@ -246,7 +321,7 @@ impl Workspace {
                 if let Ok(vaults) = vaults {
                     state.vaults = Some(vaults);
                 }
-                state.refilter();
+                state.refilter(view.links.graph().map(|g| &**g), &view.vault.path);
                 if std::mem::take(&mut state.again) {
                     view.survey_notes(cx);
                 }
@@ -261,10 +336,210 @@ impl Workspace {
         let state = &mut self.advanced;
         if state.place != place {
             state.place = place;
-            state.refilter();
+            state.refilter(self.links.graph().map(|g| &**g), &self.vault.path);
             state.scroll.scroll_to_item(0, ScrollStrategy::Top);
         }
         cx.notify();
+    }
+
+    /// Cambia el filtro de la lista. Pulsar el que ya está puesto lo quita.
+    fn filter_notes(&mut self, filter: Filter, cx: &mut Context<Self>) {
+        let state = &mut self.advanced;
+        if state.filter != filter {
+            state.filter = filter;
+            state.refilter(self.links.graph().map(|g| &**g), &self.vault.path);
+            state.scroll.scroll_to_item(0, ScrollStrategy::Top);
+        }
+        cx.notify();
+    }
+
+    fn toggle_status_filter(&mut self, status: Status, cx: &mut Context<Self>) {
+        let mut filter = self.advanced.filter.clone();
+        filter.status = (filter.status != Some(status)).then_some(status);
+        self.filter_notes(filter, cx);
+    }
+
+    /// Las etiquetas de la barra filtran la lista en la vista avanzada.
+    pub(super) fn toggle_tag_filter(&mut self, tag: &str, cx: &mut Context<Self>) {
+        let mut filter = self.advanced.filter.clone();
+        filter.tag = (filter.tag.as_deref() != Some(tag)).then(|| tag.to_owned());
+        self.filter_notes(filter, cx);
+    }
+
+    pub(super) fn tag_filtered(&self, tag: &str) -> bool {
+        self.advanced.filter.tag.as_deref() == Some(tag)
+    }
+
+    /// Cambia el estado de la nota de una pestaña. Va al texto del editor, que lo guarda como
+    /// cualquier otro cambio y se puede deshacer.
+    fn set_note_status(
+        &mut self,
+        tab: usize,
+        status: Option<Status>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.advanced.status_menu = None;
+        let editor = self
+            .panes
+            .tabs()
+            .find(|t| t.id == tab)
+            .and_then(|t| t.editor.clone());
+        if let Some(editor) = editor {
+            editor.update(cx, |editor, cx| {
+                if let Ok(text) = crate::status::set(&editor.content, status) {
+                    editor.rewrite(text, w, cx);
+                }
+            });
+        }
+        cx.notify();
+    }
+
+    /// El estado de la nota bajo su título, en la vista avanzada: un botón que abre los cuatro.
+    pub(super) fn status_pill(&self, tab: usize, text: &str, cx: &Context<Self>) -> Option<Div> {
+        if !theme::advanced(cx) {
+            return None;
+        }
+        let t = theme::of(cx);
+        let dark = theme::dark(cx);
+        let status = crate::status::of(text);
+        let open = self.advanced.status_menu == Some(tab);
+        let pill = div()
+            .id("note-status")
+            .role(Role::Button)
+            .aria_label(match status {
+                Some(status) => format!("Estado: {}. Cambiarlo", status.label()),
+                None => "Poner estado".to_owned(),
+            })
+            .aria_expanded(open)
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .h(px(28.))
+            .pl(px(8.))
+            .pr(px(6.))
+            .rounded(t.round(6.))
+            .cursor_pointer()
+            .text_size(px(13.))
+            .hover(|s| s.bg(t.hover))
+            .map(|d| match status {
+                Some(status) => d
+                    .border_1()
+                    .border_color(t.line)
+                    .child(ui::icon(status.icon(), 15., status.color(dark)))
+                    .child(status.label()),
+                None => d
+                    .text_color(t.muted)
+                    .child(ui::icon("status-active", 15., t.faint))
+                    .child("Poner estado"),
+            })
+            .child(ui::icon("chevron-down", 12., t.faint))
+            .on_click(cx.listener(move |v, _, _, cx| {
+                let menu = &mut v.advanced.status_menu;
+                *menu = if *menu == Some(tab) { None } else { Some(tab) };
+                cx.notify();
+            }));
+        let menu = open.then(|| {
+            let mut card = ui::menu(t)
+                .id("status-menu")
+                .role(Role::Menu)
+                .aria_label("Estado de la nota")
+                .w(px(200.))
+                .flex()
+                .flex_col()
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_mouse_down_out(cx.listener(|v, _, _, cx| {
+                    v.advanced.status_menu = None;
+                    cx.notify();
+                }));
+            for each in Status::ALL {
+                card = card.child(
+                    ui::tinted_menu_item(
+                        each.icon(),
+                        each.icon(),
+                        each.color(dark),
+                        each.label(),
+                        t,
+                    )
+                    .aria_toggled((status == Some(each)).into())
+                    .when(status == Some(each), |d| {
+                        d.child(ui::icon("check", 13., t.accent_text))
+                    })
+                    .on_click(
+                        cx.listener(move |v, _, w, cx| v.set_note_status(tab, Some(each), w, cx)),
+                    ),
+                );
+            }
+            if status.is_some() {
+                card = card.child(div().h(px(1.)).my(px(4.)).bg(t.line)).child(
+                    ui::menu_item("status-none", "close", "Quitar el estado", t).on_click(
+                        cx.listener(move |v, _, w, cx| v.set_note_status(tab, None, w, cx)),
+                    ),
+                );
+            }
+            // Encima de las propiedades que hay debajo, como los demás menús.
+            deferred(
+                anchored()
+                    .anchor(Anchor::TopLeft)
+                    .offset(point(px(0.), px(32.)))
+                    .snap_to_window_with_margin(px(8.))
+                    .child(card),
+            )
+            .priority(1)
+        });
+        Some(
+            div()
+                .relative()
+                .flex()
+                .ml(px(-8.))
+                .mb(px(8.))
+                .child(pill)
+                .children(menu),
+        )
+    }
+
+    /// Los estados de la barra lateral, con cuántas notas hay en cada uno.
+    fn status_section(&self, cx: &Context<Self>) -> Div {
+        let t = theme::of(cx);
+        let dark = theme::dark(cx);
+        let graph = self.links.graph().map(|g| &**g);
+        let counts = self.advanced.status_counts(graph, self.links.rev());
+        let mut section = div()
+            .flex()
+            .flex_col()
+            .gap(px(1.))
+            .child(self.section_title("Estados", cx));
+        for status in Status::ALL {
+            let on = self.advanced.filter.status == Some(status);
+            let count = counts[status as usize];
+            section = section.child(
+                div()
+                    .id(SharedString::from(status.icon()))
+                    .role(Role::Button)
+                    .aria_label(format!("{}, {count} notas", status.label()))
+                    .aria_selected(on)
+                    .flex_none()
+                    .h(px(30.))
+                    .px(px(8.))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .rounded(t.round(6.))
+                    .cursor_pointer()
+                    .hover(|s| s.bg(t.hover))
+                    .when(on, |d| d.bg(t.accent_soft))
+                    .child(ui::icon(status.icon(), 15., status.color(dark)))
+                    .child(div().flex_1().min_w_0().truncate().child(status.label()))
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .text_color(t.faint)
+                            .child(count.to_string()),
+                    )
+                    .on_click(cx.listener(move |v, _, _, cx| v.toggle_status_filter(status, cx))),
+            );
+        }
+        section
     }
 
     /// Cabecera de la barra lateral avanzada: la búsqueda y las memorias, sin selector de
@@ -421,7 +696,8 @@ impl Workspace {
                 }
             }
         }
-        nav.child(div().h(px(8.)))
+        nav.child(self.status_section(cx))
+            .child(div().h(px(8.)))
             .children(self.bookmark_section(cx))
             .children(self.tag_section(cx))
             .children(self.plugin_sections(cx))
@@ -548,6 +824,7 @@ impl Workspace {
             })
             .child(div().flex_1())
             .child(new);
+        let chips = state.filter.any().then(|| self.filter_chips(cx));
         let count = state.shown.len();
         let body = if state.rows.is_none() {
             div()
@@ -566,6 +843,7 @@ impl Workspace {
                 .text_color(t.muted)
                 .line_height(px(20.))
                 .child(match state.place {
+                    _ if state.filter.any() => "Ninguna nota cumple el filtro.",
                     Place::Templates => {
                         "Aún no hay plantillas. Crea una con «Nueva plantilla» \
                                          en la paleta."
@@ -598,7 +876,61 @@ impl Workspace {
             .border_r_1()
             .border_color(t.line)
             .child(head)
+            .children(chips)
             .child(body)
+    }
+
+    /// Los filtros puestos, encima de la lista, cada uno con su aspa para quitarlo.
+    fn filter_chips(&self, cx: &Context<Self>) -> Div {
+        let t = theme::of(cx);
+        let filter = &self.advanced.filter;
+        let chip = |id: &'static str, label: String, icon: Option<(&'static str, Hsla)>| {
+            div()
+                .id(id)
+                .role(Role::Button)
+                .aria_label(format!("Quitar el filtro {label}"))
+                .tooltip(ui::hint("Quitar el filtro", None))
+                .flex()
+                .items_center()
+                .gap(px(5.))
+                .h(px(24.))
+                .pl(px(8.))
+                .pr(px(6.))
+                .rounded(t.round(12.))
+                .bg(t.hover)
+                .text_size(px(12.))
+                .cursor_pointer()
+                .hover(|s| s.bg(t.line_strong))
+                .children(icon.map(|(name, color)| ui::icon(name, 13., color)))
+                .child(div().max_w(px(150.)).truncate().child(label))
+                .child(ui::icon("close", 11., t.muted))
+        };
+        let mut row = div()
+            .flex_none()
+            .flex()
+            .flex_wrap()
+            .gap(px(6.))
+            .px(px(14.))
+            .py(px(8.))
+            .border_b_1()
+            .border_color(t.line);
+        if let Some(status) = filter.status {
+            row = row.child(
+                chip(
+                    "chip-status",
+                    status.label().to_owned(),
+                    Some((status.icon(), status.color(theme::dark(cx)))),
+                )
+                .on_click(cx.listener(move |v, _, _, cx| v.toggle_status_filter(status, cx))),
+            );
+        }
+        if let Some(tag) = filter.tag.clone() {
+            row = row.child(
+                chip("chip-tag", format!("#{tag}"), None)
+                    .on_click(cx.listener(move |v, _, _, cx| v.toggle_tag_filter(&tag, cx))),
+            );
+        }
+        row
     }
 
     fn list_row(&self, i: usize, now: u64, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
@@ -610,6 +942,11 @@ impl Workspace {
         let folder = crumbs(&self.vault.path, &row.path).join(" / ");
         let menu_path = path.clone();
         let open = path.clone();
+        let status = self
+            .links
+            .graph()
+            .zip(crate::links::id(&self.vault.path, &path))
+            .and_then(|(graph, id)| graph.status_of(&id));
         Some(
             div()
                 .id(("note-row", i))
@@ -630,9 +967,19 @@ impl Workspace {
                 .when(!active, |d| d.hover(|s| s.bg(t.hover)))
                 .child(
                     div()
-                        .truncate()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(self.shown_name(&path)),
+                        .flex()
+                        .items_center()
+                        .gap(px(6.))
+                        .children(status.map(|status| {
+                            ui::icon(status.icon(), 13., status.color(theme::dark(cx)))
+                        }))
+                        .child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(self.shown_name(&path)),
+                        ),
                 )
                 .child(
                     div()
@@ -879,7 +1226,9 @@ impl Workspace {
 
 #[cfg(test)]
 mod tests {
-    use super::{Advanced, Path, Place, Row, UNIX_EPOCH, ago, fs, io, select, survey};
+    use super::{
+        Advanced, Filter, Graph, Path, Place, Row, Status, UNIX_EPOCH, ago, fs, io, select, survey,
+    };
 
     #[test]
     fn ago_reads_like_a_person() {
@@ -925,12 +1274,73 @@ mod tests {
             .collect();
         assert_eq!(names, ["Nueva.md", "Plan.md", "Vieja.md", "Reunión.md"]);
         assert_eq!(rows[0].modified, 300);
-        assert_eq!(select(&rows, &Place::All), [0, 1, 2]);
-        assert_eq!(select(&rows, &Place::Templates), [3]);
+        let none = Filter::default();
+        let pick = |place: &Place| select(&rows, place, &none, None, root);
+        assert_eq!(pick(&Place::All), [0, 1, 2]);
+        assert_eq!(pick(&Place::Templates), [3]);
+        assert_eq!(pick(&Place::Folder(root.join("Proyectos"))), [0, 1]);
+        Ok(())
+    }
+
+    #[test]
+    fn the_list_filters_by_status_and_tag_together() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path();
+        for (name, text) in [
+            ("a.md", "---\nestado: activa\ntags: [viaje/japón]\n---\n"),
+            ("b.md", "---\nestado: activa\n---\n#casa\n"),
+            ("c.md", "---\nstatus: done\n---\n#viaje\n"),
+            ("d.md", "Sin estado.\n"),
+        ] {
+            fs::write(root.join(name), text)?;
+        }
+        let rows = survey(root);
+        let graph = Graph::scan(root, None);
+        let names = |filter: Filter| -> Vec<String> {
+            let mut all: Vec<_> = select(&rows, &Place::All, &filter, Some(&graph), root)
+                .into_iter()
+                .map(|i| {
+                    rows[i as usize]
+                        .path
+                        .file_name()
+                        .unwrap()
+                        .to_string_lossy()
+                        .into()
+                })
+                .collect();
+            all.sort();
+            all
+        };
+        let active = Some(Status::Active);
+        let viaje = Some("viaje".to_owned());
         assert_eq!(
-            select(&rows, &Place::Folder(root.join("Proyectos"))),
-            [0, 1]
+            names(Filter {
+                status: active,
+                tag: None
+            }),
+            ["a.md", "b.md"]
         );
+        assert_eq!(
+            names(Filter {
+                status: None,
+                tag: viaje.clone()
+            }),
+            ["a.md", "c.md"]
+        );
+        assert_eq!(
+            names(Filter {
+                status: active,
+                tag: viaje
+            }),
+            ["a.md"]
+        );
+        assert_eq!(graph.status_counts(), [2, 0, 1, 0]);
+        // Sin grafo todavía, un filtro no deja pasar ninguna nota.
+        let early = Filter {
+            status: active,
+            tag: None,
+        };
+        assert!(select(&rows, &Place::All, &early, None, root).is_empty());
         Ok(())
     }
 
@@ -946,11 +1356,11 @@ mod tests {
             rows: Some(vec![row("/b/a.md", 30), row("/b/b.md", 20)]),
             ..Default::default()
         };
-        state.touched(root, Path::new("/b/b.md"));
-        state.touched(root, Path::new("/b/c.md"));
-        state.touched(root, Path::new("/b/.yggdrasil/templates/t.md"));
-        state.touched(root, Path::new("/fuera/d.md"));
-        state.touched(root, Path::new("/b/foto.png"));
+        state.touched(root, Path::new("/b/b.md"), None);
+        state.touched(root, Path::new("/b/c.md"), None);
+        state.touched(root, Path::new("/b/.yggdrasil/templates/t.md"), None);
+        state.touched(root, Path::new("/fuera/d.md"), None);
+        state.touched(root, Path::new("/b/foto.png"), None);
         let rows = state.rows.as_deref().unwrap();
         let names: Vec<_> = rows.iter().map(|r| r.path.to_str().unwrap()).collect();
         assert_eq!(

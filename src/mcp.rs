@@ -628,6 +628,7 @@ impl Session {
             "tag_note" => self.tag_note(args),
             "rename_tag" => self.rename_tag(args),
             "set_property" => self.set_property(args),
+            "set_status" => self.set_status(args),
             "unlinked_mentions" => self.unlinked_mentions(args),
             "link_mention" => self.link_mention(args),
             "list_properties" => self.list_properties(args),
@@ -797,8 +798,22 @@ impl Session {
             return fail(format!("«{tag}» no es una etiqueta válida."));
         }
         let filters = props::filters(args)?;
-        if query.is_empty() && tag.is_none() && filters.is_empty() {
-            return fail("Escribe algo que buscar, una etiqueta en tag o una condición en where.");
+        let status = match args["status"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            Some(word) => match crate::status::Status::parse(word) {
+                Some(status) => Some(status),
+                None => return fail(props::NOT_A_STATUS),
+            },
+            None => None,
+        };
+        if query.is_empty() && tag.is_none() && filters.is_empty() && status.is_none() {
+            return fail(
+                "Escribe algo que buscar, una etiqueta en tag, un estado en status o una \
+                 condición en where.",
+            );
         }
         let vaults = if args["vault"].is_string() {
             vec![self.vault(args, false)?]
@@ -818,7 +833,7 @@ impl Session {
                     let name = format!("{} › {}", vault.name, inside(&vault.root, &path));
                     // Buscar no descarga lo que solo está en la nube.
                     let remote = fs::metadata(&path).is_ok_and(|meta| storage::remote(&meta));
-                    if tag.is_some() || !filters.is_empty() {
+                    if tag.is_some() || !filters.is_empty() || status.is_some() {
                         // Con etiqueta o condiciones solo cuentan las notas que las cumplen.
                         let text = if remote {
                             String::new()
@@ -830,7 +845,8 @@ impl Session {
                                 .iter()
                                 .any(|t| crate::tags::within(t, tag))
                         });
-                        if !tagged || !filters.iter().all(|f| f.matches(&text)) {
+                        let fits = status.is_none_or(|s| crate::status::of(&text) == Some(s));
+                        if !tagged || !fits || !filters.iter().all(|f| f.matches(&text)) {
                             continue;
                         }
                         if query.is_empty() {
