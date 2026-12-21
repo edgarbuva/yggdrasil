@@ -26,8 +26,8 @@ pub(super) struct PluginsPage {
 
 fn permission(p: &Permission) -> &'static str {
     match p {
-        Permission::VaultRead => "leer la bóveda",
-        Permission::VaultWrite => "escribir en la bóveda",
+        Permission::VaultRead => "leer la rama",
+        Permission::VaultWrite => "escribir en la rama",
         Permission::Network => "usar la red",
         Permission::Process => "lanzar otros programas",
     }

@@ -69,11 +69,11 @@ impl Session {
 
     fn id_of(&self, vault: &Vault, path: &Path) -> io::Result<Id> {
         if !path.is_file() {
-            return fail("No existe esa nota.");
+            return fail("No existe esa hoja.");
         }
         match links::id(&vault.root, path) {
             Some(id) => Ok(id),
-            None => fail("Esa ruta no es una nota."),
+            None => fail("Esa ruta no es una hoja."),
         }
     }
 
@@ -125,7 +125,7 @@ impl Session {
             out.push(format!("- … y {} más", sources.len() - MAX_LINKS));
         }
         if sources.is_empty() {
-            out.push("- (ninguna: es una nota huérfana; enlázala desde donde encaje)".into());
+            out.push("- (ninguna: es una hoja huérfana; enlázala desde donde encaje)".into());
         }
         Ok(out.join("\n"))
     }
@@ -156,7 +156,7 @@ impl Session {
                 crate::similar::find(&vault.root, &path, &|p| linked.contains(p), MAX_RELATED);
             if found.is_empty() {
                 return Ok(format!(
-                    "No hay notas sin enlazar que se parezcan a «{id}»."
+                    "No hay hojas sin enlazar que se parezcan a «{id}»."
                 ));
             }
             let mut out = vec![format!("Parecidas a «{id}» y sin enlazar:")];
@@ -184,7 +184,7 @@ impl Session {
         second.sort_by(|a, b| b.1.len().cmp(&a.1.len()).then_with(|| a.0.cmp(&b.0)));
         if first.is_empty() && second.is_empty() {
             return Ok(format!(
-                "«{id}» no tiene enlaces. Enlázala con link_notes desde las notas que traten lo mismo."
+                "«{id}» no tiene enlaces. Enlázala con link_notes desde las hojas que traten lo mismo."
             ));
         }
         let line = |note: &Id| {
@@ -204,7 +204,7 @@ impl Session {
             out.push("- (ninguna)".into());
         }
         if far && !second.is_empty() {
-            out.push("A dos pasos, las de más notas en común primero:".into());
+            out.push("A dos pasos, las de más hojas en común primero:".into());
             let room = MAX_RELATED.saturating_sub(first.len()).max(10);
             for (note, via) in second.iter().take(room) {
                 let via: Vec<&str> = via.iter().take(3).map(|v| links::name(v)).collect();
@@ -226,7 +226,7 @@ impl Session {
             return fail("La lista de rutas está vacía.");
         }
         if paths.len() > MAX_BATCH {
-            return fail(format!("Como mucho {MAX_BATCH} notas por llamada."));
+            return fail(format!("Como mucho {MAX_BATCH} hojas por llamada."));
         }
         let mut out = Vec::new();
         let mut total = 0;
@@ -260,7 +260,7 @@ impl Session {
         let from = self.id_of(&vault, &from_path)?;
         let to = self.id_of(&vault, &to_path)?;
         if from == to {
-            return fail("Una nota no se enlaza consigo misma.");
+            return fail("Una hoja no se enlaza consigo misma.");
         }
         let graph = self.graph(&vault).clone();
         let disk = read_note(&from_path)?;
@@ -271,7 +271,7 @@ impl Session {
             return Ok(format!("«{from}» ya enlaza con «{to}»."));
         }
         let Some(target) = graph.names.shortest(&to, &from) else {
-            return fail("Esa nota tiene un nombre que no se puede enlazar.");
+            return fail("Esa hoja tiene un nombre que no se puede enlazar.");
         };
         let why = args["why"].as_str().map(str::trim).unwrap_or_default();
         let item = if why.is_empty() {

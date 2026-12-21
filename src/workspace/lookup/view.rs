@@ -10,7 +10,7 @@ impl Workspace {
             return self.selection_view(l, items, cx);
         }
         if l.search.pending {
-            return message("Buscando en las notas guardadas…");
+            return message("Buscando en las hojas guardadas…");
         }
         let results = match &l.search.result {
             None => return message("Pulsa Intro para buscar en este contexto."),
@@ -60,7 +60,7 @@ impl Workspace {
                         .child(self.mark_button(l, &d.reference, 0, cx))
                         .map(|row| {
                             row.child(
-                                ui::button("open-fragment", "Abrir nota", ui::Kind::Plain, true, t)
+                                ui::button("open-fragment", "Abrir hoja", ui::Kind::Plain, true, t)
                                     .on_click(cx.listener(|v, _, w, cx| v.open_fragment(w, cx))),
                             )
                         })

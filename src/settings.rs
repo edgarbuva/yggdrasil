@@ -38,11 +38,11 @@ enum Page {
 const PAGES: [(Page, &str, &str, &str); 7] = [
     (Page::Appearance, "sun", "Apariencia", "App"),
     (Page::Writing, "pencil", "Escritura", "App"),
-    (Page::Storage, "vault", "Bóvedas y rendimiento", "App"),
+    (Page::Storage, "vault", "Ramas y rendimiento", "App"),
     (Page::Ai, "spark", "Inteligencia artificial", "Conexiones"),
     (Page::Plugins, "code", "Plugins", "Conexiones"),
     (Page::History, "clock", "Historial", "Conexiones"),
-    (Page::About, "down", "Actualizaciones y ayuda", "Yggdrasil"),
+    (Page::About, "down", "Actualizaciones y ayuda", "Drasil"),
 ];
 
 mod plugins;
@@ -173,7 +173,7 @@ fn launcher() -> io::Result<String> {
     let exe = std::env::current_exe()?;
     exe.to_str()
         .map(String::from)
-        .ok_or_else(|| io::Error::other("La ruta de Yggdrasil no se puede escribir como texto."))
+        .ok_or_else(|| io::Error::other("La ruta de Drasil no se puede escribir como texto."))
 }
 
 fn snippet() -> io::Result<String> {
@@ -352,7 +352,7 @@ impl Settings {
             crate::lock::set(&data, &first, 0)?;
             crate::lock::beat(&data);
             Ok(Some(
-                "Listo: Yggdrasil pedirá la contraseña cada vez que se abra.".into(),
+                "Listo: Drasil pedirá la contraseña cada vez que se abra.".into(),
             ))
         });
     }
@@ -409,7 +409,7 @@ impl Settings {
             return vec![
                 row(
                     "Bloquear con contraseña",
-                    "Yggdrasil la pedirá al abrirse. De la contraseña solo se guarda su huella.",
+                    "Drasil la pedirá al abrirse. De la contraseña solo se guarda su huella.",
                     t,
                 )
                 .child(
@@ -445,7 +445,7 @@ impl Settings {
         vec![
             row(
                 "Bloqueada con contraseña",
-                "Se pide al abrir Yggdrasil. Mientras está bloqueada, la IA tampoco puede leer \
+                "Se pide al abrir Drasil. Mientras está bloqueada, la IA tampoco puede leer \
                  ni cambiar nada.",
                 t,
             )
@@ -533,7 +533,7 @@ impl Settings {
     fn appearance(&self, cx: &Context<Self>) -> Div {
         let t = theme::of(cx);
         let [colors, make] = self.theme_rows(cx);
-        page("Apariencia", "Cómo se ven las notas y las ventanas.", t).child(group(
+        page("Apariencia", "Cómo se ven las hojas y las ventanas.", t).child(group(
             t,
             [
                 row("Tema", "Claro, oscuro o el del sistema.", t).child(ui::theme_switch(cx)),
@@ -544,7 +544,7 @@ impl Settings {
                     let on = theme::glass(cx);
                     row(
                         "Ventanas translúcidas",
-                        "Deja ver el escritorio, difuminado, detrás de las notas.",
+                        "Deja ver el escritorio, difuminado, detrás de las hojas.",
                         t,
                     )
                     .child(
@@ -556,7 +556,7 @@ impl Settings {
                     let on = theme::wide(cx);
                     row(
                         "Contenido a todo el ancho",
-                        "La nota ocupa toda la ventana en vez de una columna de lectura.",
+                        "La hoja ocupa toda la ventana en vez de una columna de lectura.",
                         t,
                     )
                     .child(
@@ -663,7 +663,7 @@ impl Settings {
             Some(
                 row(
                     "Abrir los enlaces web en una pestaña",
-                    "Al pulsar un enlace, la página se ve dentro de Yggdrasil. Si no, se abre en \
+                    "Al pulsar un enlace, la página se ve dentro de Drasil. Si no, se abre en \
                      tu navegador.",
                     t,
                 )
@@ -675,20 +675,20 @@ impl Settings {
         };
         #[cfg(not(any(windows, target_os = "macos")))]
         let web = None;
-        page("Escritura", "Cómo se abren las notas y quién las firma.", t)
-            .child(title("Notas", t))
+        page("Escritura", "Cómo se abren las hojas y quién las firma.", t)
+            .child(title("Hojas", t))
             .child(group(
                 t,
                 [
                     {
                         let on = crate::input::raw_default();
                         row(
-                            "Abrir las notas en Markdown puro",
+                            "Abrir las hojas en Markdown puro",
                             "El archivo tal cual, con colores, en vez del editor por bloques.",
                             t,
                         )
                         .child(
-                            switch("raw", "Abrir las notas en Markdown puro", on, t)
+                            switch("raw", "Abrir las hojas en Markdown puro", on, t)
                                 .on_click(move |_, _, cx| crate::input::set_raw_default(!on, cx)),
                         )
                     },
@@ -696,7 +696,7 @@ impl Settings {
                         let on = crate::input::preview_default();
                         row(
                             "Vista previa automática",
-                            "Al pasar a Markdown puro, la nota con formato aparece al lado. Si \
+                            "Al pasar a Markdown puro, la hoja con formato aparece al lado. Si \
                              no, se abre con su botón.",
                             t,
                         )
@@ -711,10 +711,10 @@ impl Settings {
                         row(
                             "Vista previa de enlaces solo con una tecla",
                             if cfg!(target_os = "macos") {
-                                "Al pasar sobre un [[enlace]], su nota se asoma solo si pulsas ⌘. \
+                                "Al pasar sobre un [[enlace]], su hoja se asoma solo si pulsas ⌘. \
                                  Si no, sale tras una pausa."
                             } else {
-                                "Al pasar sobre un [[enlace]], su nota se asoma solo si pulsas \
+                                "Al pasar sobre un [[enlace]], su hoja se asoma solo si pulsas \
                                  Ctrl. Si no, sale tras una pausa."
                             },
                             t,
@@ -735,7 +735,7 @@ impl Settings {
                     let (name, about) = match *key {
                         crate::journal::DAILY_FOLDER => (
                             "Carpeta del diario",
-                            "Donde nace la nota de cada día. Mayús+D abre la de hoy.",
+                            "Donde nace la hoja de cada día. Mayús+D abre la de hoy.",
                         ),
                         crate::journal::DAILY_FORMAT => (
                             "Nombre de cada día",
@@ -746,8 +746,8 @@ impl Settings {
                             "Nombre de la plantilla con la que nace cada día. Vacío, ninguna.",
                         ),
                         _ => (
-                            "Carpeta de notas únicas",
-                            "Donde nacen las notas con fecha y hora por nombre. Vacío, la raíz.",
+                            "Carpeta de hojas únicas",
+                            "Donde nacen las hojas con fecha y hora por nombre. Vacío, la raíz.",
                         ),
                     };
                     row(name, about, t).child(
@@ -765,7 +765,7 @@ impl Settings {
                 })
                 .chain(std::iter::once(row(
                     "Plantillas",
-                    "Se guardan en la carpeta de sistema .yggdrasil/templates de cada bóveda. \
+                    "Se guardan en la carpeta de sistema .yggdrasil/templates de cada rama. \
                      Créalas, cámbialas o bórralas desde la paleta; admiten {{titulo}}, \
                      {{fecha}} y {{hora}}.",
                     t,
@@ -777,8 +777,8 @@ impl Settings {
                 let mut rows = vec![
                     row(
                         "Dónde se apunta",
-                        "Lo que escribes en la captura rápida va, con la hora, a la nota del día \
-                         o a «Bandeja de entrada» en la raíz de la bóveda.",
+                        "Lo que escribes en la captura rápida va, con la hora, a la hoja del día \
+                         o a «Bandeja de entrada» en la raíz de la rama.",
                         t,
                     )
                     .child(div().flex().gap(px(4.)).children(
@@ -794,7 +794,7 @@ impl Settings {
                 if crate::capture::HOTKEY_SUPPORTED {
                     let on = crate::capture::hotkey_on();
                     let about = format!(
-                        "{} abre la captura desde cualquier programa mientras Yggdrasil está \
+                        "{} abre la captura desde cualquier programa mientras Drasil está \
                          abierto.",
                         crate::capture::HOTKEY_LABEL
                     );
@@ -806,7 +806,7 @@ impl Settings {
                     rows.push(row(
                         "Atajo de todo el sistema",
                         "Pon «yggdrasil --captura» en un atajo de tu escritorio: abre solo la \
-                         ventanita, sin la bóveda.",
+                         ventanita, sin la rama.",
                         t,
                     ));
                 }
@@ -839,7 +839,7 @@ impl Settings {
         let t = theme::of(cx);
         let folder = match &self.folder {
             Some(path) => ui::short_path(path),
-            None => "Junto a la última bóveda".into(),
+            None => "Junto a la última rama".into(),
         };
         let current = budget::mode(cx);
         let mut choice = div()
@@ -858,14 +858,14 @@ impl Settings {
             );
         }
         page(
-            "Bóvedas y rendimiento",
-            "Dónde viven tus notas y cuánto gasta la app.",
+            "Ramas y rendimiento",
+            "Dónde viven tus hojas y cuánto gasta la app.",
             t,
         )
-        .child(title("Bóvedas", t))
+        .child(title("Ramas", t))
         .child(group(
             t,
-            [row("Carpeta para bóvedas nuevas", folder, t).child(
+            [row("Carpeta para ramas nuevas", folder, t).child(
                 ui::button("pick-folder", "Elegir…", ui::Kind::Plain, true, t).on_click(
                     cx.listener(|view, _, _, cx| {
                         view.pick(cx, |view, path, cx| {
@@ -919,24 +919,35 @@ impl Settings {
         .child(title("Ayuda", t))
         .child(group(
             t,
-            [row(
-                "Bienvenida",
-                "Vuelve a configurar la app paso a paso o mira lo nuevo.",
-                t,
-            )
-            .child(
-                div()
-                    .flex()
-                    .gap(px(8.))
-                    .child(
-                        ui::button("news", "Novedades", ui::Kind::Plain, true, t)
-                            .on_click(|_, _, cx| crate::welcome::open(Welcome::latest(), cx)),
-                    )
-                    .child(
-                        ui::button("setup", "Configurar", ui::Kind::Plain, true, t)
-                            .on_click(|_, _, cx| crate::welcome::open(Welcome::Setup, cx)),
-                    ),
-            )],
+            [
+                row(
+                    "Bienvenida",
+                    "Vuelve a configurar la app paso a paso o mira lo nuevo.",
+                    t,
+                )
+                .child(
+                    div()
+                        .flex()
+                        .gap(px(8.))
+                        .child(
+                            ui::button("news", "Novedades", ui::Kind::Plain, true, t)
+                                .on_click(|_, _, cx| crate::welcome::open(Welcome::latest(), cx)),
+                        )
+                        .child(
+                            ui::button("setup", "Configurar", ui::Kind::Plain, true, t)
+                                .on_click(|_, _, cx| crate::welcome::open(Welcome::Setup, cx)),
+                        ),
+                ),
+                row(
+                    "Manual de usuario",
+                    "Cómo se usa cada parte de Drasil, por capítulos.",
+                    t,
+                )
+                .child(
+                    ui::button("manual", "Abrir el manual", ui::Kind::Plain, true, t)
+                        .on_click(|_, _, cx| crate::manual::open(cx)),
+                ),
+            ],
         ))
     }
 
@@ -945,7 +956,7 @@ impl Settings {
         let on = self.access.enabled;
         let page = page(
             "Inteligencia artificial",
-            "Un asistente como Claude puede crear y rellenar notas en las bóvedas que elijas. \
+            "Un asistente como Claude puede crear y rellenar hojas en las ramas que elijas. \
              Lo que lea llega a su proveedor.",
             t,
         )
@@ -1027,7 +1038,7 @@ impl Settings {
         let home = self.access.home.clone();
         let delete = self.access.delete;
         let mut create = row(
-            "Puede crear bóvedas",
+            "Puede crear ramas",
             match &home {
                 Some(path) => format!("Dentro de {}", ui::short_path(path)),
                 None => "Elige la carpeta donde podrá crearlas.".into(),
@@ -1051,28 +1062,28 @@ impl Settings {
             )),
         );
         let delete = row(
-            "Puede borrar notas",
+            "Puede borrar hojas",
             "Siempre van a la papelera, y se recuperan desde Historial.",
             t,
         )
         .child(
-            switch("delete", "Puede borrar notas", delete, t).on_click(cx.listener(
+            switch("delete", "Puede borrar hojas", delete, t).on_click(cx.listener(
                 move |view, _, _, cx| view.permit(cx, move |access| access.delete = !delete),
             )),
         );
         let ready = home.is_some() && !self.busy;
         let memory = match self.access.memory.as_ref().filter(|path| path.is_dir()) {
             Some(path) => row(
-                "Bóveda de memoria",
+                "Rama de memoria",
                 format!("{}. La IA la consulta al empezar.", label(path)),
                 t,
             ),
             None => row(
-                "Bóveda de memoria",
+                "Rama de memoria",
                 if home.is_some() {
                     "Lo que la IA debe recordar entre conversaciones."
                 } else {
-                    "Antes elige dónde puede crear bóvedas."
+                    "Antes elige dónde puede crear ramas."
                 },
                 t,
             )
@@ -1082,7 +1093,7 @@ impl Settings {
                         view.run(cx, || {
                             access::create_vault(&storage::data()?, "Memoria", true)?;
                             Ok(Some(
-                                "Bóveda «Memoria» creada, con permiso para la IA.".into(),
+                                "Rama «Memoria» creada, con permiso para la IA.".into(),
                             ))
                         })
                     }))
@@ -1091,11 +1102,11 @@ impl Settings {
         };
         page.child(title("Conectar", t))
             .child(connect)
-            .child(title("Acceso a cada bóveda", t))
+            .child(title("Acceso a cada rama", t))
             .child(if self.vaults.is_empty() {
                 div()
                     .text_color(t.muted)
-                    .child("Todavía no hay bóvedas registradas.")
+                    .child("Todavía no hay ramas registradas.")
             } else {
                 group(t, vaults)
             })
@@ -1135,8 +1146,8 @@ impl Settings {
             [
                 row(
                     "Guardar copias",
-                    "Cómo estaba cada nota antes de editarla, como mucho una cada cinco minutos. \
-                     Se ven en la paleta, en «Historial de la nota».",
+                    "Cómo estaba cada hoja antes de editarla, como mucho una cada cinco minutos. \
+                     Se ven en la paleta, en «Historial de la hoja».",
                     t,
                 )
                 .child(choices(&[
@@ -1164,11 +1175,11 @@ impl Settings {
         let t = theme::of(cx);
         let page = page(
             "Historial",
-            "Las copias de tus notas y lo que hizo la IA en los últimos 90 días. Revertir \
+            "Las copias de tus hojas y lo que hizo la IA en los últimos 90 días. Revertir \
              conserva lo que se escribió después.",
             t,
         )
-        .child(title("Copias de las notas", t))
+        .child(title("Copias de las hojas", t))
         .child(self.copies(cx))
         .child(title("Cambios de la IA", t));
         if self.changes.is_empty() {
@@ -1199,7 +1210,7 @@ impl Settings {
                     cx.listener(move |view, _, _, cx| {
                         let id = id.clone();
                         view.run(cx, move || {
-                            history::undo(&storage::data()?, &id, storage::recycle).map(Some)
+                            history::undo(&storage::data()?, &id, crate::trash::discard).map(Some)
                         })
                     }),
                 ),
@@ -1298,7 +1309,7 @@ pub(crate) fn layout_choice(cx: &App) -> Div {
             card(
                 "layout-simple",
                 "Vista simple",
-                "El árbol de la bóveda y la nota.",
+                "El árbol de la rama y la hoja.",
                 &[34., 0.],
                 !advanced,
             )
@@ -1308,7 +1319,7 @@ pub(crate) fn layout_choice(cx: &App) -> Div {
             card(
                 "layout-advanced",
                 "Vista avanzada",
-                "Todas las bóvedas y una lista de notas.",
+                "Todas las ramas y una lista de hojas.",
                 &[24., 34., 0.],
                 advanced,
             )

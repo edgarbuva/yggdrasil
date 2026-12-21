@@ -244,11 +244,11 @@ pub fn create(root: &Path, name: &str) -> io::Result<PathBuf> {
     fs::create_dir_all(&dir)?;
     if !crate::journal::real_folder(root, &dir) {
         return Err(io::Error::other(
-            "La carpeta de los tipos no es una carpeta de la bóveda.",
+            "La carpeta de los tipos no es una carpeta de la rama.",
         ));
     }
     let path = dir.join(format!("{name}.md"));
-    let text = "---\nestado: pendiente\nfecha: fecha\nenlace: enlace\n---\n## Notas\n\n";
+    let text = "---\nestado: pendiente\nfecha: fecha\nenlace: enlace\n---\n## Hojas\n\n";
     let mut file = fs::OpenOptions::new()
         .write(true)
         .create_new(true)

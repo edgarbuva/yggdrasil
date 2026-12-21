@@ -259,7 +259,7 @@ impl BasesView {
             field.placeholder = match kind {
                 Kind::Date => "AAAA-MM-DD".into(),
                 Kind::List => "uno, dos, tres".into(),
-                Kind::Link => "Nombre de la nota".into(),
+                Kind::Link => "Nombre de la hoja".into(),
                 _ => "Vacío".into(),
             };
             field
@@ -446,12 +446,12 @@ impl Render for BasesView {
         let busy = self.query.is_some();
         let summary = match (&self.table, &self.error) {
             (Some(table), _) if table.rows.len() < table.total => {
-                format!("{} de {} notas", table.rows.len(), table.total)
+                format!("{} de {} hojas", table.rows.len(), table.total)
             }
-            (Some(table), _) if table.total == 1 => "1 nota".to_owned(),
-            (Some(table), _) => format!("{} notas", table.total),
+            (Some(table), _) if table.total == 1 => "1 hoja".to_owned(),
+            (Some(table), _) => format!("{} hojas", table.total),
             (None, Some(_)) => "No se puede ver la tabla".to_owned(),
-            (None, None) => "Buscando las notas…".to_owned(),
+            (None, None) => "Buscando las hojas…".to_owned(),
         };
         let views = self
             .table

@@ -124,7 +124,7 @@ impl Workspace {
     pub(super) fn start_custom_title(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let tab = self.panes.current();
         let Some(path) = tab.path().filter(|p| is_note(p)).map(Path::to_owned) else {
-            self.announce("Abre la nota a la que quieras poner un título.", cx);
+            self.announce("Abre la hoja a la que quieras poner un título.", cx);
             return;
         };
         let id = tab.id;
@@ -151,17 +151,15 @@ impl Workspace {
         self.open_palette_with("", window, cx);
         let placeholder = match &pick {
             Pick::Merge(path) => format!("Fusionar «{}» con…", label(path)),
-            Pick::Extract(..) => "Nombre de la nota nueva, o una que ya exista".to_owned(),
-            Pick::Properties(_) => {
-                "Propiedades de la bóveda: elige una para renombrarla".to_owned()
-            }
-            Pick::RenameProperty(key) => format!("Nombre nuevo de «{key}» en todas las notas"),
+            Pick::Extract(..) => "Nombre de la hoja nueva, o una que ya exista".to_owned(),
+            Pick::Properties(_) => "Propiedades de la rama: elige una para renombrarla".to_owned(),
+            Pick::RenameProperty(key) => format!("Nombre nuevo de «{key}» en todas las hojas"),
             Pick::Spaces(_, false) => "Cambiar al espacio de trabajo…".to_owned(),
             Pick::Spaces(_, true) => "Borrar el espacio de trabajo…".to_owned(),
             Pick::SaveSpace => "Nombre del espacio (paneles y pestañas de ahora)".to_owned(),
             Pick::NewTemplate => "Nombre de la plantilla nueva".to_owned(),
             Pick::NewType => "Etiqueta del tipo nuevo, como persona o libro".to_owned(),
-            Pick::Card(board) => format!("Nota que añadir a «{}»", label(board)),
+            Pick::Card(board) => format!("Hoja que añadir a «{}»", label(board)),
         };
         if let Some(palette) = &mut self.palette {
             palette
@@ -182,14 +180,14 @@ impl Workspace {
             .map(Path::to_owned);
         match path {
             Some(path) => self.open_pick(Pick::Merge(path), window, cx),
-            None => self.announce("Abre antes la nota que quieres fusionar.", cx),
+            None => self.announce("Abre antes la hoja que quieres fusionar.", cx),
         }
     }
 
     /// «Copiar referencia del bloque»: el del cursor en la nota abierta.
     pub(super) fn copy_block_ref(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(editor) = self.panes.current().editor.clone() else {
-            return self.announce("Abre antes una nota.", cx);
+            return self.announce("Abre antes una hoja.", cx);
         };
         let done = editor.update(cx, |e, cx| {
             let at = e.selection().end;
@@ -237,7 +235,7 @@ impl Workspace {
         let Some(graph) = self.links.graph().cloned() else {
             return fail(
                 self,
-                "Aún se está leyendo la bóveda: prueba en un momento.".into(),
+                "Aún se está leyendo la rama: prueba en un momento.".into(),
                 cx,
             );
         };
@@ -246,7 +244,7 @@ impl Workspace {
             .and_then(|g| Ok((g, self.note_text(&into, cx)?)));
         let (gone_text, into_text) = match texts {
             Ok(texts) => texts,
-            Err(e) => return fail(self, format!("No se pudo leer una de las notas. {e}"), cx),
+            Err(e) => return fail(self, format!("No se pudo leer una de las hojas. {e}"), cx),
         };
         let change = Relocate::merge(gone_id.clone(), into_id.clone(), graph.names.clone());
         let moved = change
@@ -281,7 +279,7 @@ impl Workspace {
                     label(&into)
                 ),
                 n => format!(
-                    "«{}» está ahora al final de «{}». Enlaces corregidos en {n} notas.",
+                    "«{}» está ahora al final de «{}». Enlaces corregidos en {n} hojas.",
                     label(&gone),
                     label(&into)
                 ),
@@ -320,8 +318,8 @@ impl Workspace {
             {
                 (text, into_text)
             }
-            Ok(_) => return fail(self, "La selección ya no está en la nota.".into(), cx),
-            Err(e) => return fail(self, format!("No se pudo leer una de las notas. {e}"), cx),
+            Ok(_) => return fail(self, "La selección ya no está en la hoja.".into(), cx),
+            Err(e) => return fail(self, format!("No se pudo leer una de las hojas. {e}"), cx),
         };
         let change = Relocate::extract(into_id.clone(), graph.names.clone());
         let (rest, piece) = reshape::cut(&text, range, &change.link_to(&source_id));
@@ -381,7 +379,7 @@ impl Workspace {
         };
         let text = match self.note_text(&source, cx) {
             Ok(text) if range.end <= text.len() && text.is_char_boundary(range.start) => text,
-            _ => return fail(self, "La selección ya no está en la nota.".into(), cx),
+            _ => return fail(self, "La selección ya no está en la hoja.".into(), cx),
         };
         let change = Relocate::extract(new_id.clone(), graph.names.clone());
         let (rest, piece) = reshape::cut(&text, range, &change.link_to(&source_id));
@@ -393,8 +391,8 @@ impl Workspace {
             return fail(
                 self,
                 match e.kind() {
-                    io::ErrorKind::AlreadyExists => format!("Ya hay una nota «{name}» ahí."),
-                    _ => format!("No se pudo crear la nota. {e}"),
+                    io::ErrorKind::AlreadyExists => format!("Ya hay una hoja «{name}» ahí."),
+                    _ => format!("No se pudo crear la hoja. {e}"),
                 },
                 cx,
             );
@@ -404,7 +402,7 @@ impl Workspace {
             return fail(self, format!("No se pudo dejar el enlace. {e}"), cx);
         }
         self.announce(
-            format!("Nueva nota «{}» con lo seleccionado.", label(&to)),
+            format!("Nueva hoja «{}» con lo seleccionado.", label(&to)),
             cx,
         );
     }

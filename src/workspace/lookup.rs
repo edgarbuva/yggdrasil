@@ -116,7 +116,7 @@ impl Workspace {
         self.explorer.dismiss();
         let field = cx.new(|cx| {
             let mut f = input::new(cx);
-            f.placeholder = "Buscar en las notas guardadas".into();
+            f.placeholder = "Buscar en las hojas guardadas".into();
             f.bare = true;
             f
         });

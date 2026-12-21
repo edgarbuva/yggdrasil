@@ -69,7 +69,7 @@ impl Session {
         let disk = read_note(&path)?;
         let new = status::set(&disk, wanted).map_err(io::Error::other)?;
         if new == disk {
-            return Ok("La nota ya estaba así.".into());
+            return Ok("La hoja ya estaba así.".into());
         }
         let saved = self.save(&vault, &path, &disk, new)?;
         Ok(match wanted {
@@ -105,7 +105,7 @@ impl Session {
             let missing = self.missing_links(&vault, &path, value)?;
             if !missing.is_empty() {
                 return fail(format!(
-                    "No existe ninguna nota {} en la bóveda. Créala antes o escribe el valor \
+                    "No existe ninguna hoja {} en la rama. Créala antes o escribe el valor \
                      como texto, sin [[ ]].",
                     missing
                         .iter()
@@ -117,7 +117,7 @@ impl Session {
         }
         let new = properties::set(&disk, &key, value.as_ref()).map_err(io::Error::other)?;
         if new == disk {
-            return Ok("La nota ya estaba así.".into());
+            return Ok("La hoja ya estaba así.".into());
         }
         let saved = self.save(&vault, &path, &disk, new)?;
         Ok(match value {
@@ -186,7 +186,7 @@ impl Session {
             }
         }
         if plan.is_empty() && clashes.is_empty() {
-            return fail(format!("Ninguna nota tiene la propiedad {from}."));
+            return fail(format!("Ninguna hoja tiene la propiedad {from}."));
         }
         self.group = Some(crate::history::new_group());
         let mut done = Vec::new();
@@ -194,7 +194,7 @@ impl Session {
             if let Err(e) = self.save(&vault, &path, &disk, new) {
                 self.group = None;
                 return fail(format!(
-                    "Se paró tras cambiar {} notas: {e}. Deshazlo con undo_change si hace falta.",
+                    "Se paró tras cambiar {} hojas: {e}. Deshazlo con undo_change si hace falta.",
                     done.len()
                 ));
             }
@@ -202,7 +202,7 @@ impl Session {
         }
         self.group = None;
         let mut out = format!(
-            "{from} pasa a {to} en {} notas: {}.",
+            "{from} pasa a {to} en {} hojas: {}.",
             done.len(),
             done.join(", ")
         );

@@ -1,9 +1,9 @@
 # Documentación
 
-| Para usar Yggdrasil | |
+| Para usar Drasil | |
 | --- | --- |
 | [Instalación](instalar.md) | Qué archivo descargar y cómo abrirlo por primera vez |
-| [Guía de uso](guia.md) | Bóvedas, bloques, cabeceras y atajos |
+| [Guía de uso](guia.md) | Ramas, bloques, cabeceras y atajos |
 | [Memoria local](memoria.md) | Consultas, citas, estado y exclusiones |
 | [Conectar una IA](ia.md) | Permisos, conexión e historial |
 

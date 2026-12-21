@@ -2,6 +2,17 @@
 
 Cada apartado encabeza la página de su versión en GitHub. El proyecto sigue el [versionado semántico](https://semver.org/lang/es/).
 
+## [1.7.1] - sin publicar
+
+- Yggdrasil ahora se llama **Drasil**, más fácil de pronunciar. Con el nombre cambian dos palabras en toda la app: las bóvedas son **ramas** y las notas son **hojas**. Las carpetas, los archivos y la carpeta `.yggdrasil` de cada rama no cambian, y las actualizaciones siguen llegando igual.
+- Vista avanzada: cada sección de la barra lateral (Ramas, Estados, Marcadores, Etiquetas, Canvas y Agentes) va en su propia tarjeta, del mismo tono neutro, con su icono y su número, y se pliega o despliega pulsando su título; la flecha gira y el contenido entra con una animación breve.
+- Vista avanzada: sección **Canvas** con los tableros de la rama, los más recientes primero, un + para crear otro y «Ver todos», que los pone en la lista.
+- **Papelera de Drasil**, fija abajo en la barra lateral avanzada, junto al botón de Configuración: las hojas que borra Drasil (tú, o una IA por MCP) se guardan 30 días y vuelven a su sitio con un clic; si ya hay otra con su nombre, vuelven como «Nombre (restaurada)». No enseña lo que se borró con otros programas.
+- **Cambios de la IA en detalle**: el botón «Ver cambios» de la sección Agentes abre una ventana con el historial de la rama, aunque ahora no haya ningún agente conectado. Cada cambio enseña las líneas quitadas y añadidas, y se puede abrir la hoja o revertirlo.
+- La lista de hojas de la vista avanzada se rediseña: emoji o estado de la hoja a la izquierda, el principio de su texto, su estado, sus tareas, sus etiquetas como fichas y su carpeta. Al cambiar de sitio o de filtro, la lista entra con una animación.
+- Arrastrar una hoja enseña una tarjeta más ancha, con icono y el título entero, que cuelga del puntero con un hilo y se balancea como un péndulo.
+- **Manual de usuario** dentro de la app, por capítulos: se abre desde la paleta («Manual de usuario»), el menú Drasil o Configuración › Actualizaciones y ayuda. Incluye los primeros pasos, la vista avanzada, la Papelera y los cambios de la IA.
+
 ## [1.7.0] - 2026-12-20
 
 - Relaciones en las Bases: una propiedad que enlaza con otra nota (`proyecto: "[[Alfa]]"`) deja leer las propiedades de esa nota con `proyecto.estado`, o con la forma de Obsidian `proyecto.asFile().properties.estado`, en columnas, filtros y orden. Una lista de enlaces da la lista de valores. La columna de una relación abre la nota enlazada. La tabla se rehace sola cuando sus notas o las enlazadas cambian, también desde otro programa.

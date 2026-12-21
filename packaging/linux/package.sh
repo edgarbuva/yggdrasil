@@ -27,7 +27,7 @@ cat > "$deb/DEBIAN/control" <<CONTROL
 Package: yggdrasil
 Version: ${version/-/\~}
 Architecture: amd64
-Maintainer: Yggdrasil <https://github.com/edgarbuva/yggdrasil>
+Maintainer: Drasil <https://github.com/edgarbuva/yggdrasil>
 Section: editors
 Priority: optional
 Installed-Size: $(du -sk "$deb/usr" | cut -f1)

@@ -178,8 +178,8 @@ fn summary(links: usize, notes: usize) -> String {
         _ => format!("{links} enlaces actualizados"),
     };
     match notes {
-        1 => format!("{links} en 1 nota"),
-        _ => format!("{links} en {notes} notas"),
+        1 => format!("{links} en 1 hoja"),
+        _ => format!("{links} en {notes} hojas"),
     }
 }
 
@@ -545,8 +545,8 @@ impl Workspace {
         }
         if done.failed > 0 {
             self.explorer.error = Some(match done.failed {
-                1 => "No se pudieron actualizar los enlaces de 1 nota.".into(),
-                n => format!("No se pudieron actualizar los enlaces de {n} notas."),
+                1 => "No se pudieron actualizar los enlaces de 1 hoja.".into(),
+                n => format!("No se pudieron actualizar los enlaces de {n} hojas."),
             });
         } else if links > 0 {
             self.announce(summary(links, notes), cx);
@@ -612,8 +612,8 @@ impl Workspace {
         }
         let t = theme::of(cx);
         let title = match found.total {
-            1 => "Enlazada desde 1 nota".into(),
-            n => format!("Enlazada desde {n} notas"),
+            1 => "Enlazada desde 1 hoja".into(),
+            n => format!("Enlazada desde {n} hojas"),
         };
         let mut section = div()
             .w_full()
@@ -806,7 +806,7 @@ impl Workspace {
         };
         let text = match self.note_text(&path, cx) {
             Ok(text) => text,
-            Err(e) => return self.announce(format!("No se pudo leer la nota. {e}"), cx),
+            Err(e) => return self.announce(format!("No se pudo leer la hoja. {e}"), cx),
         };
         let new = crate::mcp::graph::add_related(&text, &format!("- [[{target}]]"));
         if let Err(e) = self.put_text(&path, &text, new, window, cx) {
@@ -848,18 +848,18 @@ impl Workspace {
                         .rounded(t.round(6.))
                         .px(px(4.))
                         .child(motion::hover(t.hover, 6.))
-                        .child("Ver notas parecidas")
+                        .child("Ver hojas parecidas")
                         .on_click(cx.listener(move |v, _, _, cx| v.find_similar(id, cx))),
                 ),
             );
         };
         let Some(found) = &state.found else {
-            return div().child(head.child("Buscando notas parecidas…"));
+            return div().child(head.child("Buscando hojas parecidas…"));
         };
         let title = if found.is_empty() {
-            "No hay notas parecidas sin enlazar"
+            "No hay hojas parecidas sin enlazar"
         } else {
-            "Notas parecidas sin enlazar"
+            "Hojas parecidas sin enlazar"
         };
         let mut section = div().flex().flex_col().child(head.child(title));
         for (n, (other, name, why)) in found.iter().enumerate() {
@@ -998,7 +998,7 @@ impl Workspace {
         };
         let text = match self.note_text(&source, cx) {
             Ok(text) => text,
-            Err(e) => return self.announce(format!("No se pudo leer la nota. {e}"), cx),
+            Err(e) => return self.announce(format!("No se pudo leer la hoja. {e}"), cx),
         };
         let own = self.note_text(&to, cx).unwrap_or_default();
         let names = crate::mentions::names(links::name(&to_id), &own);
@@ -1006,7 +1006,7 @@ impl Workspace {
             .into_iter()
             .any(|m| m.range == range);
         if !still {
-            self.announce("Esa nota cambió: vuelve a buscar las menciones.", cx);
+            self.announce("Esa hoja cambió: vuelve a buscar las menciones.", cx);
             return;
         }
         let new = crate::mentions::link(&text, range.clone(), &target);
@@ -1074,10 +1074,10 @@ impl Workspace {
             return div().child(head.child("Buscando menciones sin enlazar…"));
         };
         let title = match found.len() {
-            0 => "Ninguna nota la nombra sin enlazarla".to_owned(),
-            1 => "Mencionada sin enlazar en 1 nota".to_owned(),
-            n if n >= MAX_MENTIONS => format!("Mencionada sin enlazar en {n} notas o más"),
-            n => format!("Mencionada sin enlazar en {n} notas"),
+            0 => "Ninguna hoja la nombra sin enlazarla".to_owned(),
+            1 => "Mencionada sin enlazar en 1 hoja".to_owned(),
+            n if n >= MAX_MENTIONS => format!("Mencionada sin enlazar en {n} hojas o más"),
+            n => format!("Mencionada sin enlazar en {n} hojas"),
         };
         let mut section = div().flex().flex_col().child(head.child(title));
         for (n, (source, name, all)) in found.iter().enumerate() {
@@ -1201,7 +1201,7 @@ mod tests {
 
     #[test]
     fn the_notice_counts_links_and_notes() {
-        assert_eq!(summary(1, 1), "1 enlace actualizado en 1 nota");
-        assert_eq!(summary(4, 3), "4 enlaces actualizados en 3 notas");
+        assert_eq!(summary(1, 1), "1 enlace actualizado en 1 hoja");
+        assert_eq!(summary(4, 3), "4 enlaces actualizados en 3 hojas");
     }
 }

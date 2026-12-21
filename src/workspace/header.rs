@@ -645,7 +645,7 @@ impl Workspace {
                                     div()
                                         .id("big-title")
                                         .role(Role::Button)
-                                        .aria_label("Renombrar la nota")
+                                        .aria_label("Renombrar la hoja")
                                         .cursor(CursorStyle::IBeam)
                                         .child(title)
                                         .on_click(cx.listener(move |v, _, w, cx| {

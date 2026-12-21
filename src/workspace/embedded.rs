@@ -122,8 +122,8 @@ impl Surface {
         let (tx, mut rx) = tokio::sync::mpsc::channel(8);
         // Cada uso guarda lo suyo: las webs no ven nada de los tableros.
         let folder = match content {
-            Content::Canvas => "Yggdrasil/Canvas",
-            Content::Web => "Yggdrasil/Web",
+            Content::Canvas => "Drasil/Canvas",
+            Content::Web => "Drasil/Web",
         };
         let mut context = WebContext::new(dirs::cache_dir().map(|p| p.join(folder)));
         let origin = url.split('#').next().unwrap().to_string();

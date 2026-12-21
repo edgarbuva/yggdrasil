@@ -1,4 +1,5 @@
 use super::*;
+use crate::theme::Theme;
 
 struct DragNote {
     source: PathBuf,
@@ -15,6 +16,7 @@ pub(super) struct Preview {
     root: PathBuf,
     offset: Point<Pixels>,
     since: Instant,
+    swing: Swing,
 }
 
 /// GPUI ve un arrastre en cuanto el puntero se mueve dos píxeles. Soltar enseguida sobre la
@@ -37,39 +39,213 @@ pub(super) fn outbound(paths: &[PathBuf]) -> Option<ExternalDragPayload> {
 /// ninguna parte; fuera, se suelta en otra app.
 pub(super) struct ListDrag(pub(super) PathBuf);
 
-/// La etiqueta que sigue al puntero mientras se arrastra una nota de la lista.
+/// La etiqueta que sigue al puntero mientras se arrastra una hoja de la lista.
 pub(super) struct Leaving {
-    pub(super) name: String,
-    pub(super) offset: Point<Pixels>,
+    name: String,
+    offset: Point<Pixels>,
+    board: bool,
+    swing: Swing,
+}
+
+impl Leaving {
+    pub(super) fn new(name: String, offset: Point<Pixels>, board: bool) -> Self {
+        Self {
+            name,
+            offset,
+            board,
+            swing: Swing::default(),
+        }
+    }
 }
 
 impl Render for Leaving {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = theme::of(cx);
-        div()
-            .relative()
-            .left(self.offset.x + px(12.))
-            .top(self.offset.y + px(12.))
-            .child(
-                ui::surface(t)
-                    .rounded(t.round(8.))
-                    .px(px(12.))
-                    .py(px(8.))
-                    .text_size(px(13.5))
-                    .text_color(t.text)
-                    .child(
-                        div()
-                            .font_weight(FontWeight::MEDIUM)
-                            .child(self.name.clone()),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(12.5))
-                            .text_color(t.muted)
-                            .child("Suéltala en otra app"),
-                    ),
-            )
+        let angle = self.swing.step(window, cx.reduce_motion());
+        let icon = if self.board { "canvas" } else { "note" };
+        hanging(
+            t,
+            self.offset,
+            angle,
+            badge(t, icon, angle),
+            self.name.clone(),
+            "Suéltala en otra app".into(),
+        )
     }
+}
+
+/// Un péndulo: la tarjeta cuelga de un hilo bajo el puntero y se balancea cuando este acelera,
+/// hasta quedarse quieta. Se calcula en cada cuadro solo mientras se mueve.
+struct Swing {
+    /// Ángulo del hilo con la vertical, en radianes; positivo, hacia la derecha.
+    angle: f32,
+    speed: f32,
+    /// Velocidad del puntero, suavizada, en píxeles por segundo.
+    pointer: f32,
+    last_x: Option<f32>,
+    last: Instant,
+}
+
+impl Default for Swing {
+    fn default() -> Self {
+        Self {
+            angle: 0.,
+            speed: 0.,
+            pointer: 0.,
+            last_x: None,
+            last: Instant::now(),
+        }
+    }
+}
+
+/// Largo del hilo.
+const CORD: f32 = 46.;
+/// Gravedad, en píxeles por segundo al cuadrado: con el hilo, da una oscilación de casi un
+/// segundo.
+const GRAVITY: f32 = 2200.;
+const DAMPING: f32 = 4.2;
+/// Cuánto empuja la aceleración del puntero.
+const PUSH: f32 = 0.55;
+const MAX_ANGLE: f32 = 1.05;
+
+impl Swing {
+    /// Avanza la simulación hasta ahora y devuelve el ángulo. Pide otro cuadro mientras haya
+    /// movimiento; con «Reducir movimiento», la tarjeta cuelga recta.
+    fn step(&mut self, window: &mut Window, reduced: bool) -> f32 {
+        if reduced {
+            return 0.;
+        }
+        let now = Instant::now();
+        let dt = now
+            .saturating_duration_since(self.last)
+            .as_secs_f32()
+            .clamp(1. / 240., 1. / 30.);
+        self.last = now;
+        let x = f32::from(window.mouse_position().x);
+        let before = self.pointer;
+        if let Some(last) = self.last_x {
+            let raw = (x - last) / dt;
+            self.pointer = self.pointer * 0.55 + raw * 0.45;
+        }
+        self.last_x = Some(x);
+        let accel = ((self.pointer - before) / dt).clamp(-40_000., 40_000.);
+        let (angle, speed) = advance(self.angle, self.speed, accel, dt);
+        self.angle = angle;
+        self.speed = speed;
+        let moving = self.angle.abs() > 0.002 || self.speed.abs() > 0.01 || self.pointer.abs() > 1.;
+        if moving {
+            window.request_animation_frame();
+        }
+        self.angle
+    }
+}
+
+/// Un paso del péndulo cuyo punto de cuelgue acelera en horizontal con `accel`.
+fn advance(angle: f32, speed: f32, accel: f32, dt: f32) -> (f32, f32) {
+    let force =
+        -(GRAVITY / CORD) * angle.sin() - DAMPING * speed - PUSH * (accel / CORD) * angle.cos();
+    let speed = speed + force * dt;
+    let angle = (angle + speed * dt).clamp(-MAX_ANGLE, MAX_ANGLE);
+    (angle, speed)
+}
+
+/// El icono de la tarjeta, en su cuadrito, inclinado un poco con el balanceo.
+fn badge(t: &Theme, icon: &'static str, angle: f32) -> AnyElement {
+    div()
+        .flex_none()
+        .size(px(34.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(t.round(9.))
+        .bg(t.accent_soft)
+        .child(
+            ui::icon(icon, 18., t.accent_text)
+                .with_transformation(Transformation::rotate(radians(-angle * 0.5))),
+        )
+        .into_any_element()
+}
+
+/// La tarjeta colgada del puntero: un hilo desde la punta hasta el icono, y el nombre entero
+/// (hasta dos líneas) al lado.
+fn hanging(
+    t: &Theme,
+    offset: Point<Pixels>,
+    angle: f32,
+    badge: AnyElement,
+    title: String,
+    detail: SharedString,
+) -> Div {
+    let (dx, dy) = (CORD * angle.sin(), CORD * angle.cos());
+    // El hilo sale de la punta del puntero y llega al centro de arriba del icono, que está a
+    // 10 + 17 píxeles del borde de la tarjeta.
+    let anchor = 27.;
+    let cord_color = t.line_strong;
+    let pin = t.accent;
+    let cord = canvas(
+        |_, _, _| {},
+        move |bounds, _, window, _| {
+            let start = bounds.origin + point(px(CORD), px(0.));
+            let end = bounds.origin + point(px(CORD + dx), px(dy));
+            let mut line = PathBuilder::stroke(px(1.5));
+            line.move_to(start);
+            line.line_to(end);
+            if let Ok(path) = line.build() {
+                window.paint_path(path, cord_color);
+            }
+            window.paint_quad(
+                fill(Bounds::centered_at(start, size(px(6.), px(6.))), pin).corner_radii(px(3.)),
+            );
+        },
+    )
+    .absolute()
+    .left(px(-CORD))
+    .top_0()
+    .w(px(2. * CORD))
+    .h(px(CORD + 2.));
+    div()
+        .relative()
+        .left(offset.x)
+        .top(offset.y)
+        .child(cord)
+        .child(
+            ui::surface(t)
+                .absolute()
+                .left(px(dx - anchor))
+                .top(px(dy))
+                .w(px(300.))
+                .rounded(t.round(12.))
+                .p(px(10.))
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .text_color(t.text)
+                .child(badge)
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .gap(px(2.))
+                        .child(
+                            div()
+                                .text_size(px(13.5))
+                                .line_height(px(18.))
+                                .max_h(px(36.))
+                                .overflow_hidden()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(title),
+                        )
+                        .child(
+                            div()
+                                .truncate()
+                                .text_size(px(12.))
+                                .text_color(t.muted)
+                                .child(detail),
+                        ),
+                ),
+        )
 }
 
 pub(super) fn name(path: &Path) -> String {
@@ -80,48 +256,34 @@ pub(super) fn name(path: &Path) -> String {
 }
 
 impl Render for Preview {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = theme::of(cx);
-        let offset = self.offset;
-        div()
-            .relative()
-            .left(offset.x + px(12.))
-            .top(offset.y + px(12.))
-            .child(
-                ui::surface(t)
-                    .rounded(t.round(8.))
-                    .px(px(12.))
-                    .py(px(8.))
-                    .text_size(px(13.5))
-                    .text_color(t.text)
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .child(header::badge(self.icon.as_ref(), 16., t.muted))
-                            .child(div().font_weight(FontWeight::MEDIUM).child(
-                                if self.all.len() > 1 {
-                                    selection::count(self.all.len())
-                                } else {
-                                    name(&self.source)
-                                },
-                            )),
-                    )
-                    .when_some(self.target.as_ref(), |d, path| {
-                        let title = if path == &self.root {
-                            "la raíz de la bóveda".into()
-                        } else {
-                            format!("«{}»", label(path))
-                        };
-                        d.child(
-                            div()
-                                .text_size(px(12.5))
-                                .text_color(t.muted)
-                                .child(format!("Mover a {title}")),
-                        )
-                    }),
-            )
+        let angle = self.swing.step(window, cx.reduce_motion());
+        let title = if self.all.len() > 1 {
+            selection::count(self.all.len())
+        } else {
+            name(&self.source)
+        };
+        let detail: SharedString = match self.target.as_ref() {
+            Some(path) if path == &self.root => "Mover a la raíz de la rama".into(),
+            Some(path) => format!("Mover a «{}»", label(path)).into(),
+            None if self.all.len() > 1 => "Suéltalas en una carpeta".into(),
+            None => "Suéltala en una carpeta".into(),
+        };
+        let badge = match self.icon.as_ref() {
+            Some(_) => div()
+                .flex_none()
+                .size(px(34.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(t.round(9.))
+                .bg(t.hover)
+                .child(header::badge(self.icon.as_ref(), 18., t.muted))
+                .into_any_element(),
+            None => badge(t, "note", angle),
+        };
+        hanging(t, self.offset, angle, badge, title, detail)
     }
 }
 
@@ -207,7 +369,7 @@ impl Workspace {
             .border_color(if over { t.accent } else { t.line_strong })
             .text_color(if over { t.accent_text } else { t.muted })
             .when(over, |d| d.bg(t.accent_soft))
-            .child("Soltar en la raíz de la bóveda");
+            .child("Soltar en la raíz de la rama");
         div()
             .h(px(44.))
             .flex_none()
@@ -413,6 +575,7 @@ impl Workspace {
                                 root,
                                 offset,
                                 since: Instant::now(),
+                                swing: Swing::default(),
                             });
                             owner
                                 .update(cx, |v, cx| {
@@ -499,5 +662,34 @@ mod outbound_tests {
         assert_eq!(files.entries(), &[(note, false)]);
         assert_eq!(outbound(&[gone]), None);
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod swing_tests {
+    use super::{MAX_ANGLE, advance};
+
+    #[test]
+    fn the_card_swings_against_the_push_and_comes_to_rest() {
+        let dt = 1. / 120.;
+        // El puntero arranca hacia la derecha: la tarjeta se queda atrás, a la izquierda.
+        let (mut angle, mut speed) = (0., 0.);
+        for _ in 0..6 {
+            (angle, speed) = advance(angle, speed, 20_000., dt);
+        }
+        assert!(angle < 0., "{angle}");
+        // Suelta, oscila y acaba quieta, sin pasar nunca del tope.
+        let mut crossed = false;
+        for _ in 0..600 {
+            let before = angle;
+            (angle, speed) = advance(angle, speed, 0., dt);
+            crossed |= before < 0. && angle >= 0.;
+            assert!(angle.abs() <= MAX_ANGLE);
+        }
+        assert!(crossed, "pasa al otro lado al menos una vez");
+        assert!(angle.abs() < 0.01 && speed.abs() < 0.05, "{angle} {speed}");
+        // Un empujón enorme no lo dispara.
+        let (angle, _) = advance(0., 0., 1e9, dt);
+        assert!(angle.abs() <= MAX_ANGLE);
     }
 }

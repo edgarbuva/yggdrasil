@@ -88,7 +88,7 @@ impl Welcome {
     fn cover(&self, t: &theme::Theme) -> Div {
         let (title, text) = match &self.kind {
             Kind::Setup => (
-                "Te damos la bienvenida a Yggdrasil".to_owned(),
+                "Te damos la bienvenida a Drasil".to_owned(),
                 "Unos pasos para dejarla a tu gusto. Todo se puede cambiar después en \
                  Configuración."
                     .to_owned(),
@@ -264,7 +264,7 @@ impl Welcome {
                             .text_size(px(12.5))
                             .text_color(t.muted)
                             .child(div().flex_1().min_w_0().child(
-                                "Qué bóvedas puede leer o escribir y cómo conectar Claude se \
+                                "Qué ramas puede leer o escribir y cómo conectar Claude se \
                                  elige en Configuración.",
                             ))
                             .child(

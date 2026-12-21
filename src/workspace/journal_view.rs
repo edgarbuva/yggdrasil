@@ -269,7 +269,7 @@ impl Render for JournalView {
                 .items_center()
                 .justify_center()
                 .text_color(t.muted)
-                .child("Aún no hay notas diarias. Empieza con «Escribir hoy» o Mayús+D.")
+                .child("Aún no hay hojas diarias. Empieza con «Escribir hoy» o Mayús+D.")
                 .into_any_element(),
             _ => gpui::list(
                 self.list.clone(),

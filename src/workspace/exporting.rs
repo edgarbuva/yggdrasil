@@ -12,7 +12,7 @@ impl Workspace {
         match pane.tab().path() {
             Some(path) => self.export(path.to_owned(), format, cx),
             None => {
-                self.explorer.error = Some("Abre una nota para exportarla.".into());
+                self.explorer.error = Some("Abre una hoja para exportarla.".into());
                 cx.notify();
             }
         }
@@ -174,7 +174,7 @@ fn read(path: &Path) -> Result<String, String> {
         .read_to_end(&mut bytes)
         .map_err(|e| e.to_string())?;
     if bytes.len() as u64 > MAX_NOTE {
-        return Err("La nota es demasiado grande.".into());
+        return Err("La hoja es demasiado grande.".into());
     }
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }

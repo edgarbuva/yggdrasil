@@ -330,7 +330,7 @@ pub fn query(root: &Path, base: &Base, view: Option<&str>) -> Result<Table, Stri
                 )
             });
             if !inside {
-                return Err(format!("La carpeta «{folder}» está fuera de la bóveda."));
+                return Err(format!("La carpeta «{folder}» está fuera de la rama."));
             }
             root.join(folder)
         }
@@ -894,7 +894,7 @@ mod tests {
             ))
             .unwrap();
             let error = query(&root, &base, None).unwrap_err();
-            assert!(error.contains("fuera de la bóveda"), "{folder}: {error}");
+            assert!(error.contains("fuera de la rama"), "{folder}: {error}");
         }
         // Una ruta absoluta nunca lee la carpeta de fuera. En Unix, la que empieza por «/» se
         // lee dentro de la bóveda y da una tabla vacía; en Windows, la que lleva unidad («C:»)
@@ -906,7 +906,7 @@ mod tests {
         .unwrap();
         match query(&root, &base, None) {
             Ok(table) => assert_eq!(table.total, 0, "{absolute}"),
-            Err(error) => assert!(error.contains("fuera de la bóveda"), "{absolute}: {error}"),
+            Err(error) => assert!(error.contains("fuera de la rama"), "{absolute}: {error}"),
         }
     }
 

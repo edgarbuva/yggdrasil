@@ -67,7 +67,7 @@ impl Session {
         let disk = read_note(&path)?;
         let new = match tags::change(&disk, &add, &remove) {
             Ok(Some(new)) => new,
-            Ok(None) => return Ok("La nota ya tenía esas etiquetas.".into()),
+            Ok(None) => return Ok("La hoja ya tenía esas etiquetas.".into()),
             Err(why) => return fail(why),
         };
         let saved = self.save(&vault, &path, &disk, new.clone())?;
@@ -91,7 +91,7 @@ impl Session {
         }
         let ids = self.graph(&vault).tagged(&from);
         if ids.is_empty() {
-            return fail(format!("Ninguna nota lleva #{from}."));
+            return fail(format!("Ninguna hoja lleva #{from}."));
         }
         // Primero se calcula todo: si una nota no se puede leer, no se toca ninguna.
         let mut plan = Vec::new();
@@ -121,7 +121,7 @@ impl Session {
                 Err(e) => {
                     self.group = None;
                     return fail(format!(
-                        "Se paró tras cambiar {} notas: {e}. Deshazlo con undo_change si hace falta.",
+                        "Se paró tras cambiar {} hojas: {e}. Deshazlo con undo_change si hace falta.",
                         done.len()
                     ));
                 }
@@ -129,7 +129,7 @@ impl Session {
         }
         self.group = None;
         Ok(format!(
-            "#{from} pasa a #{to} en {} notas: {}. Cambio {}.",
+            "#{from} pasa a #{to} en {} hojas: {}. Cambio {}.",
             done.len(),
             done.join(", "),
             first.unwrap_or_default()

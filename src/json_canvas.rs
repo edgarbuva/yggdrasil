@@ -63,12 +63,12 @@ pub fn vault_file(root: &std::path::Path, file: &str) -> Result<std::path::PathB
             .iter()
             .any(|p| matches!(*p, "." | "..") || p.contains(':'))
     {
-        return Err(format!("«{file}» no es una ruta de la bóveda."));
+        return Err(format!("«{file}» no es una ruta de la rama."));
     }
     let path = parts
         .iter()
         .fold(root.to_owned(), |dir, part| dir.join(part));
-    let missing = || format!("No existe «{file}» en la bóveda.");
+    let missing = || format!("No existe «{file}» en la rama.");
     let real = path.canonicalize().map_err(|_| missing())?;
     let base = root.canonicalize().map_err(|_| missing())?;
     if !real.starts_with(&base) || !real.is_file() {

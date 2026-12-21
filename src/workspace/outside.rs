@@ -5,7 +5,7 @@ use crate::merge::merge;
 use std::{io::Write, time::SystemTime};
 
 const EVERY: Duration = Duration::from_secs(2);
-pub(super) const GONE: &str = "La nota ya no está en la bóveda. Se conserva lo que ves.";
+pub(super) const GONE: &str = "La hoja ya no está en la rama. Se conserva lo que ves.";
 
 type Stamp = (SystemTime, u64);
 
@@ -25,7 +25,7 @@ pub(crate) struct Saved {
 
 pub(crate) fn read(path: &Path) -> io::Result<String> {
     if !fs::symlink_metadata(path)?.is_file() {
-        return Err(io::Error::other("Nota no disponible."));
+        return Err(io::Error::other("Hoja no disponible."));
     }
     fs::read_to_string(path)
 }
@@ -40,7 +40,7 @@ fn settled(path: &Path, mut last: String) -> io::Result<String> {
         }
         last = text;
     }
-    Err(io::Error::other("Otro programa está escribiendo la nota."))
+    Err(io::Error::other("Otro programa está escribiendo la hoja."))
 }
 
 /// Deja la otra versión junto a la nota, sin pisar nada.
@@ -114,7 +114,7 @@ pub(crate) fn save(
             Err(e) => return Err(e),
         }
     }
-    Err(io::Error::other("Otro programa está escribiendo la nota."))
+    Err(io::Error::other("Otro programa está escribiendo la hoja."))
 }
 
 /// Vuelve a crear una nota que desapareció de la bóveda.

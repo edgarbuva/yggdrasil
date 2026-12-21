@@ -1,9 +1,9 @@
-# Escribir plugins para Yggdrasil
+# Escribir plugins para Drasil
 
-Un plugin es un **programa aparte** que Yggdrasil lanza cuando hace falta y con el que habla
+Un plugin es un **programa aparte** que Drasil lanza cuando hace falta y con el que habla
 por su entrada y su salida estándar. Puede estar escrito en cualquier lenguaje: Python, Node,
 Go, Rust… La interfaz no la dibuja el plugin: el plugin la **describe** con un árbol de
-componentes en JSON y Yggdrasil la dibuja con su propio aspecto, en claro y en oscuro.
+componentes en JSON y Drasil la dibuja con su propio aspecto, en claro y en oscuro.
 
 El ejemplo completo está en [`examples/plugin-tablas`](../examples/plugin-tablas): Python 3
 sin dependencias, unas 200 líneas.
@@ -12,20 +12,20 @@ sin dependencias, unas 200 líneas.
 
 Puede:
 
-- añadir **secciones** plegables en la barra lateral, bajo «Notas»;
+- añadir **secciones** plegables en la barra lateral, bajo «Hojas»;
 - abrir **vistas** propias en una pestaña;
-- abrir **archivos** con extensiones que Yggdrasil no conoce (p. ej. `.php`);
+- abrir **archivos** con extensiones que Drasil no conoce (p. ej. `.php`);
 - entregar **tablas al diagrama SQL** a partir de otros archivos (p. ej. migraciones);
-- poner **botones** en la barra de las pestañas de nota y de SQL;
-- añadir **órdenes** a la paleta y **entradas** a los menús de notas, tablas y columnas;
+- poner **botones** en la barra de las pestañas de hoja y de SQL;
+- añadir **órdenes** a la paleta y **entradas** a los menús de hojas, tablas y columnas;
 - declarar **ajustes** que el usuario cambia en Configuración › Plugins;
-- leer y escribir en la bóveda abierta **a través de la app**, si tiene el permiso.
+- leer y escribir en la rama abierta **a través de la app**, si tiene el permiso.
 
 No puede:
 
-- dibujar píxeles, cargar HTML ni ejecutar código dentro de Yggdrasil;
+- dibujar píxeles, cargar HTML ni ejecutar código dentro de Drasil;
 - bloquear la interfaz: cada petición caduca a los **5 segundos**;
-- pedir a la app rutas fuera de la bóveda abierta, ni carpetas ocultas.
+- pedir a la app rutas fuera de la rama abierta, ni carpetas ocultas.
 
 > Un plugin es un programa que corre con los permisos del usuario. Los permisos de
 > `plugin.json` solo controlan lo que el plugin **pide a la app**; nada impide a un programa
@@ -92,10 +92,10 @@ se dibuja como `spark`.
 `>=1.4.0`, `^1`, `>=1.4.0, <2`, `=1.4.2`. `^1` admite cualquier `1.x.y`; `^0.3` admite `0.3.x`
 pero no `0.4.0`.
 
-Esta versión de Yggdrasil habla la **API 1**. Una API nueva (2) solo llegará si algo deja de
+Esta versión de Drasil habla la **API 1**. Una API nueva (2) solo llegará si algo deja de
 ser compatible; añadir huecos, métodos o componentes no cambia el número, porque lo
 desconocido se ignora. Si el plugin no cumple, la app no lo carga y dice por qué en
-Configuración › Plugins («El plugin usa la API 2…», «El plugin necesita Yggdrasil 9.0.0…»).
+Configuración › Plugins («El plugin usa la API 2…», «El plugin necesita Drasil 9.0.0…»).
 
 ## 5. El protocolo
 
@@ -138,7 +138,7 @@ archivo, `{"path":"ruta/relativa"}`).
 Si respondes con un árbol, ese es el contenido nuevo; con `null`, la app vuelve a pedirlo.
 
 **`command/run`**: una orden de la paleta, un botón de la barra o una entrada de menú.
-`context` dice sobre qué: `{"path":…}` para notas, `{"table":…}` o `{"table":…,"column":…}`
+`context` dice sobre qué: `{"path":…}` para hojas, `{"table":…}` o `{"table":…,"column":…}`
 en el diagrama.
 
 ```json
@@ -157,7 +157,7 @@ Respuesta, con el mismo formato que `read_schema` del servidor MCP y el archivo 
 ```
 Esas tablas se dibujan en el diagrama, pero no se editan desde él.
 
-**`shutdown`**: la app se cierra o cambia de bóveda. Termina en cuanto puedas.
+**`shutdown`**: la app se cierra o cambia de rama. Termina en cuanto puedas.
 
 ### Del plugin a la app
 
@@ -178,7 +178,7 @@ llevan `id` esperan respuesta; espérala leyendo stdin antes de seguir.
 {"jsonrpc":"2.0","id":"p1","result":"CREATE TABLE clientes (…);"}
 ```
 
-Sin el permiso, o con una ruta fuera de la bóveda, la app responde un error `-32001`
+Sin el permiso, o con una ruta fuera de la rama, la app responde un error `-32001`
 («El plugin no tiene permiso para …»). Otros fallos (no existe, demasiado grande) son `-32000`.
 
 ## 6. Componentes
@@ -237,12 +237,12 @@ Todos van en `contributes` y todos son opcionales.
 }
 ```
 
-- **sidebar**: secciones bajo «Notas». Empiezan plegadas; la app recuerda cuáles están abiertas.
+- **sidebar**: secciones bajo «Hojas». Empiezan plegadas; la app recuerda cuáles están abiertas.
   Las `actions` son botones en su cabecera y llegan como `event` con su `id`.
 - **views**: vistas que se abren en una pestaña (con `app/openView` o desde `files`).
 - **files**: la barra lateral lista esos archivos y, al abrirlos, enseña la vista con
   `args: {"path": …}` y el nombre del archivo en la pestaña.
-- **schema**: el diagrama SQL de la bóveda pide `schema/read` con los archivos que tengan esas
+- **schema**: el diagrama SQL de la rama pide `schema/read` con los archivos que tengan esas
   extensiones. Así un plugin de Laravel puede dibujar las tablas de sus migraciones.
 - **toolbar**: botones en la barra de la pestaña; `where` es `note` o `sql`. Llegan como
   `command/run` con `context: {"path": …}`.
@@ -270,7 +270,7 @@ con tus permisos. Instala solo los de autores en los que confíes.» Pide solo l
 
 - Todo lo que escribas en **stderr** va a `<datos>/plugins/<id>/log.txt`. Cuando pasa de 1 MB,
   empieza de nuevo.
-- Para probar sin tocar tus datos, lanza Yggdrasil con otra carpeta de datos:
+- Para probar sin tocar tus datos, lanza Drasil con otra carpeta de datos:
   `YGGDRASIL_DATA=/tmp/ygg-prueba yggdrasil`.
 - Un error al responder se enseña en la sección o en la vista, no rompe la app.
 - Si tu plugin no responde en 5 s, la petición falla con «El plugin no respondió a tiempo».
@@ -312,4 +312,4 @@ el **catálogo de la comunidad**, añade una entrada a su `catalog.json` (reposi
 ```
 
 La app baja el paquete de su sistema, comprueba la suma SHA-256 y, si no coincide, no instala
-nada. Una entrada que pide otra API u otra versión de Yggdrasil se ve en gris con el motivo.
+nada. Una entrada que pide otra API u otra versión de Drasil se ve en gris con el motivo.

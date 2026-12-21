@@ -11,16 +11,16 @@ enum Kind {
 }
 use Kind::{Add, Read, Replace};
 
-const VAULT: Field = ("vault", "Nombre de la bóveda, como lo da list_vaults", true);
+const VAULT: Field = ("vault", "Nombre de la rama, como lo da list_vaults", true);
 const PATH: Field = (
     "path",
-    "Ruta de la nota desde la raíz, p. ej. «Proyectos/Web.md». Un archivo SQL lleva su extensión",
+    "Ruta de la hoja desde la raíz, p. ej. «Proyectos/Web.md». Un archivo SQL lleva su extensión",
     true,
 );
 const ICON: Field = ("icon", "Un solo emoji. Vacío lo quita", false);
 const COVER: Field = (
     "cover",
-    "Color o degradado de la lista, o ruta de una imagen de la bóveda. Vacío la quita",
+    "Color o degradado de la lista, o ruta de una imagen de la rama. Vacío la quita",
     false,
 );
 
@@ -28,32 +28,32 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
     (
         "list_vaults",
         Read,
-        "Bóvedas a las que tienes acceso y qué puedes hacer, con el nombre y el icono que les \
+        "Ramas a las que tienes acceso y qué puedes hacer, con el nombre y el icono que les \
          puso la persona.",
         &[],
     ),
     (
         "create_vault",
         Add,
-        "Crea una bóveda nueva. Con memory, la prepara como tu memoria entre conversaciones.",
+        "Crea una rama nueva. Con memory, la prepara como tu memoria entre conversaciones.",
         &[
-            ("name", "Nombre de la bóveda", true),
-            ("memory", "Es la bóveda de memoria", false),
+            ("name", "Nombre de la rama", true),
+            ("memory", "Es la rama de memoria", false),
         ],
     ),
     (
         "list_notes",
         Read,
-        "Carpetas (acaban en /) y notas de una bóveda, con su icono.",
+        "Carpetas (acaban en /) y hojas de una rama, con su icono.",
         &[VAULT, ("folder", "Solo lo que haya en esta carpeta", false)],
     ),
     (
         "read_note",
         Read,
-        "Texto completo de una nota, en Markdown. Con section, solo esa sección: desde su título \
+        "Texto completo de una hoja, en Markdown. Con section, solo esa sección: desde su título \
          hasta el siguiente de su nivel. Con item, solo esa viñeta con sus hijas. Con block, solo \
-         el bloque ^id que nombre una referencia [[Nota#^id]]. Pide antes \
-         read_outline en notas largas. Con properties, devuelve JSON con las propiedades del \
+         el bloque ^id que nombre una referencia [[Hoja#^id]]. Pide antes \
+         read_outline en hojas largas. Con properties, devuelve JSON con las propiedades del \
          principio ya interpretadas (números, casillas, fechas, listas, enlaces) y el texto sin \
          ese principio.",
         &[
@@ -80,14 +80,14 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
     (
         "read_outline",
         Read,
-        "Títulos de una nota con su nivel y su línea, sin el texto. Sirve para leer solo la \
+        "Títulos de una hoja con su nivel y su línea, sin el texto. Sirve para leer solo la \
          sección que hace falta.",
         &[VAULT, PATH],
     ),
     (
         "read_journal",
         Read,
-        "Los días del diario (las notas diarias) entre from y to, del más reciente al más \
+        "Los días del diario (las hojas diarias) entre from y to, del más reciente al más \
          antiguo, con su texto, por páginas de 7. Si hay más, devuelve cursor: pásalo para la \
          página siguiente. Sirve para «¿qué hice esta semana?».",
         &[
@@ -103,8 +103,8 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
         Read,
         "Compone una fórmula LaTeX con el mismo motor que la app y dice si se puede pintar. \
          Devuelve ok y el LaTeX limpio, o el error en español. Úsala antes de escribir una \
-         fórmula en una nota, para no dejar nada que la app no sepa mostrar. Con vault usa \
-         también las macros de la bóveda (.yggdrasil/macros.tex); las que la nota define con \
+         fórmula en una hoja, para no dejar nada que la app no sepa mostrar. Con vault usa \
+         también las macros de la rama (.yggdrasil/macros.tex); las que la hoja define con \
          \\newcommand en otra fórmula no las conoce: inclúyelas en latex si hacen falta.",
         &[
             ("latex", "La fórmula, sin los $ que la rodean", true),
@@ -113,17 +113,17 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
                 "true si va en su propio párrafo ($$…$$); por defecto, en línea",
                 false,
             ),
-            ("vault", "Bóveda cuyas macros se usan", false),
+            ("vault", "Rama cuyas macros se usan", false),
         ],
     ),
     (
         "list_snapshots",
         Read,
-        "Las copias guardadas de una nota: cómo estaba antes de cada rato de edición, de la más \
+        "Las copias guardadas de una hoja: cómo estaba antes de cada rato de edición, de la más \
          nueva a la más antigua, con su fecha y su tamaño.",
         &[
             VAULT,
-            ("path", "Ruta de la nota", true),
+            ("path", "Ruta de la hoja", true),
             ("limit", "Copias por página, hasta 100", false),
             ("cursor", "El cursor de la página anterior", false),
         ],
@@ -131,16 +131,16 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
     (
         "read_snapshot",
         Read,
-        "Lee una copia antigua de una nota o, con diff, en qué se diferencia de la de ahora \
+        "Lee una copia antigua de una hoja o, con diff, en qué se diferencia de la de ahora \
          (- estaba entonces y ya no, + se escribió después). No la restaura: eso lo hace la \
-         persona en la app, con «Historial de la nota».",
+         persona en la app, con «Historial de la hoja».",
         &[
             VAULT,
-            ("path", "Ruta de la nota", true),
+            ("path", "Ruta de la hoja", true),
             ("at", "El at que da list_snapshots", true),
             (
                 "diff",
-                "true para ver solo las diferencias con la nota de ahora",
+                "true para ver solo las diferencias con la hoja de ahora",
                 false,
             ),
         ],
@@ -148,7 +148,7 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
     (
         "daily_note",
         Add,
-        "La nota diaria de la persona (la misma que abre con Mayús+D). Sin append, devuelve su \
+        "La hoja diaria de la persona (la misma que abre con Mayús+D). Sin append, devuelve su \
          ruta y su texto, y la crea con su plantilla si falta. Con append, añade el texto al \
          final, o al final de la sección under. Úsala para llevar un diario de lo que se hace.",
         &[
@@ -166,14 +166,14 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
     (
         "list_templates",
         Read,
-        "Plantillas de la bóveda y las variables que rellenan. Úsalas con create_note en lugar \
+        "Plantillas de la rama y las variables que rellenan. Úsalas con create_note en lugar \
          de inventar una estructura.",
         &[VAULT],
     ),
     (
         "list_types",
         Read,
-        "Tipos («supertags») de la bóveda: etiquetas como #persona que declaran sus campos \
+        "Tipos («supertags») de la rama: etiquetas como #persona que declaran sus campos \
          (clave, tipo y valor por defecto) y su plantilla. Para guardar personas, libros o \
          reuniones con la forma que la persona definió, usa create_note con type y \
          properties.",
@@ -182,56 +182,56 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
     (
         "save_template",
         Add,
-        "Guarda una plantilla en la carpeta de sistema de la bóveda (.yggdrasil/templates): \
-         con el texto de content, o como copia de la nota from, que se queda donde estaba. \
+        "Guarda una plantilla en la carpeta de sistema de la rama (.yggdrasil/templates): \
+         con el texto de content, o como copia de la hoja from, que se queda donde estaba. \
          Admite {{titulo}}, {{fecha}} y {{hora}}. No pisa ninguna.",
         &[
             VAULT,
             (
                 "name",
-                "Nombre de la plantilla. Con from, por defecto el de la nota",
+                "Nombre de la plantilla. Con from, por defecto el de la hoja",
                 false,
             ),
             ("content", "Texto en Markdown de la plantilla", false),
-            ("from", "Ruta de una nota que copiar como plantilla", false),
+            ("from", "Ruta de una hoja que copiar como plantilla", false),
         ],
     ),
     (
         "random_note",
         Read,
-        "Una nota cualquiera de la bóveda o de una carpeta, para proponer repasar algo olvidado.",
+        "Una hoja cualquiera de la rama o de una carpeta, para proponer repasar algo olvidado.",
         &[VAULT, ("folder", "Solo en esta carpeta", false)],
     ),
     (
         "list_bookmarks",
         Read,
-        "Marcadores de la persona: las notas, títulos y búsquedas que quiere tener a mano.",
+        "Marcadores de la persona: las hojas, títulos y búsquedas que quiere tener a mano.",
         &[VAULT],
     ),
     (
         "add_bookmark",
         Add,
-        "Guarda un marcador: una nota, un título de una nota o una búsqueda. No los borra.",
+        "Guarda un marcador: una hoja, un título de una hoja o una búsqueda. No los borra.",
         &[
             VAULT,
-            ("path", "Nota que marcar", false),
-            ("heading", "Título de esa nota", false),
-            ("query", "Búsqueda que guardar, en lugar de una nota", false),
+            ("path", "Hoja que marcar", false),
+            ("heading", "Título de esa hoja", false),
+            ("query", "Búsqueda que guardar, en lugar de una hoja", false),
         ],
     ),
     (
         "block_ref",
         Add,
-        "Referencia a un párrafo o una viñeta concretos, para citarlo en otra nota: busca el \
+        "Referencia a un párrafo o una viñeta concretos, para citarlo en otra hoja: busca el \
          bloque que contiene text, le pone un nombre ^id al final si no lo tiene y devuelve \
-         [[Nota#^id]]. Con ! delante ( ![[Nota#^id]] en su propia línea) la app lo incrusta. \
+         [[Hoja#^id]]. Con ! delante ( ![[Hoja#^id]] en su propia línea) la app lo incrusta. \
          read_note con block lee ese bloque.",
         &[
             VAULT,
             PATH,
             (
                 "text",
-                "Trozo exacto del bloque, que aparece una sola vez en la nota",
+                "Trozo exacto del bloque, que aparece una sola vez en la hoja",
                 true,
             ),
         ],
@@ -239,9 +239,9 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
     (
         "add_footnote",
         Add,
-        "Pone una nota al pie justo detrás de un texto de la nota, con el siguiente número \
+        "Pone una nota al pie justo detrás de un texto de la hoja, con el siguiente número \
          libre, y escribe su definición al final ([^n]: texto). Úsala en lugar de numerar a \
-         mano. read_note devuelve las notas tal cual, en Markdown.",
+         mano. read_note devuelve las hojas tal cual, en Markdown.",
         &[
             VAULT,
             PATH,
@@ -250,15 +250,15 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
                 "Texto exacto, que aparece una sola vez, tras el que va la marca",
                 true,
             ),
-            ("text", "Texto de la nota", true),
+            ("text", "Texto de la hoja", true),
         ],
     ),
     (
         "search_notes",
         Read,
         "Busca en nombres y texto, sin distinguir mayúsculas ni tildes. Con tag, solo en las \
-         notas que llevan esa etiqueta o una de sus subetiquetas; con tag y sin query, las \
-         lista todas. Con where, solo las notas cuyas propiedades cumplen todas las \
+         hojas que llevan esa etiqueta o una de sus subetiquetas; con tag y sin query, las \
+         lista todas. Con where, solo las hojas cuyas propiedades cumplen todas las \
          condiciones; sin query, las lista. Con formulas, busca query tal cual dentro de las \
          fórmulas LaTeX ($…$, $$…$$ y ```math), por ejemplo \\nabla.",
         &[
@@ -277,10 +277,10 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
             ),
             (
                 "status",
-                "Solo las notas en este estado: activa, en espera, completada o descartada",
+                "Solo las hojas en este estado: activa, en espera, completada o descartada",
                 false,
             ),
-            ("vault", "Solo en esta bóveda", false),
+            ("vault", "Solo en esta rama", false),
             (
                 "formulas",
                 "true para buscar solo dentro de las fórmulas, distinguiendo mayúsculas",
@@ -291,8 +291,8 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
     (
         "list_tags",
         Read,
-        "Etiquetas de la bóveda (#etiqueta en el texto y la propiedad tags), en árbol y con \
-         cuántas notas lleva cada una. Sirve para saber cómo organiza la persona sus notas.",
+        "Etiquetas de la rama (#etiqueta en el texto y la propiedad tags), en árbol y con \
+         cuántas hojas lleva cada una. Sirve para saber cómo organiza la persona sus hojas.",
         &[
             VAULT,
             ("prefix", "Solo esta etiqueta y sus subetiquetas", false),
@@ -301,15 +301,15 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
     (
         "unlinked_mentions",
         Read,
-        "Notas que escriben el nombre de esta (o uno de sus aliases) sin enlazarla, con la línea \
+        "Hojas que escriben el nombre de esta (o uno de sus aliases) sin enlazarla, con la línea \
          y el fragmento. No cuentan el código ni lo que ya es enlace. Con link_mention se \
-         convierten en enlaces y se teje la red de notas.",
+         convierten en enlaces y se teje la red de hojas.",
         &[
             VAULT,
             PATH,
             (
                 "limit",
-                "Cuántas notas como mucho (20 si no se dice)",
+                "Cuántas hojas como mucho (20 si no se dice)",
                 false,
             ),
         ],
@@ -317,12 +317,12 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
     (
         "link_mention",
         Add,
-        "Convierte en [[enlace]] una mención sin enlazar de la nota to dentro de la nota path, \
+        "Convierte en [[enlace]] una mención sin enlazar de la hoja to dentro de la hoja path, \
          en su sitio. Lo escrito se conserva como texto del enlace si no es el nombre exacto.",
         &[
             VAULT,
-            ("path", "Nota donde está la mención", true),
-            ("to", "Nota mencionada", true),
+            ("path", "Hoja donde está la mención", true),
+            ("to", "Hoja mencionada", true),
             (
                 "line",
                 "Línea de la mención, como la da unlinked_mentions",
@@ -333,14 +333,14 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
     (
         "list_properties",
         Read,
-        "Propiedades de la bóveda (el principio YAML de las notas): cada clave, en cuántas \
-         notas sale y su tipo. Sirve para usar las mismas claves que ya usa la persona.",
+        "Propiedades de la rama (el principio YAML de las hojas): cada clave, en cuántas \
+         hojas sale y su tipo. Sirve para usar las mismas claves que ya usa la persona.",
         &[VAULT],
     ),
     (
         "set_status",
         Add,
-        "Pone el estado de una nota (activa, en espera, completada o descartada), el mismo que \
+        "Pone el estado de una hoja (activa, en espera, completada o descartada), el mismo que \
          la persona ve y filtra en la app. Se guarda en la propiedad «estado».",
         &[
             VAULT,
@@ -355,16 +355,16 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
     (
         "set_property",
         Add,
-        "Cambia o quita una propiedad del principio de una nota, sin tocar el resto. El tipo se \
-         valida: si ya existía, se mantiene salvo que des otro. Un enlace («[[Nota]]», solo o en \
-         una lista) tiene que llevar a una nota que exista: así las Bases pueden seguirlo.",
+        "Cambia o quita una propiedad del principio de una hoja, sin tocar el resto. El tipo se \
+         valida: si ya existía, se mantiene salvo que des otro. Un enlace («[[Hoja]]», solo o en \
+         una lista) tiene que llevar a una hoja que exista: así las Bases pueden seguirlo.",
         &[
             VAULT,
             PATH,
             ("key", "Nombre de la propiedad", true),
             (
                 "value",
-                "Valor: texto, número, true/false, una lista JSON o «[[Nota]]». null la quita",
+                "Valor: texto, número, true/false, una lista JSON o «[[Hoja]]». null la quita",
                 true,
             ),
             (
@@ -377,7 +377,7 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
     (
         "rename_property",
         Add,
-        "Cambia el nombre de una propiedad en todas las notas de la bóveda que la tienen. Las \
+        "Cambia el nombre de una propiedad en todas las hojas de la rama que la tienen. Las \
          que ya tienen la nueva no se tocan. Se deshace de una vez con undo_change.",
         &[
             VAULT,
@@ -388,7 +388,7 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
     (
         "tag_note",
         Add,
-        "Añade o quita etiquetas de la propiedad tags de una nota, sin tocar su texto.",
+        "Añade o quita etiquetas de la propiedad tags de una hoja, sin tocar su texto.",
         &[
             VAULT,
             PATH,
@@ -399,19 +399,19 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
     (
         "merge_notes",
         Add,
-        "Fusiona la nota from al final de into y manda from a la papelera. Los enlaces que \
-         llevaban a from pasan a into en toda la bóveda. Todo se deshace de una vez con \
+        "Fusiona la hoja from al final de into y manda from a la papelera. Los enlaces que \
+         llevaban a from pasan a into en toda la rama. Todo se deshace de una vez con \
          undo_change.",
         &[
             VAULT,
-            ("from", "Nota que se absorbe y desaparece", true),
-            ("into", "Nota que la recibe al final", true),
+            ("from", "Hoja que se absorbe y desaparece", true),
+            ("into", "Hoja que la recibe al final", true),
         ],
     ),
     (
         "extract_note",
         Add,
-        "Saca un trozo de una nota a una nota nueva y deja un [[enlace]] en su lugar. Da text \
+        "Saca un trozo de una hoja a una hoja nueva y deja un [[enlace]] en su lugar. Da text \
          (un trozo exacto que salga una vez) o section (un título, con todo lo suyo). Los \
          enlaces del trozo siguen llevando al mismo sitio. Se deshace de una vez con \
          undo_change.",
@@ -420,17 +420,13 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
             PATH,
             ("text", "Trozo exacto que sacar", false),
             ("section", "Título de la sección que sacar, sin «#»", false),
-            (
-                "to",
-                "Ruta de la nota nueva desde la raíz de la bóveda",
-                true,
-            ),
+            ("to", "Ruta de la hoja nueva desde la raíz de la rama", true),
         ],
     ),
     (
         "rename_tag",
         Add,
-        "Renombra una etiqueta en toda la bóveda, en el texto y en la propiedad tags, con sus \
+        "Renombra una etiqueta en toda la rama, en el texto y en la propiedad tags, con sus \
          subetiquetas. Todo se deshace de una vez con undo_change.",
         &[
             VAULT,
@@ -441,14 +437,14 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
     (
         "note_links",
         Read,
-        "Enlaces [[…]] de una nota: a qué notas lleva, cuáles no existen aún y qué notas la \
-         enlazan, con la frase de cada mención. Úsalo para seguir el hilo sin leer notas enteras.",
+        "Enlaces [[…]] de una hoja: a qué hojas lleva, cuáles no existen aún y qué hojas la \
+         enlazan, con la frase de cada mención. Úsalo para seguir el hilo sin leer hojas enteras.",
         &[VAULT, PATH],
     ),
     (
         "related_notes",
         Read,
-        "Notas enlazadas con una nota y, a dos pasos, las que comparten más vecinas, con una \
+        "Hojas enlazadas con una hoja y, a dos pasos, las que comparten más vecinas, con una \
          línea de qué trata cada una. La forma barata de reunir contexto antes de leer. Con \
          unlinked_only, en cambio, las que se le parecen por su contenido (palabras y etiquetas \
          en común) y aún no están enlazadas, con el motivo: buenas candidatas para link_notes.",
@@ -470,18 +466,18 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
     (
         "read_notes",
         Read,
-        "Lee hasta 10 notas de una vez.",
-        &[VAULT, ("paths", "Rutas de las notas", true)],
+        "Lee hasta 10 hojas de una vez.",
+        &[VAULT, ("paths", "Rutas de las hojas", true)],
     ),
     (
         "link_notes",
         Add,
-        "Enlaza una nota con otra: añade [[otra]] al apartado «Relacionado» de la primera. \
+        "Enlaza una hoja con otra: añade [[otra]] al apartado «Relacionado» de la primera. \
          No duplica un enlace que ya existe.",
         &[
             VAULT,
-            ("from", "Nota donde se escribe el enlace", true),
-            ("to", "Nota a la que lleva", true),
+            ("from", "Hoja donde se escribe el enlace", true),
+            ("to", "Hoja a la que lleva", true),
             (
                 "why",
                 "Por qué están relacionadas, en pocas palabras",
@@ -492,7 +488,7 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
     (
         "add_comment",
         Add,
-        "Comenta un trozo de una nota sin cambiar su texto. La persona lo ve resaltado. \
+        "Comenta un trozo de una hoja sin cambiar su texto. La persona lo ve resaltado. \
          Con reply_to responde a un comentario en vez de marcar texto.",
         &[
             VAULT,
@@ -509,7 +505,7 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
     (
         "list_comments",
         Read,
-        "Comentarios de una nota, con su número, autor, fecha y el texto comentado.",
+        "Comentarios de una hoja, con su número, autor, fecha y el texto comentado.",
         &[
             VAULT,
             PATH,
@@ -525,15 +521,15 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
     (
         "create_note",
         Add,
-        "Crea una nota, y las carpetas que falten. Falla si ya existe. Con template nace con \
+        "Crea una hoja, y las carpetas que falten. Falla si ya existe. Con template nace con \
          esa plantilla (y content se añade detrás). Con unique y sin path, la app le pone por \
-         nombre la fecha y la hora, en la carpeta de notas únicas. Una presentación es una nota \
+         nombre la fecha y la hora, en la carpeta de hojas únicas. Una presentación es una hoja \
          con «---» entre diapositivas.",
         &[
             VAULT,
             (
                 "path",
-                "Ruta de la nota desde la raíz, p. ej. «Proyectos/Web.md». No con unique",
+                "Ruta de la hoja desde la raíz, p. ej. «Proyectos/Web.md». No con unique",
                 false,
             ),
             ("content", "Texto en Markdown, sin repetir el título", false),
@@ -542,10 +538,10 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
                 "Nombre de una plantilla de list_templates",
                 false,
             ),
-            ("unique", "true para una nota única con fecha y hora", false),
+            ("unique", "true para una hoja única con fecha y hora", false),
             (
                 "type",
-                "Nombre de un tipo de list_types: la nota nace con su etiqueta, sus valores por \
+                "Nombre de un tipo de list_types: la hoja nace con su etiqueta, sus valores por \
                  defecto y su plantilla. No con template",
                 false,
             ),
@@ -562,7 +558,7 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
     (
         "edit_note",
         Add,
-        "Cambia un trozo de una nota. Es la forma preferida de editar.",
+        "Cambia un trozo de una hoja. Es la forma preferida de editar.",
         &[
             VAULT,
             PATH,
@@ -577,7 +573,7 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
     (
         "replace_note",
         Replace,
-        "Reescribe una nota entera. Antes hay que leerla con read_note.",
+        "Reescribe una hoja entera. Antes hay que leerla con read_note.",
         &[
             VAULT,
             PATH,
@@ -610,25 +606,25 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
     (
         "query_base",
         Read,
-        "Ejecuta una Base (vista de notas y sus propiedades, como las de Obsidian) y devuelve \
-         sus filas por páginas: columnas, y por cada nota su ruta y el valor de cada columna. \
+        "Ejecuta una Base (vista de hojas y sus propiedades, como las de Obsidian) y devuelve \
+         sus filas por páginas: columnas, y por cada hoja su ruta y el valor de cada columna. \
          Da path (un archivo .base) o definition (su YAML al vuelo, para probar una consulta \
          antes de guardarla). Filtros como en Obsidian: and/or/not con expresiones como \
          estado == \"hecho\", paginas > 300, file.inFolder(\"Libros\"), file.hasTag(\"x\"), \
          campo.contains(\"x\"). Sigue relaciones de un nivel en columnas, filtros y orden: \
-         proyecto.estado (o proyecto.asFile().properties.estado) lee estado de la nota a la que \
+         proyecto.estado (o proyecto.asFile().properties.estado) lee estado de la hoja a la que \
          enlaza la propiedad proyecto; una lista de enlaces da la lista de valores. Vistas \
          type: table, cards, kanban (groupBy: propiedad, groups: [orden de columnas]; la \
-         respuesta trae group_by con cada columna y su número de notas, y el group de cada \
+         respuesta trae group_by con cada columna y su número de hojas, y el group de cada \
          fila) y calendar (date: propiedad de fecha; cada fila trae su día en group). Para \
-         cambiar una celda o mover una tarjeta de columna usa set_property en esa nota.",
+         cambiar una celda o mover una tarjeta de columna usa set_property en esa hoja.",
         &[
             VAULT,
             ("path", "Ruta del archivo .base", false),
             (
                 "definition",
                 "Si no se da path: el YAML de una Base, o filtros sueltos (uno por línea, se \
-                 cumplen todos), igual que dentro de un bloque ```consulta de una nota",
+                 cumplen todos), igual que dentro de un bloque ```consulta de una hoja",
                 false,
             ),
             ("view", "Nombre de la vista; si no, la primera", false),
@@ -659,9 +655,9 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
         Add,
         "Crea un tablero libre (.ycanvas), vacío o con elementos ya colocados; con una ruta \
          .canvas lo escribe en JSON Canvas, el formato de Obsidian (cada forma es una tarjeta \
-         de texto). Tarjetas que llevan a algo: type note con path (una nota de la bóveda), \
-         file con path (un PDF, imagen u otro archivo de la bóveda) o link con url (una web); \
-         lo de la bóveda tiene que existir. items: lista de \
+         de texto). Tarjetas que llevan a algo: type note con path (una hoja de la rama), \
+         file con path (un PDF, imagen u otro archivo de la rama) o link con url (una web); \
+         lo de la rama tiene que existir. items: lista de \
          {id, type, text, x, y, w, h, color, fill, path, url}; type es Nota, Texto, Rectángulo, Óvalo, Rombo \
          o Triángulo, y x, y, w, h van en píxeles del tablero (separa los elementos unos 220 en \
          horizontal y 160 en vertical). links: flechas {from, to} con los id de items. Nunca \
@@ -680,10 +676,10 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
     (
         "read_canvas",
         Read,
-        "Textos, formas, flechas y tarjetas (de nota, de archivo y web, con su ruta o dirección) \
+        "Textos, formas, flechas y tarjetas (de hoja, de archivo y web, con su ruta o dirección) \
          de un tablero .ycanvas, o de un .canvas de Obsidian (JSON Canvas), sin las imágenes \
-         adjuntas. Para resumir varias tarjetas en una nota, léelas con read_note y crea la \
-         nota con create_note, enlazando cada una con [[...]].",
+         adjuntas. Para resumir varias tarjetas en una hoja, léelas con read_note y crea la \
+         hoja con create_note, enlazando cada una con [[...]].",
         &[VAULT, ("path", "Ruta del tablero", true)],
     ),
     (
@@ -695,7 +691,7 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
     (
         "move_note",
         Add,
-        "Mueve o renombra una nota. Nunca pisa otra.",
+        "Mueve o renombra una hoja. Nunca pisa otra.",
         &[
             VAULT,
             ("from", "Ruta actual", true),
@@ -705,13 +701,13 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
     (
         "delete_note",
         Replace,
-        "Envía una nota a la papelera, si está permitido.",
+        "Envía una hoja a la papelera, si está permitido.",
         &[VAULT, PATH],
     ),
     (
         "set_vault_look",
         Add,
-        "Pone el nombre y el icono con que la app enseña una bóveda en su barra lateral. No cambia \
+        "Pone el nombre y el icono con que la app enseña una rama en su barra lateral. No cambia \
          la carpeta ni el nombre que usan estas herramientas.",
         &[
             VAULT,
@@ -726,13 +722,13 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
     (
         "set_look",
         Add,
-        "Pone el icono y la cabecera de una nota.",
+        "Pone el icono y la cabecera de una hoja.",
         &[VAULT, PATH, ICON, COVER],
     ),
     (
         "add_image",
         Add,
-        "Copia una imagen de este equipo a la bóveda.",
+        "Copia una imagen de este equipo a la rama.",
         &[
             VAULT,
             ("source", "Ruta completa de la imagen en este equipo", true),
@@ -742,7 +738,7 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
         "list_changes",
         Read,
         "Quién está conectado a la app por MCP y los últimos cambios de los agentes en una \
-         bóveda, del más nuevo al más viejo, con el número que acepta undo_change.",
+         rama, del más nuevo al más viejo, con el número que acepta undo_change.",
         &[VAULT],
     ),
     (

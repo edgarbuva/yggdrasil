@@ -15,7 +15,7 @@ done
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-app="$work/dmg/Yggdrasil.app"
+app="$work/dmg/Drasil.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" dist
 bins=()
 for target in "${targets[@]}"; do bins+=("target/$target/release/yggdrasil"); done
@@ -37,5 +37,5 @@ iconutil -c icns "$icons" -o "$app/Contents/Resources/icon.icns"
 codesign --force --sign - "$app"
 codesign --verify --strict "$app"
 ln -s /Applications "$work/dmg/Applications"
-hdiutil create -volname Yggdrasil -srcfolder "$work/dmg" -ov -format UDZO \
+hdiutil create -volname Drasil -srcfolder "$work/dmg" -ov -format UDZO \
     "dist/yggdrasil-$version-macos-universal.dmg"

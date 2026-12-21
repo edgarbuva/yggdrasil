@@ -3,12 +3,12 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleDevelopmentRegion</key><string>es</string>
-    <key>CFBundleDisplayName</key><string>Yggdrasil</string>
+    <key>CFBundleDisplayName</key><string>Drasil</string>
     <key>CFBundleExecutable</key><string>yggdrasil</string>
     <key>CFBundleIconFile</key><string>icon</string>
     <key>CFBundleIdentifier</key><string>io.github.edgarbuva.yggdrasil</string>
     <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
-    <key>CFBundleName</key><string>Yggdrasil</string>
+    <key>CFBundleName</key><string>Drasil</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>@VERSION@</string>
     <key>CFBundleVersion</key><string>@VERSION@</string>

@@ -459,7 +459,7 @@ impl Workspace {
                 }
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
                 Err(e) => {
-                    self.explorer.error = Some(format!("No se pudo crear la nota: {e}"));
+                    self.explorer.error = Some(format!("No se pudo crear la hoja: {e}"));
                     return cx.notify();
                 }
             }

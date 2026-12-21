@@ -37,7 +37,7 @@ impl Home {
             .child(format!("Contexto actual: {}", current.label()));
         if self.busy {
             card = card.child(format!(
-                "Cambiando a {}… Puedes seguir editando tus notas.",
+                "Cambiando a {}… Puedes seguir editando tus hojas.",
                 d.choice.label()
             ));
         } else {
@@ -61,10 +61,10 @@ impl Home {
             if current != d.choice {
                 let warning = match d.choice {
                     Scope::Global => {
-                        "Las notas habilitadas podrán aparecer en las consultas de todas las bóvedas globales de este equipo."
+                        "Las hojas habilitadas podrán aparecer en las consultas de todas las ramas globales de este equipo."
                     }
                     Scope::Isolated => {
-                        "Otras bóvedas dejarán de encontrar estas memorias. Esta bóveda dejará de consultar fuentes globales."
+                        "Otras ramas dejarán de encontrar estas memorias. Esta rama dejará de consultar fuentes globales."
                     }
                 };
                 card = card.child(div().text_color(t.accent_text).child(warning));

@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
-Name=Yggdrasil
-GenericName=Editor de notas
-Comment=Notas Markdown en bóvedas locales
+Name=Drasil
+GenericName=Editor de hojas Markdown
+Comment=Hojas Markdown en ramas locales
 Exec=yggdrasil
 Icon=yggdrasil
 Terminal=false

@@ -15,7 +15,7 @@ pub(super) struct Tagging {
 }
 
 impl Workspace {
-    fn tag_tree(&self) -> Option<Rc<Vec<Node>>> {
+    pub(super) fn tag_tree(&self) -> Option<Rc<Vec<Node>>> {
         let graph = self.links.graph()?;
         let rev = self.links.rev();
         let mut cached = self.tagging.tree.borrow_mut();
@@ -85,7 +85,7 @@ impl Workspace {
         Some(section)
     }
 
-    fn tag_rows(
+    pub(super) fn tag_rows(
         &self,
         level: &[Node],
         depth: usize,
@@ -102,7 +102,7 @@ impl Workspace {
                 div()
                     .id(SharedString::from(format!("tag-{}", node.path)))
                     .role(Role::Button)
-                    .aria_label(format!("#{}, {} notas", node.path, node.count))
+                    .aria_label(format!("#{}, {} hojas", node.path, node.count))
                     .flex()
                     .items_center()
                     .gap(px(6.))

@@ -175,7 +175,7 @@ impl Workspace {
             field.placeholder = if folder {
                 "Nombre de la carpeta"
             } else {
-                "Nombre de la nota"
+                "Nombre de la hoja"
             }
             .into();
             field
@@ -328,6 +328,7 @@ impl Workspace {
             || self.palette_key(key, window, cx)
             || self.keyboard_key(key, window, cx)
             || self.look_key(key, window, cx)
+            || self.review_key(key, window, cx)
             || self.dress_key(key, window, cx)
             || self.explorer_key(key, window, cx)
             || self.edit_key(key, window, cx)
@@ -439,7 +440,7 @@ impl Workspace {
         } else if draft.folder {
             "Nueva carpeta"
         } else {
-            "Nueva nota"
+            "Nueva hoja"
         };
         let mut place = vec![label(&self.vault.path)];
         place.extend(crumbs(&self.vault.path, &draft.dir.join("_")));
@@ -568,7 +569,7 @@ impl Workspace {
         for (index, item) in pane.tabs.iter().enumerate() {
             let title = match item.shown() {
                 Some(path) => self.shown_name(path),
-                None if item.map.is_some() => "Mapa de notas".into(),
+                None if item.map.is_some() => "Mapa de hojas".into(),
                 None if item.journal.is_some() => "Diario".into(),
                 #[cfg(any(windows, target_os = "macos"))]
                 None if let Some(web) = &item.web => web.title.to_string(),
@@ -739,9 +740,9 @@ impl Workspace {
                 .bg(t.active)
         };
         let reason = if loading.cloud {
-            "Descargando la nota de iCloud…"
+            "Descargando la hoja de iCloud…"
         } else {
-            "Abriendo la nota…"
+            "Abriendo la hoja…"
         };
         let body = div()
             .w_full()
@@ -964,13 +965,13 @@ impl Workspace {
                         .flex_col()
                         .gap(px(2.))
                         .text_size(px(14.))
-                        .child(row("Buscar una nota", "search", "K").on_click(cx.listener(
+                        .child(row("Buscar una hoja", "search", "K").on_click(cx.listener(
                             move |v, _, w, cx| {
                                 v.panes.active = id;
                                 v.open_palette(w, cx)
                             },
                         )))
-                        .child(row("Nueva nota", "note-plus", "N").on_click(cx.listener(
+                        .child(row("Nueva hoja", "note-plus", "N").on_click(cx.listener(
                             move |v, _, w, cx| {
                                 v.panes.active = id;
                                 v.run(Command::NewNote, w, cx)
@@ -982,7 +983,7 @@ impl Workspace {
                                 v.run(Command::NewFolder, w, cx)
                             }),
                         ))
-                        .child(row("Mapa de notas", "graph", "G").on_click(cx.listener(
+                        .child(row("Mapa de hojas", "graph", "G").on_click(cx.listener(
                             move |v, _, w, cx| {
                                 v.panes.active = id;
                                 v.run(Command::Map, w, cx)

@@ -27,7 +27,7 @@ impl Workspace {
     /// Abre el historial de la nota de la pestaña activa.
     pub(super) fn open_timeline(&mut self, cx: &mut Context<Self>) {
         let Some(path) = self.panes.current().path().map(Path::to_owned) else {
-            return self.announce("Abre antes la nota cuyo historial quieres ver.", cx);
+            return self.announce("Abre antes la hoja cuyo historial quieres ver.", cx);
         };
         let owner = cx.weak_entity();
         overlay::open(
@@ -68,7 +68,7 @@ impl Timeline {
         let now = self
             .owner
             .upgrade()
-            .ok_or_else(|| io::Error::other("La bóveda se cerró."))
+            .ok_or_else(|| io::Error::other("La rama se cerró."))
             .and_then(|owner| owner.read(cx).note_text(&path, cx));
         let job = cx.background_executor().spawn(async move {
             let then = snapshots::read(&storage::data()?, &path, copy.at)?;
@@ -100,7 +100,7 @@ impl Timeline {
             // Lo que se deja atrás no puede perderse aunque la última copia sea reciente.
             snapshots::keep_now(&storage::data()?, &path, &base)?;
             view.put_text(&path, &base, text, window, cx)?;
-            view.announce(format!("La nota volvió a como estaba el {when}."), cx);
+            view.announce(format!("La hoja volvió a como estaba el {when}."), cx);
             io::Result::Ok(())
         });
         match done {
@@ -160,7 +160,7 @@ impl Render for Timeline {
         let mut list = div()
             .id("copies")
             .role(Role::Group)
-            .aria_label("Copias de la nota")
+            .aria_label("Copias de la hoja")
             .flex_none()
             .w(px(if wide < 560. { 124. } else { 190. }))
             .h_full()
@@ -207,14 +207,14 @@ impl Render for Timeline {
         };
         let detail = match &self.shown {
             _ if self.copies.is_empty() => message(
-                "Aún no hay copias de esta nota. Se guarda una antes de editarla, como mucho \
+                "Aún no hay copias de esta hoja. Se guarda una antes de editarla, como mucho \
                  cada cinco minutos."
                     .into(),
             ),
             None => message("Leyendo…".into()),
             Some(Err(e)) => message(e.clone().into()),
             Some(Ok((_, lines))) if lines.is_empty() => {
-                message("La nota está igual que en esta copia.".into())
+                message("La hoja está igual que en esta copia.".into())
             }
             Some(Ok((_, lines))) => div()
                 .id(("diff", self.at))
@@ -256,7 +256,7 @@ impl Render for Timeline {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .child(ui::heading("Historial de la nota").text_size(px(16.)))
+                            .child(ui::heading("Historial de la hoja").text_size(px(16.)))
                             .child(
                                 div()
                                     .truncate()

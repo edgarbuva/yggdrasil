@@ -99,7 +99,7 @@ pub fn folder(written: &str) -> io::Result<Vec<String>> {
         .any(|part| part == "." || part == ".." || !crate::storage::valid(part))
     {
         return Err(io::Error::other(format!(
-            "«{written}» no es una carpeta válida de la bóveda."
+            "«{written}» no es una carpeta válida de la rama."
         )));
     }
     Ok(parts)
@@ -132,7 +132,7 @@ pub fn date(written: &str) -> io::Result<Date> {
 pub fn daily_path(root: &Path, kit: &Kit, day: Date) -> io::Result<PathBuf> {
     let name = jiff::fmt::strtime::format(kit.daily_format.as_str(), day).map_err(|_| {
         io::Error::other(format!(
-            "El formato «{}» de las notas diarias no se entiende.",
+            "El formato «{}» de las hojas diarias no se entiende.",
             kit.daily_format
         ))
     })?;
@@ -140,7 +140,7 @@ pub fn daily_path(root: &Path, kit: &Kit, day: Date) -> io::Result<PathBuf> {
     let mut named = folder(&name)?;
     let Some(last) = named.pop() else {
         return Err(io::Error::other(
-            "El formato de las notas diarias da un nombre vacío.",
+            "El formato de las hojas diarias da un nombre vacío.",
         ));
     };
     parts.extend(named);
@@ -162,7 +162,7 @@ pub fn unique_path(root: &Path, kit: &Kit, now: &Zoned) -> io::Result<PathBuf> {
             n => dir.join(format!("{stem}-{n}.md")),
         })
         .find(|path| !path.exists())
-        .ok_or_else(|| io::Error::other("No queda un nombre libre para la nota única."))
+        .ok_or_else(|| io::Error::other("No queda un nombre libre para la hoja única."))
 }
 
 /// Una plantilla de la bóveda.
@@ -185,7 +185,7 @@ pub fn ensure_template_dir(root: &Path) -> io::Result<PathBuf> {
     fs::create_dir_all(&dir)?;
     if !real_folder(root, &dir) {
         return Err(io::Error::other(
-            "La carpeta de plantillas no es una carpeta de la bóveda.",
+            "La carpeta de plantillas no es una carpeta de la rama.",
         ));
     }
     Ok(dir)
@@ -309,9 +309,7 @@ pub fn template(root: &Path, kit: &Kit, name: &str) -> io::Result<Template> {
 pub fn read_template(path: &Path) -> io::Result<String> {
     let meta = fs::symlink_metadata(path)?;
     if !meta.is_file() {
-        return Err(io::Error::other(
-            "La plantilla no es una nota de la bóveda.",
-        ));
+        return Err(io::Error::other("La plantilla no es una hoja de la rama."));
     }
     if meta.len() > MAX_TEMPLATE {
         return Err(io::Error::other("La plantilla es demasiado grande."));
@@ -379,13 +377,13 @@ pub fn ensure_parent(root: &Path, path: &Path) -> io::Result<()> {
         return Ok(());
     };
     let Ok(rest) = parent.strip_prefix(root) else {
-        return Err(io::Error::other("La nota quedaría fuera de la bóveda."));
+        return Err(io::Error::other("La hoja quedaría fuera de la rama."));
     };
     // Tramo a tramo: ninguna carpeta puede ser un enlace que saque de la bóveda.
     let mut at = root.to_owned();
     for part in rest.components() {
         if !matches!(part, std::path::Component::Normal(_)) {
-            return Err(io::Error::other("La nota quedaría fuera de la bóveda."));
+            return Err(io::Error::other("La hoja quedaría fuera de la rama."));
         }
         at.push(part);
         match fs::symlink_metadata(&at) {

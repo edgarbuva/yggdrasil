@@ -24,7 +24,7 @@ const MAX_RANDOM: usize = 50_000;
 fn parts(root: &Path, path: &Path) -> io::Result<Vec<String>> {
     let inner = path
         .strip_prefix(root)
-        .map_err(|_| io::Error::other("La nota quedaría fuera de la bóveda."))?;
+        .map_err(|_| io::Error::other("La hoja quedaría fuera de la rama."))?;
     Ok(inner
         .parent()
         .into_iter()
@@ -38,7 +38,7 @@ pub(super) fn block(text: &str, id: &str) -> io::Result<String> {
     match blocks::excerpt(text, id) {
         Some(found) => Ok(found),
         None => fail(format!(
-            "La nota no tiene ningún bloque «^{}». block_ref le pone nombre a uno.",
+            "La hoja no tiene ningún bloque «^{}». block_ref le pone nombre a uno.",
             id.trim().trim_start_matches('^')
         )),
     }
@@ -60,7 +60,7 @@ pub(super) fn section(text: &str, name: &str) -> io::Result<String> {
     else {
         let names: Vec<_> = found.iter().map(|h| h.text.as_str()).collect();
         return fail(format!(
-            "No hay un título «{name}». Títulos de la nota: {}.",
+            "No hay un título «{name}». Títulos de la hoja: {}.",
             if names.is_empty() {
                 "ninguno".into()
             } else {
@@ -213,7 +213,7 @@ impl Session {
         text: String,
     ) -> io::Result<String> {
         if text.len() > MAX_NOTE {
-            return fail("El texto es demasiado grande para una nota.");
+            return fail("El texto es demasiado grande para una hoja.");
         }
         let dirs = parts(&vault.root, path)?;
         let dirs: Vec<&str> = dirs.iter().map(String::as_str).collect();
@@ -224,7 +224,7 @@ impl Session {
             .run(&self.data, |_| outside::restore(&vault.root, path, &text))
             .map_err(|e| match e.kind() {
                 io::ErrorKind::AlreadyExists => {
-                    io::Error::other("Ya existe una nota ahí. Léela y edítala.")
+                    io::Error::other("Ya existe una hoja ahí. Léela y edítala.")
                 }
                 _ => e,
             })?;
@@ -284,7 +284,7 @@ impl Session {
         }
         if all.is_empty() {
             out["note"] = json!(format!(
-                "No hay notas diarias en «{}» con el formato «{}».",
+                "No hay hojas diarias en «{}» con el formato «{}».",
                 kit.daily_folder, kit.daily_format
             ));
         }
@@ -331,7 +331,7 @@ impl Session {
         let new = append(&text, add, args["under"].as_str());
         let saved = self.save(&vault, &path, &text, new)?;
         Ok(match created {
-            Some(id) => format!("Creada la nota del día (cambio {id}). {saved}"),
+            Some(id) => format!("Creada la hoja del día (cambio {id}). {saved}"),
             None => saved,
         })
     }
@@ -351,7 +351,7 @@ impl Session {
         }
         let Some(block) = blocks::containing(&disk, &text) else {
             return fail(format!(
-                "«{text}» no está en ningún párrafo ni viñeta de la nota (los títulos, el \
+                "«{text}» no está en ningún párrafo ni viñeta de la hoja (los títulos, el \
                  código y las propiedades no tienen referencia de bloque)."
             ));
         };
@@ -369,7 +369,7 @@ impl Session {
                 Ok(format!("Referencia: {reference}. {saved}"))
             }
             None => Ok(format!(
-                "Referencia: {reference}. El bloque ya tenía nombre: la nota no cambia."
+                "Referencia: {reference}. El bloque ya tenía nombre: la hoja no cambia."
             )),
         }
     }
@@ -387,7 +387,7 @@ impl Session {
             Err(why) => return fail(why),
         };
         let saved = self.save(&vault, &path, &disk, new)?;
-        Ok(format!("Puesta la nota [^{label}]. {saved}"))
+        Ok(format!("Puesta la hoja [^{label}]. {saved}"))
     }
 
     pub(super) fn list_templates(&self, args: &Value) -> io::Result<String> {
@@ -463,7 +463,7 @@ impl Session {
                 let (dirs, name) = super::place(path)?;
                 super::join(&vault.root, &dirs).join(name)
             }
-            (false, None) => return fail("Falta la ruta de la nota, o pide unique."),
+            (false, None) => return fail("Falta la ruta de la hoja, o pide unique."),
         };
         let kind = args["type"].as_str().filter(|t| !t.trim().is_empty());
         let given = given_properties(&args["properties"], kind.map(|k| (vault.root.as_path(), k)))?;
@@ -557,7 +557,7 @@ impl Session {
             }
         }
         if notes.is_empty() {
-            return fail("No hay notas ahí.");
+            return fail("No hay hojas ahí.");
         }
         let at = (uuid::Uuid::new_v4().as_u128() % notes.len() as u128) as usize;
         let path = &notes[at];
@@ -614,7 +614,7 @@ impl Session {
             }
             mark.path = inside(&vault.root, &path);
         } else if mark.heading.is_some() {
-            return fail("Un título necesita la nota en la que está.");
+            return fail("Un título necesita la hoja en la que está.");
         }
         let marks = bookmarks::add(&self.data, &vault.root, mark.clone())?;
         Ok(format!(
