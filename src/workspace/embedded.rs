@@ -34,6 +34,25 @@ enum Signal {
     Card(String),
     /// Crear una nota con las tarjetas elegidas en el tablero: `{summary: [...], at}`.
     Summary(serde_json::Value),
+    /// El tema elegido dentro del tablero: «auto» (el de la app), «light» o «dark».
+    Look(String),
+}
+
+/// El tema que el tablero pidió recordar. Va en Configuración bajo esta clave.
+const BOARD_LOOK: &str = "canvas_look";
+
+/// La dirección del editor con el tema de la app y el que eligió el tablero, para que pinte
+/// los colores buenos desde el primer cuadro.
+fn themed(url: &str, dark: bool) -> String {
+    let look = crate::storage::setting(BOARD_LOOK)
+        .and_then(|v| v.as_str().map(str::to_owned))
+        .filter(|v| matches!(v.as_str(), "light" | "dark"))
+        .unwrap_or_else(|| "auto".into());
+    let app = if dark { "dark" } else { "light" };
+    match url.split_once('#') {
+        Some((origin, token)) => format!("{origin}?app={app}&look={look}#{token}"),
+        None => format!("{url}?app={app}&look={look}"),
+    }
 }
 
 #[derive(Default)]
@@ -47,6 +66,8 @@ pub(super) struct Surface {
     bounds: Cell<Option<Bounds<Pixels>>>,
     /// Cuándo se pulsó por última vez dentro de la página.
     pressed: Cell<Option<Instant>>,
+    /// El tema de la app que ya conoce el tablero: si cambia, se le avisa.
+    dark: Cell<Option<bool>>,
 }
 
 impl Surface {
@@ -66,6 +87,7 @@ impl Surface {
     fn free(&self) {
         self.showing.set(false);
         self.bounds.set(None);
+        self.dark.set(None);
         drop(self.view.take());
     }
 
@@ -152,6 +174,9 @@ impl Surface {
                             (Some(file), _) => Signal::Card(file.to_owned()),
                             (None, Some(url)) => Signal::Open(url.to_owned()),
                             _ if card["summary"].is_array() => Signal::Summary(card),
+                            _ if card["look"].is_string() => {
+                                Signal::Look(card["look"].as_str().unwrap_or_default().into())
+                            }
                             _ => return,
                         };
                         let _ = tx.try_send(signal);
@@ -251,6 +276,11 @@ impl Workspace {
                     self.open_card(&file, window, cx);
                 }
             }
+            Signal::Look(look) => {
+                if matches!(look.as_str(), "auto" | "light" | "dark") {
+                    crate::storage::remember(cx, BOARD_LOOK, look.into());
+                }
+            }
             Signal::Summary(request) => {
                 let pressed = surface.pressed.take();
                 if pressed.is_some_and(|at| at.elapsed().as_secs() < 2) {
@@ -286,6 +316,8 @@ impl Workspace {
             || self.explorer.vaults.is_some()
             || self.tab_menu.is_some()
             || self.slides.is_some()
+            || self.agents.review.is_some()
+            || self.advanced.trash_open
             || crate::overlay::covers(window, cx)
             || crate::lockscreen::is_locked(cx);
         for pane in self.panes.items.values() {
@@ -297,6 +329,16 @@ impl Workspace {
                     || tab.loading().is_some()
                     || surface.sharing.get();
                 surface.blocked.set(hidden);
+                // El tablero sigue al tema de la app mientras está abierto.
+                let dark = theme::dark(cx);
+                if tab.board.is_some()
+                    && surface.dark.get().is_some_and(|known| known != dark)
+                    && let Some(view) = surface.view.borrow().as_ref()
+                {
+                    let mode = if dark { "dark" } else { "light" };
+                    let _ = view.evaluate_script(&format!("window.appTheme?.({mode:?})"));
+                    surface.dark.set(Some(dark));
+                }
                 // Una página fuera de la vista no se guarda: ocupa decenas de MB.
                 if tab.web.is_some() && i != pane.current {
                     surface.free();
@@ -340,7 +382,9 @@ impl Workspace {
                 .child(self.canvas_panel(board, false, cx))
                 .into_any_element();
         }
-        self.native_page(tab, board.server.local_url(), Content::Canvas, cx)
+        tab.surface.dark.set(Some(theme::dark(cx)));
+        let url = themed(&board.server.local_url(), theme::dark(cx));
+        self.native_page(tab, url, Content::Canvas, cx)
     }
 
     /// El hueco donde va la vista web de la pestaña.

@@ -133,11 +133,12 @@ De la contraseña solo se guarda una huella lenta de calcular, no la contraseña
 
 ### Diapositivas
 
-Cualquier hoja se puede presentar. Separa las diapositivas con `---` en una línea sola (dentro de un bloque de código no cuenta) y elige **Presentar la hoja** en la paleta (⌘K). La ventana pasa a pantalla completa.
+Cualquier hoja se puede presentar. Separa las diapositivas con `---` en una línea sola (dentro de un bloque de código no cuenta) y elige **Presentar la hoja** en la paleta (⌘K). La ventana pasa a pantalla completa, sobre un fondo opaco, y las diapositivas enseñan tablas, imágenes, casillas, fórmulas y código como en la hoja.
 
 - → , ↓, la barra espaciadora, Intro o un clic en la mitad derecha: siguiente.
-- ←, ↑ o un clic en la mitad izquierda: anterior. Inicio y Fin van a la primera y la última.
-- Escape termina y vuelve a la hoja.
+- ←, ↑, Retroceso o un clic en la mitad izquierda: anterior. Inicio y Fin van a la primera y la última.
+- Del 1 al 9 saltan a esa diapositiva y el 0 a la última. F entra o sale de la pantalla completa.
+- Escape o Q terminan y vuelven a la hoja.
 
 ### Fusionar y dividir hojas
 
@@ -370,7 +371,7 @@ Arrastra una hoja de la lista o del árbol hasta una carpeta para moverla. Mient
 
 ## Papelera de Drasil
 
-Cuando Drasil manda una hoja a la papelera (desde el árbol, desde una selección, al fusionar o porque lo pidió un asistente de IA) guarda antes una copia. La **Papelera** está fija abajo en la vista avanzada, junto al botón de Configuración: púlsala para abrirla. Lista esas hojas con su carpeta y cuándo se borraron.
+Cuando Drasil manda una hoja a la papelera (desde el árbol, desde una selección, al fusionar o porque lo pidió un asistente de IA) guarda antes una copia. El botón de la **Papelera** está abajo en la vista avanzada, junto al de Configuración: púlsalo y se abre en una ventana pequeña, que se cierra con Escape o con un clic fuera. Lista esas hojas con su carpeta y cuándo se borraron, y lo que borras aparece en ella al momento.
 
 - El botón del reloj (**Restaurar**) devuelve la hoja a su sitio y la abre. Si ya hay otra con ese nombre, no la pisa: vuelve como «Nombre (restaurada)».
 - La **✕** que aparece al pasar el ratón olvida la copia.
@@ -463,6 +464,7 @@ En Linux y Windows usa Ctrl en lugar de ⌘.
 ### Con el teclado, sin ratón
 
 - **Árbol de hojas** (F6 o ⌘0): ↑ ↓ eligen una fila (Inicio, Fin y Av Pág / Re Pág también); → abre una carpeta o entra en ella y ← la cierra o sube a la de arriba. Intro abre la hoja y pasa a ella, Espacio la abre sin dejar el árbol y ⌘ + Intro la abre en otra pestaña. Escribe las primeras letras de un nombre para saltar a él. F2 renombra, Supr manda a la papelera y ⇧F10 abre el menú de la fila. Escape vuelve a la hoja.
+- **Lista de hojas** (F6 o ⌘0 en la vista avanzada): igual que el árbol, sin carpetas que abrir: ↑ ↓ eligen, Intro abre, Espacio la abre sin dejar la lista, ⌘ + Intro en otra pestaña, F2 renombra, Supr la manda a la papelera y ⇧F10 abre su menú.
 - **Pestañas** (F6 desde el árbol): ← → cambian de una a otra, Inicio y Fin van a la primera y la última, Supr cierra la pestaña e Intro o ↓ vuelven a la hoja.
 - **Menús**: ↑ ↓ recorren las opciones, Intro elige y Escape cierra.
 - **Botones**: fuera de la hoja y de los campos de texto, Tab y ⇧Tab pasan de un botón a otro; Intro o Espacio lo pulsan.

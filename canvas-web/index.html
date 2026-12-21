@@ -6,7 +6,7 @@
       name="viewport"
       content="width=device-width,initial-scale=1,viewport-fit=cover"
     />
-    <title>Canvas · Yggdrasil</title>
+    <title>Canvas · Drasil</title>
     <link rel="stylesheet" href="style.css" />
   </head>
   <body>
@@ -30,6 +30,10 @@
           <path d="m16 4 6 6-6 6m5-6H10a5 5 0 0 0 0 10h5" />
         </svg>
       </button>
+      <button id="look" title="Tema del tablero">
+        <svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18Z" fill="currentColor" stroke="none" /><circle cx="12" cy="12" r="9" /></svg>
+      </button>
+      <span class="sep" aria-hidden="true"></span>
       <button id="share" title="Compartir y exportar">
         <svg viewBox="0 0 24 24">
           <path
@@ -52,23 +56,22 @@
             d="M12 48 18 18 22.8 4q1.2-3 2.4 0L30 18 36 48Z"
           />
           <path
-            stroke="white"
+            stroke="var(--surface-solid)"
             stroke-width="1"
             d="M19 19q5 3 10 0M24 5v9M21 24l-3 21"
           />
-          <circle cx="24" cy="15" r="1.8" fill="white" stroke="none" />
+          <circle cx="24" cy="15" r="1.8" fill="var(--surface-solid)" stroke="none" />
         </svg>
       </button>
       <div id="palette" class="tray">
-        <input title="Color" type="color" id="color" value="#303746" />
-        <input
-          title="Grosor"
-          type="range"
-          id="size"
-          min="1"
-          max="32"
-          value="3"
-        />
+        <div class="swatches" id="swatches" role="radiogroup" aria-label="Color"></div>
+        <input title="Otro color" aria-label="Otro color" type="color" id="color" value="#1d211f" />
+        <span class="sep" aria-hidden="true"></span>
+        <label class="size" title="Grosor">
+          <i aria-hidden="true"></i>
+          <input aria-label="Grosor" type="range" id="size" min="1" max="32" value="3" />
+        </label>
+        <span class="sep" aria-hidden="true"></span>
       </div>
     </div>
     <footer class="tray">
@@ -79,6 +82,7 @@
       <button id="zoomIn" title="Acercar">
         <svg viewBox="0 0 24 24"><path d="M5 12h14M12 5v14" /></svg>
       </button>
+      <span class="sep" aria-hidden="true"></span>
       <button id="grid" title="Cuadrícula">
         <svg viewBox="0 0 24 24">
           <rect x="3" y="3" width="18" height="18" rx="2" />
@@ -88,7 +92,17 @@
           />
         </svg>
       </button>
+      <button id="bare" title="Ocultar la interfaz (Ctrl+.)">
+        <svg viewBox="0 0 24 24">
+          <path d="M4 9V5q0-1 1-1h4M15 4h4q1 0 1 1v4M20 15v4q0 1-1 1h-4M9 20H5q-1 0-1-1v-4" />
+        </svg>
+      </button>
     </footer>
+    <button id="reveal" title="Mostrar la interfaz (Ctrl+.)">
+      <svg viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" /></svg>
+      Mostrar herramientas
+    </button>
+    <div id="pop" class="pop" role="dialog" hidden></div>
     <dialog id="menu">
       <form method="dialog">
         <button title="Cerrar">

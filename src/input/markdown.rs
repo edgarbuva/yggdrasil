@@ -659,6 +659,200 @@ pub fn render_static(text: &str, size: f32, most: usize, t: &'static Theme) -> V
     out
 }
 
+/// Una diapositiva dibujada sin editor: lo mismo que `render_static` y, además, tablas,
+/// imágenes, casillas, separadores, fórmulas y bloques de código enteros. `base` es la carpeta
+/// de la hoja y `root` la de la rama, para encontrar las imágenes.
+pub fn render_slide(
+    text: &str,
+    size: f32,
+    base: &Path,
+    root: &Path,
+    cx: &gpui::App,
+) -> Vec<gpui::AnyElement> {
+    let t = crate::theme::of(cx);
+    let styled = |raw: &str| {
+        let shown = rich(raw, &Around::default(), t);
+        StyledText::new(shown.text).with_highlights(shown.styles)
+    };
+    let mut out = Vec::new();
+    for block in parse(text, false)
+        .iter()
+        .filter(|b| !b.gap && !b.meta && !b.blank)
+    {
+        let element = if !block.rows.is_empty() {
+            let aligns = table::aligns(text, block);
+            // Cada columna, tan ancha como su celda más larga pide: el número no ocupa lo mismo
+            // que una descripción. Con tope, para que una celda muy larga no deje a las demás
+            // en una letra por línea.
+            let columns = block.rows.iter().map(Vec::len).max().unwrap_or(0);
+            let mut weights = vec![3_f32; columns];
+            for row in &block.rows {
+                for (c, cell) in row.iter().enumerate() {
+                    let chars = text[cell.clone()].trim().chars().count() as f32;
+                    weights[c] = weights[c].max(chars.min(36.));
+                }
+            }
+            let total: f32 = weights.iter().sum();
+            // Sin encoger: con el borde recortado, la columna de la diapositiva la aplastaría y
+            // se comería las últimas filas.
+            let mut grid = div()
+                .flex()
+                .flex_col()
+                .flex_none()
+                .w_full()
+                .rounded(t.round(10.))
+                .border_1()
+                .border_color(t.line_strong)
+                .overflow_hidden()
+                .text_size(px(size * 0.8));
+            for (r, row) in block.rows.iter().enumerate() {
+                let mut line = div()
+                    .flex()
+                    .w_full()
+                    .when(r > 0, |d| d.border_t_1().border_color(t.line))
+                    .when(r == 0, |d| d.bg(t.hover).font_weight(FontWeight::SEMIBOLD))
+                    .when(r > 0 && r % 2 == 0, |d| d.bg(t.hover.opacity(0.5)));
+                for (c, cell) in row.iter().enumerate() {
+                    let share = weights.get(c).copied().unwrap_or(3.) / total.max(1.);
+                    let cell = div()
+                        .w(gpui::relative(share))
+                        .flex_none()
+                        .min_w_0()
+                        .px(px(size * 0.55))
+                        .py(px(size * 0.35))
+                        .when(c > 0, |d| d.border_l_1().border_color(t.line))
+                        .map(|d| match aligns.get(c) {
+                            Some(Align::Center) => d.text_center(),
+                            Some(Align::Right) => d.text_right(),
+                            _ => d,
+                        })
+                        .child(styled(text[cell.clone()].trim()));
+                    line = line.child(cell);
+                }
+                grid = grid.child(line);
+            }
+            grid.into_any_element()
+        } else if block.rule {
+            div()
+                .w_full()
+                .h(px(1.))
+                .my(px(size * 0.4))
+                .bg(t.line_strong)
+                .into_any_element()
+        } else if let Some((dest, alt)) = &block.image {
+            let found = local(base, dest)
+                .filter(|p| p.is_file())
+                .or_else(|| local(root, dest.trim_start_matches("../")).filter(|p| p.is_file()));
+            match found {
+                Some(path) => div()
+                    .w_full()
+                    .flex()
+                    .justify_center()
+                    .child(
+                        gpui::img(path)
+                            .max_w_full()
+                            .max_h(px(size * 16.))
+                            .object_fit(gpui::ObjectFit::Contain)
+                            .rounded(t.round(10.)),
+                    )
+                    .into_any_element(),
+                None => div()
+                    .text_size(px(size * 0.7))
+                    .text_color(t.faint)
+                    .child(format!("Imagen no encontrada: {alt}"))
+                    .into_any_element(),
+            }
+        } else if let Some(math) = &block.math {
+            match crate::formula::view(&text[math.clone()], true, size, cx) {
+                Ok(formula) => div()
+                    .w_full()
+                    .flex()
+                    .justify_center()
+                    .child(formula)
+                    .into_any_element(),
+                Err(_) => div()
+                    .font_family("monospace")
+                    .text_color(t.muted)
+                    .child(text[math.clone()].to_owned())
+                    .into_any_element(),
+            }
+        } else if block.code {
+            let inside = block.inside.clone().unwrap_or_else(|| block.content(text));
+            div()
+                .w_full()
+                .px(px(size * 0.7))
+                .py(px(size * 0.5))
+                .rounded(t.round(10.))
+                .bg(t.code)
+                .font_family("monospace")
+                .text_size(px(size * 0.72))
+                .text_color(t.text)
+                .whitespace_normal()
+                .children(
+                    text[inside]
+                        .lines()
+                        .map(|line| div().min_h(px(size)).child(line.to_owned())),
+                )
+                .into_any_element()
+        } else {
+            let range = block.content(text);
+            let mut line = div().min_w_0().text_size(px(size));
+            if block.heading > 0 {
+                let grow = [1.7, 1.35, 1.15, 1.05, 1., 1.][block.heading - 1];
+                line = line
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_size(px(size * grow))
+                    .mt(px(size * 0.2));
+            } else if let Some(item) = &block.item {
+                let mark = match &item.marker {
+                    Marker::Bullet => div()
+                        .flex_none()
+                        .text_color(t.accent_text)
+                        .child("•")
+                        .into_any_element(),
+                    Marker::Number(n) => div()
+                        .flex_none()
+                        .text_color(t.accent_text)
+                        .child(n.clone())
+                        .into_any_element(),
+                    Marker::Task(done, _) => div()
+                        .flex_none()
+                        .mt(px(size * 0.25))
+                        .size(px(size * 0.85))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(t.round(5.))
+                        .border_2()
+                        .border_color(if *done { t.accent } else { t.line_strong })
+                        .when(*done, |d| {
+                            d.bg(t.accent)
+                                .child(crate::ui::icon("check", size * 0.6, t.on_accent))
+                        })
+                        .into_any_element(),
+                };
+                line = line
+                    .pl(px(size * item.depth as f32))
+                    .flex()
+                    .gap(px(size * 0.45))
+                    .child(mark)
+                    .when(matches!(item.marker, Marker::Task(true, _)), |d| {
+                        d.text_color(t.muted).line_through()
+                    });
+            } else if block.quote {
+                line = line
+                    .pl(px(size * 0.7))
+                    .border_l_4()
+                    .border_color(t.accent)
+                    .text_color(t.muted);
+            }
+            line.child(styled(&text[range])).into_any_element()
+        };
+        out.push(element);
+    }
+    out
+}
+
 fn rich(raw: &str, around: &Around, t: &Theme) -> Preview {
     let spans = visual::spans(raw, 0..raw.len());
     let mut out = Preview::default();

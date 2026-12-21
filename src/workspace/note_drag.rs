@@ -1,7 +1,7 @@
 use super::*;
 use crate::theme::Theme;
 
-struct DragNote {
+pub(super) struct DragNote {
     source: PathBuf,
     /// Todas las notas que viajan: la elegida entre varias, o solo `source`.
     all: Vec<PathBuf>,
@@ -35,9 +35,69 @@ pub(super) fn outbound(paths: &[PathBuf]) -> Option<ExternalDragPayload> {
     (!files.is_empty()).then(|| ExternalDragPayload::Files(FileDragPaths::new(files)))
 }
 
-/// Una nota arrastrada desde la lista de la vista avanzada: dentro de la ventana no va a
-/// ninguna parte; fuera, se suelta en otra app.
+/// Una nota arrastrada desde la lista de la vista avanzada: dentro de la ventana va a una
+/// carpeta de la barra lateral o a un panel, que la abre; fuera, se suelta en otra app.
 pub(super) struct ListDrag(pub(super) PathBuf);
+
+/// Lo que lleva un arrastre de hojas: sus archivos.
+pub(super) trait Carries {
+    fn paths(&self) -> Vec<PathBuf>;
+}
+
+impl Carries for DragNote {
+    fn paths(&self) -> Vec<PathBuf> {
+        self.all.clone()
+    }
+}
+
+impl Carries for ListDrag {
+    fn paths(&self) -> Vec<PathBuf> {
+        vec![self.0.clone()]
+    }
+}
+
+impl Workspace {
+    /// En Windows, GPUI no saca archivos de la ventana: cuando un arrastre de hojas cruza el
+    /// borde, se cancela el suyo y sigue uno del sistema con los mismos archivos.
+    #[cfg(windows)]
+    pub(super) fn drag_out<T: Carries + 'static>(&self, frame: Div, cx: &Context<Self>) -> Div {
+        frame.on_drag_move(cx.listener(|v, event: &DragMoveEvent<T>, window, cx| {
+            let inside = Bounds::new(Point::default(), window.viewport_size());
+            if inside.contains(&event.event.position) {
+                return;
+            }
+            let paths: Vec<PathBuf> = event
+                .drag(cx)
+                .paths()
+                .into_iter()
+                .filter(|path| path.is_file())
+                .collect();
+            let hwnd = raw_window_handle::HasWindowHandle::window_handle(window)
+                .ok()
+                .and_then(|handle| match handle.as_raw() {
+                    raw_window_handle::RawWindowHandle::Win32(raw) => Some(raw.hwnd.get()),
+                    _ => None,
+                });
+            let Some(hwnd) = hwnd.filter(|_| !paths.is_empty()) else {
+                return;
+            };
+            cx.stop_active_drag(window);
+            v.explorer.drag = None;
+            cx.notify();
+            // El arrastre del sistema mueve los mensajes de la ventana mientras dura: se lanza
+            // desde una tarea, sin la app prestada.
+            cx.spawn(async move |_, _| {
+                super::drag_out::run(hwnd, &paths);
+            })
+            .detach();
+        }))
+    }
+
+    #[cfg(not(windows))]
+    pub(super) fn drag_out<T: Carries + 'static>(&self, frame: Div, _: &Context<Self>) -> Div {
+        frame
+    }
+}
 
 /// La etiqueta que sigue al puntero mientras se arrastra una hoja de la lista.
 pub(super) struct Leaving {
@@ -69,7 +129,7 @@ impl Render for Leaving {
             angle,
             badge(t, icon, angle),
             self.name.clone(),
-            "Suéltala en otra app".into(),
+            "Suéltala en una carpeta, un panel u otra app".into(),
         )
     }
 }
