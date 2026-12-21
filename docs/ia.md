@@ -35,13 +35,16 @@ Si en la carpeta de ramas ya hay una «Memoria» de otra instalación o de otra 
 
 ### Resumen de cada sesión
 
-Con la rama de memoria creada, activa **Resumen de cada sesión** para que Claude Code guarde y recupere su trabajo solo, sin que se lo pidas. Drasil añade tres hooks a `~/.claude/settings.json` sin tocar los que ya tengas:
+Con la rama de memoria creada, activa **Resumen de cada sesión** para que Claude Code guarde y recupere su trabajo solo, sin que se lo pidas. Drasil añade cuatro hooks a `~/.claude/settings.json` sin tocar los que ya tengas, y al abrirse los pone al día para que apunten a la versión instalada:
 
 | Cuándo | Qué hace |
 | --- | --- |
 | Al empezar una sesión | Le da a Claude el índice de la memoria y las cinco últimas sesiones del proyecto. |
+| Al acabar cada respuesta | Actualiza el resumen. En la app de escritorio las sesiones casi nunca se cierran, así que no espera al final. |
 | Al compactar la conversación | Guarda el resumen hasta ese momento. |
 | Al terminar | Guarda el resumen completo. |
+
+Solo la creación de la hoja queda en el historial; las actualizaciones de cada respuesta no lo llenan.
 
 Cada sesión queda en una hoja de `Sesiones/<proyecto>`. El proyecto es la carpeta donde trabajaba Claude, y una sesión retomada sigue en la misma hoja. La hoja reúne lo que pediste, los avances que Claude anotó, los archivos que cambió, los comandos que ejecutó (sin los que solo leían) y su última respuesta.
 

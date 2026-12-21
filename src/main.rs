@@ -842,6 +842,16 @@ fn main() {
                 .spawn(async {
                     if let Ok(data) = storage::data() {
                         snapshots::prune(&data);
+                        // Los hooks de las sesiones apuntan a esta copia y traen los eventos
+                        // de esta versión. Solo se escribe si algo cambió.
+                        if access::Access::load(&data).sessions
+                            && let (Ok(file), Ok(exe)) =
+                                (mcp::sessions::claude_settings(), std::env::current_exe())
+                            && let Some(exe) = exe.to_str()
+                            && let Err(e) = mcp::sessions::configure(&file, Some(exe))
+                        {
+                            eprintln!("No se pudieron poner al día los hooks de Claude Code: {e}");
+                        }
                         // Una memoria de una versión anterior se pone al día sin perder nada.
                         if let Some(memory) = access::Access::load(&data).memory
                             && memory.is_dir()

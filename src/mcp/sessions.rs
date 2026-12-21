@@ -13,7 +13,7 @@ use crate::{
     access::{self, Access, Level},
     input::visual::property,
     properties::{self, Value as Prop},
-    workspace::controls::note_name,
+    workspace::{controls::note_name, outside},
 };
 use serde_json::{Value, json};
 use std::{
@@ -24,12 +24,17 @@ use std::{
 
 /// Carpeta de la rama de memoria donde van los resúmenes.
 pub(crate) const FOLDER: &str = "Sesiones";
-/// Eventos de Claude Code que se enganchan, con el argumento que recibe Drasil.
-const EVENTS: [(&str, &str); 3] = [
+/// Eventos de Claude Code que se enganchan, con el argumento que recibe Drasil. `Stop` llega
+/// al acabar cada respuesta: en la app de escritorio una sesión casi nunca se cierra, así que
+/// esperar a `SessionEnd` dejaría la mayoría sin resumen.
+const EVENTS: [(&str, &str); 4] = [
     ("SessionStart", "session-start"),
-    ("SessionEnd", "session-end"),
+    ("Stop", "session-end"),
     ("PreCompact", "session-end"),
+    ("SessionEnd", "session-end"),
 ];
+/// Lo que se lee del principio de cada hoja para saber de qué sesión es.
+const HEAD: u64 = 2048;
 const FLAG: &str = "--hook";
 
 /// Lo que se guarda como mucho de cada cosa, para que el resumen siga siendo breve.
@@ -531,10 +536,13 @@ fn existing(folder: &Path, id: &str) -> Option<PathBuf> {
         .map(|e| e.path())
         .filter(|p| p.extension().is_some_and(|e| e == "md"))
         .find(|p| {
-            read_note(p)
-                .ok()
-                .and_then(|text| property(&text, "session"))
-                .is_some_and(|s| s == id)
+            // Solo el principio: tras cada respuesta se busca entre todas las de la carpeta.
+            // En bytes: el corte puede caer a mitad de una letra acentuada.
+            let mut head = Vec::new();
+            fs::File::open(p)
+                .and_then(|f| f.take(HEAD).read_to_end(&mut head))
+                .is_ok()
+                && property(&String::from_utf8_lossy(&head), "session").is_some_and(|s| s == id)
         })
 }
 
@@ -571,8 +579,15 @@ fn save(data: &Path, input: &Value) -> io::Result<Option<PathBuf>> {
     let text = note_text(id, &project, &digest)?;
     if let Some(path) = existing(&folder, id) {
         let base = read_note(&path)?;
+        // La hoja se rehace tras cada respuesta: solo su creación va al historial, para no
+        // llenarlo con un cambio por turno. Se guarda igual sin pisar lo que se edite a la vez.
         if base != text {
-            session.save(&vault, &path, &base, text)?;
+            outside::save(
+                Some(&crate::storage::registry_in(data)),
+                &path,
+                &base,
+                &text,
+            )?;
         }
         return Ok(Some(path));
     }
@@ -937,7 +952,7 @@ mod tests {
         assert_eq!(fs::read_dir(path.parent().unwrap())?.count(), 1);
         // Queda en el historial, con quién la escribió.
         let changes = crate::history::list(&data, 10);
-        assert_eq!(changes.len(), 2);
+        assert_eq!(changes.len(), 1, "solo la creación va al historial");
         assert!(
             changes
                 .iter()
@@ -981,6 +996,10 @@ mod tests {
         let settings: Value = serde_json::from_str(&fs::read_to_string(&file)?)?;
         let start = settings["hooks"]["SessionStart"].as_array().unwrap();
         assert_eq!(start.len(), 2);
+        assert_eq!(
+            settings["hooks"]["Stop"][0]["hooks"][0]["command"],
+            "\"/opt/drasil/drasil\" --hook session-end"
+        );
         assert_eq!(start[0]["hooks"][0], mine);
         assert_eq!(
             start[1]["hooks"][0]["command"],
