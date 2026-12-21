@@ -933,9 +933,15 @@ impl Workspace {
         let pane = self.panes.active;
         let root = self.vault.path.clone();
         match command {
-            Command::NewNote => self.start_create(pane, root, false, window, cx),
-            Command::NewFolder => self.start_create(pane, root, true, window, cx),
-            Command::NewBase => self.new_base(root, window, cx),
+            Command::NewNote => {
+                let dir = self.focus_dir(cx);
+                self.start_create(pane, dir, false, window, cx)
+            }
+            Command::NewFolder => {
+                let dir = self.focus_dir(cx);
+                self.start_create(pane, dir, true, window, cx)
+            }
+            Command::NewBase => self.new_base(self.focus_dir(cx), window, cx),
             Command::NewTab => {
                 self.panes.add(pane);
                 window.focus(&self.focus, cx);
@@ -977,7 +983,7 @@ impl Workspace {
             Command::Export(format) => self.export_current(format, cx),
             Command::Today => self.open_today(window, cx),
             Command::Unique => self.new_unique(window, cx),
-            Command::FromTemplate => self.choose_template(root, window, cx),
+            Command::FromTemplate => self.choose_template(self.focus_dir(cx), window, cx),
             Command::NewTemplate => self.open_pick(super::reshaping::Pick::NewTemplate, window, cx),
             Command::SaveAsTemplate => match self.panes.current().path().map(Path::to_owned) {
                 Some(path) => self.save_as_template(path, window, cx),

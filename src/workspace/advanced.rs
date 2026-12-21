@@ -1242,7 +1242,7 @@ impl Workspace {
     }
 
     /// Dónde va una nota nueva desde la lista: a la carpeta que se está viendo, o a la raíz.
-    fn new_note_dir(&self) -> PathBuf {
+    pub(super) fn new_note_dir(&self) -> PathBuf {
         match &self.advanced.place {
             Place::Folder(dir) => dir.clone(),
             _ => self.vault.path.clone(),
