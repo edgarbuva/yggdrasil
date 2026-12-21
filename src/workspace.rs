@@ -733,7 +733,10 @@ impl Render for Workspace {
             .when_some(t.font.clone(), |d, font| d.font_family(font))
             .text_color(t.text)
             .text_size(px(13.5));
+        // Sacar hojas de la ventana: en Windows a mano; en los demás sistemas lo hace GPUI.
+        #[cfg(windows)]
         let frame = self.drag_out::<note_drag::ListDrag>(frame, cx);
+        #[cfg(windows)]
         let frame = self.drag_out::<note_drag::DragNote>(frame, cx);
         #[cfg(target_os = "linux")]
         let frame = frame.child(titlebar(

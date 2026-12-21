@@ -96,11 +96,6 @@ impl Workspace {
             .detach();
         }))
     }
-
-    #[cfg(not(windows))]
-    pub(super) fn drag_out<T: 'static>(&self, frame: Div, _: &Context<Self>) -> Div {
-        frame
-    }
 }
 
 /// La etiqueta que sigue al puntero mientras se arrastra una hoja de la lista.
