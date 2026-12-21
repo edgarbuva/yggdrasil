@@ -39,17 +39,21 @@ pub(super) fn outbound(paths: &[PathBuf]) -> Option<ExternalDragPayload> {
 /// carpeta de la barra lateral o a un panel, que la abre; fuera, se suelta en otra app.
 pub(super) struct ListDrag(pub(super) PathBuf);
 
-/// Lo que lleva un arrastre de hojas: sus archivos.
+/// Lo que lleva un arrastre de hojas: sus archivos. Solo hace falta en Windows, donde se sacan
+/// de la ventana a mano; en los demás sistemas lo hace GPUI.
+#[cfg(windows)]
 pub(super) trait Carries {
     fn paths(&self) -> Vec<PathBuf>;
 }
 
+#[cfg(windows)]
 impl Carries for DragNote {
     fn paths(&self) -> Vec<PathBuf> {
         self.all.clone()
     }
 }
 
+#[cfg(windows)]
 impl Carries for ListDrag {
     fn paths(&self) -> Vec<PathBuf> {
         vec![self.0.clone()]
@@ -94,7 +98,7 @@ impl Workspace {
     }
 
     #[cfg(not(windows))]
-    pub(super) fn drag_out<T: Carries + 'static>(&self, frame: Div, _: &Context<Self>) -> Div {
+    pub(super) fn drag_out<T: 'static>(&self, frame: Div, _: &Context<Self>) -> Div {
         frame
     }
 }
