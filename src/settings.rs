@@ -72,6 +72,8 @@ pub struct Settings {
     themes: Vec<crate::themes::Entry>,
     /// Cuánto duran y ocupan las copias de las notas.
     limits: Option<crate::snapshots::Limits>,
+    /// Una carpeta «Memoria» de antes que se puede adoptar en lugar de crear otra.
+    found_memory: bool,
 }
 
 struct LockForm {
@@ -87,6 +89,8 @@ struct Loaded {
     folder: Option<PathBuf>,
     lock: Option<u32>,
     limits: Option<crate::snapshots::Limits>,
+    /// Una carpeta «Memoria» de antes que se puede adoptar en lugar de crear otra.
+    found_memory: bool,
 }
 
 fn load() -> io::Result<Loaded> {
@@ -98,6 +102,7 @@ fn load() -> io::Result<Loaded> {
         folder: folder(),
         lock: crate::lock::load(&data).map(|c| c.idle),
         limits: Some(crate::snapshots::limits(&data)),
+        found_memory: access::found_memory(&data, MEMORY),
     })
 }
 
@@ -159,6 +164,7 @@ pub fn open(cx: &mut App) {
                     lock_form: None,
                     themes: vec![],
                     limits: None,
+                    found_memory: false,
                 };
                 view.reload(cx);
                 view
@@ -168,6 +174,9 @@ pub fn open(cx: &mut App) {
         cx,
     );
 }
+
+/// Nombre de la rama de memoria que se crea o se adopta.
+const MEMORY: &str = "Memoria";
 
 /// Lo que otro programa necesita para arrancar el servidor.
 fn launcher() -> io::Result<String> {
@@ -303,6 +312,7 @@ impl Settings {
                         view.folder = loaded.folder;
                         view.lock = loaded.lock;
                         view.limits = loaded.limits;
+                        view.found_memory = loaded.found_memory;
                     }
                     Err(e) => view.notice = Some((false, e.to_string())),
                 }
@@ -1101,21 +1111,34 @@ impl Settings {
             ),
             None => row(
                 "Rama de memoria",
-                if home.is_some() {
-                    "Lo que la IA debe recordar entre conversaciones."
-                } else {
-                    "Antes elige dónde puede crear ramas."
+                match &home {
+                    None => "Antes elige dónde puede crear ramas.".into(),
+                    Some(home) if self.found_memory => format!(
+                        "Ya tienes una carpeta «{MEMORY}» en {}: se adopta y se pone al día, \
+                         sin perder nada.",
+                        ui::short_path(home)
+                    ),
+                    Some(_) => "Lo que la IA debe recordar entre conversaciones.".into(),
                 },
                 t,
             )
             .child(
-                ui::button("memory", "Crear", ui::Kind::Plain, ready, t).when(ready, |d| {
+                ui::button(
+                    "memory",
+                    if self.found_memory {
+                        "Adoptar"
+                    } else {
+                        "Crear"
+                    },
+                    ui::Kind::Plain,
+                    ready,
+                    t,
+                )
+                .when(ready, |d| {
                     d.on_click(cx.listener(|view, _, _, cx| {
                         view.run(cx, || {
-                            access::create_vault(&storage::data()?, "Memoria", true)?;
-                            Ok(Some(
-                                "Rama «Memoria» creada, con permiso para la IA.".into(),
-                            ))
+                            let made = access::create(&storage::data()?, MEMORY, true)?;
+                            Ok(Some(made.message()))
                         })
                     }))
                 }),

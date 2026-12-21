@@ -5,6 +5,7 @@ Cada apartado encabeza la página de su versión en GitHub. El proyecto sigue el
 ## [1.8.0] - 2026-12-21
 
 - **Resumen de cada sesión**: con la rama de memoria creada, un interruptor de Configuración › Inteligencia artificial añade tres hooks a Claude Code. Al terminar o compactar una sesión, Drasil guarda en `Sesiones/<proyecto>` lo que se pidió, los avances, los archivos cambiados, los comandos y la última respuesta. Al empezar la siguiente, Claude recibe el índice de la memoria y las cinco últimas sesiones del proyecto. Se hace en tu equipo, sin llamar a ningún modelo; lo que parece una clave se guarda como ‹oculto›, y con contraseña puesta no hace nada mientras la app está bloqueada.
+- **Adoptar una memoria anterior**: si ya tienes una carpeta «Memoria» de otra versión o instalación, Configuración ofrece **Adoptar** en lugar de decir que ya existe. Drasil la registra y le añade las carpetas y los apartados del índice que falten, sin tocar tus hojas. La estructura de la memoria lleva versión, y al abrir la app se pone al día sola.
 
 ## [1.7.2] - 2026-12-21
 

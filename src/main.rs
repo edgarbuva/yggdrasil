@@ -838,6 +838,13 @@ fn main() {
                 .spawn(async {
                     if let Ok(data) = storage::data() {
                         snapshots::prune(&data);
+                        // Una memoria de una versión anterior se pone al día sin perder nada.
+                        if let Some(memory) = access::Access::load(&data).memory
+                            && memory.is_dir()
+                            && let Err(e) = access::upgrade_memory(&memory)
+                        {
+                            eprintln!("No se pudo poner al día la memoria: {e}");
+                        }
                     }
                 })
                 .detach();

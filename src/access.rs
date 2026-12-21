@@ -109,9 +109,51 @@ impl Access {
 
 const INDEX: &str = "---\nicon: 🧠\ncover: degradado-aurora\n---\nPunto de partida de la memoria. Cada línea enlaza una hoja y resume lo que hay en ella.\n\n## Preferencias\n\n## Proyectos\n\n## Personas\n\n## Referencias\n";
 pub const INDEX_NAME: &str = "Índice.md";
+/// Las carpetas de la memoria, con su apartado del mismo nombre en el índice.
+const SECTIONS: [&str; 4] = ["Preferencias", "Proyectos", "Personas", "Referencias"];
+/// Versión de la estructura de la rama de memoria. Cuando cambie, sube el número y añade su
+/// paso en `upgrade_memory`: así una memoria de cualquier versión anterior se pone al día
+/// sin perder nada.
+pub const MEMORY_LAYOUT: u64 = 1;
+/// Dónde guarda la rama la versión de su estructura, junto a la otra configuración de la rama.
+const LAYOUT_FILE: &str = "memory.json";
 
 /// Crea una bóveda en la carpeta permitida, la registra y da acceso a ella.
 pub fn create_vault(data: &Path, name: &str, memory: bool) -> io::Result<PathBuf> {
+    create(data, name, memory).map(|made| made.root)
+}
+
+/// Lo que pasó al crear una rama: si ya existía y se adoptó, y lo que se cambió en ella.
+#[derive(Debug)]
+pub struct Made {
+    pub root: PathBuf,
+    pub adopted: bool,
+    pub changes: Vec<String>,
+}
+
+impl Made {
+    /// El aviso para la persona.
+    pub fn message(&self) -> String {
+        let name = self
+            .root
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned();
+        match (self.adopted, self.changes.is_empty()) {
+            (false, _) => format!("Rama «{name}» creada, con permiso para la IA."),
+            (true, true) => format!("Se adoptó la rama «{name}» que ya tenías, tal como estaba."),
+            (true, false) => format!(
+                "Se adoptó la rama «{name}» que ya tenías y se puso al día: {}.",
+                self.changes.join(", ")
+            ),
+        }
+    }
+}
+
+/// Como `create_vault`, pero una memoria que ya existe en esa carpeta (de otra versión, o de
+/// una instalación anterior) se adopta y se pone al día en lugar de rechazarse.
+pub fn create(data: &Path, name: &str, memory: bool) -> io::Result<Made> {
     let access = Access::load(data);
     let home = access.home.ok_or_else(|| {
         io::Error::other("Falta elegir en Configuración la carpeta donde se pueden crear ramas.")
@@ -119,21 +161,35 @@ pub fn create_vault(data: &Path, name: &str, memory: bool) -> io::Result<PathBuf
     if memory && access.memory.is_some_and(|path| path.is_dir()) {
         return Err(io::Error::other("Ya hay una rama de memoria."));
     }
-    let root = storage::create(&home, name.trim()).map_err(|e| {
-        if e.kind() == io::ErrorKind::AlreadyExists {
-            io::Error::new(e.kind(), "Ya existe una carpeta con ese nombre.")
-        } else {
-            e
+    let name = name.trim();
+    let existing = home.join(name);
+    let adopted = memory && storage::valid(name) && existing.is_dir();
+    let root = if adopted {
+        if !looks_like_memory(&existing)? {
+            return Err(io::Error::other(format!(
+                "Ya existe una carpeta «{name}» que no parece una memoria. Renómbrala o \
+                 muévela, y vuelve a intentarlo."
+            )));
         }
-    })?;
+        existing.canonicalize()?
+    } else {
+        storage::create(&home, name).map_err(|e| {
+            if e.kind() == io::ErrorKind::AlreadyExists {
+                io::Error::new(e.kind(), "Ya existe una carpeta con ese nombre.")
+            } else {
+                e
+            }
+        })?
+    };
     // La carpeta de sistema de las plantillas nace con la bóveda.
     crate::journal::ensure_template_dir(&root)?;
-    if memory {
-        for folder in ["Preferencias", "Proyectos", "Personas", "Referencias"] {
-            fs::create_dir(root.join(folder))?;
-        }
-        fs::write(root.join(INDEX_NAME), INDEX)?;
-    }
+    let changes = if memory {
+        let changes = upgrade_memory(&root)?;
+        // Una memoria nueva no tiene nada que contar: todo es de estreno.
+        if adopted { changes } else { Vec::new() }
+    } else {
+        Vec::new()
+    };
     let vault = storage::Vault::new(root.clone(), storage::Scope::Global);
     let root = storage::register(&storage::registry_in(data), &vault)?
         .into_iter()
@@ -146,7 +202,107 @@ pub fn create_vault(data: &Path, name: &str, memory: bool) -> io::Result<PathBuf
             access.memory = Some(root.clone());
         }
     })?;
-    Ok(root)
+    Ok(Made {
+        root,
+        adopted,
+        changes,
+    })
+}
+
+/// Si en la carpeta de ramas hay una memoria de antes, sin registrar, que se puede adoptar.
+pub fn found_memory(data: &Path, name: &str) -> bool {
+    let access = Access::load(data);
+    if access.memory.is_some_and(|path| path.is_dir()) {
+        return false;
+    }
+    access
+        .home
+        .map(|home| home.join(name))
+        .filter(|dir| dir.is_dir())
+        .is_some_and(|dir| looks_like_memory(&dir).unwrap_or(false))
+}
+
+/// Si una carpeta que ya existe puede adoptarse como memoria: vacía, con la marca de
+/// estructura, con el índice o con al menos dos de sus carpetas. Lo demás es de otra cosa
+/// y no se toca.
+fn looks_like_memory(root: &Path) -> io::Result<bool> {
+    let mut entries = fs::read_dir(root)?
+        .flatten()
+        .filter(|e| e.file_name() != crate::journal::TEMPLATES_DIR[0]);
+    if entries.next().is_none() {
+        return Ok(true);
+    }
+    let folders = SECTIONS.iter().filter(|f| root.join(f).is_dir()).count();
+    Ok(layout_file(root).is_file() || root.join(INDEX_NAME).is_file() || folders >= 2)
+}
+
+fn layout_file(root: &Path) -> PathBuf {
+    root.join(crate::journal::TEMPLATES_DIR[0])
+        .join(LAYOUT_FILE)
+}
+
+/// La versión de estructura de una memoria; 0 si es de antes de que se apuntara.
+pub fn memory_layout(root: &Path) -> u64 {
+    fs::read_to_string(layout_file(root))
+        .ok()
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+        .and_then(|value| value["layout"].as_u64())
+        .unwrap_or(0)
+}
+
+/// Pone al día la estructura de una memoria, paso a paso desde su versión, sin borrar ni
+/// sobrescribir nada de lo que haya escrito. Devuelve lo que cambió, para contarlo.
+///
+/// Cada paso solo corre una vez: si después se borra a propósito una carpeta, no vuelve.
+/// Una memoria de una versión más nueva que esta app se deja como está.
+pub fn upgrade_memory(root: &Path) -> io::Result<Vec<String>> {
+    let from = memory_layout(root);
+    if from >= MEMORY_LAYOUT {
+        return Ok(Vec::new());
+    }
+    let mut changes = Vec::new();
+    // Paso 1: la estructura de partida. Las carpetas y el índice que falten; al índice que ya
+    // existe solo se le añaden, al final, los apartados que no tenga.
+    if from < 1 {
+        for folder in SECTIONS {
+            let dir = root.join(folder);
+            if !dir.exists() {
+                fs::create_dir(&dir)?;
+                changes.push(format!("carpeta «{folder}»"));
+            }
+        }
+        let index = root.join(INDEX_NAME);
+        match fs::read_to_string(&index) {
+            Ok(text) => {
+                let missing: Vec<&str> = SECTIONS
+                    .into_iter()
+                    .filter(|s| !text.lines().any(|l| l.trim() == format!("## {s}")))
+                    .collect();
+                if !missing.is_empty() {
+                    let nl = if text.contains("\r\n") { "\r\n" } else { "\n" };
+                    let mut text = text.trim_end().to_owned();
+                    for section in &missing {
+                        text += &format!("{nl}{nl}## {section}");
+                    }
+                    text += nl;
+                    fs::write(&index, text)?;
+                    changes.push(format!("apartados del índice ({})", missing.join(", ")));
+                }
+            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                fs::write(&index, INDEX)?;
+                changes.push(format!("«{INDEX_NAME}»"));
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    // Los pasos de versiones futuras van aquí: `if from < 2 { … }`.
+    let file = layout_file(root);
+    if let Some(dir) = file.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    fs::write(&file, json!({ "layout": MEMORY_LAYOUT }).to_string())?;
+    Ok(changes)
 }
 
 #[cfg(test)]
@@ -202,6 +358,64 @@ mod tests {
         assert!(create_vault(dir.path(), "Otra", true).is_err());
         assert!(create_vault(dir.path(), "../fuera", false).is_err());
         assert!(create_vault(dir.path(), "Memoria", false).is_err());
+        assert_eq!(memory_layout(&root), MEMORY_LAYOUT);
+        Ok(())
+    }
+
+    /// Una memoria de otra instalación, a medias y con hojas propias.
+    #[test]
+    fn an_existing_memory_is_adopted_and_brought_up_to_date() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let home = dir.path().canonicalize()?;
+        Access::change(&home, |a| a.home = Some(home.clone()))?;
+        let old = home.join("Memoria");
+        fs::create_dir_all(old.join("Proyectos"))?;
+        fs::create_dir_all(old.join("Pruebas"))?;
+        fs::write(old.join("Pruebas").join("Nota.md"), "mía")?;
+        fs::write(
+            old.join(INDEX_NAME),
+            "Lo mío.\r\n\r\n## Proyectos\r\n- [[Drasil]]\r\n",
+        )?;
+        let made = create(&home, "Memoria", true)?;
+        assert!(made.adopted);
+        assert_eq!(made.root, old.canonicalize()?);
+        assert!(
+            made.message().contains("se puso al día"),
+            "{}",
+            made.message()
+        );
+        for folder in SECTIONS {
+            assert!(old.join(folder).is_dir(), "falta {folder}");
+        }
+        assert_eq!(
+            fs::read_to_string(old.join("Pruebas").join("Nota.md"))?,
+            "mía"
+        );
+        let index = fs::read_to_string(old.join(INDEX_NAME))?;
+        assert!(
+            index.starts_with("Lo mío.\r\n\r\n## Proyectos\r\n- [[Drasil]]"),
+            "{index}"
+        );
+        assert!(index.ends_with("## Referencias\r\n"), "{index:?}");
+        assert_eq!(index.matches("## Proyectos").count(), 1);
+        assert_eq!(Access::load(&home).memory.as_ref(), Some(&made.root));
+        // Ya al día: otra pasada no cambia nada, aunque falte una carpeta borrada a propósito.
+        fs::remove_dir(old.join("Personas"))?;
+        assert!(upgrade_memory(&old)?.is_empty());
+        assert!(!old.join("Personas").exists());
+        Ok(())
+    }
+
+    #[test]
+    fn a_folder_that_is_not_a_memory_is_left_alone() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let home = dir.path().canonicalize()?;
+        Access::change(&home, |a| a.home = Some(home.clone()))?;
+        fs::create_dir_all(home.join("Memoria"))?;
+        fs::write(home.join("Memoria").join("tesis.md"), "otra cosa")?;
+        assert!(create(&home, "Memoria", true).is_err());
+        assert!(!home.join("Memoria").join(INDEX_NAME).exists());
+        assert_eq!(Access::load(&home).memory, None);
         Ok(())
     }
 }

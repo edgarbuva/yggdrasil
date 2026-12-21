@@ -29,6 +29,8 @@ Otros dos permisos se conceden aparte:
 
 Con **Rama de memoria** creas una rama llamada «Memoria», con permiso para la IA, donde guarda lo que deba recordar. El asistente la consulta al empezar.
 
+Si en la carpeta de ramas ya hay una «Memoria» de otra instalación o de otra versión, el botón dice **Adoptar**. Drasil la registra tal como está y la pone al día: añade las carpetas y los apartados del índice que falten, sin borrar ni reescribir tus hojas. Una carpeta con ese nombre que no parezca una memoria (sin índice ni sus carpetas) no se toca. La rama guarda la versión de su estructura en `.yggdrasil/memory.json`, y al abrir Drasil se aplica lo que haya cambiado desde esa versión.
+
 ### Resumen de cada sesión
 
 Con la rama de memoria creada, activa **Resumen de cada sesión** para que Claude Code guarde y recupere su trabajo solo, sin que se lo pidas. Drasil añade tres hooks a `~/.claude/settings.json` sin tocar los que ya tengas:
