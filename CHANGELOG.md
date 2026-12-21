@@ -2,7 +2,7 @@
 
 Cada apartado encabeza la página de su versión en GitHub. El proyecto sigue el [versionado semántico](https://semver.org/lang/es/).
 
-## [1.7.1] - sin publicar
+## [1.7.1] - 2026-12-20
 
 - Yggdrasil ahora se llama **Drasil**, más fácil de pronunciar. Con el nombre cambian dos palabras en toda la app: las bóvedas son **ramas** y las notas son **hojas**. Las carpetas, los archivos y la carpeta `.yggdrasil` de cada rama no cambian, y las actualizaciones siguen llegando igual.
 - Vista avanzada: cada sección de la barra lateral (Ramas, Estados, Marcadores, Etiquetas, Canvas y Agentes) va en su propia tarjeta, del mismo tono neutro, con su icono y su número, y se pliega o despliega pulsando su título; la flecha gira y el contenido entra con una animación breve.
