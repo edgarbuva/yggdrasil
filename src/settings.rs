@@ -1137,7 +1137,7 @@ impl Settings {
                 .when(ready, |d| {
                     d.on_click(cx.listener(|view, _, _, cx| {
                         view.run(cx, || {
-                            let made = access::create(&storage::data()?, MEMORY, true)?;
+                            let made = access::create(&storage::data()?, MEMORY, true, true)?;
                             Ok(Some(made.message()))
                         })
                     }))

@@ -118,9 +118,10 @@ pub const MEMORY_LAYOUT: u64 = 1;
 /// Dónde guarda la rama la versión de su estructura, junto a la otra configuración de la rama.
 const LAYOUT_FILE: &str = "memory.json";
 
-/// Crea una bóveda en la carpeta permitida, la registra y da acceso a ella.
+/// Crea una bóveda en la carpeta permitida, la registra y da acceso a ella. Es lo que puede
+/// pedir la IA: nunca adopta una carpeta que ya exista, porque así se daría acceso a sí misma.
 pub fn create_vault(data: &Path, name: &str, memory: bool) -> io::Result<PathBuf> {
-    create(data, name, memory).map(|made| made.root)
+    create(data, name, memory, false).map(|made| made.root)
 }
 
 /// Lo que pasó al crear una rama: si ya existía y se adoptó, y lo que se cambió en ella.
@@ -151,9 +152,10 @@ impl Made {
     }
 }
 
-/// Como `create_vault`, pero una memoria que ya existe en esa carpeta (de otra versión, o de
-/// una instalación anterior) se adopta y se pone al día en lugar de rechazarse.
-pub fn create(data: &Path, name: &str, memory: bool) -> io::Result<Made> {
+/// Como `create_vault`, pero con `adopt` una memoria que ya existe en esa carpeta (de otra
+/// versión, o de una instalación anterior) se adopta y se pone al día en lugar de rechazarse.
+/// `adopt` solo lo pone la persona desde Configuración, nunca la IA.
+pub fn create(data: &Path, name: &str, memory: bool, adopt: bool) -> io::Result<Made> {
     let access = Access::load(data);
     let home = access.home.ok_or_else(|| {
         io::Error::other("Falta elegir en Configuración la carpeta donde se pueden crear ramas.")
@@ -163,7 +165,7 @@ pub fn create(data: &Path, name: &str, memory: bool) -> io::Result<Made> {
     }
     let name = name.trim();
     let existing = home.join(name);
-    let adopted = memory && storage::valid(name) && existing.is_dir();
+    let adopted = adopt && memory && storage::valid(name) && existing.is_dir();
     let root = if adopted {
         if !looks_like_memory(&existing)? {
             return Err(io::Error::other(format!(
@@ -376,7 +378,7 @@ mod tests {
             old.join(INDEX_NAME),
             "Lo mío.\r\n\r\n## Proyectos\r\n- [[Drasil]]\r\n",
         )?;
-        let made = create(&home, "Memoria", true)?;
+        let made = create(&home, "Memoria", true, true)?;
         assert!(made.adopted);
         assert_eq!(made.root, old.canonicalize()?);
         assert!(
@@ -413,8 +415,23 @@ mod tests {
         Access::change(&home, |a| a.home = Some(home.clone()))?;
         fs::create_dir_all(home.join("Memoria"))?;
         fs::write(home.join("Memoria").join("tesis.md"), "otra cosa")?;
-        assert!(create(&home, "Memoria", true).is_err());
+        assert!(create(&home, "Memoria", true, true).is_err());
         assert!(!home.join("Memoria").join(INDEX_NAME).exists());
+        assert_eq!(Access::load(&home).memory, None);
+        Ok(())
+    }
+
+    /// La IA no puede darse acceso a una carpeta que ya existe haciéndola pasar por memoria.
+    #[test]
+    fn the_ai_never_adopts_an_existing_folder() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let home = dir.path().canonicalize()?;
+        Access::change(&home, |a| a.home = Some(home.clone()))?;
+        let private = home.join("Privada");
+        fs::create_dir_all(private.join("Proyectos"))?;
+        fs::create_dir_all(private.join("Personas"))?;
+        assert!(create_vault(&home, "Privada", true).is_err());
+        assert_eq!(Access::load(&home).level(&private), Level::None);
         assert_eq!(Access::load(&home).memory, None);
         Ok(())
     }
