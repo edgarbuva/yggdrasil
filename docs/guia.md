@@ -7,7 +7,7 @@
 Drasil guarda tus **hojas** (archivos Markdown, `.md`) en **ramas**, que son carpetas normales de tu disco. Nada queda encerrado en la app: puedes abrir las mismas hojas con cualquier otro editor.
 
 1. Crea una rama nueva o abre una carpeta que ya tengas desde el selector de ramas, arriba a la izquierda.
-2. Pulsa **Nueva hoja** (⌘N) y escribe. Se guarda sola mientras escribes.
+2. Pulsa **Nueva hoja** (⌘N) y escribe. Se guarda sola mientras escribes. La hoja nace en la carpeta en la que estás (la que pulsaste en la barra lateral); en el diálogo, **Cambiar** deja elegir otra.
 3. Abre la **paleta** con ⌘K para buscar hojas por nombre o contenido y para cualquier orden de la app, también este manual.
 4. En **Configuración** (⌘,) eliges el tema, la letra, la vista de la barra lateral y todo lo demás.
 

@@ -959,6 +959,17 @@ pub const ALL: &[Feature] = &[
         ]),
     },
     Feature {
+        icon: "folder",
+        title: "Hojas nuevas en tu carpeta",
+        about: "⌘N y «Nueva hoja» crean la hoja en la carpeta en la que estás, y el diálogo \
+                deja cambiarla antes de crearla.",
+        since: "1.7.1",
+        control: Control::Tour(&[
+            "Pulsa una carpeta en la barra lateral y luego ⌘N: la hoja nace ahí.",
+            "En el diálogo, «Cambiar» enseña las carpetas de la rama para elegir otra.",
+        ]),
+    },
+    Feature {
         icon: "book",
         title: "Manual de usuario",
         about: "Todo lo que hace Drasil, por capítulos y sin salir de la app: desde los \

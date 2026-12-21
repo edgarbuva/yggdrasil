@@ -1029,7 +1029,7 @@ impl Workspace {
             )
             .child(
                 ui::icon_button("new-canvas", "pencil", "Nuevo canvas", None, t)
-                    .on_click(cx.listener(|v, _, w, cx| v.new_canvas(v.vault.path.clone(), w, cx))),
+                    .on_click(cx.listener(|v, _, w, cx| v.new_canvas(v.focus_dir(cx), w, cx))),
             )
             .child(
                 ui::icon_button("rules", "tree", "Exclusiones de memoria", None, t)

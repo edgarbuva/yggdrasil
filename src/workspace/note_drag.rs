@@ -595,6 +595,8 @@ impl Workspace {
                 .rounded(t.round(6.))
                 .when(target, |d| d.bg(t.accent_soft))
                 .child(row.on_click(cx.listener(move |v, e: &ClickEvent, w, cx| {
+                    // La fila pulsada marca la carpeta en la que nacen las hojas nuevas.
+                    v.keys.cursor = Some(path.clone());
                     if folder {
                         v.toggle(path.clone(), cx)
                     } else if is_canvas(&path) || !v.pick_note(&path, e.modifiers(), cx) {
