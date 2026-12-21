@@ -101,6 +101,8 @@ pub(super) struct Advanced {
     reading: bool,
     /// Lo que guarda la papelera de Drasil, mientras la vista avanzada está puesta.
     pub trash: Option<Vec<crate::trash::Item>>,
+    /// La Papelera, fija abajo, está abierta. Empieza cerrada.
+    pub trash_open: bool,
     pub look: Option<Look>,
     /// La pestaña con el menú de estados abierto.
     status_menu: Option<usize>,
@@ -855,14 +857,13 @@ impl Workspace {
             .child(self.canvas_card(cx))
             .child(self.agents_card(cx))
             .children(self.plugin_sections(cx))
-            .child(self.trash_card(cx))
     }
 
     /// Las ramas registradas y, bajo la abierta, sus carpetas de primer nivel.
     fn branch_rows(&self, cx: &Context<Self>) -> Vec<AnyElement> {
         let t = theme::of(cx);
         let state = &self.advanced;
-        let hue = Section::Branches.hue(theme::dark(cx));
+        let hue = t.muted;
         let mut rows = Vec::new();
         let vaults = state.vaults.as_deref().unwrap_or_default();
         let active_known = vaults.iter().any(|v| v.path == self.vault.path);
@@ -917,7 +918,7 @@ impl Workspace {
                     .flex()
                     .items_center()
                     .rounded(t.round(6.))
-                    .child(motion::glow("branch-on", hue.opacity(0.14), 6., active))
+                    .child(motion::glow("branch-on", t.accent_soft, 6., active))
                     .child(motion::hover(t.hover, 6.))
                     .child(main)
                     .child(
@@ -959,7 +960,7 @@ impl Workspace {
     /// Los canvas de la rama, los más recientes primero; «Ver todos» los pone en la lista.
     fn canvas_card(&self, cx: &Context<Self>) -> Div {
         let t = theme::of(cx);
-        let hue = Section::Canvas.hue(theme::dark(cx));
+        let hue = t.muted;
         let boards: Vec<&Row> = self
             .advanced
             .rows
@@ -1003,7 +1004,7 @@ impl Workspace {
                             .gap(px(8.))
                             .rounded(t.round(6.))
                             .cursor_pointer()
-                            .child(motion::glow("board-on", hue.opacity(0.14), 6., active))
+                            .child(motion::glow("board-on", t.accent_soft, 6., active))
                             .child(motion::hover(t.hover, 6.))
                             .child(ui::icon("canvas", 15., hue))
                             .child(
@@ -1441,7 +1442,7 @@ impl Workspace {
         } else {
             self.shown_name(&path)
         };
-        let canvas_hue = sections::Section::Canvas.hue(dark);
+        let canvas_hue = t.accent_text;
         // El distintivo: el emoji de la hoja, o el icono de su estado, o una hoja sin más.
         let badge =
             div()

@@ -810,14 +810,18 @@ impl Render for Workspace {
                             .children(self.plugin_sections(cx)),
                     )
                 })
+                .when(advanced, |d| d.children(self.trash_dock(cx)))
                 .child(
                     div()
                         .flex_none()
                         .flex()
+                        .items_center()
+                        .gap(px(2.))
                         .px(px(8.))
                         .py(px(7.))
                         .child(ui::theme_switch(cx))
                         .child(div().flex_1())
+                        .when(advanced, |d| d.child(self.trash_button(cx)))
                         .child(ui::settings_button(cx)),
                 );
         // El contenido conserva su ancho y se desliza; solo cambia el hueco que ocupa.

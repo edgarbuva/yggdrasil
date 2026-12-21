@@ -925,10 +925,10 @@ pub const ALL: &[Feature] = &[
     },
     Feature {
         icon: "sidebar",
-        title: "Secciones con color",
+        title: "Secciones plegables",
         about: "En la vista avanzada, cada sección de la barra lateral (Ramas, Estados, \
-                Etiquetas, Canvas, Agentes, Papelera) va en su tarjeta de color y se pliega \
-                con un clic en su título.",
+                Etiquetas, Canvas, Agentes) va en su propia tarjeta, separada de las demás, y \
+                se pliega con un clic en su título.",
         since: "1.7.1",
         control: Control::Tour(&[
             "Pon la vista avanzada en Configuración › Apariencia.",
@@ -949,12 +949,12 @@ pub const ALL: &[Feature] = &[
     Feature {
         icon: "trash",
         title: "Papelera de Drasil",
-        about: "Las hojas que borras desde Drasil (tú o una IA conectada) esperan 30 días al \
-                final de la barra lateral avanzada, listas para volver a su sitio.",
+        about: "Las hojas que borras desde Drasil (tú o una IA conectada) esperan 30 días en \
+                la papelera, fija abajo en la vista avanzada, listas para volver a su sitio.",
         since: "1.7.1",
         control: Control::Tour(&[
             "Borra una hoja: va a la papelera del sistema y, con una copia, a la de Drasil.",
-            "En la sección Papelera, pulsa el reloj de una hoja para restaurarla.",
+            "Abre la papelera, abajo junto a Configuración, y pulsa el reloj de una hoja.",
             "Si ya hay otra con su nombre, vuelve como «Nombre (restaurada)».",
         ]),
     },
@@ -977,8 +977,8 @@ pub const ALL: &[Feature] = &[
                 líneas que quitaron y las que añadieron, para abrirlo o revertirlo.",
         since: "1.7.1",
         control: Control::Tour(&[
-            "En la sección Agentes, pulsa el cuadro de su título. Sale aunque no haya ningún \
-             agente conectado, siempre que haya historial.",
+            "En la sección Agentes, pulsa «Ver cambios». Sale aunque no haya ningún agente \
+             conectado, siempre que haya historial.",
             "Recorre los cambios con ↑ y ↓; «Revertir» lo deshace sin perder lo posterior.",
         ]),
     },

@@ -355,7 +355,7 @@ En **Configuración › Apariencia** puedes cambiar la barra lateral por la vist
 
 ### Secciones
 
-Cada sección tiene su color para que se distinga de un vistazo: **Ramas**, **Estados**, **Marcadores**, **Etiquetas**, **Canvas**, **Agentes** y, al final, **Papelera**. Pulsa la cabecera para plegarla o desplegarla; la flecha de la derecha gira para indicarlo, y lo plegado se recuerda mientras la app está abierta. El número de la cabecera dice cuántas cosas hay dentro.
+Cada sección va en su propia tarjeta, separada de las demás: **Ramas**, **Estados**, **Marcadores**, **Etiquetas**, **Canvas** y **Agentes**. Pulsa la cabecera para plegarla o desplegarla; la flecha de la derecha gira para indicarlo, y lo plegado se recuerda mientras la app está abierta. El número de la cabecera dice cuántas cosas hay dentro.
 
 - **Canvas** enseña los tableros más recientes de la rama; **Ver todos** los lista en el panel de la derecha y el **+** crea uno nuevo.
 - **Agentes** enseña los asistentes de IA conectados y lo último que cambiaron (ver «Cambios de la IA»).
@@ -370,7 +370,7 @@ Arrastra una hoja de la lista o del árbol hasta una carpeta para moverla. Mient
 
 ## Papelera de Drasil
 
-Cuando Drasil manda una hoja a la papelera (desde el árbol, desde una selección, al fusionar o porque lo pidió un asistente de IA) guarda antes una copia. La sección **Papelera**, al final de la vista avanzada, lista esas hojas con su carpeta y cuándo se borraron.
+Cuando Drasil manda una hoja a la papelera (desde el árbol, desde una selección, al fusionar o porque lo pidió un asistente de IA) guarda antes una copia. La **Papelera** está fija abajo en la vista avanzada, junto al botón de Configuración: púlsala para abrirla. Lista esas hojas con su carpeta y cuándo se borraron.
 
 - El botón del reloj (**Restaurar**) devuelve la hoja a su sitio y la abre. Si ya hay otra con ese nombre, no la pisa: vuelve como «Nombre (restaurada)».
 - La **✕** que aparece al pasar el ratón olvida la copia.
@@ -378,7 +378,7 @@ Cuando Drasil manda una hoja a la papelera (desde el árbol, desde una selecció
 
 ## Cambios de la IA
 
-Cuando un asistente de IA cambia tus hojas a través del servidor MCP, Drasil apunta cada cambio. En la sección **Agentes** de la vista avanzada, el botón de ampliar abre **Cambios de la IA en detalle**, aunque ahora no haya ningún agente conectado.
+Cuando un asistente de IA cambia tus hojas a través del servidor MCP, Drasil apunta cada cambio. En la sección **Agentes** de la vista avanzada, el botón **Ver cambios** abre **Cambios de la IA en detalle**, aunque ahora no haya ningún agente conectado.
 
 - A la izquierda, cada cambio con su hoja, qué hizo (crear, editar, mover, borrar) y cuándo. ↑ y ↓ pasan de uno a otro.
 - A la derecha, las líneas que cambiaron: en verde lo añadido, en rojo lo quitado, con unas líneas de contexto.

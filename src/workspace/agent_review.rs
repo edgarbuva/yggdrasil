@@ -208,7 +208,7 @@ impl Workspace {
     pub(super) fn review_dialog(&self, review: &Review, cx: &Context<Self>) -> Div {
         let t = theme::of(cx);
         let dark = theme::dark(cx);
-        let hue = sections::Section::Agents.hue(dark);
+        let hue = t.accent_text;
         let now = now_ms();
         let changes = review.changes.as_deref();
         let mut list = div()

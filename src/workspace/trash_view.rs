@@ -1,5 +1,5 @@
-//! La papelera al final de la barra lateral avanzada: las hojas que Drasil borró en esta rama,
-//! con un botón para devolver cada una a su sitio. Se lee en segundo plano mientras la vista
+//! La papelera, fija abajo en la barra lateral avanzada junto al botón de Configuración: las
+//! hojas que Drasil borró en esta rama, con un botón para devolver cada una a su sitio. Se lee en segundo plano mientras la vista
 //! avanzada está puesta y se suelta al volver a la simple.
 use super::sections::{Head, Section};
 use super::*;
@@ -78,19 +78,69 @@ impl Workspace {
     }
 
     /// La sección «Papelera»: solo lo que borró Drasil, nunca el resto de la papelera del
-    /// sistema.
-    pub(super) fn trash_card(&self, cx: &Context<Self>) -> Div {
+    /// sistema. Va fija sobre la barra de abajo y solo se pinta abierta; su cabecera la cierra.
+    pub(super) fn trash_dock(&self, cx: &Context<Self>) -> Option<Stateful<Div>> {
+        if !self.advanced.trash_open {
+            return None;
+        }
         let items = self.advanced.trash.as_deref();
         let head = match items {
             Some(items) => Head::count(items.len()),
             None => Head::bare(),
         };
-        self.section_card(Section::Trash, head, || self.trash_rows(cx), cx)
+        let card = self.section_card(Section::Trash, head, || self.trash_rows(cx), cx);
+        Some(
+            div()
+                .id("trash-dock")
+                .flex_none()
+                .max_h(px(300.))
+                .overflow_y_scroll()
+                .px(px(8.))
+                .child(motion::rise("trash-dock-in", 180, 8., card)),
+        )
+    }
+
+    /// El botón de la barra de abajo que abre y cierra la Papelera, con cuántas hojas guarda.
+    pub(super) fn trash_button(&self, cx: &Context<Self>) -> Stateful<Div> {
+        let t = theme::of(cx);
+        let open = self.advanced.trash_open;
+        let count = self.advanced.trash.as_deref().map_or(0, <[_]>::len);
+        let label = if count == 0 {
+            "Papelera de Drasil, vacía".to_owned()
+        } else {
+            format!("Papelera de Drasil, {count} hojas")
+        };
+        div()
+            .id("trash-toggle")
+            .role(Role::Button)
+            .aria_label(label.clone())
+            .aria_expanded(open)
+            .tooltip(ui::hint(label, None))
+            .flex_none()
+            .h(px(28.))
+            .px(px(7.))
+            .flex()
+            .items_center()
+            .gap(px(5.))
+            .rounded(t.round(6.))
+            .cursor_pointer()
+            .when(open, |d| d.bg(t.active))
+            .child(motion::hover(t.hover, 6.))
+            .child(ui::icon("trash", 15., if open { t.text } else { t.muted }))
+            .when(count > 0, |d| {
+                d.child(
+                    div()
+                        .text_size(px(11.5))
+                        .text_color(t.faint)
+                        .child(count.to_string()),
+                )
+            })
+            .on_click(cx.listener(|v, _, _, cx| v.fold_section(Section::Trash, cx)))
     }
 
     fn trash_rows(&self, cx: &Context<Self>) -> Vec<AnyElement> {
         let t = theme::of(cx);
-        let hue = Section::Trash.hue(theme::dark(cx));
+        let hue = t.faint;
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_secs());

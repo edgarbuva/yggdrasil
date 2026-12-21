@@ -129,15 +129,30 @@ impl Workspace {
         head.dot = busy.then_some(green);
         let history = state.recent.as_ref().is_some_and(|r| !r.is_empty());
         if history {
+            // Con texto, no solo un icono: que se entienda qué abre sin pasar el ratón.
             head = head.action(
-                ui::icon_button(
-                    "agents-review",
-                    "maximize",
-                    "Ver los cambios de la IA en detalle",
-                    None,
-                    t,
-                )
-                .on_click(cx.listener(|view, _, w, cx| view.open_review(None, w, cx))),
+                div()
+                    .id("agents-review")
+                    .role(Role::Button)
+                    .aria_label("Ver los cambios de la IA en detalle")
+                    .tooltip(ui::hint("Ver los cambios de la IA en detalle", None))
+                    .flex_none()
+                    .h(px(22.))
+                    .px(px(8.))
+                    .flex()
+                    .items_center()
+                    .gap(px(5.))
+                    .rounded(t.round(6.))
+                    .border_1()
+                    .border_color(t.line_strong)
+                    .bg(t.raised)
+                    .cursor_pointer()
+                    .text_size(px(11.5))
+                    .text_color(t.text)
+                    .hover(|s| s.bg(t.hover))
+                    .child(ui::icon("maximize", 11., t.muted))
+                    .child("Ver cambios")
+                    .on_click(cx.listener(|view, _, w, cx| view.open_review(None, w, cx))),
             );
         }
         self.section_card(
