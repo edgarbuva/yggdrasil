@@ -28,3 +28,19 @@ Otros dos permisos se conceden aparte:
 ## Memoria entre conversaciones
 
 Con **Rama de memoria** creas una rama llamada «Memoria», con permiso para la IA, donde guarda lo que deba recordar. El asistente la consulta al empezar.
+
+### Resumen de cada sesión
+
+Con la rama de memoria creada, activa **Resumen de cada sesión** para que Claude Code guarde y recupere su trabajo solo, sin que se lo pidas. Drasil añade tres hooks a `~/.claude/settings.json` sin tocar los que ya tengas:
+
+| Cuándo | Qué hace |
+| --- | --- |
+| Al empezar una sesión | Le da a Claude el índice de la memoria y las cinco últimas sesiones del proyecto. |
+| Al compactar la conversación | Guarda el resumen hasta ese momento. |
+| Al terminar | Guarda el resumen completo. |
+
+Cada sesión queda en una hoja de `Sesiones/<proyecto>`. El proyecto es la carpeta donde trabajaba Claude, y una sesión retomada sigue en la misma hoja. La hoja reúne lo que pediste, los avances que Claude anotó, los archivos que cambió, los comandos que ejecutó (sin los que solo leían) y su última respuesta.
+
+El resumen se saca de la transcripción en tu equipo, sin llamar a ningún modelo ni gastar tokens. Las palabras que parecen claves, como el valor tras `password=` o un token largo, se guardan como ‹oculto›. Es un filtro aproximado: no pegues secretos en la conversación.
+
+Las hojas son Markdown normal. Las encuentras con **Memorias**, la IA las busca con `search_notes` y cada una queda en el historial, de donde se puede revertir. Con contraseña puesta, los hooks no hacen nada mientras la app está cerrada o bloqueada. Al apagar el interruptor se quitan los hooks, y los resúmenes ya guardados se quedan en la rama. Si mueves Drasil de sitio, pulsa **Conectar** otra vez para que los hooks apunten a la copia nueva.

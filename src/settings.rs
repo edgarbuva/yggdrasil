@@ -4,6 +4,7 @@ use crate::{
     access::{self, Access, Level},
     budget,
     history::{self, Change},
+    mcp::sessions,
     motion, picker, storage,
     theme::{self, Theme},
     ui,
@@ -228,7 +229,27 @@ fn connect() -> io::Result<String> {
         let error = String::from_utf8_lossy(&added.stderr);
         return Err(io::Error::other(error.trim().to_owned()));
     }
+    // Los hooks de la memoria de sesiones también tienen que apuntar a esta copia.
+    if Access::load(&storage::data()?).sessions {
+        sessions::configure(&sessions::claude_settings()?, Some(&exe))?;
+    }
     Ok("Claude Code ya está conectado. Abre una sesión nueva para usarlo.".into())
+}
+
+/// Enciende o apaga los resúmenes de sesión: el permiso y los hooks de Claude Code, a la vez.
+fn remember_sessions(on: bool) -> io::Result<Option<String>> {
+    let file = sessions::claude_settings()?;
+    if on {
+        sessions::configure(&file, Some(&launcher()?))?;
+    } else {
+        sessions::configure(&file, None)?;
+    }
+    Access::change(&storage::data()?, |access| access.sessions = on)?;
+    Ok(Some(if on {
+        "Claude Code guardará un resumen de cada sesión. Abre una sesión nueva para usarlo.".into()
+    } else {
+        "Ya no se guardan resúmenes de sesión. Los que hay se quedan en la rama.".into()
+    }))
 }
 
 fn ago(when: u64) -> String {
@@ -1100,6 +1121,28 @@ impl Settings {
                 }),
             ),
         };
+        let mut permissions = vec![create, delete, memory];
+        if self
+            .access
+            .memory
+            .as_ref()
+            .is_some_and(|path| path.is_dir())
+        {
+            let on = self.access.sessions;
+            permissions.push(
+                row(
+                    "Resumen de cada sesión",
+                    "Al terminar, Claude Code guarda en la memoria qué se pidió, qué cambió y cómo \
+                     acabó; al empezar, lee las últimas sesiones del proyecto.",
+                    t,
+                )
+                .child(
+                    switch("sessions", "Resumen de cada sesión", on, t).on_click(cx.listener(
+                        move |view, _, _, cx| view.run(cx, move || remember_sessions(!on)),
+                    )),
+                ),
+            );
+        }
         page.child(title("Conectar", t))
             .child(connect)
             .child(title("Acceso a cada rama", t))
@@ -1111,7 +1154,7 @@ impl Settings {
                 group(t, vaults)
             })
             .child(title("Permisos", t))
-            .child(group(t, [create, delete, memory]))
+            .child(group(t, permissions))
     }
 
     /// Cuánto se guardan las copias de las notas.

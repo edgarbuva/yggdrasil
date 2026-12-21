@@ -1098,6 +1098,21 @@ pub const ALL: &[Feature] = &[
             "Lo exportado sale siempre con sus colores de verdad, sobre blanco.",
         ]),
     },
+    Feature {
+        icon: "spark",
+        title: "Resumen de cada sesión",
+        about: "Claude Code guarda en la rama de memoria un resumen de cada sesión: qué se \
+                pidió, qué archivos cambió y cómo terminó. Al empezar la siguiente lee las \
+                últimas del proyecto. Se hace en tu equipo, sin gastar tokens.",
+        since: "1.8.0",
+        control: Control::Tour(&[
+            "En Configuración › Inteligencia artificial, crea la rama de memoria si aún no \
+             la tienes.",
+            "Activa «Resumen de cada sesión»: Drasil añade sus hooks a Claude Code.",
+            "Abre una sesión nueva de Claude Code. Al cerrarla, su resumen aparece en \
+             Sesiones, dentro de la rama de memoria.",
+        ]),
+    },
     #[cfg(any(windows, target_os = "macos"))]
     Feature {
         icon: "link",

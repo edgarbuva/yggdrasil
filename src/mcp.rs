@@ -31,6 +31,7 @@ mod mentions;
 mod props;
 mod reshape;
 mod review;
+pub mod sessions;
 mod snapshots;
 mod tagging;
 mod tools;
@@ -488,6 +489,14 @@ impl Session {
                 label(memory),
                 access::INDEX_NAME
             );
+            if access.sessions {
+                text += &format!(
+                    " En «{}/<proyecto>» Drasil guarda solo un resumen de cada sesión de Claude \
+                     Code: consúltalos para retomar trabajo, pero no los edites; lo que merezca \
+                     recordarse llévalo a una hoja temática.",
+                    sessions::FOLDER
+                );
+            }
         }
         text
     }

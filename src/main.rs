@@ -804,6 +804,15 @@ fn main() {
         }
         return;
     }
+    // Lo llama Claude Code al empezar y al terminar una sesión, para la memoria de sesiones.
+    // Un fallo se cuenta, pero nunca detiene a Claude Code.
+    if std::env::args().nth(1).as_deref() == Some("--hook") {
+        let event = std::env::args().nth(2).unwrap_or_default();
+        if let Err(error) = mcp::sessions::run(&event) {
+            eprintln!("Drasil: {error}");
+        }
+        return;
+    }
     // Solo la ventanita de la captura rápida, para un atajo del sistema (Linux).
     if std::env::args().nth(1).as_deref() == Some("--captura") {
         gpui_platform::application()

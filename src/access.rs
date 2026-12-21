@@ -33,6 +33,8 @@ pub struct Access {
     /// Carpeta donde puede crear bóvedas. Sin ella, no puede.
     pub home: Option<PathBuf>,
     pub memory: Option<PathBuf>,
+    /// Claude Code guarda un resumen de cada sesión en la rama de memoria y lo lee al empezar.
+    pub sessions: bool,
     vaults: Vec<(PathBuf, Level)>,
 }
 
@@ -51,6 +53,7 @@ impl Access {
             delete: flag("delete"),
             home: path("home"),
             memory: path("memory"),
+            sessions: flag("sessions"),
             vaults: vaults
                 .filter_map(|(path, level)| {
                     let level = [Level::Read, Level::Write]
@@ -73,6 +76,7 @@ impl Access {
             "delete": self.delete,
             "home": self.home,
             "memory": self.memory,
+            "sessions": self.sessions,
             "vaults": vaults,
         })
     }
