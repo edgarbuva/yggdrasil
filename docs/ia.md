@@ -10,6 +10,8 @@ En Configuración → Inteligencia artificial, activa la conexión, elige a qué
 
 La IA arranca Drasil con `--mcp` y habla con él por la entrada y la salida estándar ([MCP](https://modelcontextprotocol.io)). No se abre ningún puerto. Para probar sin tocar tus datos, la variable `YGGDRASIL_DATA` cambia la carpeta de ajustes e historial.
 
+En Windows, los ajustes y el historial están en `C:\Users\<tú>\.drasil`. Hasta la 1.7 estaban en AppData, donde la app de escritorio de Claude da a sus procesos una copia privada: el servidor MCP veía otros permisos y otras ramas que la app, y sus cambios no llegaban al historial. Al abrir Drasil 1.8 tus datos se mueven solos. Después pulsa **Conectar** para que Claude arranque esta versión.
+
 ## Qué puede hacer
 
 Lo que lea el asistente llega a su proveedor. Para cada rama eliges uno de estos niveles:

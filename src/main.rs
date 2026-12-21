@@ -825,6 +825,10 @@ fn main() {
             });
         return;
     }
+    // Antes de leer nada: los datos que seguían en AppData pasan a su carpeta de ahora.
+    if let Err(e) = storage::move_old_data() {
+        eprintln!("No se pudieron mover los datos de antes: {e}");
+    }
     yggdrasil::memory::start_local();
     gpui_platform::application()
         .with_assets(assets::Assets)

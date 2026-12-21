@@ -110,7 +110,7 @@ GitHub ejecuta las comprobaciones anteriores, salvo las pruebas gráficas, en ca
 
 ## Probar sin tocar tus notas
 
-`YGGDRASIL_DATA` cambia la carpeta de ajustes, registro de bóvedas e historial.
+`YGGDRASIL_DATA` cambia la carpeta de ajustes, registro de bóvedas e historial. Sin ella, la carpeta es `%USERPROFILE%\.drasil` en Windows y `yggdrasil` dentro de la carpeta de datos locales del sistema en Linux y macOS. En Windows no está en AppData porque la app de escritorio de Claude desvía lo que escriben sus procesos (el servidor MCP y los hooks) a una copia privada de AppData. Al arrancar, la app mueve a la carpeta nueva lo que quedara en `%LOCALAPPDATA%\yggdrasil`.
 
 ```powershell
 $env:YGGDRASIL_DATA = "$env:TEMP\yggdrasil-pruebas"; cargo run --locked
