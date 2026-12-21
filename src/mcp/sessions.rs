@@ -252,7 +252,7 @@ impl Digest {
             }
             "Bash" | "PowerShell" => {
                 if let Some(command) = input["command"].as_str()
-                    && !looking(command)
+                    && acts(command)
                 {
                     let first = command.lines().next().unwrap_or_default();
                     let command = cut(&redact(&flat(first)), COMMAND_CHARS);
@@ -278,45 +278,53 @@ impl Digest {
     }
 }
 
-/// Órdenes que solo miran: leer, buscar, listar. No dicen qué se hizo y llenarían la lista.
-fn looking(command: &str) -> bool {
-    const READ: [&str; 28] = [
-        "ls",
-        "cat",
-        "grep",
-        "rg",
-        "head",
-        "tail",
-        "find",
-        "cd",
-        "echo",
-        "wc",
-        "printf",
-        "file",
-        "pwd",
-        "which",
-        "type",
-        "tree",
-        "sort",
-        "uniq",
-        "tr",
-        "cut",
-        "awk",
-        "time",
-        "export",
-        "python",
-        "py",
-        "Get-Content",
-        "Get-ChildItem",
-        "Select-String",
+/// Si la orden cambia algo: compila, prueba, confirma, instala, borra, mueve o ejecuta un
+/// guion. Las que solo miran (leer, buscar, listar, consultar procesos) no dicen qué se hizo
+/// y llenarían la lista. Se decide por la lista de las que actúan: lo desconocido cuenta como
+/// consulta, que es lo que más se repite.
+fn acts(command: &str) -> bool {
+    const ACT: [&str; 30] = [
+        "gh",
+        "npm",
+        "npx",
+        "pnpm",
+        "yarn",
+        "node",
+        "rm",
+        "mv",
+        "cp",
+        "mkdir",
+        "rmdir",
+        "touch",
+        "ln",
+        "chmod",
+        "make",
+        "cmake",
+        "docker",
+        "kubectl",
+        "pip",
+        "uv",
+        "go",
+        "rustup",
+        "dotnet",
+        "msbuild",
+        "bun",
+        "deno",
+        "flutter",
+        "gradle",
+        "mvn",
+        "terraform",
     ];
-    const GIT: [&str; 8] = [
-        "status", "log", "diff", "show", "branch", "fetch", "remote", "config",
+    const PS: [&str; 12] = [
+        "Set-", "New-", "Remove-", "Move-", "Copy-", "Rename-", "Add-", "Clear-", "Start-",
+        "Stop-", "Install-", "Out-File",
+    ];
+    const GIT_READ: [&str; 9] = [
+        "status", "log", "diff", "show", "branch", "fetch", "remote", "config", "grep",
     ];
     let first = command.lines().next().unwrap_or_default();
-    // Las redirecciones de la salida no separan órdenes.
-    // Lo que va entre comillas es texto: un `|` o un `;` dentro no separa órdenes.
-    let mut quote = None;
+    // Lo que va entre comillas o entre llaves es texto o una expresión: no separa órdenes.
+    let (mut quote, mut depth) = (None, 0usize);
     let first: String = first
         .chars()
         .filter(|&c| match quote {
@@ -330,18 +338,25 @@ fn looking(command: &str) -> bool {
                 quote = Some(c);
                 false
             }
-            None => true,
+            None if c == '{' => {
+                depth += 1;
+                false
+            }
+            None if c == '}' => {
+                depth = depth.saturating_sub(1);
+                false
+            }
+            None => depth == 0,
         })
         .collect();
-    // Lo de dentro de `$(…)` cuenta como una orden más.
     let first = first
         .replace("2>&1", " ")
         .replace(">&2", " ")
         .replace("$(", "; ")
         .replace(')', " ");
-    first.split(['&', ';', '|']).all(|segment| {
-        // Las asignaciones del principio (`f=$(…)`, `X=1 orden`, `$p = orden`) no son la orden.
+    first.split(['&', ';', '|']).any(|segment| {
         let all: Vec<&str> = segment.split_whitespace().collect();
+        // Las asignaciones del principio (`X=1 orden`, `$p = orden`) no son la orden.
         let start = if all.len() > 1 && all[0].starts_with('$') && all[1] == "=" {
             2
         } else {
@@ -352,23 +367,17 @@ fn looking(command: &str) -> bool {
             .copied()
             .skip_while(|w| !w.starts_with('-') && w.contains('='));
         match words.next() {
-            None => true,
+            None => false,
+            Some("cargo") => words.next().is_some_and(|w| w != "tree" && w != "metadata"),
             Some("git") => words
                 .find(|w| !w.starts_with('-'))
-                .is_none_or(|w| GIT.contains(&w)),
-            Some("cargo") => words.next().is_some_and(|w| w == "tree"),
-            Some("sed") => !words.any(|w| w.starts_with("-i")),
-            // En PowerShell, los verbos que solo consultan o dan formato.
-            Some(program)
-                if [
-                    "Get-", "Test-", "Select-", "Where-", "Format-", "Measure-", "Sort-",
-                ]
-                .iter()
-                .any(|verb| program.starts_with(verb)) =>
-            {
-                true
+                .is_some_and(|w| !GIT_READ.contains(&w)),
+            Some("sed") => words.any(|w| w.starts_with("-i")),
+            // Un guion propio: `./x.sh`, `.\x.ps1`.
+            Some(program) if program.starts_with("./") || program.starts_with(".\\") => true,
+            Some(program) => {
+                ACT.contains(&program) || PS.iter().any(|verb| program.starts_with(verb))
             }
-            Some(program) => READ.contains(&program),
         }
     })
 }
@@ -891,15 +900,17 @@ mod tests {
             "grep -n \"fn \\|//!\" src/similar.rs | head -20",
             "Get-Process | Where-Object { $_.Id -gt 0 } | Select-Object Id",
             "$p = Get-Process -Id 14760; \"Hilos: $($p.Threads.Count)\"",
+            "Get-Process | Select-Object Id,@{n='MB';e={$_.WS/1MB}},@{n='x';e={1}}",
+            "bash ~/.claude/skills/x/scan.sh \"/c/a b\" 2>&1 | head -60",
         ] {
-            assert!(looking(command), "{command}");
+            assert!(!acts(command), "{command}");
         }
         for command in [
             "cargo test --locked",
             "git commit -m x",
             "cd /e && rm -rf target",
         ] {
-            assert!(!looking(command), "{command}");
+            assert!(acts(command), "{command}");
         }
     }
 
