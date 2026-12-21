@@ -4,6 +4,8 @@ mod agents_panel;
 mod backlinks;
 mod bases_view;
 mod canvases;
+#[cfg(windows)]
+mod drag_out;
 #[cfg(any(windows, target_os = "macos"))]
 mod embedded;
 use canvases::is_canvas;
@@ -731,6 +733,11 @@ impl Render for Workspace {
             .when_some(t.font.clone(), |d, font| d.font_family(font))
             .text_color(t.text)
             .text_size(px(13.5));
+        // Sacar hojas de la ventana: en Windows a mano; en los demás sistemas lo hace GPUI.
+        #[cfg(windows)]
+        let frame = self.drag_out::<note_drag::ListDrag>(frame, cx);
+        #[cfg(windows)]
+        let frame = self.drag_out::<note_drag::DragNote>(frame, cx);
         #[cfg(target_os = "linux")]
         let frame = frame.child(titlebar(
             true,
@@ -810,7 +817,6 @@ impl Render for Workspace {
                             .children(self.plugin_sections(cx)),
                     )
                 })
-                .when(advanced, |d| d.children(self.trash_dock(cx)))
                 .child(
                     div()
                         .flex_none()
@@ -902,6 +908,7 @@ impl Render for Workspace {
             .when_some(self.agents.review.as_ref(), |d, review| {
                 d.child(self.review_dialog(review, cx))
             })
+            .children(self.trash_dialog(cx))
             .when_some(self.prompt.as_ref(), |d, p| {
                 d.child(ui::layer(self.scope_dialog(p, cx)))
             })
@@ -916,7 +923,7 @@ impl Render for Workspace {
             .when_some(self.editing.canvas_warning.as_ref(), |d, (names, _)| {
                 d.child(self.canvas_warning(names, cx))
             })
-            .children(self.slides_view(cx))
+            .children(self.slides_view(window, cx))
             .children(crate::overlay::render(window, cx))
             .when(cfg!(windows), |d| d.child(ui::window_controls(window, t)))
             // Cualquier tecla o clic cuenta como usar la app, para el bloqueo por inactividad.

@@ -15,10 +15,11 @@ pub(super) enum Section {
     Tags,
     Canvas,
     Agents,
-    Trash,
 }
 
 impl Section {
+    pub(super) const COUNT: usize = 6;
+
     pub(super) fn title(self) -> &'static str {
         match self {
             Self::Branches => "Ramas",
@@ -27,7 +28,6 @@ impl Section {
             Self::Tags => "Etiquetas",
             Self::Canvas => "Canvas",
             Self::Agents => "Agentes",
-            Self::Trash => "Papelera",
         }
     }
 
@@ -39,7 +39,6 @@ impl Section {
             Self::Tags => "hash",
             Self::Canvas => "canvas",
             Self::Agents => "spark",
-            Self::Trash => "trash",
         }
     }
 
@@ -51,7 +50,6 @@ impl Section {
             Self::Tags => "tags",
             Self::Canvas => "canvas",
             Self::Agents => "agents",
-            Self::Trash => "trash",
         }
     }
 }
@@ -94,7 +92,6 @@ impl Workspace {
         match section {
             Section::Tags => self.tagging.open,
             Section::Agents => self.agents.open,
-            Section::Trash => self.advanced.trash_open,
             other => !self.advanced.folded.contains(&other),
         }
     }
@@ -103,15 +100,15 @@ impl Workspace {
         match section {
             Section::Tags => self.tagging.open = !self.tagging.open,
             Section::Agents => self.agents.open = !self.agents.open,
-            Section::Trash => self.advanced.trash_open = !self.advanced.trash_open,
             other => {
                 if !self.advanced.folded.remove(&other) {
                     self.advanced.folded.insert(other);
                 }
             }
         }
-        // Cada apertura estrena la animación de entrada del contenido.
-        self.advanced.unfolds = self.advanced.unfolds.wrapping_add(1);
+        // Cada apertura estrena la animación de entrada de su contenido, y solo del suyo.
+        let unfolds = &mut self.advanced.unfolds[section as usize];
+        *unfolds = unfolds.wrapping_add(1);
         cx.notify();
     }
 
@@ -140,7 +137,7 @@ impl Workspace {
             return card;
         }
         let rows = body();
-        let unfolds = self.advanced.unfolds;
+        let unfolds = self.advanced.unfolds[section as usize] as usize;
         card.child(motion::rise(
             (
                 SharedString::from(format!("{}-body", section.key())),
@@ -157,7 +154,13 @@ impl Workspace {
         ))
     }
 
-    fn section_head(&self, section: Section, head: Head, open: bool, cx: &Context<Self>) -> Div {
+    fn section_head(
+        &self,
+        section: Section,
+        head: Head,
+        open: bool,
+        cx: &Context<Self>,
+    ) -> Stateful<Div> {
         let t = theme::of(cx);
         let title = section.title();
         let label = match head.count {
@@ -237,7 +240,10 @@ impl Workspace {
             }))
             .child(chevron)
             .on_click(cx.listener(move |v, _, _, cx| v.fold_section(section, cx)));
+        // Con id propio: el resplandor guarda su estado bajo él, y sin id todas las cabeceras
+        // compartirían uno y se encenderían a la vez.
         div()
+            .id(SharedString::from(format!("{}-row", section.key())))
             .flex_none()
             .h(px(30.))
             .flex()

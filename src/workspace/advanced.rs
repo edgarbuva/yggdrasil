@@ -91,8 +91,9 @@ pub(super) struct Advanced {
     shifts: usize,
     /// Las secciones de la barra lateral que están plegadas.
     pub folded: HashSet<sections::Section>,
-    /// Cuántas veces se desplegó una sección: anima su contenido al aparecer.
-    pub unfolds: usize,
+    /// Cuántas veces se desplegó cada sección: anima su contenido al aparecer. Va por
+    /// sección para que abrir una no vuelva a animar las demás.
+    pub unfolds: [u32; sections::Section::COUNT],
     /// Un trozo del principio de las hojas que se están viendo, para la lista. Solo las de la
     /// pantalla y unas pocas más: se suelta al volver a la vista simple.
     previews: RefCell<HashMap<Box<Path>, (u64, SharedString)>>,
@@ -101,7 +102,7 @@ pub(super) struct Advanced {
     reading: bool,
     /// Lo que guarda la papelera de Drasil, mientras la vista avanzada está puesta.
     pub trash: Option<Vec<crate::trash::Item>>,
-    /// La Papelera, fija abajo, está abierta. Empieza cerrada.
+    /// La ventanita de la Papelera está abierta. Empieza cerrada.
     pub trash_open: bool,
     pub look: Option<Look>,
     /// La pestaña con el menú de estados abierto.
@@ -386,6 +387,22 @@ fn now() -> u64 {
 }
 
 impl Advanced {
+    /// Lleva la fila `at` de la lista a la vista, si no lo está.
+    pub(super) fn reveal(&self, at: usize) {
+        self.scroll.scroll_to_item(at, ScrollStrategy::Nearest);
+    }
+
+    /// Dónde abrir el menú de la fila `at` de la lista, en la ventana.
+    pub(super) fn row_point(&self, at: usize) -> Point<Pixels> {
+        let state = self.scroll.0.borrow();
+        let bounds = state.base_handle.bounds();
+        let offset = state.base_handle.offset().y;
+        point(
+            bounds.left() + px(24.),
+            bounds.top() + offset + px((at as f32 + 1.) * ROW),
+        )
+    }
+
     /// Vuelve a la vista simple: el índice y la lista de bóvedas salen de la memoria.
     pub(super) fn rest(&mut self) {
         if self.rows.is_some() || self.vaults.is_some() {
@@ -538,6 +555,46 @@ impl Workspace {
             .ok();
         })
         .detach();
+    }
+
+    /// Mueve una hoja soltada desde la lista a una carpeta de la rama.
+    fn move_listed(
+        &mut self,
+        path: &Path,
+        folder: &Path,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(name) = path.file_name() else {
+            return;
+        };
+        if path.parent() == Some(folder)
+            || !folder.starts_with(&self.vault.path)
+            || self.explorer.busy
+        {
+            return;
+        }
+        self.explorer.error = None;
+        let dest = folder.join(name);
+        self.navigate(
+            Navigation::Change(path.to_owned(), Some(dest), false),
+            window,
+            cx,
+        );
+    }
+
+    /// Las hojas de la lista de la vista avanzada, en el orden en que se ven.
+    pub(super) fn listed_paths(&self) -> Vec<PathBuf> {
+        let state = &self.advanced;
+        let Some(rows) = state.rows.as_deref() else {
+            return Vec::new();
+        };
+        state
+            .shown
+            .iter()
+            .filter_map(|&i| rows.get(i as usize))
+            .map(|row| row.path.to_path_buf())
+            .collect()
     }
 
     fn show_place(&mut self, place: Place, cx: &mut Context<Self>) {
@@ -820,7 +877,15 @@ impl Workspace {
                     cx,
                 )
                 .when(state.place == Place::All, |d| d.bg(t.accent_soft))
-                .on_click(cx.listener(|v, _, _, cx| v.show_place(Place::All, cx))),
+                .on_click(cx.listener(|v, _, _, cx| v.show_place(Place::All, cx)))
+                // Soltar aquí una hoja la lleva a la raíz de la rama.
+                .drag_over::<note_drag::ListDrag>(move |s, _, _, _| {
+                    s.bg(t.accent_soft).text_color(t.accent_text)
+                })
+                .on_drop(cx.listener(|v, drag: &note_drag::ListDrag, w, cx| {
+                    let root = v.vault.path.clone();
+                    v.move_listed(&drag.0, &root, w, cx)
+                })),
             )
             .child(
                 self.nav_item(
@@ -912,7 +977,9 @@ impl Workspace {
                 main.on_click(cx.listener(move |v, _, w, cx| v.switch(path.clone(), w, cx)))
             };
             rows.push(
+                // Con id propio, para que el resplandor de cada rama guarde su propio estado.
                 div()
+                    .id(("vault-row", i))
                     .flex_none()
                     .h(px(30.))
                     .flex()
@@ -943,11 +1010,18 @@ impl Workspace {
                 for (j, entry) in self.entries.iter().filter(|e| e.folder).enumerate() {
                     let dir = entry.path.clone();
                     let on = state.place == Place::Folder(dir.clone());
+                    let target = dir.clone();
                     rows.push(
                         self.nav_item(("folder", j), "folder", label(&dir), String::new(), 18., cx)
                             .when(on, |d| d.bg(t.accent_soft))
                             .on_click(cx.listener(move |v, _, _, cx| {
                                 v.show_place(Place::Folder(dir.clone()), cx)
+                            }))
+                            .drag_over::<note_drag::ListDrag>(move |s, _, _, _| {
+                                s.bg(t.accent_soft).text_color(t.accent_text)
+                            })
+                            .on_drop(cx.listener(move |v, drag: &note_drag::ListDrag, w, cx| {
+                                v.move_listed(&drag.0, &target, w, cx)
                             }))
                             .into_any_element(),
                     );
@@ -1514,6 +1588,21 @@ impl Workspace {
                 .cursor_pointer()
                 .when(active, |d| d.bg(t.accent_soft))
                 .when(!active, |d| d.child(motion::hover(t.hover, 0.)))
+                // La fila elegida con el teclado lleva un borde, como un botón enfocado.
+                .when(
+                    self.keys.lit == super::keyboard::Region::List
+                        && self.keys.cursor.as_deref() == Some(&*row.path),
+                    |d| {
+                        d.child(
+                            div()
+                                .absolute()
+                                .inset(px(3.))
+                                .rounded(t.round(8.))
+                                .border_2()
+                                .border_color(t.text),
+                        )
+                    },
+                )
                 .when(active, |d| {
                     d.child(
                         div()
