@@ -340,9 +340,16 @@ fn looking(command: &str) -> bool {
         .replace("$(", "; ")
         .replace(')', " ");
     first.split(['&', ';', '|']).all(|segment| {
-        // Las asignaciones del principio (`f=$(…)`, `X=1 orden`) no son la orden.
-        let mut words = segment
-            .split_whitespace()
+        // Las asignaciones del principio (`f=$(…)`, `X=1 orden`, `$p = orden`) no son la orden.
+        let all: Vec<&str> = segment.split_whitespace().collect();
+        let start = if all.len() > 1 && all[0].starts_with('$') && all[1] == "=" {
+            2
+        } else {
+            0
+        };
+        let mut words = all[start..]
+            .iter()
+            .copied()
             .skip_while(|w| !w.starts_with('-') && w.contains('='));
         match words.next() {
             None => true,
@@ -351,6 +358,16 @@ fn looking(command: &str) -> bool {
                 .is_none_or(|w| GIT.contains(&w)),
             Some("cargo") => words.next().is_some_and(|w| w == "tree"),
             Some("sed") => !words.any(|w| w.starts_with("-i")),
+            // En PowerShell, los verbos que solo consultan o dan formato.
+            Some(program)
+                if [
+                    "Get-", "Test-", "Select-", "Where-", "Format-", "Measure-", "Sort-",
+                ]
+                .iter()
+                .any(|verb| program.starts_with(verb)) =>
+            {
+                true
+            }
             Some(program) => READ.contains(&program),
         }
     })
@@ -872,6 +889,8 @@ mod tests {
             "ls -d ~/.claude 2>&1; cd /e/obra && ls docs",
             "f=$(ls -t *.jsonl | head -1); python -c \"print(1)\"",
             "grep -n \"fn \\|//!\" src/similar.rs | head -20",
+            "Get-Process | Where-Object { $_.Id -gt 0 } | Select-Object Id",
+            "$p = Get-Process -Id 14760; \"Hilos: $($p.Threads.Count)\"",
         ] {
             assert!(looking(command), "{command}");
         }
