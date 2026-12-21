@@ -489,7 +489,7 @@ impl NoteMap {
         let t = theme::of(cx);
         let folder_label: SharedString = match &self.folder {
             None => "Todas las carpetas".into(),
-            Some(f) if f.is_empty() => "Raíz de la bóveda".into(),
+            Some(f) if f.is_empty() => "Raíz de la rama".into(),
             Some(f) => f.to_string().into(),
         };
         let local = self.local;
@@ -529,7 +529,7 @@ impl NoteMap {
                 continue;
             }
             let label: SharedString = if folder.is_empty() {
-                "Raíz de la bóveda".into()
+                "Raíz de la rama".into()
             } else {
                 folder.to_string().into()
             };
@@ -606,7 +606,7 @@ impl NoteMap {
                             }))
                     })
                     .child(
-                        pill("map-local", "Solo vecinos de la nota abierta")
+                        pill("map-local", "Solo vecinos de la hoja abierta")
                             .aria_selected(local)
                             .when(local, |d| d.bg(t.accent_soft).text_color(t.accent_text))
                             .when(!can_local, |d| d.opacity(0.45))
@@ -636,7 +636,7 @@ impl NoteMap {
                 div()
                     .text_size(px(12.))
                     .text_color(t.faint)
-                    .child(format!("{} notas · {} enlaces", shown.0, shown.1)),
+                    .child(format!("{} hojas · {} enlaces", shown.0, shown.1)),
             )
     }
 }
@@ -919,9 +919,9 @@ impl Render for NoteMap {
         let message = if !self.known || self.building && self.full.is_empty() {
             Some("Leyendo los enlaces…")
         } else if self.local && self.center.is_none() {
-            Some("Abre una nota para ver sus vecinas.")
+            Some("Abre una hoja para ver sus vecinas.")
         } else if self.model.is_empty() {
-            Some("No hay notas que mostrar.")
+            Some("No hay hojas que mostrar.")
         } else {
             None
         };

@@ -48,8 +48,8 @@ pub const ALL: &[Feature] = &[
     },
     Feature {
         icon: "maximize",
-        title: "Notas a todo el ancho",
-        about: "La nota ocupa toda la ventana en vez de una columna de lectura. Útil con tablas \
+        title: "Hojas a todo el ancho",
+        about: "La hoja ocupa toda la ventana en vez de una columna de lectura. Útil con tablas \
                 anchas o pantallas grandes.",
         since: "1.1.0",
         control: Control::Wide,
@@ -57,20 +57,20 @@ pub const ALL: &[Feature] = &[
     Feature {
         icon: "monitor",
         title: "Ventanas translúcidas",
-        about: "Deja ver el escritorio, difuminado, detrás de las notas.",
+        about: "Deja ver el escritorio, difuminado, detrás de las hojas.",
         since: "1.1.0",
         control: Control::Glass,
     },
     Feature {
         icon: "graph",
-        title: "Mapa de notas",
-        about: "Todas las notas de la bóveda y los enlaces entre ellas, en un mapa que se \
+        title: "Mapa de hojas",
+        about: "Todas las hojas de la rama y los enlaces entre ellas, en un mapa que se \
                 coloca solo.",
         since: "1.1.0",
         control: Control::Tour(&[
-            "Ábrelo con {G} o con «Mapa de notas» en la paleta.",
+            "Ábrelo con {G} o con «Mapa de hojas» en la paleta.",
             "Arrastra el fondo para moverte y usa la rueda para acercar.",
-            "Un clic en una nota la abre en otra pestaña; «Solo vecinos» muestra las que \
+            "Un clic en una hoja la abre en otra pestaña; «Solo vecinos» muestra las que \
              enlazan con la que tienes abierta.",
         ]),
     },
@@ -90,15 +90,15 @@ pub const ALL: &[Feature] = &[
         since: "1.1.0",
         control: Control::Tour(&[
             "Selecciona un texto y elige un efecto en la barra de formato que aparece encima.",
-            "Se mueve al abrir la nota y cuando pasas el puntero por encima.",
-            "En otras apps la nota se ve normal: el efecto se guarda como una etiqueta que \
+            "Se mueve al abrir la hoja y cuando pasas el puntero por encima.",
+            "En otras apps la hoja se ve normal: el efecto se guarda como una etiqueta que \
              ignoran.",
         ]),
     },
     Feature {
         icon: "spark",
         title: "Inteligencia artificial",
-        about: "Un asistente como Claude puede leer y escribir en las bóvedas que elijas. Lo \
+        about: "Un asistente como Claude puede leer y escribir en las ramas que elijas. Lo \
                 que lea llega a su proveedor.",
         since: "0.1.0",
         control: Control::Ai,
@@ -106,7 +106,7 @@ pub const ALL: &[Feature] = &[
     Feature {
         icon: "down",
         title: "Actualizaciones desde la app",
-        about: "Yggdrasil avisa cuando hay una versión nueva y la instala con un botón, \
+        about: "Drasil avisa cuando hay una versión nueva y la instala con un botón, \
                 comprobando que el paquete llega entero.",
         since: "1.2.0",
         control: Control::Updates,
@@ -118,44 +118,44 @@ pub const ALL: &[Feature] = &[
                 muestran.",
         since: "1.2.0",
         control: Control::Tour(&[
-            "Pídele a la IA que revise una nota: deja comentarios en vez de reescribirla.",
-            "El trozo comentado se ve resaltado, y los comentarios aparecen al final de la nota.",
+            "Pídele a la IA que revise una hoja: deja comentarios en vez de reescribirla.",
+            "El trozo comentado se ve resaltado, y los comentarios aparecen al final de la hoja.",
             "Al cerrarlos dejan de resaltarse y quedan como historial.",
         ]),
     },
     Feature {
         icon: "link",
         title: "Memoria enlazada para la IA",
-        about: "La IA sigue los enlaces [[…]] entre tus notas para recordar con menos lecturas, \
+        about: "La IA sigue los enlaces [[…]] entre tus hojas para recordar con menos lecturas, \
                 y enlaza ella misma lo que aprende.",
         since: "1.2.0",
         control: Control::Tour(&[
-            "Activa la IA y elige una bóveda de memoria en Configuración.",
-            "Pídele que recuerde algo: guarda notas breves con un «resumen:» y las enlaza en su \
+            "Activa la IA y elige una rama de memoria en Configuración.",
+            "Pídele que recuerde algo: guarda hojas breves con un «resumen:» y las enlaza en su \
              apartado «Relacionado».",
-            "Mira esas conexiones en el mapa de notas ({G}).",
+            "Mira esas conexiones en el mapa de hojas ({G}).",
         ]),
     },
     Feature {
         icon: "note",
-        title: "Enlazar una nota desde la barra",
-        about: "Convierte el texto seleccionado en un enlace a otra nota sin escribir [[.",
+        title: "Enlazar una hoja desde la barra",
+        about: "Convierte el texto seleccionado en un enlace a otra hoja sin escribir [[.",
         since: "1.3.0",
         control: Control::Tour(&[
             "Selecciona el texto que quieras enlazar: aparece la barra de formato.",
-            "Pulsa «Enlazar nota», junto al enlace web, y busca la nota.",
+            "Pulsa «Enlazar hoja», junto al enlace web, y busca la hoja.",
             "Elige una o crea otra: el texto seleccionado queda como texto del enlace.",
         ]),
     },
     Feature {
         icon: "comment",
         title: "Comentar desde la app",
-        about: "Comenta un trozo de texto, responde, cierra o borra comentarios sin salir de la nota.",
+        about: "Comenta un trozo de texto, responde, cierra o borra comentarios sin salir de la hoja.",
         since: "1.3.0",
         control: Control::Tour(&[
             "Selecciona un trozo y pulsa «Comentar» en la barra de formato.",
             "Pon el cursor en un trozo resaltado para leer su comentario, cerrarlo o borrarlo.",
-            "En la lista del final de la nota, responde, cierra o borra cada comentario.",
+            "En la lista del final de la hoja, responde, cierra o borra cada comentario.",
             "Firma con tu nombre: cámbialo en Configuración › Escritura.",
         ]),
     },
@@ -166,15 +166,15 @@ pub const ALL: &[Feature] = &[
                 mientras escribes.",
         since: "1.3.0",
         control: Control::Tour(&[
-            "Pulsa «Markdown puro» (</>) arriba a la derecha de la nota.",
-            "La nota con formato aparece al lado, en la misma pestaña, y cambia al escribir.",
+            "Pulsa «Markdown puro» (</>) arriba a la derecha de la hoja.",
+            "La hoja con formato aparece al lado, en la misma pestaña, y cambia al escribir.",
             "Para abrir siempre así, actívalo en Configuración › Escritura.",
         ]),
     },
     Feature {
         icon: "pencil",
         title: "Dibujo a mano alzada",
-        about: "Dibuja con el ratón o el lápiz dentro de la nota. Otras apps ven el dibujo como \
+        about: "Dibuja con el ratón o el lápiz dentro de la hoja. Otras apps ven el dibujo como \
                 un bloque de código; al exportar sale como imagen.",
         since: "1.3.0",
         control: Control::Tour(&[
@@ -186,7 +186,7 @@ pub const ALL: &[Feature] = &[
     Feature {
         icon: "split-right",
         title: "Vista previa dentro del Markdown puro",
-        about: "Al pasar a Markdown puro, la nota con formato aparece al lado en la misma \
+        about: "Al pasar a Markdown puro, la hoja con formato aparece al lado en la misma \
                 pestaña. Elige si sale sola o solo cuando pulsas «Vista previa».",
         since: "1.3.1",
         control: Control::Preview,
@@ -198,7 +198,7 @@ pub const ALL: &[Feature] = &[
                 lo borra con sus respuestas.",
         since: "1.3.1",
         control: Control::Tour(&[
-            "Pon el cursor en un trozo resaltado o ve a la lista del final de la nota.",
+            "Pon el cursor en un trozo resaltado o ve a la lista del final de la hoja.",
             "Pulsa «Cerrar» para archivarlo, o la papelera para borrarlo.",
             "Bajo la lista, «Borrarlos» quita también los que ya estaban cerrados.",
         ]),
@@ -241,7 +241,7 @@ pub const ALL: &[Feature] = &[
                 moverla a lo ancho flota abajo, siempre a la vista.",
         since: "1.4.0",
         control: Control::Tour(&[
-            "Baja por una tabla larga: su cabecera se queda pegada arriba de la nota.",
+            "Baja por una tabla larga: su cabecera se queda pegada arriba de la hoja.",
             "Si además es ancha, arrastra la barra que flota abajo para ver el resto de columnas.",
             "También sirven Mayús + rueda y el desplazamiento lateral del touchpad.",
         ]),
@@ -249,13 +249,13 @@ pub const ALL: &[Feature] = &[
     Feature {
         icon: "code",
         title: "Archivos SQL",
-        about: "Los archivos .sql, .ddl, .pgsql, .psql y .mysql de la bóveda salen en la barra \
+        about: "Los archivos .sql, .ddl, .pgsql, .psql y .mysql de la rama salen en la barra \
                 lateral y se abren en un editor de código con colores.",
         since: "1.4.0",
         control: Control::Tour(&[
-            "Pon un archivo .sql en la bóveda: aparece en la barra lateral con el icono de su \
+            "Pon un archivo .sql en la rama: aparece en la barra lateral con el icono de su \
              lenguaje.",
-            "Ábrelo y edítalo como código; se guarda solo, como una nota.",
+            "Ábrelo y edítalo como código; se guarda solo, como una hoja.",
             "Pulsa Ctrl/⌘ + Mayús + G para verlo como diagrama de tablas.",
         ]),
     },
@@ -267,7 +267,7 @@ pub const ALL: &[Feature] = &[
         since: "1.4.0",
         control: Control::Tour(&[
             "Abre «Diagrama SQL» desde la paleta: junta las tablas de todos los archivos SQL \
-             de la bóveda.",
+             de la rama.",
             "Filtra por carpeta, por lenguaje (SQL, PostgreSQL, MySQL) o busca una tabla.",
             "Arrastra una tarjeta para moverla y arrastra de una columna a otra para \
              relacionarlas.",
@@ -313,11 +313,11 @@ pub const ALL: &[Feature] = &[
     Feature {
         icon: "sidebar",
         title: "Secciones de plugins en la barra lateral",
-        about: "Los plugins activos pueden añadir secciones bajo «Notas». Empiezan plegadas y \
+        about: "Los plugins activos pueden añadir secciones bajo «Hojas». Empiezan plegadas y \
                 el plugin no arranca hasta que despliegas la suya.",
         since: "1.4.0",
         control: Control::Tour(&[
-            "Busca la sección del plugin bajo el árbol de notas y púlsala para desplegarla.",
+            "Busca la sección del plugin bajo el árbol de hojas y púlsala para desplegarla.",
             "Los botones de su cabecera y lo que haya dentro responden al pulsarlos; algunos \
              abren una vista en una pestaña.",
             "Las órdenes del plugin también están en la paleta.",
@@ -328,12 +328,12 @@ pub const ALL: &[Feature] = &[
         title: "Configuración y bienvenida como paneles",
         about: "Configuración y esta bienvenida ya no abren otra ventana: salen encima de la que \
                 tienes, con animación, y al cerrarlas sigues donde estabas. Los ajustes están \
-                agrupados en Apariencia, Escritura, Bóvedas y rendimiento, Inteligencia \
+                agrupados en Apariencia, Escritura, Ramas y rendimiento, Inteligencia \
                 artificial, Plugins, Historial y Actualizaciones.",
         since: "1.5.0",
         control: Control::Tour(&[
             "Pulsa el engranaje de abajo a la izquierda, o Ctrl+, (⌘, en Mac).",
-            "Elige un grupo en la barra de la izquierda: Apariencia, Escritura, Bóvedas y \
+            "Elige un grupo en la barra de la izquierda: Apariencia, Escritura, Ramas y \
              rendimiento…",
             "Cierra con Esc, con la X o pulsando fuera del panel.",
         ]),
@@ -341,30 +341,30 @@ pub const ALL: &[Feature] = &[
     Feature {
         icon: "folder",
         title: "Clic central abre en otra pestaña",
-        about: "Con la rueda del ratón sobre una nota de la barra lateral se abre en una pestaña \
+        about: "Con la rueda del ratón sobre una hoja de la barra lateral se abre en una pestaña \
                 nueva sin quitarte de lo que estás leyendo. Si no había nada abierto, se abre \
                 como un clic normal.",
         since: "1.5.0",
         control: Control::Tour(&[
-            "Pulsa la rueda del ratón sobre una nota de la barra lateral.",
-            "Se abre en una pestaña nueva, a un lado; tu nota actual sigue a la vista.",
+            "Pulsa la rueda del ratón sobre una hoja de la barra lateral.",
+            "Se abre en una pestaña nueva, a un lado; tu hoja actual sigue a la vista.",
         ]),
     },
     Feature {
         icon: "layers",
-        title: "Bóvedas con atajos 1–9",
-        about: "El selector de bóvedas es ahora la pantalla principal: tarjetas grandes con su \
-                carpeta y su ámbito, y las teclas 1 a 9 abren la bóveda que corresponda.",
+        title: "Ramas con atajos 1–9",
+        about: "El selector de ramas es ahora la pantalla principal: tarjetas grandes con su \
+                carpeta y su ámbito, y las teclas 1 a 9 abren la rama que corresponda.",
         since: "1.5.0",
         control: Control::Tour(&[
-            "Abre una ventana nueva para ver tus bóvedas.",
+            "Abre una ventana nueva para ver tus ramas.",
             "Pulsa la cifra que aparece a la derecha de la tarjeta para abrirla.",
         ]),
     },
     Feature {
         icon: "spark",
         title: "Tableros desde la IA",
-        about: "El servidor MCP crea tableros libres con notas, formas y flechas ya colocadas \
+        about: "El servidor MCP crea tableros libres con notas adhesivas, formas y flechas ya colocadas \
                 (create_canvas) y lee su contenido (read_canvas); los tableros salen en \
                 list_notes.",
         since: "1.5.0",
@@ -380,55 +380,55 @@ pub const ALL: &[Feature] = &[
                 otro en la misma proporción: siempre ves el resultado de lo que estás editando.",
         since: "1.6.0",
         control: Control::Tour(&[
-            "Abre una nota y pulsa el botón de código arriba a la derecha.",
+            "Abre una hoja y pulsa el botón de código arriba a la derecha.",
             "Abre la vista previa y desplázate por cualquiera de los dos lados.",
         ]),
     },
     Feature {
         icon: "calendar",
-        title: "Nota de hoy",
-        about: "Una nota por día, creada sola con la plantilla que elijas, en la carpeta del \
+        title: "Hoja de hoy",
+        about: "Una hoja por día, creada sola con la plantilla que elijas, en la carpeta del \
                 diario. La IA también puede escribir en ella.",
         since: "1.6.0",
         control: Control::Tour(&[
-            "Pulsa Ctrl/⌘ + Mayús + D, o busca «Nota de hoy» en la paleta.",
+            "Pulsa Ctrl/⌘ + Mayús + D, o busca «Hoja de hoy» en la paleta.",
             "La carpeta, el nombre de cada día y la plantilla se cambian en Configuración › \
              Escritura.",
         ]),
     },
     Feature {
         icon: "note-plus",
-        title: "Plantillas de nota",
-        about: "Notas modelo guardadas aparte, en la carpeta de sistema de cada bóveda: la \
-                nota nueva empieza con su texto, y {{titulo}}, {{fecha}} y {{hora}} se rellenan solos.",
+        title: "Plantillas de hoja",
+        about: "Hojas modelo guardadas aparte, en la carpeta de sistema de cada rama: la \
+                hoja nueva empieza con su texto, y {{titulo}}, {{fecha}} y {{hora}} se rellenan solos.",
         since: "1.6.0",
         control: Control::Tour(&[
             "Busca «Nueva plantilla» en la paleta, dale un nombre y escribe el modelo.",
-            "O abre el menú de una nota y elige «Convertir en plantilla»: se guarda una copia.",
-            "Busca «Nueva nota desde plantilla» en la paleta, o usa el menú de una carpeta.",
+            "O abre el menú de una hoja y elige «Convertir en plantilla»: se guarda una copia.",
+            "Busca «Nueva hoja desde plantilla» en la paleta, o usa el menú de una carpeta.",
             "«Editar una plantilla» y «Borrar una plantilla» están también en la paleta.",
         ]),
     },
     Feature {
         icon: "stamp",
-        title: "Notas únicas",
-        about: "Una nota que se titula sola con la fecha y la hora, para apuntar una idea sin \
+        title: "Hojas únicas",
+        about: "Una hoja que se titula sola con la fecha y la hora, para apuntar una idea sin \
                 pararse a pensar el nombre.",
         since: "1.6.0",
-        control: Control::Tour(&["Busca «Nueva nota única» en la paleta y empieza a escribir."]),
+        control: Control::Tour(&["Busca «Nueva hoja única» en la paleta y empieza a escribir."]),
     },
     Feature {
         icon: "shuffle",
-        title: "Nota al azar",
-        about: "Abre una nota cualquiera de la bóveda para volver a lo que escribiste hace \
+        title: "Hoja al azar",
+        about: "Abre una hoja cualquiera de la rama para volver a lo que escribiste hace \
                 tiempo.",
         since: "1.6.0",
-        control: Control::Tour(&["Busca «Abrir una nota al azar» en la paleta."]),
+        control: Control::Tour(&["Busca «Abrir una hoja al azar» en la paleta."]),
     },
     Feature {
         icon: "focus",
         title: "Modo foco",
-        about: "Solo la nota: sin barra lateral ni pestañas, y con el renglón que escribes \
+        about: "Solo la hoja: sin barra lateral ni pestañas, y con el renglón que escribes \
                 siempre en el centro, como en una máquina de escribir.",
         since: "1.6.0",
         control: Control::Tour(&[
@@ -438,30 +438,30 @@ pub const ALL: &[Feature] = &[
     },
     Feature {
         icon: "outline",
-        title: "Esquema de la nota",
-        about: "Un panel con los títulos de la nota, sangrados por nivel. Marca dónde estás y \
+        title: "Esquema de la hoja",
+        about: "Un panel con los títulos de la hoja, sangrados por nivel. Marca dónde estás y \
                 lleva a cada título con un clic.",
         since: "1.6.0",
         control: Control::Tour(&[
-            "Pulsa el botón de esquema arriba a la derecha de la nota, o Ctrl/⌘ + Mayús + O.",
+            "Pulsa el botón de esquema arriba a la derecha de la hoja, o Ctrl/⌘ + Mayús + O.",
         ]),
     },
     Feature {
         icon: "bookmark",
         title: "Marcadores",
-        about: "Las notas que quieres tener a mano, arriba en la barra lateral. Se guardan \
-                fuera de la bóveda.",
+        about: "Las hojas que quieres tener a mano, arriba en la barra lateral. Se guardan \
+                fuera de la rama.",
         since: "1.6.0",
         control: Control::Tour(&[
-            "Pulsa el marcador arriba a la derecha de la nota, o Ctrl/⌘ + Mayús + B.",
+            "Pulsa el marcador arriba a la derecha de la hoja, o Ctrl/⌘ + Mayús + B.",
             "Para quitarlo, pasa el cursor por él en la barra lateral y pulsa la ×.",
         ]),
     },
     Feature {
         icon: "spark",
         title: "Diario y plantillas desde la IA",
-        about: "El servidor MCP escribe en la nota del día (daily_note), crea notas con tus \
-                plantillas o con fecha y hora (create_note), lee una nota por secciones \
+        about: "El servidor MCP escribe en la hoja del día (daily_note), crea hojas con tus \
+                plantillas o con fecha y hora (create_note), lee una hoja por secciones \
                 (read_outline) y consulta tus marcadores.",
         since: "1.6.0",
         control: Control::Tour(&[
@@ -486,65 +486,65 @@ pub const ALL: &[Feature] = &[
     Feature {
         icon: "hash",
         title: "Etiquetas",
-        about: "Escribe #idea o #proyecto/casa en cualquier nota, o ponlas en la propiedad \
+        about: "Escribe #idea o #proyecto/casa en cualquier hoja, o ponlas en la propiedad \
                 tags. Se ven como píldoras, se cuentan en la barra lateral y aparecen en el \
-                Mapa de notas.",
+                Mapa de hojas.",
         since: "1.6.0",
         control: Control::Tour(&[
-            "Escribe una etiqueta con # y pulsa la píldora: la paleta busca las notas que la \
+            "Escribe una etiqueta con # y pulsa la píldora: la paleta busca las hojas que la \
              llevan.",
-            "Abre «Etiquetas» en la barra lateral para verlas en árbol, con cuántas notas tiene \
+            "Abre «Etiquetas» en la barra lateral para verlas en árbol, con cuántas hojas tiene \
              cada una.",
-            "En el Mapa de notas, el botón «Etiquetas» las muestra u oculta como nodos.",
+            "En el Mapa de hojas, el botón «Etiquetas» las muestra u oculta como nodos.",
         ]),
     },
     Feature {
         icon: "chevron-down",
         title: "Plegar listas y entrar en una viñeta",
         about: "Pliega las sub-viñetas de un elemento para ver solo lo que importa, o entra en \
-                él para trabajar solo con su rama. Lo plegado se recuerda en cada nota.",
+                él para trabajar solo con su rama. Lo plegado se recuerda en cada hoja.",
         since: "1.6.0",
         control: Control::Tour(&[
             "Pasa el ratón por una viñeta con sub-viñetas y pulsa el triángulo de su izquierda.",
             "En el menú ⠿ de la viñeta, «Entrar en la viñeta» deja solo su rama a la vista.",
-            "La ruta de arriba lleva a las viñetas que la contienen; Escape vuelve a la nota \
+            "La ruta de arriba lleva a las viñetas que la contienen; Escape vuelve a la hoja \
              entera.",
         ]),
     },
     Feature {
         icon: "eye",
         title: "Vista previa de enlaces",
-        about: "Pasa el ratón sobre un [[enlace]] y verás el principio de esa nota sin salir de \
-                la tuya. Con [[Nota#Título]], desde ese título.",
+        about: "Pasa el ratón sobre un [[enlace]] y verás el principio de esa hoja sin salir de \
+                la tuya. Con [[Hoja#Título]], desde ese título.",
         since: "1.6.0",
         control: Control::Tour(&[
-            "Deja el ratón quieto sobre un [[enlace]]: su nota se asoma en una tarjeta.",
+            "Deja el ratón quieto sobre un [[enlace]]: su hoja se asoma en una tarjeta.",
             "En Configuración › Escritura puedes pedir que salga solo al pulsar ⌘/Ctrl.",
         ]),
     },
     Feature {
         icon: "note",
-        title: "Fusionar y dividir notas",
-        about: "Junta dos notas en una o saca un trozo a una nota nueva. Los enlaces de toda la \
-                bóveda se corrigen solos.",
+        title: "Fusionar y dividir hojas",
+        about: "Junta dos hojas en una o saca un trozo a una hoja nueva. Los enlaces de toda la \
+                rama se corrigen solos.",
         since: "1.6.0",
         control: Control::Tour(&[
-            "Con una nota abierta, busca «Fusionar con otra nota…» en la paleta (⌘K) y elige la \
+            "Con una hoja abierta, busca «Fusionar con otra hoja…» en la paleta (⌘K) y elige la \
              que la recibirá al final.",
-            "Selecciona un trozo y pulsa ⌘⇧E (o «Extraer la selección a otra nota» en la \
-             paleta): escribe un nombre nuevo o elige una nota que ya exista, y en su lugar \
+            "Selecciona un trozo y pulsa ⌘⇧E (o «Extraer la selección a otra hoja» en la \
+             paleta): escribe un nombre nuevo o elige una hoja que ya exista, y en su lugar \
              queda un [[enlace]].",
         ]),
     },
     Feature {
         icon: "monitor",
         title: "Diapositivas",
-        about: "Presenta una nota a pantalla completa: cada «---» en su propia línea separa una \
+        about: "Presenta una hoja a pantalla completa: cada «---» en su propia línea separa una \
                 diapositiva.",
         since: "1.6.0",
         control: Control::Tour(&[
             "Escribe «---» en una línea sola entre diapositiva y diapositiva.",
-            "Elige «Presentar la nota» en la paleta (⌘K). Avanza con → o un clic a la derecha, \
+            "Elige «Presentar la hoja» en la paleta (⌘K). Avanza con → o un clic a la derecha, \
              retrocede con ← y sal con Escape.",
         ]),
     },
@@ -565,7 +565,7 @@ pub const ALL: &[Feature] = &[
         icon: "calendar",
         title: "Diario continuo",
         about: "Todos los días del diario uno tras otro, del más reciente al más antiguo, para \
-                repasar la semana sin abrir nota por nota.",
+                repasar la semana sin abrir hoja por hoja.",
         since: "1.6.0",
         control: Control::Tour(&[
             "Pulsa ⌘⇧J (o «Diario continuo» en la paleta).",
@@ -575,62 +575,62 @@ pub const ALL: &[Feature] = &[
     },
     Feature {
         icon: "spark",
-        title: "Notas parecidas",
-        about: "Al final de cada nota, las que tratan lo mismo y aún no están enlazadas, con las \
+        title: "Hojas parecidas",
+        about: "Al final de cada hoja, las que tratan lo mismo y aún no están enlazadas, con las \
                 palabras y etiquetas que comparten. Se calcula en tu equipo, sin enviar nada.",
         since: "1.6.0",
         control: Control::Tour(&[
-            "Baja al final de una nota y pulsa «Ver notas parecidas».",
-            "«Enlazar» añade la parecida al apartado «Relacionado» de la nota.",
+            "Baja al final de una hoja y pulsa «Ver hojas parecidas».",
+            "«Enlazar» añade la parecida al apartado «Relacionado» de la hoja.",
         ]),
     },
     Feature {
         icon: "search",
         title: "Menciones sin enlazar",
-        about: "Al final de cada nota, las notas que escriben su nombre (o uno de sus aliases) \
+        about: "Al final de cada hoja, las hojas que escriben su nombre (o uno de sus aliases) \
                 sin [[enlace]], para enlazarlas con un clic.",
         since: "1.6.0",
         control: Control::Tour(&[
-            "Baja al final de una nota y pulsa «Buscar menciones sin enlazar».",
-            "Pulsa «Enlazar» junto a una mención: pasa a ser un [[enlace]] en su nota.",
+            "Baja al final de una hoja y pulsa «Buscar menciones sin enlazar».",
+            "Pulsa «Enlazar» junto a una mención: pasa a ser un [[enlace]] en su hoja.",
             "Pon «aliases: [otro nombre]» en las propiedades para que también cuente.",
         ]),
     },
     Feature {
         icon: "list",
         title: "Propiedades",
-        about: "Datos de la nota bajo su título (estado, fecha, precio, autor…) con su tipo: \
+        about: "Datos de la hoja bajo su título (estado, fecha, precio, autor…) con su tipo: \
                 texto, número, fecha, casilla, lista o enlace. Se guardan en el principio YAML \
                 y lo que no se entienda se queda como estaba.",
         since: "1.6.0",
         control: Control::Tour(&[
-            "Pasa el ratón por el título de una nota y pulsa «Añadir propiedad»; escribe \
+            "Pasa el ratón por el título de una hoja y pulsa «Añadir propiedad»; escribe \
              «estado: en curso» y pulsa Intro.",
             "Pulsa un valor para cambiarlo, el nombre para cambiar su tipo y la × para quitarla.",
-            "«Propiedades de la bóveda» en la paleta (⌘K) las lista todas y renombra una en \
-             todas las notas.",
+            "«Propiedades de la rama» en la paleta (⌘K) las lista todas y renombra una en \
+             todas las hojas.",
         ]),
     },
     Feature {
         icon: "key",
         title: "Bloqueo con contraseña",
-        about: "Pide una contraseña al abrir Yggdrasil y, si quieres, tras un rato sin usarla. \
+        about: "Pide una contraseña al abrir Drasil y, si quieres, tras un rato sin usarla. \
                 Mientras está bloqueada, la IA tampoco puede leer ni cambiar nada.",
         since: "1.6.0",
         control: Control::Tour(&[
-            "En Configuración › Bóvedas y rendimiento › Bloqueo, pulsa «Poner contraseña…».",
+            "En Configuración › Ramas y rendimiento › Bloqueo, pulsa «Poner contraseña…».",
             "Elige si se bloquea solo al abrir o también tras 5, 15 o 60 minutos sin usarla.",
             "«Bloquear ahora» en la paleta (⌘K) la bloquea al momento.",
         ]),
     },
     Feature {
         icon: "clock",
-        title: "Historial de la nota",
-        about: "Guarda en tu equipo cómo estaba cada nota antes de editarla, enseña qué cambió \
+        title: "Historial de la hoja",
+        about: "Guarda en tu equipo cómo estaba cada hoja antes de editarla, enseña qué cambió \
                 desde entonces y deja volver a cualquiera de esas copias.",
         since: "1.6.0",
         control: Control::Tour(&[
-            "Con una nota abierta, abre la paleta (⌘K) y elige «Historial de la nota».",
+            "Con una hoja abierta, abre la paleta (⌘K) y elige «Historial de la hoja».",
             "Elige una copia por su fecha para ver las diferencias y pulsa «Restaurar esta copia».",
             "En Configuración › Historial eliges cuántos días se guardan y cuánto ocupan.",
         ]),
@@ -660,31 +660,31 @@ pub const ALL: &[Feature] = &[
             "Al salir del párrafo se ve compuesta; púlsala para volver a editar su LaTeX.",
             "Si algo no se entiende, se queda el LaTeX con el motivo debajo.",
             "También se inserta con «/» › «Fórmula», o selecciona texto y pulsa Σ en la barra.",
-            "Define tus macros con \\newcommand en una fórmula, o para toda la bóveda en .yggdrasil/macros.tex.",
+            "Define tus macros con \\newcommand en una fórmula, o para toda la rama en .yggdrasil/macros.tex.",
             "Las ecuaciones de equation y align se numeran solas; cítalas con \\label{…} y \\eqref{…}.",
         ]),
     },
     Feature {
         icon: "link",
         title: "Referencias de bloque",
-        about: "Enlaza o incrusta un párrafo o una viñeta concretos de otra nota, no la nota \
+        about: "Enlaza o incrusta un párrafo o una viñeta concretos de otra hoja, no la hoja \
                 entera. La incrustación se actualiza sola al cambiar el original.",
         since: "1.6.0",
         control: Control::Tour(&[
-            "Abre el menú ⠿ de un párrafo y elige «Copiar referencia»: se copia [[Nota#^id]].",
-            "Pégala en otra nota para enlazar ese bloque; ⌘ + clic lleva justo a él.",
-            "Ponle ! delante, en su propia línea (![[Nota#^id]]), y se ve el bloque incrustado.",
+            "Abre el menú ⠿ de un párrafo y elige «Copiar referencia»: se copia [[Hoja#^id]].",
+            "Pégala en otra hoja para enlazar ese bloque; ⌘ + clic lleva justo a él.",
+            "Ponle ! delante, en su propia línea (![[Hoja#^id]]), y se ve el bloque incrustado.",
             "Pulsa la incrustación para editar el enlace, o «Ir al original» para cambiar el texto.",
         ]),
     },
     Feature {
         icon: "heading",
         title: "Títulos propios",
-        about: "Una nota puede llamarse con espacios, tildes o lo que quieras sin cambiar el \
+        about: "Una hoja puede llamarse con espacios, tildes o lo que quieras sin cambiar el \
                 nombre de su archivo. Los enlaces siguen usando el archivo.",
         since: "1.6.0",
         control: Control::Tour(&[
-            "Busca «Poner un título propio a la nota» en la paleta y escríbelo.",
+            "Busca «Poner un título propio a la hoja» en la paleta y escríbelo.",
             "Se ve en la cabecera, la pestaña, la barra lateral y la búsqueda.",
             "Se guarda en la propiedad title; déjalo vacío para volver al nombre del archivo.",
         ]),
@@ -692,34 +692,34 @@ pub const ALL: &[Feature] = &[
     Feature {
         icon: "enter",
         title: "Todo con el teclado",
-        about: "Muévete por la ventana sin el ratón: el árbol de notas, las pestañas, los \
+        about: "Muévete por la ventana sin el ratón: el árbol de hojas, las pestañas, los \
                 botones y los menús responden a las flechas, Tab e Intro.",
         since: "1.6.0",
         control: Control::Tour(&[
-            "Pulsa F6 para pasar del árbol a las pestañas y a la nota; ⌘/Ctrl + 0 va directo al árbol.",
-            "En el árbol, ↑ ↓ eligen, → abre una carpeta, ← la cierra e Intro abre la nota.",
+            "Pulsa F6 para pasar del árbol a las pestañas y a la hoja; ⌘/Ctrl + 0 va directo al árbol.",
+            "En el árbol, ↑ ↓ eligen, → abre una carpeta, ← la cierra e Intro abre la hoja.",
             "Escribe las primeras letras de un nombre para saltar a él; F2 lo renombra y Supr lo borra.",
             "Mayús + F10 abre el menú de la fila: recórrelo con las flechas e Intro.",
-            "En las pestañas, ← → cambian de una a otra; fuera de la nota, Tab recorre los botones.",
+            "En las pestañas, ← → cambian de una a otra; fuera de la hoja, Tab recorre los botones.",
         ]),
     },
     Feature {
         icon: "table",
         title: "Bases",
-        about: "Una tabla de notas con sus propiedades como columnas, guardada en un archivo \
-                .base que también lee Obsidian. Cambiar una celda cambia la nota.",
+        about: "Una tabla de hojas con sus propiedades como columnas, guardada en un archivo \
+                .base que también lee Obsidian. Cambiar una celda cambia la hoja.",
         since: "1.6.0",
         control: Control::Tour(&[
             "Elige «Nueva Base» en la paleta o en el menú de una carpeta: sale una tabla de esa carpeta.",
             "Pulsa el botón de código para ver su YAML y añadir filtros, columnas (order) u orden.",
-            "Pulsa una celda para cambiar esa propiedad en su nota; Intro guarda y Escape cancela.",
+            "Pulsa una celda para cambiar esa propiedad en su hoja; Intro guarda y Escape cancela.",
             "Pulsa el título de una columna para ordenar por ella; otro clic, al revés.",
         ]),
     },
     Feature {
         icon: "sidebar",
         title: "Vista avanzada",
-        about: "Todas las bóvedas a la vez en la barra lateral y, al lado, la lista de notas \
+        about: "Todas las ramas a la vez en la barra lateral y, al lado, la lista de hojas \
                 de la carpeta elegida, de la más reciente a la más antigua. La vista simple \
                 sigue siendo la de siempre.",
         since: "1.7.0",
@@ -727,86 +727,86 @@ pub const ALL: &[Feature] = &[
     },
     Feature {
         icon: "smile",
-        title: "Icono y nombre de cada bóveda",
-        about: "Ponle a cada bóveda un emoji y un nombre propio, sin cambiar su carpeta. Se \
-                ven en la vista avanzada, en el selector de bóvedas y al abrir la app.",
+        title: "Icono y nombre de cada rama",
+        about: "Ponle a cada rama un emoji y un nombre propio, sin cambiar su carpeta. Se \
+                ven en la vista avanzada, en el selector de ramas y al abrir la app.",
         since: "1.7.0",
         control: Control::Tour(&[
             "Pasa a la vista avanzada en Configuración › Apariencia.",
-            "En la barra lateral, haz clic derecho sobre una bóveda, o pulsa sus tres puntos.",
+            "En la barra lateral, haz clic derecho sobre una rama, o pulsa sus tres puntos.",
             "Elige un emoji y escribe el nombre que quieras ver; Intro lo guarda.",
             "Déjalo vacío para volver al nombre de la carpeta.",
         ]),
     },
     Feature {
         icon: "status-active",
-        title: "Estados de las notas",
-        about: "Marca cada nota como activa, en espera, completada o descartada, y filtra la \
+        title: "Estados de las hojas",
+        about: "Marca cada hoja como activa, en espera, completada o descartada, y filtra la \
                 lista por estado y por etiqueta a la vez. El estado va en la propiedad «estado» \
                 del archivo.",
         since: "1.7.0",
         control: Control::Tour(&[
             "Pasa a la vista avanzada en Configuración › Apariencia.",
-            "Abre una nota y pulsa «Poner estado» bajo su título.",
-            "En la barra lateral, pulsa un estado o una etiqueta para ver solo esas notas.",
+            "Abre una hoja y pulsa «Poner estado» bajo su título.",
+            "En la barra lateral, pulsa un estado o una etiqueta para ver solo esas hojas.",
             "Pulsa otra vez, o el aspa sobre la lista, para quitar el filtro.",
         ]),
     },
     Feature {
         icon: "note",
-        title: "Lista de notas con lo esencial",
-        about: "Cada nota de la lista enseña su estado, hace cuánto se editó, un círculo con las \
+        title: "Lista de hojas con lo esencial",
+        about: "Cada hoja de la lista enseña su estado, hace cuánto se editó, un círculo con las \
                 tareas hechas, sus etiquetas y su carpeta.",
         since: "1.7.0",
         control: Control::Tour(&[
             "Pasa a la vista avanzada en Configuración › Apariencia.",
-            "Pasa el ratón por el círculo de una nota para ver cuántas tareas lleva hechas.",
+            "Pasa el ratón por el círculo de una hoja para ver cuántas tareas lleva hechas.",
             "Con más de dos etiquetas, «+N» dice cuántas quedan.",
         ]),
     },
     Feature {
         icon: "copy",
-        title: "Nueva nota desde una plantilla",
-        about: "La flecha junto a «Nueva», en la lista de notas, enseña las plantillas de la \
-                bóveda: elige una y la nota nace con su texto, en la carpeta que estás viendo.",
+        title: "Nueva hoja desde una plantilla",
+        about: "La flecha junto a «Nueva», en la lista de hojas, enseña las plantillas de la \
+                rama: elige una y la hoja nace con su texto, en la carpeta que estás viendo.",
         since: "1.7.0",
         control: Control::Tour(&[
             "Pasa a la vista avanzada en Configuración › Apariencia.",
-            "Pulsa la flecha junto a «Nueva», arriba de la lista de notas.",
+            "Pulsa la flecha junto a «Nueva», arriba de la lista de hojas.",
             "Elige una plantilla, o «Nueva plantilla…» para crear una.",
-            "Las plantillas viven en la carpeta .yggdrasil/templates de cada bóveda.",
+            "Las plantillas viven en la carpeta .yggdrasil/templates de cada rama.",
         ]),
     },
     Feature {
         icon: "spark",
         title: "Agentes en la barra lateral",
         about: "Mira qué asistentes de IA están conectados por MCP, cuáles trabajan ahora y qué \
-                cambiaron hace poco en la bóveda; un clic lleva a la línea que cambiaron.",
+                cambiaron hace poco en la rama; un clic lleva a la línea que cambiaron.",
         since: "1.7.0",
         control: Control::Tour(&[
             "Pasa a la vista avanzada en Configuración › Apariencia.",
             "Abre «Agentes», bajo las etiquetas. Plegada, solo ocupa su título.",
             "Un punto verde dice que ese agente usó una herramienta hace menos de dos minutos.",
-            "Pulsa un cambio para abrir la nota con la línea resaltada.",
+            "Pulsa un cambio para abrir la hoja con la línea resaltada.",
         ]),
     },
     Feature {
         icon: "export",
-        title: "Arrastrar una nota a otra app",
-        about: "Arrastra una nota fuera de la ventana y suéltala en un asistente de IA, una \
-                terminal o el Finder: le llega el archivo de la nota (la terminal pega su ruta).",
+        title: "Arrastrar una hoja a otra app",
+        about: "Arrastra una hoja fuera de la ventana y suéltala en un asistente de IA, una \
+                terminal o el Finder: le llega el archivo de la hoja (la terminal pega su ruta).",
         since: "1.7.0",
         control: Control::Tour(&[
-            "Arrastra una nota de la lista de notas o del explorador.",
-            "Sácala de la ventana de Yggdrasil y suéltala en la otra app.",
+            "Arrastra una hoja de la lista de hojas o del explorador.",
+            "Sácala de la ventana de Drasil y suéltala en la otra app.",
             "Funciona en macOS y en Linux con Wayland.",
         ]),
     },
     Feature {
         icon: "pencil",
         title: "Captura rápida",
-        about: "Apunta una idea desde cualquier programa, sin abrir la bóveda: va con la hora \
-                a la nota del día o a la bandeja de entrada.",
+        about: "Apunta una idea desde cualquier programa, sin abrir la rama: va con la hora \
+                a la hoja del día o a la bandeja de entrada.",
         since: "1.7.0",
         control: Control::Tour(&[
             if cfg!(target_os = "macos") {
@@ -816,33 +816,33 @@ pub const ALL: &[Feature] = &[
             } else {
                 "Pon «yggdrasil --captura» en un atajo del escritorio, o usa la paleta."
             },
-            "Elige arriba «Nota del día» o «Bandeja de entrada».",
+            "Elige arriba «Hoja del día» o «Bandeja de entrada».",
             "Escribe y pulsa Intro: se apunta como viñeta con la hora.",
             "En Configuración › Escritura eliges el sitio y quitas el atajo.",
         ]),
     },
     Feature {
         icon: "note-plus",
-        title: "De tablero a nota",
-        about: "Elige tarjetas de un tablero y crea con ellas una nota resumen, enlazada a \
+        title: "De tablero a hoja",
+        about: "Elige tarjetas de un tablero y crea con ellas una hoja resumen, enlazada a \
                 cada una.",
         since: "1.7.0",
         control: Control::Tour(&[
             "En un tablero, selecciona varias tarjetas o textos.",
-            "Abre «Editar selección» y elige «Crear nota con la selección».",
+            "Abre «Editar selección» y elige «Crear hoja con la selección».",
             "Nace «Resumen de…» junto al tablero, con un enlace por tarjeta, y se abre.",
-            "La nota aparece también en el tablero, al lado de lo elegido.",
+            "La hoja aparece también en el tablero, al lado de lo elegido.",
         ]),
     },
     Feature {
         icon: "note",
-        title: "Notas, PDFs y webs en los tableros",
-        about: "Pon en un tablero tarjetas que llevan a una nota, a un PDF o a una web, y \
+        title: "Hojas, PDFs y webs en los tableros",
+        about: "Pon en un tablero tarjetas que llevan a una hoja, a un PDF o a una web, y \
                 ábrelas con doble clic.",
         since: "1.7.0",
         control: Control::Tour(&[
-            "Abre un tablero y elige en la paleta «Añadir nota al tablero».",
-            "Elige la nota: sale como tarjeta a la derecha del tablero.",
+            "Abre un tablero y elige en la paleta «Añadir hoja al tablero».",
+            "Elige la hoja: sale como tarjeta a la derecha del tablero.",
             "«Añadir PDF o imagen al tablero» trae un archivo; Herramientas › Enlace, una web.",
             "Doble clic en una tarjeta la abre; Alt + doble clic cambia su texto.",
         ]),
@@ -854,8 +854,8 @@ pub const ALL: &[Feature] = &[
                 abierto, JSON Canvas.",
         since: "1.7.0",
         control: Control::Tour(&[
-            "Copia un .canvas de Obsidian a tu bóveda: sale en el explorador.",
-            "Ábrelo: se importa a un tablero de Yggdrasil con el mismo nombre.",
+            "Copia un .canvas de Obsidian a tu rama: sale en el explorador.",
+            "Ábrelo: se importa a un tablero de Drasil con el mismo nombre.",
             "Con un tablero abierto, elige en la paleta «Exportar tablero a JSON Canvas».",
             "Se escribe el .canvas a su lado, listo para abrir en Obsidian.",
         ]),
@@ -864,62 +864,165 @@ pub const ALL: &[Feature] = &[
         icon: "table",
         title: "Kanban, tarjetas y calendario",
         about: "Una Base también se ve como columnas que se arrastran, como fichas con \
-                portada o como un mes con cada nota en su día.",
+                portada o como un mes con cada hoja en su día.",
         since: "1.7.0",
         control: Control::Tour(&[
             "Abre una Base y pulsa el botón de código para ver su YAML.",
             "Añade una vista: «- type: kanban» con «groupBy: estado».",
-            "Arrastra una tarjeta a otra columna: cambia el estado en su nota.",
+            "Arrastra una tarjeta a otra columna: cambia el estado en su hoja.",
             "«type: cards» enseña fichas; «type: calendar» con «date: fecha», un mes.",
         ]),
     },
     Feature {
         icon: "link",
         title: "Relaciones en las Bases",
-        about: "Una propiedad que enlaza con otra nota deja ver las propiedades de esa nota \
+        about: "Una propiedad que enlaza con otra hoja deja ver las propiedades de esa hoja \
                 en la tabla: el estado del proyecto de cada tarea, por ejemplo.",
         since: "1.7.0",
         control: Control::Tour(&[
-            "Pon en una nota una propiedad de enlace, como «proyecto: [[Alfa]]».",
+            "Pon en una hoja una propiedad de enlace, como «proyecto: [[Alfa]]».",
             "En el YAML de la Base, añade «proyecto.estado» a order: sale el estado de Alfa.",
             "Filtra con «proyecto.estado == \"activo\"» u ordena por esa columna en sort.",
-            "Pulsa una celda de la relación para abrir la nota enlazada.",
+            "Pulsa una celda de la relación para abrir la hoja enlazada.",
         ]),
     },
     Feature {
         icon: "search",
         title: "Consultas vivas",
-        about: "Un bloque dentro de la nota que lista las notas que cumplen unos filtros y \
+        about: "Un bloque dentro de la hoja que lista las hojas que cumplen unos filtros y \
                 se mantiene al día solo.",
         since: "1.7.0",
         control: Control::Tour(&[
             "Escribe «/» y elige «Consulta»: sale un bloque con file.hasTag(\"\").",
-            "Pon una etiqueta entre las comillas y sal del bloque: ves la lista de notas.",
+            "Pon una etiqueta entre las comillas y sal del bloque: ves la lista de hojas.",
             "Añade más filtros, uno por línea, como estado != \"hecho\" o file.hasText(\"idea\").",
-            "Pulsa una nota de la lista para abrirla, o el recuadro para editar la consulta.",
+            "Pulsa una hoja de la lista para abrirla, o el recuadro para editar la consulta.",
         ]),
     },
     Feature {
         icon: "hash",
         title: "Tipos",
-        about: "Una etiqueta como #persona declara los campos de sus notas: al ponerla, \
+        about: "Una etiqueta como #persona declara los campos de sus hojas: al ponerla, \
                 aparecen bajo el título para rellenarlos.",
         since: "1.7.0",
         control: Control::Tour(&[
             "Elige «Nuevo tipo» en la paleta y escribe una etiqueta, como persona.",
             "En el tipo, pon un campo por línea: «empresa: texto», «cumpleaños: fecha».",
-            "Pon #persona en una nota: sus campos salen bajo el título para rellenarlos.",
-            "«Abrir la Base de un tipo» enseña todas sus notas en una tabla.",
+            "Pon #persona en una hoja: sus campos salen bajo el título para rellenarlos.",
+            "«Abrir la Base de un tipo» enseña todas sus hojas en una tabla.",
+        ]),
+    },
+    Feature {
+        icon: "tree",
+        title: "Ahora se llama Drasil",
+        about: "Un nombre más fácil de decir. Y con él, palabras nuevas: cada carpeta de \
+                trabajo es una rama y cada nota, una hoja. Tus archivos no cambian.",
+        since: "1.7.1",
+        control: Control::Tour(&[
+            "Lo que antes era una bóveda ahora es una rama: la misma carpeta de siempre.",
+            "Lo que antes era una nota ahora es una hoja: el mismo archivo .md.",
+        ]),
+    },
+    Feature {
+        icon: "sidebar",
+        title: "Secciones plegables",
+        about: "En la vista avanzada, cada sección de la barra lateral (Ramas, Estados, \
+                Etiquetas, Canvas, Agentes) va en su propia tarjeta, separada de las demás, y \
+                se pliega con un clic en su título.",
+        since: "1.7.1",
+        control: Control::Tour(&[
+            "Pon la vista avanzada en Configuración › Apariencia.",
+            "Pulsa el título de una sección para plegarla; la flecha gira para decírtelo.",
+        ]),
+    },
+    Feature {
+        icon: "canvas",
+        title: "Canvas en la barra lateral",
+        about: "La vista avanzada lista los canvas de la rama, los más recientes primero, \
+                con un + para crear otro.",
+        since: "1.7.1",
+        control: Control::Tour(&[
+            "Abre la sección Canvas de la barra lateral avanzada.",
+            "Pulsa uno para abrirlo, o «Ver todos» para tenerlos en la lista.",
+        ]),
+    },
+    Feature {
+        icon: "trash",
+        title: "Papelera de Drasil",
+        about: "Las hojas que borras desde Drasil (tú o una IA conectada) esperan 30 días en \
+                la papelera, fija abajo en la vista avanzada, listas para volver a su sitio.",
+        since: "1.7.1",
+        control: Control::Tour(&[
+            "Borra una hoja: va a la papelera del sistema y, con una copia, a la de Drasil.",
+            "Abre la papelera, abajo junto a Configuración, y pulsa el reloj de una hoja.",
+            "Si ya hay otra con su nombre, vuelve como «Nombre (restaurada)».",
+        ]),
+    },
+    Feature {
+        icon: "folder",
+        title: "Hojas nuevas en tu carpeta",
+        about: "⌘N y «Nueva hoja» crean la hoja en la carpeta en la que estás, y el diálogo \
+                deja cambiarla antes de crearla.",
+        since: "1.7.1",
+        control: Control::Tour(&[
+            "Pulsa una carpeta en la barra lateral y luego ⌘N: la hoja nace ahí.",
+            "En el diálogo, «Cambiar» enseña las carpetas de la rama para elegir otra.",
+        ]),
+    },
+    Feature {
+        icon: "book",
+        title: "Manual de usuario",
+        about: "Todo lo que hace Drasil, por capítulos y sin salir de la app: desde los \
+                primeros pasos hasta los atajos.",
+        since: "1.7.1",
+        control: Control::Tour(&[
+            "Abre la paleta con ⌘K y busca «Manual de usuario».",
+            "También está en el menú Drasil y en Configuración › Actualizaciones y ayuda.",
+            "Elige un capítulo a la izquierda; ↑ y ↓ pasan de uno a otro y Escape lo cierra.",
+        ]),
+    },
+    Feature {
+        icon: "spark",
+        title: "Cambios de la IA en detalle",
+        about: "Una ventana con lo que hicieron los agentes en la rama: cada cambio con las \
+                líneas que quitaron y las que añadieron, para abrirlo o revertirlo.",
+        since: "1.7.1",
+        control: Control::Tour(&[
+            "En la sección Agentes, pulsa «Ver cambios». Sale aunque no haya ningún agente \
+             conectado, siempre que haya historial.",
+            "Recorre los cambios con ↑ y ↓; «Revertir» lo deshace sin perder lo posterior.",
+        ]),
+    },
+    Feature {
+        icon: "note",
+        title: "Hojas mejor presentadas",
+        about: "La lista de la vista avanzada enseña de cada hoja su emoji o su estado, el \
+                principio de su texto, sus tareas, etiquetas y carpeta.",
+        since: "1.7.1",
+        control: Control::Tour(&[
+            "Pon un icono a una hoja: sale a la izquierda de su fila.",
+            "La segunda línea es el principio de la hoja, sin propiedades ni marcas.",
+        ]),
+    },
+    Feature {
+        icon: "grip",
+        title: "Arrastrar con péndulo",
+        about: "Al arrastrar una hoja, su tarjeta cuelga del puntero con un hilo, enseña el \
+                título entero y se balancea al moverla.",
+        since: "1.7.1",
+        control: Control::Tour(&[
+            "Arrastra una hoja desde la lista o desde el explorador.",
+            "Con «Reducir movimiento» del sistema, cuelga recta.",
         ]),
     },
     #[cfg(any(windows, target_os = "macos"))]
     Feature {
         icon: "link",
         title: "Webs en una pestaña",
-        about: "Los enlaces a páginas web se abren junto a tus notas, sin salir de la app.",
+        about: "Los enlaces a páginas web se abren junto a tus hojas, sin salir de la app.",
         since: "1.6.0",
         control: Control::Tour(&[
-            "Pulsa con ⌘ + clic un enlace web de una nota: se abre en una pestaña.",
+            "Pulsa con ⌘ + clic un enlace web de una hoja: se abre en una pestaña.",
             "Arriba tienes atrás, adelante, recargar, la dirección y «Abrir en el navegador».",
             "Para usar siempre tu navegador, apágalo en Configuración › Escritura.",
         ]),

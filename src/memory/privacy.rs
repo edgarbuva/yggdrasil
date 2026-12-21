@@ -116,7 +116,7 @@ pub fn guarded_move<T>(
         .any(|p| owner(&all, p).is_none_or(Vault::blocked))
     {
         return Err(io::Error::other(
-            "No se pudo verificar la privacidad del traslado. Revisa el registro de bóvedas.",
+            "No se pudo verificar la privacidad del traslado. Revisa el registro de ramas.",
         ));
     }
     if !consent && restricted(&all, from) && !restricted(&all, to) {

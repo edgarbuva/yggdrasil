@@ -29,7 +29,7 @@ fn description(state: &Participation) -> String {
         Participation::Enabled => "Participa en la memoria".into(),
         Participation::Explicit => "Exclusión propia".into(),
         Participation::Inherited(p) => format!("Excluida por {}", p.display()),
-        Participation::Nested => "Pertenece a otra bóveda".into(),
+        Participation::Nested => "Pertenece a otra rama".into(),
         Participation::Suspended => "Cambio de contexto pendiente · memoria suspendida".into(),
         Participation::Unavailable => "Memoria no disponible".into(),
     }
@@ -118,7 +118,7 @@ impl Workspace {
     pub(super) fn privacy_dialog(&self, dialog: &Dialog, cx: &Context<Self>) -> Div {
         let t = theme::of(cx);
         if let Dialog::Move(old, new) = dialog {
-            let title = "¿Habilitar la nota en memoria?";
+            let title = "¿Habilitar la hoja en memoria?";
             let relative = |p: &Path| {
                 p.strip_prefix(&self.vault.path)
                     .unwrap_or(p)
@@ -145,7 +145,7 @@ impl Workspace {
             }));
             let card=div().child(ui::heading(title))
                 .child(format!("{} → {}",relative(old),relative(new)))
-                .child("La exclusión se conserva en la ruta anterior. La memoria podrá consultar la nota en su nueva ubicación.")
+                .child("La exclusión se conserva en la ruta anterior. La memoria podrá consultar la hoja en su nueva ubicación.")
                 .child(div().flex().justify_end().gap_2().child(cancel).child(confirm));
             return ui::modal("move-privacy", title, card, t);
         }
@@ -418,7 +418,7 @@ impl Workspace {
                 ) {
                     v.explorer.privacy.retry = None;
                     v.explorer.error = Some(
-                        "Cambió el contexto. Revisa Estado de memoria o administra las bóvedas."
+                        "Cambió el contexto. Revisa Estado de memoria o administra las ramas."
                             .into(),
                     );
                 } else {
@@ -449,9 +449,9 @@ impl Workspace {
             list = list.child(match verified {
                 None => "Consultando registro…",
                 Some(false) => {
-                    "No se pudo verificar la bóveda. Cierra la lista y vuelve a intentarlo."
+                    "No se pudo verificar la rama. Cierra la lista y vuelve a intentarlo."
                 }
-                Some(true) => "No hay reglas propias para esta bóveda.",
+                Some(true) => "No hay reglas propias para esta rama.",
             })
         }
         for (i, path) in paths.into_iter().enumerate() {

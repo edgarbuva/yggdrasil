@@ -230,14 +230,14 @@ pub(crate) fn set_excluded(
         )
     {
         return Err(io::Error::other(
-            "La fuente no pertenece a una bóveda activa.",
+            "La fuente no pertenece a una rama activa.",
         ));
     }
     let entry = data
         .vaults
         .iter_mut()
         .find(|v| v.id == id && v.destination.is_none() && v.scope().is_some())
-        .ok_or_else(|| io::Error::other("Bóveda no autorizada"))?;
+        .ok_or_else(|| io::Error::other("Rama no autorizada"))?;
     entry.excluded.retain(|p| p != path);
     if exclude {
         entry.excluded.push(path.to_owned());
@@ -275,11 +275,11 @@ pub(crate) fn begin_change(file: &Path, expected: &Vault, destination: Scope) ->
         .vaults
         .iter_mut()
         .find(|v| v.id == expected.id && v.path == expected.path && v.scope().is_some())
-        .ok_or_else(|| io::Error::other("Bóveda no disponible"))?;
+        .ok_or_else(|| io::Error::other("Rama no disponible"))?;
     if entry.destination.is_some() {
         if entry != expected || entry.destination != Some(destination) {
             return Err(io::Error::other(
-                "Ya existe un cambio pendiente para esta bóveda.",
+                "Ya existe un cambio pendiente para esta rama.",
             ));
         }
         return Ok(entry.clone());
@@ -338,7 +338,7 @@ pub fn register(file: &Path, vault: &Vault) -> io::Result<Vec<Vault>> {
         return Ok(data.vaults);
     }
     if vault.id.is_nil() || data.vaults.iter().any(|v| v.id == vault.id) {
-        return Err(io::Error::other("UUID de bóveda inválido o duplicado."));
+        return Err(io::Error::other("UUID de rama inválido o duplicado."));
     }
     data.vaults.push(vault.clone());
     data.save(file)?;
@@ -353,13 +353,13 @@ pub fn confirm_scope(file: &Path, vault: &Vault, scope: Scope) -> io::Result<Vau
         .vaults
         .iter_mut()
         .find(|v| v.id == vault.id && v.path == vault.path)
-        .ok_or_else(|| io::Error::other("La bóveda ya no está registrada."))?;
+        .ok_or_else(|| io::Error::other("La rama ya no está registrada."))?;
     if !entry.pending() {
         if current == Some(scope) {
             return Ok(entry.clone());
         }
         return Err(io::Error::other(
-            "El registro cambió. Vuelve a abrir la bóveda.",
+            "El registro cambió. Vuelve a abrir la rama.",
         ));
     }
     entry.memory_scope = serde_json::json!(scope);
@@ -392,7 +392,7 @@ pub fn set_look(
         .vaults
         .iter_mut()
         .find(|v| v.path == path || path_key(&v.path) == key)
-        .ok_or_else(|| io::Error::other("La bóveda ya no está registrada."))?;
+        .ok_or_else(|| io::Error::other("La rama ya no está registrada."))?;
     let folder = entry
         .path
         .file_name()
@@ -428,7 +428,7 @@ pub fn rename(file: &Path, old: &Path, name: &str, retry: bool) -> io::Result<Re
     let mut data = Registry::read(file)?;
     let paths = &mut data.vaults;
     if !paths.iter().any(|p| p.path == old) {
-        return Err(io::Error::other("La bóveda ya no está registrada."));
+        return Err(io::Error::other("La rama ya no está registrada."));
     }
     if old == new {
         return Ok(RegistryUpdate::Saved(data.vaults));

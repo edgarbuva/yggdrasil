@@ -346,7 +346,7 @@ impl Parser<'_> {
                     }
                     (Partial::Linked(_), _) => {
                         return self.error(
-                            "De la nota enlazada solo se leen sus propiedades («.properties»)",
+                            "De la hoja enlazada solo se leen sus propiedades («.properties»)",
                             at,
                         );
                     }

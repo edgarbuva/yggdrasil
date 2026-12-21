@@ -58,7 +58,7 @@ impl Session {
         }
         let lines = diff(&then, &read_note(&path)?, AROUND);
         if lines.is_empty() {
-            return Ok("La nota está igual que en esa copia.".into());
+            return Ok("La hoja está igual que en esa copia.".into());
         }
         let lines: Vec<String> = lines
             .into_iter()

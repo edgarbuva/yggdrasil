@@ -125,7 +125,7 @@ pub fn quotes(text: &str) -> Vec<(String, String)> {
 
 #[derive(Debug, PartialEq, thiserror::Error)]
 pub enum Error {
-    #[error("Ese texto no está en la nota. Vuelve a leerla.")]
+    #[error("Ese texto no está en la hoja. Vuelve a leerla.")]
     Missing,
     #[error("Ese texto aparece {0} veces: añade más contexto.")]
     Repeated(usize),

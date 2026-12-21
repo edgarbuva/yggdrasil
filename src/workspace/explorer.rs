@@ -61,7 +61,7 @@ enum Action {
 
 pub(super) fn regular(path: &Path) -> io::Result<()> {
     if !fs::symlink_metadata(path)?.is_file() {
-        return Err(io::Error::other("La nota ya no está disponible."));
+        return Err(io::Error::other("La hoja ya no está disponible."));
     }
     Ok(())
 }
@@ -72,14 +72,14 @@ pub(crate) fn check_directory(root: &Path, dir: &Path) -> io::Result<()> {
     for ancestor in dir.ancestors() {
         if !ancestor.starts_with(root) || !fs::symlink_metadata(ancestor)?.is_dir() {
             return Err(io::Error::other(
-                "La carpeta ya no está disponible en la bóveda.",
+                "La carpeta ya no está disponible en la rama.",
             ));
         }
         if ancestor == root {
             return Ok(());
         }
     }
-    Err(io::Error::other("Destino fuera de la bóveda."))
+    Err(io::Error::other("Destino fuera de la rama."))
 }
 
 /// Crea las carpetas que falten hasta `dir`, comprobando cada tramo: ninguno puede ser un enlace.
@@ -89,7 +89,7 @@ pub(crate) fn ensure_directory(root: &Path, dir: &Path) -> io::Result<()> {
     check_directory(root, &at)?;
     for part in rest.components() {
         if !matches!(part, std::path::Component::Normal(_)) {
-            return Err(io::Error::other("Destino fuera de la bóveda."));
+            return Err(io::Error::other("Destino fuera de la rama."));
         }
         at.push(part);
         match fs::create_dir(&at) {
@@ -122,7 +122,7 @@ fn relocate_on_disk(
         if e.kind() == io::ErrorKind::AlreadyExists {
             io::Error::new(
                 e.kind(),
-                format!("Ya existe una nota con ese nombre en «{}».", label(dir)),
+                format!("Ya existe una hoja con ese nombre en «{}».", label(dir)),
             )
         } else {
             e
@@ -173,7 +173,7 @@ pub(super) fn change_on_disk(
     }
     recycle(path)?;
     if path.try_exists()? {
-        return Err(io::Error::other("La nota sigue en su carpeta."));
+        return Err(io::Error::other("La hoja sigue en su carpeta."));
     }
     confirmed(Change::Removed(path.to_owned()));
     Ok(())
@@ -536,7 +536,7 @@ impl Workspace {
             .as_ref()
             .is_some_and(|p| self.panes.tabs().any(|t| t.path() == Some(p)))
         {
-            self.explorer.error = Some("Ya hay una nota abierta con ese nombre.".into());
+            self.explorer.error = Some("Ya hay una hoja abierta con ese nombre.".into());
             return;
         }
         if is_canvas(&path) {
@@ -596,7 +596,8 @@ impl Workspace {
                 })
             } else {
                 let _mutation = yggdrasil::memory::note_mutation();
-                change_on_disk(&path, None, base.as_deref(), storage::recycle).map(|_| Some(None))
+                change_on_disk(&path, None, base.as_deref(), crate::trash::discard)
+                    .map(|_| Some(None))
             };
             (path, new, result, relinked)
         });
@@ -756,7 +757,7 @@ impl Workspace {
             || self.explorer.privacy.dialog.is_some()
         {
             self.explorer.error =
-                Some("Termina la operación actual antes de cambiar de bóveda.".into());
+                Some("Termina la operación actual antes de cambiar de rama.".into());
             return;
         }
         self.explorer.busy = true;
@@ -791,7 +792,7 @@ impl Workspace {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        w.set_window_title(&format!("{} · Yggdrasil", label(&vault.path)));
+        w.set_window_title(&format!("{} · Drasil", label(&vault.path)));
         self.explorer = Explorer {
             epoch: self.explorer.epoch + 1,
             branch_id: self.explorer.branch_id + 1,
@@ -934,7 +935,7 @@ impl Workspace {
                 div()
                     .id("vault-picker")
                     .role(Role::Button)
-                    .aria_label("Cambiar de bóveda")
+                    .aria_label("Cambiar de rama")
                     .flex()
                     .items_center()
                     .gap(px(9.))
@@ -1024,11 +1025,11 @@ impl Workspace {
                     .text_size(px(12.5))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(t.muted)
-                    .child("Notas"),
+                    .child("Hojas"),
             )
             .child(
                 ui::icon_button("new-canvas", "pencil", "Nuevo canvas", None, t)
-                    .on_click(cx.listener(|v, _, w, cx| v.new_canvas(v.vault.path.clone(), w, cx))),
+                    .on_click(cx.listener(|v, _, w, cx| v.new_canvas(v.focus_dir(cx), w, cx))),
             )
             .child(
                 ui::icon_button("rules", "tree", "Exclusiones de memoria", None, t)
@@ -1038,7 +1039,7 @@ impl Workspace {
                 ui::icon_button(
                     "new-note",
                     "note-plus",
-                    "Nueva nota",
+                    "Nueva hoja",
                     Some(ui::keys("N")),
                     t,
                 )
@@ -1143,7 +1144,7 @@ impl Workspace {
             .child(list)
             .child(ui::separator(t))
             .child(
-                ui::menu_item("manage", "more", "Administrar bóvedas…", t)
+                ui::menu_item("manage", "more", "Administrar ramas…", t)
                     .on_click(cx.listener(|v, _, w, cx| v.manage(w, cx))),
             )
     }
@@ -1173,10 +1174,10 @@ impl Workspace {
             .child(motion::enter(
                 "context",
                 if m.folder {
-                    menu.child(option("note-plus", "Nueva nota aquí", Action::NewNote))
+                    menu.child(option("note-plus", "Nueva hoja aquí", Action::NewNote))
                         .child(option(
                             "note-plus",
-                            "Nueva nota desde plantilla",
+                            "Nueva hoja desde plantilla",
                             Action::FromTemplate,
                         ))
                         .child(option("pencil", "Nuevo canvas aquí", Action::NewCanvas))
@@ -1201,7 +1202,7 @@ impl Workspace {
                         .children(self.plugin_note_items(&m.path, cx))
                         .child(ui::separator(t))
                         .when(!is_canvas(&m.path), |d| {
-                            d.child(option("vault", "Mover a otra bóveda…", Action::MoveVault))
+                            d.child(option("vault", "Mover a otra rama…", Action::MoveVault))
                                 .children(crate::export::Format::ALL.map(|format| {
                                     let label = match format {
                                         crate::export::Format::Pdf => "Exportar a PDF…",
@@ -1246,7 +1247,7 @@ impl Workspace {
             .child(option(
                 "many-move",
                 "vault",
-                "Mover a otra bóveda…".into(),
+                "Mover a otra rama…".into(),
                 Action::MoveVault,
             ))
             .child(ui::separator(t))
@@ -1289,17 +1290,27 @@ impl Workspace {
                 ("¿Enviar el canvas a la papelera?", "Enviar a la papelera")
             }
         } else if rename {
-            ("Renombrar nota", "Renombrar")
+            ("Renombrar hoja", "Renombrar")
         } else {
-            ("¿Enviar la nota a la papelera?", "Enviar a la papelera")
+            ("¿Enviar la hoja a la papelera?", "Enviar a la papelera")
         };
         let card = div()
             .child(ui::heading(title))
             .when(!rename, |d| {
-                d.child(div().text_color(t.muted).child(format!(
-                    "«{}» se podrá recuperar desde la papelera del sistema.",
-                    note_drag::name(&f.path)
-                )))
+                d.child(div().text_color(t.muted).child(
+                    if f.path.extension().is_some_and(|x| x == "md") {
+                        format!(
+                            "«{}» se podrá restaurar durante 30 días desde la Papelera de la \
+                             vista avanzada, o desde la papelera del sistema.",
+                            note_drag::name(&f.path)
+                        )
+                    } else {
+                        format!(
+                            "«{}» se podrá recuperar desde la papelera del sistema.",
+                            note_drag::name(&f.path)
+                        )
+                    },
+                ))
             })
             .children(f.name.clone())
             .children(f.error.clone().map(|e| ui::problem(e, t)))

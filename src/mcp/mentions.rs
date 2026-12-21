@@ -13,7 +13,7 @@ impl Session {
         let vault = self.vault(args, false)?;
         let path = self.note(&vault, args, "path")?;
         let Some(id) = links::id(&vault.root, &path) else {
-            return fail("Esa ruta no es una nota.");
+            return fail("Esa ruta no es una hoja.");
         };
         let limit = args["limit"]
             .as_u64()
@@ -42,17 +42,17 @@ impl Session {
         let path = self.note(&vault, args, "path")?;
         let to_path = self.note(&vault, args, "to")?;
         if path == to_path {
-            return fail("Una nota no se enlaza consigo misma.");
+            return fail("Una hoja no se enlaza consigo misma.");
         }
         let (Some(from), Some(to)) = (
             links::id(&vault.root, &path),
             links::id(&vault.root, &to_path),
         ) else {
-            return fail("Esa ruta no es una nota.");
+            return fail("Esa ruta no es una hoja.");
         };
         let line = args["line"].as_u64().map(|n| n as usize);
         let Some(target) = self.graph(&vault).names.shortest(&to, &from) else {
-            return fail("Esa nota tiene un nombre que no se puede enlazar.");
+            return fail("Esa hoja tiene un nombre que no se puede enlazar.");
         };
         let disk = read_note(&path)?;
         let own = read_note(&to_path).unwrap_or_default();
@@ -64,7 +64,7 @@ impl Session {
         else {
             return fail(match line {
                 Some(line) => format!("En la línea {line} no hay una mención sin enlazar."),
-                None => "No hay ninguna mención sin enlazar de esa nota.".into(),
+                None => "No hay ninguna mención sin enlazar de esa hoja.".into(),
             });
         };
         let new = mentions::link(&disk, mention.range.clone(), &target);

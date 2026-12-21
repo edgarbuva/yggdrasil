@@ -3,10 +3,12 @@
 //!
 //! La lista sale de un índice ligero (ruta y fecha de cada nota, sin leer ninguna) que se hace
 //! en segundo plano y se suelta al volver a la vista simple.
+use super::sections::{Head, Section};
 use super::*;
 use crate::links::Graph;
 use crate::status::Status;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::collections::{HashMap, HashSet};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Ancho de la columna de la lista de notas.
@@ -14,7 +16,11 @@ pub(super) const LIST: f32 = 300.;
 /// Más notas que estas no entran en el índice: la memoria queda acotada en bóvedas enormes.
 const MAX_NOTES: usize = 50_000;
 /// Alto de cada fila de la lista.
-const ROW: f32 = 54.;
+const ROW: f32 = 78.;
+/// Principios de hoja que se guardan como mucho para la lista.
+const MAX_PREVIEWS: usize = 240;
+/// Lo que se lee del principio de cada hoja para su resumen.
+const PREVIEW_BYTES: u64 = 4096;
 
 /// Qué notas enseña la lista.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -26,6 +32,16 @@ pub(super) enum Place {
     Folder(PathBuf),
     /// Las plantillas de la bóveda.
     Templates,
+    /// Los canvas (tableros) de la rama.
+    Canvases,
+}
+
+/// Qué es cada archivo del índice.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Kind {
+    Note,
+    Template,
+    Canvas,
 }
 
 /// Lo que acota la lista además del sitio. Los dos filtros se suman: «activas con #viaje».
@@ -48,7 +64,7 @@ pub(super) struct Row {
     pub path: Box<Path>,
     /// Segundos desde 1970 de la última edición.
     pub modified: u64,
-    pub template: bool,
+    pub kind: Kind,
 }
 
 #[derive(Default)]
@@ -71,6 +87,22 @@ pub(super) struct Advanced {
     /// Cambia con la bóveda: lo que llegue de la anterior se tira.
     epoch: u64,
     scroll: UniformListScrollHandle,
+    /// Cuántas veces cambió lo que enseña la lista: cada cambio estrena su animación de entrada.
+    shifts: usize,
+    /// Las secciones de la barra lateral que están plegadas.
+    pub folded: HashSet<sections::Section>,
+    /// Cuántas veces se desplegó una sección: anima su contenido al aparecer.
+    pub unfolds: usize,
+    /// Un trozo del principio de las hojas que se están viendo, para la lista. Solo las de la
+    /// pantalla y unas pocas más: se suelta al volver a la vista simple.
+    previews: RefCell<HashMap<Box<Path>, (u64, SharedString)>>,
+    /// Hojas cuyo trozo hay que leer en el próximo momento libre.
+    missing: RefCell<Vec<Box<Path>>>,
+    reading: bool,
+    /// Lo que guarda la papelera de Drasil, mientras la vista avanzada está puesta.
+    pub trash: Option<Vec<crate::trash::Item>>,
+    /// La Papelera, fija abajo, está abierta. Empieza cerrada.
+    pub trash_open: bool,
     pub look: Option<Look>,
     /// La pestaña con el menú de estados abierto.
     status_menu: Option<usize>,
@@ -92,6 +124,13 @@ pub(super) struct Look {
 pub(super) fn survey(root: &Path) -> Vec<Row> {
     let mut rows = Vec::new();
     let walk = |start: PathBuf, template: bool, rows: &mut Vec<Row>| {
+        let stamp = |path: &Path| {
+            fs::metadata(path)
+                .and_then(|m| m.modified())
+                .ok()
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map_or(0, |d| d.as_secs())
+        };
         let mut pending = vec![start];
         while let Some(dir) = pending.pop() {
             for entry in list(&dir).unwrap_or_default() {
@@ -101,15 +140,21 @@ pub(super) fn survey(root: &Path) -> Vec<Row> {
                 if entry.folder {
                     pending.push(entry.path);
                 } else if entry.path.extension().is_some_and(|x| x == "md") {
-                    let modified = fs::metadata(&entry.path)
-                        .and_then(|m| m.modified())
-                        .ok()
-                        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-                        .map_or(0, |d| d.as_secs());
                     rows.push(Row {
+                        modified: stamp(&entry.path),
                         path: entry.path.into_boxed_path(),
-                        modified,
-                        template,
+                        kind: if template { Kind::Template } else { Kind::Note },
+                    });
+                } else if !template
+                    && canvases::is_canvas(&entry.path)
+                    // Un `.canvas` de Obsidian ya importado se ve por su `.ycanvas`.
+                    && !(entry.path.extension().is_some_and(|x| x == "canvas")
+                        && entry.path.with_extension("ycanvas").exists())
+                {
+                    rows.push(Row {
+                        modified: stamp(&entry.path),
+                        path: entry.path.into_boxed_path(),
+                        kind: Kind::Canvas,
                     });
                 }
             }
@@ -158,9 +203,10 @@ fn select(
     rows.iter()
         .enumerate()
         .filter(|(_, row)| match place {
-            Place::All => !row.template,
-            Place::Templates => row.template,
-            Place::Folder(dir) => !row.template && row.path.starts_with(dir),
+            Place::All => row.kind == Kind::Note,
+            Place::Templates => row.kind == Kind::Template,
+            Place::Canvases => row.kind == Kind::Canvas,
+            Place::Folder(dir) => row.kind == Kind::Note && row.path.starts_with(dir),
         })
         .filter(|(_, row)| fits(row))
         .map(|(i, _)| i as u32)
@@ -231,6 +277,108 @@ fn ring(id: (&'static str, usize), done: u16, total: u16, cx: &App) -> Stateful<
         }))
 }
 
+/// Los primeros bytes de una hoja, sin partir una letra por la mitad.
+fn read_start(path: &Path) -> io::Result<String> {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    fs::File::open(path)?
+        .take(PREVIEW_BYTES)
+        .read_to_end(&mut bytes)?;
+    let text = match String::from_utf8(bytes) {
+        Ok(text) => text,
+        Err(e) => {
+            let valid = e.utf8_error().valid_up_to();
+            let mut bytes = e.into_bytes();
+            bytes.truncate(valid);
+            String::from_utf8(bytes).unwrap_or_default()
+        }
+    };
+    Ok(text)
+}
+
+/// Un resumen de una línea: el texto del principio de la hoja sin propiedades, sin el primer
+/// título y sin las marcas de Markdown.
+pub(super) fn excerpt(text: &str) -> String {
+    const MAX: usize = 160;
+    let mut lines = text.lines().map(str::trim).peekable();
+    // Las propiedades del principio no son texto; sin el cierre, todo lo es.
+    if lines.peek() == Some(&"---") && text.lines().skip(1).any(|l| l.trim() == "---") {
+        lines.next();
+        for line in lines.by_ref() {
+            if line == "---" {
+                break;
+            }
+        }
+    }
+    let mut out = String::new();
+    let mut fence = false;
+    let mut first = true;
+    for line in lines {
+        if line.starts_with("```") || line.starts_with("~~~") {
+            fence = !fence;
+            continue;
+        }
+        if fence || line.is_empty() || line.starts_with("<!--") || line.starts_with("|") {
+            continue;
+        }
+        if line
+            .chars()
+            .all(|c| matches!(c, '-' | '*' | '_' | '=' | ' '))
+        {
+            continue;
+        }
+        // «#idea» es una etiqueta; un título lleva espacio tras sus almohadillas.
+        let heading = line.starts_with('#') && line.trim_start_matches('#').starts_with(' ');
+        let plain = if heading {
+            line.trim_start_matches('#').trim_start()
+        } else {
+            line
+        };
+        // El primer título suele repetir el nombre de la hoja.
+        if heading && first && out.is_empty() {
+            first = false;
+            continue;
+        }
+        let plain = [
+            "- [ ] ", "- [x] ", "- [X] ", "* [ ] ", "* [x] ", "- ", "* ", "+ ", "> ",
+        ]
+        .iter()
+        .find_map(|mark| plain.strip_prefix(mark))
+        .unwrap_or(plain);
+        let plain = match plain.split_once(". ") {
+            Some((n, rest)) if !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()) => rest,
+            _ => plain,
+        };
+        let clean: String = plain
+            .replace("[[", "")
+            .replace("]]", "")
+            .chars()
+            .filter(|c| !matches!(c, '*' | '`' | '~'))
+            .collect();
+        let clean = clean.split_whitespace().collect::<Vec<_>>().join(" ");
+        if clean.is_empty() {
+            continue;
+        }
+        if !out.is_empty() {
+            out.push_str(" · ");
+        }
+        out.push_str(&clean);
+        if out.chars().count() >= MAX {
+            break;
+        }
+    }
+    if out.chars().count() > MAX {
+        out = out
+            .chars()
+            .take(MAX)
+            .collect::<String>()
+            .trim_end()
+            .to_owned();
+        out.push('…');
+    }
+    out
+}
+
 fn now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -243,6 +391,9 @@ impl Advanced {
         if self.rows.is_some() || self.vaults.is_some() {
             self.rows = None;
             self.vaults = None;
+            self.trash = None;
+            self.previews = RefCell::default();
+            self.missing = RefCell::default();
             self.shown = Vec::new();
             self.look = None;
             self.new_menu = None;
@@ -268,6 +419,8 @@ impl Advanced {
     /// Otra bóveda: lo de la anterior ya no vale, pero la lista de bóvedas sí.
     pub(super) fn reset(&mut self) {
         self.rows = None;
+        self.trash = None;
+        self.previews = RefCell::default();
         self.shown = Vec::new();
         self.place = Place::All;
         self.filter = Filter::default();
@@ -279,6 +432,7 @@ impl Advanced {
     }
 
     fn refilter(&mut self, graph: Option<&Graph>, root: &Path) {
+        self.shifts = self.shifts.wrapping_add(1);
         self.shown = self
             .rows
             .as_deref()
@@ -323,9 +477,14 @@ impl Advanced {
             None => Row {
                 path: path.into(),
                 modified: 0,
-                template: !path
+                kind: if path
                     .strip_prefix(root)
-                    .is_ok_and(|rest| !rest.starts_with(crate::journal::TEMPLATES_DIR[0])),
+                    .is_ok_and(|rest| !rest.starts_with(crate::journal::TEMPLATES_DIR[0]))
+                {
+                    Kind::Note
+                } else {
+                    Kind::Template
+                },
             },
         };
         rows.insert(
@@ -373,6 +532,7 @@ impl Workspace {
                 if std::mem::take(&mut state.again) {
                     view.survey_notes(cx);
                 }
+                view.read_trash(cx);
                 cx.notify();
             })
             .ok();
@@ -491,7 +651,7 @@ impl Workspace {
             let mut card = ui::menu(t)
                 .id("status-menu")
                 .role(Role::Menu)
-                .aria_label("Estado de la nota")
+                .aria_label("Estado de la hoja")
                 .w(px(200.))
                 .flex()
                 .flex_col()
@@ -547,25 +707,22 @@ impl Workspace {
         )
     }
 
-    /// Los estados de la barra lateral, con cuántas notas hay en cada uno.
-    fn status_section(&self, cx: &Context<Self>) -> Div {
+    /// Los estados, con cuántas hojas hay en cada uno.
+    fn status_rows(&self, cx: &Context<Self>) -> Vec<AnyElement> {
         let t = theme::of(cx);
         let dark = theme::dark(cx);
         let graph = self.links.graph().map(|g| &**g);
         let counts = self.advanced.status_counts(graph, self.links.rev());
-        let mut section = div()
-            .flex()
-            .flex_col()
-            .gap(px(1.))
-            .child(self.section_title("Estados", cx));
-        for status in Status::ALL {
-            let on = self.advanced.filter.status == Some(status);
-            let count = counts[status as usize];
-            section = section.child(
+        Status::ALL
+            .into_iter()
+            .map(|status| {
+                let on = self.advanced.filter.status == Some(status);
+                let count = counts[status as usize];
+                let color = status.color(dark);
                 div()
                     .id(SharedString::from(status.icon()))
                     .role(Role::Button)
-                    .aria_label(format!("{}, {count} notas", status.label()))
+                    .aria_label(format!("{}, {count} hojas", status.label()))
                     .aria_selected(on)
                     .flex_none()
                     .h(px(30.))
@@ -575,20 +732,20 @@ impl Workspace {
                     .gap(px(8.))
                     .rounded(t.round(6.))
                     .cursor_pointer()
-                    .hover(|s| s.bg(t.hover))
-                    .when(on, |d| d.bg(t.accent_soft))
-                    .child(ui::icon(status.icon(), 15., status.color(dark)))
+                    .child(motion::glow("status-on", color.opacity(0.16), 6., on))
+                    .child(motion::hover(t.hover, 6.))
+                    .child(ui::icon(status.icon(), 15., color))
                     .child(div().flex_1().min_w_0().truncate().child(status.label()))
                     .child(
                         div()
                             .text_size(px(12.))
-                            .text_color(t.faint)
+                            .text_color(if on { color } else { t.faint })
                             .child(count.to_string()),
                     )
-                    .on_click(cx.listener(move |v, _, _, cx| v.toggle_status_filter(status, cx))),
-            );
-        }
-        section
+                    .on_click(cx.listener(move |v, _, _, cx| v.toggle_status_filter(status, cx)))
+                    .into_any_element()
+            })
+            .collect()
     }
 
     /// Cabecera de la barra lateral avanzada: la búsqueda y las memorias, sin selector de
@@ -622,23 +779,29 @@ impl Workspace {
             .pb(px(8.))
     }
 
-    /// El cuerpo de la barra lateral avanzada.
+    /// El cuerpo de la barra lateral avanzada: los accesos de arriba y, debajo, cada sección
+    /// en su tarjeta de color.
     pub(super) fn advanced_nav(&self, cx: &Context<Self>) -> Stateful<Div> {
         let t = theme::of(cx);
         let state = &self.advanced;
-        let notes = state
-            .rows
-            .as_deref()
-            .map(|rows| rows.iter().filter(|r| !r.template).count());
-        let templates = state
-            .rows
-            .as_deref()
-            .map(|rows| rows.iter().filter(|r| r.template).count());
+        let count_of = |kind: Kind| {
+            state
+                .rows
+                .as_deref()
+                .map(|rows| rows.iter().filter(|r| r.kind == kind).count())
+        };
         let count = |n: Option<usize>| n.map(|n| n.to_string()).unwrap_or_default();
-        let mut nav = div()
+        let vaults = state.vaults.as_deref().unwrap_or_default();
+        let branches =
+            vaults.len() + usize::from(!vaults.iter().any(|v| v.path == self.vault.path));
+        let branch_head = Head::count(branches).action(
+            ui::icon_button("add-vault", "plus", "Añadir o crear una rama", None, t)
+                .on_click(cx.listener(|v, _, w, cx| v.manage(w, cx))),
+        );
+        div()
             .id("advanced-nav")
             .role(Role::Group)
-            .aria_label("Bóvedas y carpetas")
+            .aria_label("Ramas y carpetas")
             .overflow_y_scroll()
             .min_h_0()
             .flex_1()
@@ -648,21 +811,60 @@ impl Workspace {
             .flex_col()
             .gap(px(1.))
             .child(
-                self.nav_item("all-notes", "note", "Todas las notas", count(notes), 0., cx)
-                    .when(state.place == Place::All, |d| d.bg(t.accent_soft))
-                    .on_click(cx.listener(|v, _, _, cx| v.show_place(Place::All, cx))),
+                self.nav_item(
+                    "all-notes",
+                    "note",
+                    "Todas las hojas",
+                    count(count_of(Kind::Note)),
+                    0.,
+                    cx,
+                )
+                .when(state.place == Place::All, |d| d.bg(t.accent_soft))
+                .on_click(cx.listener(|v, _, _, cx| v.show_place(Place::All, cx))),
             )
             .child(
-                self.nav_item("templates", "copy", "Plantillas", count(templates), 0., cx)
-                    .when(state.place == Place::Templates, |d| d.bg(t.accent_soft))
-                    .on_click(cx.listener(|v, _, _, cx| v.show_place(Place::Templates, cx))),
+                self.nav_item(
+                    "templates",
+                    "copy",
+                    "Plantillas",
+                    count(count_of(Kind::Template)),
+                    0.,
+                    cx,
+                )
+                .when(state.place == Place::Templates, |d| d.bg(t.accent_soft))
+                .on_click(cx.listener(|v, _, _, cx| v.show_place(Place::Templates, cx))),
             )
-            .child(
-                self.section_title("Bóvedas", cx).child(
-                    ui::icon_button("add-vault", "plus", "Añadir o crear una bóveda", None, t)
-                        .on_click(cx.listener(|v, _, w, cx| v.manage(w, cx))),
-                ),
-            );
+            .child(self.section_card(Section::Branches, branch_head, || self.branch_rows(cx), cx))
+            .child(self.section_card(Section::Status, Head::bare(), || self.status_rows(cx), cx))
+            .children(self.bookmark_rows(cx).map(|rows| {
+                let head = Head::count(rows.len());
+                self.section_card(Section::Bookmarks, head, || rows, cx)
+            }))
+            .children(self.tag_tree().filter(|tree| !tree.is_empty()).map(|tree| {
+                self.section_card(
+                    Section::Tags,
+                    Head::count(tree.len()),
+                    || {
+                        let mut rows = Vec::new();
+                        self.tag_rows(&tree, 0, &mut rows, cx);
+                        rows.into_iter()
+                            .map(IntoElement::into_any_element)
+                            .collect()
+                    },
+                    cx,
+                )
+            }))
+            .child(self.canvas_card(cx))
+            .child(self.agents_card(cx))
+            .children(self.plugin_sections(cx))
+    }
+
+    /// Las ramas registradas y, bajo la abierta, sus carpetas de primer nivel.
+    fn branch_rows(&self, cx: &Context<Self>) -> Vec<AnyElement> {
+        let t = theme::of(cx);
+        let state = &self.advanced;
+        let hue = t.muted;
+        let mut rows = Vec::new();
         let vaults = state.vaults.as_deref().unwrap_or_default();
         let active_known = vaults.iter().any(|v| v.path == self.vault.path);
         let current = (!active_known).then_some(&self.vault);
@@ -694,7 +896,7 @@ impl Workspace {
                         .text_size(px(14.))
                         .child(icon)
                         .into_any_element(),
-                    None => ui::icon("vault", 16., t.accent_text).into_any_element(),
+                    None => ui::icon("vault", 16., hue).into_any_element(),
                 })
                 .child(
                     div()
@@ -709,63 +911,155 @@ impl Workspace {
             } else {
                 main.on_click(cx.listener(move |v, _, w, cx| v.switch(path.clone(), w, cx)))
             };
-            let row = div()
-                .flex_none()
-                .h(px(30.))
-                .flex()
-                .items_center()
-                .rounded(t.round(6.))
-                .hover(|s| s.bg(t.hover))
-                .child(main)
-                .child(
-                    ui::icon_button(("vault-more", i), "more", "Nombre e icono", None, t).on_click(
-                        cx.listener(move |v, _, w, cx| v.open_look(menu_key.clone(), w, cx)),
-                    ),
-                )
-                .on_mouse_down(
-                    MouseButton::Right,
-                    cx.listener(move |v, _, w, cx| {
-                        cx.stop_propagation();
-                        v.open_look(menu_path.clone(), w, cx);
-                    }),
-                );
-            nav = nav.child(row);
+            rows.push(
+                div()
+                    .flex_none()
+                    .h(px(30.))
+                    .flex()
+                    .items_center()
+                    .rounded(t.round(6.))
+                    .child(motion::glow("branch-on", t.accent_soft, 6., active))
+                    .child(motion::hover(t.hover, 6.))
+                    .child(main)
+                    .child(
+                        ui::icon_button(("vault-more", i), "more", "Nombre e icono", None, t)
+                            .on_click(
+                                cx.listener(move |v, _, w, cx| {
+                                    v.open_look(menu_key.clone(), w, cx)
+                                }),
+                            ),
+                    )
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(move |v, _, w, cx| {
+                            cx.stop_propagation();
+                            v.open_look(menu_path.clone(), w, cx);
+                        }),
+                    )
+                    .into_any_element(),
+            );
             if active {
-                // Las carpetas de primer nivel de la bóveda abierta, para acotar la lista.
+                // Las carpetas de primer nivel de la rama abierta, para acotar la lista.
                 for (j, entry) in self.entries.iter().filter(|e| e.folder).enumerate() {
                     let dir = entry.path.clone();
                     let on = state.place == Place::Folder(dir.clone());
-                    nav = nav.child(
+                    rows.push(
                         self.nav_item(("folder", j), "folder", label(&dir), String::new(), 18., cx)
                             .when(on, |d| d.bg(t.accent_soft))
                             .on_click(cx.listener(move |v, _, _, cx| {
                                 v.show_place(Place::Folder(dir.clone()), cx)
-                            })),
+                            }))
+                            .into_any_element(),
                     );
                 }
             }
         }
-        nav.child(self.status_section(cx))
-            .child(div().h(px(8.)))
-            .children(self.bookmark_section(cx))
-            .children(self.tag_section(cx))
-            .child(self.agents_section(cx))
-            .children(self.plugin_sections(cx))
+        rows
     }
 
-    fn section_title(&self, text: &'static str, cx: &Context<Self>) -> Div {
+    /// Los canvas de la rama, los más recientes primero; «Ver todos» los pone en la lista.
+    fn canvas_card(&self, cx: &Context<Self>) -> Div {
+        let t = theme::of(cx);
+        let hue = t.muted;
+        let boards: Vec<&Row> = self
+            .advanced
+            .rows
+            .as_deref()
+            .unwrap_or_default()
+            .iter()
+            .filter(|r| r.kind == Kind::Canvas)
+            .collect();
+        let head = Head::count(boards.len()).action(
+            ui::icon_button("new-board", "plus", "Nuevo canvas", None, t).on_click(cx.listener(
+                |v, _, w, cx| {
+                    let dir = v.new_note_dir();
+                    v.new_canvas(dir, w, cx)
+                },
+            )),
+        );
+        self.section_card(
+            Section::Canvas,
+            head,
+            || {
+                let now = now();
+                let mut rows: Vec<AnyElement> = Vec::new();
+                if self.advanced.rows.is_none() {
+                    rows.push(self.section_note("Leyendo…", cx));
+                } else if boards.is_empty() {
+                    rows.push(self.section_note("Aún no hay canvas. Crea uno con el +.", cx));
+                }
+                for (i, board) in boards.iter().take(6).enumerate() {
+                    let path = board.path.to_path_buf();
+                    let active = self.panes.items[&self.panes.active].tab().shown() == Some(&*path);
+                    rows.push(
+                        div()
+                            .id(("board", i))
+                            .role(Role::Button)
+                            .aria_label(format!("Canvas {}", note_drag::name(&path)))
+                            .flex_none()
+                            .h(px(30.))
+                            .px(px(8.))
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .rounded(t.round(6.))
+                            .cursor_pointer()
+                            .child(motion::glow("board-on", t.accent_soft, 6., active))
+                            .child(motion::hover(t.hover, 6.))
+                            .child(ui::icon("canvas", 15., hue))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .child(note_drag::name(&path)),
+                            )
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .text_size(px(11.5))
+                                    .text_color(t.faint)
+                                    .child(ago(now, board.modified)),
+                            )
+                            .on_click(cx.listener(move |v, _, w, cx| {
+                                v.navigate(Navigation::Open(path.clone()), w, cx)
+                            }))
+                            .into_any_element(),
+                    );
+                }
+                if boards.len() > 6 || self.advanced.place == Place::Canvases {
+                    let on = self.advanced.place == Place::Canvases;
+                    rows.push(
+                        self.nav_item(
+                            "all-boards",
+                            "list",
+                            format!("Ver todos ({})", boards.len()),
+                            String::new(),
+                            0.,
+                            cx,
+                        )
+                        .when(on, |d| d.bg(t.accent_soft))
+                        .on_click(cx.listener(|v, _, _, cx| v.show_place(Place::Canvases, cx)))
+                        .into_any_element(),
+                    );
+                }
+                rows
+            },
+            cx,
+        )
+    }
+
+    /// Una línea de aviso dentro de una sección («Leyendo…», «Aún no hay…»).
+    pub(super) fn section_note(&self, text: &'static str, cx: &Context<Self>) -> AnyElement {
         let t = theme::of(cx);
         div()
-            .flex_none()
-            .flex()
-            .items_center()
-            .h(px(30.))
-            .mt(px(10.))
-            .pl(px(8.))
-            .text_size(px(11.5))
-            .font_weight(FontWeight::SEMIBOLD)
+            .px(px(8.))
+            .py(px(5.))
+            .text_size(px(12.))
+            .line_height(px(17.))
             .text_color(t.faint)
-            .child(div().flex_1().child(text))
+            .child(text)
+            .into_any_element()
     }
 
     fn nav_item(
@@ -803,8 +1097,9 @@ impl Workspace {
         let t = theme::of(cx);
         let state = &self.advanced;
         let title: SharedString = match &state.place {
-            Place::All => "Todas las notas".into(),
+            Place::All => "Todas las hojas".into(),
             Place::Templates => "Plantillas".into(),
+            Place::Canvases => "Canvas".into(),
             Place::Folder(dir) => label(dir).into(),
         };
         let new = div()
@@ -818,7 +1113,7 @@ impl Workspace {
                 div()
                     .id("list-new")
                     .role(Role::Button)
-                    .aria_label("Nueva nota")
+                    .aria_label("Nueva hoja")
                     .flex()
                     .items_center()
                     .gap(px(5.))
@@ -836,9 +1131,9 @@ impl Workspace {
                 div()
                     .id("list-template")
                     .role(Role::Button)
-                    .aria_label("Nueva nota desde plantilla")
+                    .aria_label("Nueva hoja desde plantilla")
                     .aria_expanded(self.advanced.new_menu.is_some())
-                    .tooltip(ui::hint("Nueva nota desde plantilla", None))
+                    .tooltip(ui::hint("Nueva hoja desde plantilla", None))
                     .flex()
                     .items_center()
                     .px(px(5.))
@@ -877,7 +1172,10 @@ impl Workspace {
             })
             .child(div().flex_1())
             .child(new);
-        let chips = state.filter.any().then(|| self.filter_chips(cx));
+        let chips = state
+            .filter
+            .any()
+            .then(|| motion::enter(("chips", state.shifts), self.filter_chips(cx)));
         let count = state.shown.len();
         let body = if state.rows.is_none() {
             div()
@@ -886,7 +1184,7 @@ impl Workspace {
                 .text_color(t.muted)
                 .child(motion::pulse(
                     "list-loading",
-                    div().child("Leyendo las notas…"),
+                    div().child("Leyendo las hojas…"),
                 ))
                 .into_any_element()
         } else if count == 0 {
@@ -896,12 +1194,13 @@ impl Workspace {
                 .text_color(t.muted)
                 .line_height(px(20.))
                 .child(match state.place {
-                    _ if state.filter.any() => "Ninguna nota cumple el filtro.",
+                    _ if state.filter.any() => "Ninguna hoja cumple el filtro.",
+                    Place::Canvases => "Aún no hay canvas. Crea uno con el + de la sección Canvas.",
                     Place::Templates => {
                         "Aún no hay plantillas. Crea una desde la flecha de \
                          «Nueva»: «Nueva plantilla…»."
                     }
-                    _ => "Aquí no hay notas todavía.",
+                    _ => "Aquí no hay hojas todavía.",
                 })
                 .into_any_element()
         } else {
@@ -910,15 +1209,24 @@ impl Workspace {
                 count,
                 cx.processor(move |view, range: std::ops::Range<usize>, _, cx| {
                     let now = now();
-                    range
+                    let rows = range
                         .filter_map(|i| view.list_row(i, now, cx))
-                        .collect::<Vec<_>>()
+                        .collect::<Vec<_>>();
+                    view.read_previews(cx);
+                    rows
                 }),
             )
             .track_scroll(&state.scroll)
-            .flex_1()
+            .size_full()
             .into_any_element()
         };
+        // Cada cambio de sitio o de filtro estrena la lista con una entrada breve.
+        let body = motion::rise(
+            ("list-body", state.shifts),
+            190,
+            8.,
+            div().flex_1().min_h_0().flex().flex_col().child(body),
+        );
         div()
             .flex_none()
             .w(px(LIST))
@@ -934,7 +1242,7 @@ impl Workspace {
     }
 
     /// Dónde va una nota nueva desde la lista: a la carpeta que se está viendo, o a la raíz.
-    fn new_note_dir(&self) -> PathBuf {
+    pub(super) fn new_note_dir(&self) -> PathBuf {
         match &self.advanced.place {
             Place::Folder(dir) => dir.clone(),
             _ => self.vault.path.clone(),
@@ -963,7 +1271,7 @@ impl Workspace {
         let mut card = ui::menu(t)
             .id("new-menu")
             .role(Role::Menu)
-            .aria_label("Nueva nota")
+            .aria_label("Nueva hoja")
             .w(px(240.))
             .flex()
             .flex_col()
@@ -973,7 +1281,7 @@ impl Workspace {
                 cx.notify();
             }))
             .child(
-                ui::menu_item("new-empty", "note", "Nota vacía", t).on_click(cx.listener(
+                ui::menu_item("new-empty", "note", "Hoja vacía", t).on_click(cx.listener(
                     move |v, _, w, cx| {
                         close(v);
                         let dir = v.new_note_dir();
@@ -1097,6 +1405,7 @@ impl Workspace {
 
     fn list_row(&self, i: usize, now: u64, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
         let t = theme::of(cx);
+        let dark = theme::dark(cx);
         let state = &self.advanced;
         let row = state.rows.as_deref()?.get(*state.shown.get(i)? as usize)?;
         let path = row.path.to_path_buf();
@@ -1104,89 +1413,182 @@ impl Workspace {
         let folder = crumbs(&self.vault.path, &row.path).join(" / ");
         let menu_path = path.clone();
         let open = path.clone();
+        let board = row.kind == Kind::Canvas;
         let known = self
             .links
             .graph()
             .zip(crate::links::id(&self.vault.path, &path));
         let status = known.as_ref().and_then(|(graph, id)| graph.status_of(id));
+        let emoji = known
+            .as_ref()
+            .and_then(|(graph, id)| graph.names.icon(id).cloned());
         let (done, total) = known
             .as_ref()
             .map_or((0, 0), |(graph, id)| graph.tasks_of(id));
         // Dos etiquetas como mucho; el resto, en «+N».
-        let (tags, more) = known.as_ref().map_or((String::new(), 0), |(graph, id)| {
+        let (tags, more) = known.as_ref().map_or((Vec::new(), 0), |(graph, id)| {
             let all = graph.tags_of(id);
-            let shown: Vec<String> = all.iter().take(2).map(|t| format!("#{t}")).collect();
-            (shown.join(" "), all.len().saturating_sub(2))
+            let shown: Vec<SharedString> =
+                all.iter().take(2).map(|t| format!("#{t}").into()).collect();
+            (shown, all.len().saturating_sub(2))
+        });
+        let preview = if board {
+            Some(SharedString::from("Canvas"))
+        } else {
+            self.preview_of(row)
+        };
+        let name = if board {
+            note_drag::name(&path)
+        } else {
+            self.shown_name(&path)
+        };
+        let canvas_hue = t.accent_text;
+        // El distintivo: el emoji de la hoja, o el icono de su estado, o una hoja sin más.
+        let badge =
+            div()
+                .flex_none()
+                .size(px(30.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(t.round(8.))
+                .map(|d| match (&emoji, status, board) {
+                    (_, _, true) => d
+                        .bg(canvas_hue.opacity(0.14))
+                        .child(ui::icon("canvas", 15., canvas_hue)),
+                    (Some(emoji), _, _) => d.bg(t.hover).text_size(px(16.)).child(emoji.clone()),
+                    (None, Some(status), _) => d
+                        .bg(status.color(dark).opacity(0.14))
+                        .child(ui::icon(status.icon(), 15., status.color(dark))),
+                    (None, None, _) => d.bg(t.hover).child(ui::icon("note", 15., t.faint)),
+                });
+        let chip = |text: SharedString| {
+            div()
+                .flex_none()
+                .max_w(px(96.))
+                .truncate()
+                .px(px(6.))
+                .h(px(18.))
+                .flex()
+                .items_center()
+                .rounded(t.round(9.))
+                .bg(t.hover)
+                .text_color(t.muted)
+                .child(text)
+        };
+        let tasks = (total > 0).then(|| {
+            div()
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap(px(4.))
+                .child(ring(("ring", i), done, total, cx))
+                .child(format!("{done}/{total}"))
+        });
+        let status_label = status.map(|status| {
+            div()
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap(px(4.))
+                .text_color(status.color(dark))
+                .child(div().size(px(6.)).rounded_full().bg(status.color(dark)))
+                .child(status.label())
         });
         Some(
             div()
                 .id(("note-row", i))
                 .role(Role::Button)
-                .aria_label(self.shown_name(&path))
+                .aria_label(name.clone())
                 .aria_selected(active)
+                .relative()
                 .w_full()
                 .h(px(ROW))
-                .px(px(14.))
+                .pl(px(12.))
+                .pr(px(12.))
                 .flex()
-                .flex_col()
-                .justify_center()
-                .gap(px(3.))
+                .items_center()
+                .gap(px(10.))
                 .border_b_1()
                 .border_color(t.line)
                 .cursor_pointer()
                 .when(active, |d| d.bg(t.accent_soft))
-                .when(!active, |d| d.hover(|s| s.bg(t.hover)))
+                .when(!active, |d| d.child(motion::hover(t.hover, 0.)))
+                .when(active, |d| {
+                    d.child(
+                        div()
+                            .absolute()
+                            .left_0()
+                            .top(px(10.))
+                            .bottom(px(10.))
+                            .w(px(3.))
+                            .rounded_r(px(2.))
+                            .bg(t.accent),
+                    )
+                })
+                .child(div().self_start().pt(px(11.)).child(badge))
                 .child(
                     div()
+                        .flex_1()
+                        .min_w_0()
                         .flex()
-                        .items_center()
-                        .gap(px(6.))
-                        .children(status.map(|status| {
-                            ui::icon(status.icon(), 13., status.color(theme::dark(cx)))
-                        }))
+                        .flex_col()
+                        .gap(px(3.))
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(8.))
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .truncate()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .child(name),
+                                )
+                                .child(
+                                    div()
+                                        .flex_none()
+                                        .text_size(px(11.5))
+                                        .text_color(t.faint)
+                                        .child(ago(now, row.modified)),
+                                ),
+                        )
                         .child(
                             div()
                                 .min_w_0()
                                 .truncate()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child(self.shown_name(&path)),
-                        ),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(7.))
-                        .when(status.is_some(), |d| d.pl(px(19.)))
-                        .text_size(px(12.))
-                        .text_color(t.faint)
-                        .whitespace_nowrap()
-                        .child(div().flex_none().child(ago(now, row.modified)))
-                        .when(total > 0, |d| d.child(ring(("ring", i), done, total, cx)))
-                        .when(!tags.is_empty(), |d| {
-                            d.child(
-                                div()
-                                    .min_w_0()
-                                    .flex()
-                                    .gap(px(4.))
-                                    .child(
-                                        div().min_w_0().truncate().text_color(t.muted).child(tags),
+                                .text_size(px(12.5))
+                                .text_color(t.muted)
+                                .child(preview.unwrap_or_else(|| " ".into())),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(6.))
+                                .text_size(px(11.))
+                                .text_color(t.faint)
+                                .whitespace_nowrap()
+                                .children(status_label)
+                                .children(tasks)
+                                .children(tags.into_iter().map(chip))
+                                .when(more > 0, |d| d.child(format!("+{more}")))
+                                .when(!folder.is_empty() && state.place != Place::Templates, |d| {
+                                    d.child(
+                                        div()
+                                            .ml_auto()
+                                            .pl(px(4.))
+                                            .min_w_0()
+                                            .flex()
+                                            .items_center()
+                                            .gap(px(3.))
+                                            .child(ui::icon("folder", 11., t.faint))
+                                            .child(div().min_w_0().truncate().child(folder)),
                                     )
-                                    .when(more > 0, |d| {
-                                        d.child(div().flex_none().child(format!("+{more}")))
-                                    }),
-                            )
-                        })
-                        .when(!folder.is_empty() && state.place == Place::All, |d| {
-                            d.child(
-                                div()
-                                    .ml_auto()
-                                    .pl(px(4.))
-                                    .min_w_0()
-                                    .truncate()
-                                    .child(folder),
-                            )
-                        }),
+                                }),
+                        ),
                 )
                 .on_mouse_down(MouseButton::Left, |_, w, _| w.prevent_default())
                 .on_click(
@@ -1194,11 +1596,11 @@ impl Workspace {
                         v.navigate(Navigation::Open(open.clone()), w, cx)
                     }),
                 )
-                // Arrastrada fuera de la ventana, la nota llega a otra app: a un agente, por
+                // Arrastrada fuera de la ventana, la hoja llega a otra app: a un agente, por
                 // ejemplo, que recibe su archivo.
                 .on_drag(note_drag::ListDrag(path.clone()), |drag, offset, _, cx| {
                     let name = note_drag::name(&drag.0);
-                    cx.new(|_| note_drag::Leaving { name, offset })
+                    cx.new(|_| note_drag::Leaving::new(name, offset, canvases::is_canvas(&drag.0)))
                 })
                 .external_drag_payload(|drag: &note_drag::ListDrag, _, _| {
                     note_drag::outbound(std::slice::from_ref(&drag.0))
@@ -1211,6 +1613,76 @@ impl Workspace {
                     }),
                 ),
         )
+    }
+
+    /// El principio de una hoja, si ya se leyó. Si no, se apunta para leerlo en segundo plano.
+    fn preview_of(&self, row: &Row) -> Option<SharedString> {
+        let previews = self.advanced.previews.borrow();
+        match previews.get(&row.path) {
+            Some((at, text)) if *at == row.modified => Some(text.clone()),
+            stale => {
+                let old = stale.map(|(_, text)| text.clone());
+                drop(previews);
+                self.advanced.missing.borrow_mut().push(row.path.clone());
+                old
+            }
+        }
+    }
+
+    /// Lee el principio de las hojas que la lista pidió y no tenía.
+    fn read_previews(&mut self, cx: &mut Context<Self>) {
+        let state = &mut self.advanced;
+        if state.reading {
+            return;
+        }
+        let wanted: Vec<Box<Path>> = std::mem::take(&mut *state.missing.borrow_mut());
+        if wanted.is_empty() {
+            return;
+        }
+        state.reading = true;
+        let epoch = state.epoch;
+        let modified: HashMap<Box<Path>, u64> = state
+            .rows
+            .as_deref()
+            .unwrap_or_default()
+            .iter()
+            .filter(|r| wanted.contains(&r.path))
+            .map(|r| (r.path.clone(), r.modified))
+            .collect();
+        let job = cx.background_executor().spawn(async move {
+            wanted
+                .into_iter()
+                .map(|path| {
+                    let text: SharedString = read_start(&path)
+                        .map(|t| excerpt(&t))
+                        .unwrap_or_default()
+                        .into();
+                    let at = modified.get(&path).copied().unwrap_or(0);
+                    (path, (at, text))
+                })
+                .collect::<Vec<_>>()
+        });
+        cx.spawn(async move |this, cx| {
+            let found = job.await;
+            this.update(cx, |view, cx| {
+                let state = &mut view.advanced;
+                state.reading = false;
+                if state.epoch != epoch {
+                    return;
+                }
+                let mut previews = state.previews.borrow_mut();
+                // Solo las de la pantalla y unas pocas más: el resto se vuelve a leer si hace
+                // falta.
+                if previews.len() + found.len() > MAX_PREVIEWS {
+                    previews.clear();
+                }
+                previews.extend(found);
+                drop(previews);
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
     }
 
     fn open_look(&mut self, path: PathBuf, w: &mut Window, cx: &mut Context<Self>) {
@@ -1358,7 +1830,7 @@ impl Workspace {
             );
         let free = !look.saving;
         let card = div()
-            .child(ui::heading("Nombre e icono de la bóveda"))
+            .child(ui::heading("Nombre e icono de la rama"))
             .child(
                 div()
                     .flex()
@@ -1425,7 +1897,7 @@ impl Workspace {
                             .on_click(cx.listener(|v, _, w, cx| v.save_look(w, cx))),
                     ),
             );
-        ui::modal("vault-look", "Nombre e icono de la bóveda", card, t)
+        ui::modal("vault-look", "Nombre e icono de la rama", card, t)
     }
 }
 
@@ -1557,7 +2029,7 @@ mod tests {
         let row = |p: &str, m| Row {
             path: Path::new(p).into(),
             modified: m,
-            template: false,
+            kind: super::Kind::Note,
         };
         let mut state = Advanced {
             rows: Some(vec![row("/b/a.md", 30), row("/b/b.md", 20)]),
@@ -1579,7 +2051,37 @@ mod tests {
                 "/b/a.md"
             ]
         );
-        assert!(rows[0].template && !rows[1].template);
+        assert!(rows[0].kind == super::Kind::Template && rows[1].kind == super::Kind::Note);
         assert_eq!(state.shown, [1, 2, 3]);
+    }
+
+    #[test]
+    fn the_excerpt_reads_like_the_start_of_the_note() {
+        use super::excerpt;
+        let text = "---\nestado: activa\ntags: [a]\n---\n# Viaje a Japón\n\nLlevar **pasaporte** y [[Lista]].\n- [ ] Comprar yenes\n1. Reservar\n```rs\ncódigo\n```\n";
+        assert_eq!(
+            excerpt(text),
+            "Llevar pasaporte y Lista. · Comprar yenes · Reservar"
+        );
+        // Sin cierre de propiedades, todo es texto.
+        assert_eq!(excerpt("---\nhola"), "hola");
+        assert_eq!(excerpt(""), "");
+        assert_eq!(excerpt("---\na: 1\n---\n"), "");
+        assert_eq!(excerpt("\r\n# Solo\r\n"), "");
+        assert_eq!(excerpt("## Dos\r\nñandú 🌳 café\r\n"), "ñandú 🌳 café");
+        assert_eq!(
+            excerpt("# Compra\nPan.\n#casa #mercado\n"),
+            "Pan. · #casa #mercado"
+        );
+        // Largo: se corta con puntos suspensivos, sin partir letras.
+        let long = "é".repeat(500);
+        let cut = excerpt(&long);
+        assert!(cut.ends_with('…') && cut.chars().count() == 161, "{cut}");
+        // Líneas raras no lo rompen.
+        for odd in [
+            "#", "- ", "1.", "```", "> ", "|a|b|", "***", "[[", "]]", "---\n---",
+        ] {
+            excerpt(odd);
+        }
     }
 }

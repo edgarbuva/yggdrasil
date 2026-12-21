@@ -57,30 +57,32 @@ pub(super) enum Command {
     SaveSpace,
     Spaces,
     DeleteSpace,
+    Manual,
 }
 
-const COMMANDS: [(Command, &str, &str, &str); 49] = [
-    (Command::NewNote, "note-plus", "Nueva nota", "N"),
-    (Command::Today, "calendar", "Nota de hoy", "Mayús+D"),
+const COMMANDS: [(Command, &str, &str, &str); 50] = [
+    (Command::NewNote, "note-plus", "Nueva hoja", "N"),
+    (Command::Today, "calendar", "Hoja de hoy", "Mayús+D"),
     (Command::Journal, "calendar", "Diario continuo", "Mayús+J"),
-    (Command::Timeline, "clock", "Historial de la nota", ""),
-    (Command::Unique, "stamp", "Nueva nota única", ""),
+    (Command::Timeline, "clock", "Historial de la hoja", ""),
+    (Command::Manual, "book", "Manual de usuario", ""),
+    (Command::Unique, "stamp", "Nueva hoja única", ""),
     (
         Command::FromTemplate,
         "note-plus",
-        "Nueva nota desde plantilla",
+        "Nueva hoja desde plantilla",
         "",
     ),
     (Command::NewTemplate, "note-plus", "Nueva plantilla", ""),
     (
         Command::SaveAsTemplate,
         "copy",
-        "Convertir la nota en plantilla",
+        "Convertir la hoja en plantilla",
         "",
     ),
     (Command::EditTemplate, "pencil", "Editar una plantilla", ""),
     (Command::DeleteTemplate, "trash", "Borrar una plantilla", ""),
-    (Command::FromType, "hash", "Nueva nota de un tipo", ""),
+    (Command::FromType, "hash", "Nueva hoja de un tipo", ""),
     (Command::NewType, "hash", "Nuevo tipo", ""),
     (Command::EditType, "pencil", "Editar un tipo", ""),
     (Command::TypeBase, "table", "Abrir la Base de un tipo", ""),
@@ -92,18 +94,18 @@ const COMMANDS: [(Command, &str, &str, &str); 49] = [
         "",
     ),
     (Command::Capture, "pencil", "Captura rápida", ""),
-    (Command::NoteCard, "note", "Añadir nota al tablero", ""),
+    (Command::NoteCard, "note", "Añadir hoja al tablero", ""),
     (
         Command::FileCard,
         "image",
         "Añadir PDF o imagen al tablero",
         "",
     ),
-    (Command::Random, "shuffle", "Abrir una nota al azar", ""),
+    (Command::Random, "shuffle", "Abrir una hoja al azar", ""),
     (
         Command::CustomTitle,
         "pencil",
-        "Poner un título propio a la nota",
+        "Poner un título propio a la hoja",
         "",
     ),
     (
@@ -113,7 +115,7 @@ const COMMANDS: [(Command, &str, &str, &str); 49] = [
         "Mayús+N",
     ),
     (Command::NewTab, "plus", "Nueva pestaña", "T"),
-    (Command::Map, "graph", "Mapa de notas", "G"),
+    (Command::Map, "graph", "Mapa de hojas", "G"),
     (Command::Schema, "table", "Diagrama SQL", "Mayús+G"),
     (Command::NewBase, "table", "Nueva Base", ""),
     (
@@ -136,7 +138,7 @@ const COMMANDS: [(Command, &str, &str, &str); 49] = [
         "",
     ),
     (Command::Memory, "tree", "Consultar memorias", "Mayús+F"),
-    (Command::Outline, "outline", "Esquema de la nota", "Mayús+O"),
+    (Command::Outline, "outline", "Esquema de la hoja", "Mayús+O"),
     (
         Command::Bookmark,
         "bookmark",
@@ -144,12 +146,12 @@ const COMMANDS: [(Command, &str, &str, &str); 49] = [
         "Mayús+B",
     ),
     (Command::Focus, "focus", "Modo foco", "Mayús+M"),
-    (Command::Present, "monitor", "Presentar la nota", ""),
-    (Command::Merge, "note", "Fusionar con otra nota…", ""),
+    (Command::Present, "monitor", "Presentar la hoja", ""),
+    (Command::Merge, "note", "Fusionar con otra hoja…", ""),
     (
         Command::Extract,
         "note-plus",
-        "Extraer la selección a otra nota",
+        "Extraer la selección a otra hoja",
         "Mayús+E",
     ),
     (
@@ -162,23 +164,23 @@ const COMMANDS: [(Command, &str, &str, &str); 49] = [
     (
         Command::Export(crate::export::Format::Pdf),
         "export",
-        "Exportar la nota a PDF",
+        "Exportar la hoja a PDF",
         "",
     ),
     (
         Command::Export(crate::export::Format::Word),
         "export",
-        "Exportar la nota a Word",
+        "Exportar la hoja a Word",
         "",
     ),
     (
         Command::Export(crate::export::Format::Html),
         "export",
-        "Exportar la nota a HTML",
+        "Exportar la hoja a HTML",
         "",
     ),
     (Command::Lock, "key", "Bloquear ahora", ""),
-    (Command::Properties, "list", "Propiedades de la bóveda", ""),
+    (Command::Properties, "list", "Propiedades de la rama", ""),
     (
         Command::Spaces,
         "split-right",
@@ -197,7 +199,7 @@ const COMMANDS: [(Command, &str, &str, &str); 49] = [
         "Borrar un espacio de trabajo",
         "",
     ),
-    (Command::Vaults, "vault", "Administrar bóvedas", ""),
+    (Command::Vaults, "vault", "Administrar ramas", ""),
     (Command::Settings, "settings", "Configuración", ","),
 ];
 
@@ -493,7 +495,7 @@ impl Workspace {
         }
         let field = cx.new(|cx| {
             let mut field = input::with_name(cx, query.to_string());
-            field.placeholder = "Busca una nota, un texto o una acción".into();
+            field.placeholder = "Busca una hoja, un texto o una acción".into();
             field.bare = true;
             field
         });
@@ -572,7 +574,7 @@ impl Workspace {
                 TemplateUse::Create(_) => "Elige una plantilla",
                 TemplateUse::Edit => "Plantilla que abrir para cambiarla",
                 TemplateUse::Delete => "Plantilla que enviar a la papelera",
-                TemplateUse::TypeNote(_) => "Elige el tipo de la nota",
+                TemplateUse::TypeNote(_) => "Elige el tipo de la hoja",
                 TemplateUse::TypeEdit => "Tipo que abrir para cambiarlo",
                 TemplateUse::TypeBase => "Tipo cuya Base abrir",
                 TemplateUse::TypeDelete => "Tipo que enviar a la papelera",
@@ -931,9 +933,15 @@ impl Workspace {
         let pane = self.panes.active;
         let root = self.vault.path.clone();
         match command {
-            Command::NewNote => self.start_create(pane, root, false, window, cx),
-            Command::NewFolder => self.start_create(pane, root, true, window, cx),
-            Command::NewBase => self.new_base(root, window, cx),
+            Command::NewNote => {
+                let dir = self.focus_dir(cx);
+                self.start_create(pane, dir, false, window, cx)
+            }
+            Command::NewFolder => {
+                let dir = self.focus_dir(cx);
+                self.start_create(pane, dir, true, window, cx)
+            }
+            Command::NewBase => self.new_base(self.focus_dir(cx), window, cx),
             Command::NewTab => {
                 self.panes.add(pane);
                 window.focus(&self.focus, cx);
@@ -975,11 +983,11 @@ impl Workspace {
             Command::Export(format) => self.export_current(format, cx),
             Command::Today => self.open_today(window, cx),
             Command::Unique => self.new_unique(window, cx),
-            Command::FromTemplate => self.choose_template(root, window, cx),
+            Command::FromTemplate => self.choose_template(self.focus_dir(cx), window, cx),
             Command::NewTemplate => self.open_pick(super::reshaping::Pick::NewTemplate, window, cx),
             Command::SaveAsTemplate => match self.panes.current().path().map(Path::to_owned) {
                 Some(path) => self.save_as_template(path, window, cx),
-                None => self.announce("Abre la nota que quieras convertir en plantilla.", cx),
+                None => self.announce("Abre la hoja que quieras convertir en plantilla.", cx),
             },
             Command::EditTemplate => self.pick_template(TemplateUse::Edit, window, cx),
             Command::DeleteTemplate => self.pick_template(TemplateUse::Delete, window, cx),
@@ -1004,6 +1012,7 @@ impl Workspace {
             Command::Properties => self.start_properties(window, cx),
             Command::Journal => self.open_journal(pane, window, cx),
             Command::Timeline => self.open_timeline(cx),
+            Command::Manual => crate::manual::open(cx),
             Command::SaveSpace => self.open_pick(super::reshaping::Pick::SaveSpace, window, cx),
             Command::Spaces | Command::DeleteSpace => {
                 let list = self.saved_spaces();
@@ -1027,7 +1036,7 @@ impl Workspace {
                     crate::lockscreen::lock_now(cx);
                 } else {
                     self.announce(
-                        "Aún no hay contraseña: ponla en Configuración › Bóvedas y rendimiento.",
+                        "Aún no hay contraseña: ponla en Configuración › Ramas y rendimiento.",
                         cx,
                     );
                 }
@@ -1082,7 +1091,7 @@ impl Workspace {
                 ),
                 Hit::Create(name) => (
                     "note-plus",
-                    format!("Crear la nota «{name}»"),
+                    format!("Crear la hoja «{name}»"),
                     String::new(),
                     None,
                 ),
@@ -1103,7 +1112,7 @@ impl Workspace {
                             format!(
                                 "{} {} · {}{mixed}",
                                 k.notes,
-                                if k.notes == 1 { "nota" } else { "notas" },
+                                if k.notes == 1 { "hoja" } else { "hojas" },
                                 k.kind.name()
                             ),
                             None,
@@ -1143,7 +1152,7 @@ impl Workspace {
                 ),
                 Hit::Rename(name) => (
                     "pencil",
-                    format!("Renombrar a «{name}» en todas las notas"),
+                    format!("Renombrar a «{name}» en todas las hojas"),
                     String::new(),
                     None,
                 ),
@@ -1218,12 +1227,12 @@ impl Workspace {
                         } else if purpose.types() {
                             format!("Ningún tipo se llama «{query}».")
                         } else if all.is_empty() {
-                            "No hay plantillas. Crea una con «Nueva plantilla» o convierte una nota con «Convertir la nota en plantilla».".to_owned()
+                            "No hay plantillas. Crea una con «Nueva plantilla» o convierte una hoja con «Convertir la hoja en plantilla».".to_owned()
                         } else {
                             format!("Ninguna plantilla se llama «{query}».")
                         }
                     } else if palette.docs.is_none() {
-                        "Leyendo las notas…".to_owned()
+                        "Leyendo las hojas…".to_owned()
                     } else {
                         format!("Nada coincide con «{query}».")
                     };

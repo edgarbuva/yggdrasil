@@ -1,10 +1,10 @@
 <div align="center">
 
-<img src="assets/brand/logo.png" width="200" alt="Logo de Yggdrasil: un árbol de cristales verdes">
+<img src="assets/brand/logo.png" width="200" alt="Logo de Drasil: un árbol de cristales verdes">
 
-# Yggdrasil
+# Drasil
 
-**Tus notas Markdown, en carpetas que son tuyas.**
+**Tus hojas Markdown, en carpetas que son tuyas.**
 
 Una aplicación de escritorio para escribir por bloques, encontrar lo que guardaste<br>y, si quieres, dejar que una IA te ayude a ordenarlo.
 
@@ -24,7 +24,7 @@ Una aplicación de escritorio para escribir por bloques, encontrar lo que guarda
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/editor-oscuro.png">
-  <img src="docs/images/editor-claro.png" alt="Una nota sobre un viaje a Islandia con cabecera de color, icono, tareas y lista, junto al explorador de notas">
+  <img src="docs/images/editor-claro.png" alt="Una hoja sobre un viaje a Islandia con cabecera de color, icono, tareas y lista, junto al explorador de hojas">
 </picture>
 
 ## Qué puedes hacer
@@ -32,58 +32,58 @@ Una aplicación de escritorio para escribir por bloques, encontrar lo que guarda
 | | |
 | :---: | --- |
 | ✍️ | **Escribir por bloques.** Títulos, listas, tareas, citas, tablas, código e imágenes con `+` o `/`, sin ver los símbolos de Markdown. Arrastra `⠿` para reordenar. |
-| 🗂️ | **Conservar tus archivos.** Una bóveda es una carpeta normal con archivos `.md`. Ábrela con cualquier otro programa cuando quieras. |
-| 🔗 | **Enlazar tus notas.** Escribe `[[` y elige una. Cada nota muestra cuáles la mencionan, las menciones aún sin enlazar y las notas parecidas, y los enlaces se corrigen solos al renombrar. |
-| 🏷️ | **Ordenar con propiedades y etiquetas.** Propiedades con tipo bajo el título, `#etiquetas` en árbol, tipos que dan campos a las notas de una etiqueta y Bases: tablas, kanban, tarjetas y calendario de notas que se editan en su sitio. |
-| 🧭 | **Pensar en tableros.** Lienzos con formas, textos y tarjetas que abren notas, PDFs y webs; se convierten en una nota resumen y se abren y guardan en el formato JSON Canvas de Obsidian. |
-| 📅 | **Llevar un diario.** La nota de hoy con su plantilla, un diario continuo con todos los días seguidos, plantillas con fecha y hora y una captura rápida desde cualquier programa. |
-| 🪟 | **Trabajar con varias notas.** Pestañas, paneles divididos, espacios de trabajo con nombre y guardado automático. |
-| 🌳 | **Consultar tus memorias.** Busca en todas las bóvedas globales y copia citas que llevan a su nota original. Las bóvedas aisladas quedan aparte. |
-| 🤖 | **Conectar una IA.** Un asistente como Claude trabaja solo en las bóvedas que elijas. Viene apagado y sus cambios se pueden revertir. |
+| 🗂️ | **Conservar tus archivos.** Una rama es una carpeta normal con archivos `.md`. Ábrela con cualquier otro programa cuando quieras. |
+| 🔗 | **Enlazar tus hojas.** Escribe `[[` y elige una. Cada hoja muestra cuáles la mencionan, las menciones aún sin enlazar y las hojas parecidas, y los enlaces se corrigen solos al renombrar. |
+| 🏷️ | **Ordenar con propiedades y etiquetas.** Propiedades con tipo bajo el título, `#etiquetas` en árbol, tipos que dan campos a las hojas de una etiqueta y Bases: tablas, kanban, tarjetas y calendario de hojas que se editan en su sitio. |
+| 🧭 | **Pensar en tableros.** Lienzos con formas, textos y tarjetas que abren hojas, PDFs y webs; se convierten en una hoja resumen y se abren y guardan en el formato JSON Canvas de Obsidian. |
+| 📅 | **Llevar un diario.** La hoja de hoy con su plantilla, un diario continuo con todos los días seguidos, plantillas con fecha y hora y una captura rápida desde cualquier programa. |
+| 🪟 | **Trabajar con varias hojas.** Pestañas, paneles divididos, espacios de trabajo con nombre y guardado automático. |
+| 🌳 | **Consultar tus memorias.** Busca en todas las ramas globales y copia citas que llevan a su hoja original. Las ramas aisladas quedan aparte. |
+| 🤖 | **Conectar una IA.** Un asistente como Claude trabaja solo en las ramas que elijas. Viene apagado y sus cambios se pueden revertir. |
 
 ## Novedades de la 1.7
 
-- **Relaciones en las Bases**: `proyecto.estado` lee las propiedades de la nota enlazada, en columnas, filtros y orden.
-- **Consultas vivas**: un bloque `consulta` dentro de una nota es una lista que se rehace sola.
-- **Tipos** («supertags»): una etiqueta como `#persona` declara campos y plantilla para sus notas.
+- **Relaciones en las Bases**: `proyecto.estado` lee las propiedades de la hoja enlazada, en columnas, filtros y orden.
+- **Consultas vivas**: un bloque `consulta` dentro de una hoja es una lista que se rehace sola.
+- **Tipos** («supertags»): una etiqueta como `#persona` declara campos y plantilla para sus hojas.
 - **Kanban, tarjetas y calendario** como vistas de una Base.
 - **Tableros de Obsidian**: abre y guarda archivos `.canvas` (JSON Canvas).
-- **Notas, PDFs y webs en los tableros**, y **de tablero a nota**: elige tarjetas y crea con ellas una nota resumen.
-- **Captura rápida**: ⌃⌥Espacio (Ctrl+Alt+Espacio en Windows) apunta en la nota del día o en la bandeja de entrada sin abrir la bóveda.
+- **Hojas, PDFs y webs en los tableros**, y **de tablero a hoja**: elige tarjetas y crea con ellas una hoja resumen.
+- **Captura rápida**: ⌃⌥Espacio (Ctrl+Alt+Espacio en Windows) apunta en la hoja del día o en la bandeja de entrada sin abrir la rama.
 
 ## Novedades de la 1.6
 
 - **Fórmulas matemáticas** en LaTeX, compuestas con el algoritmo de TeX, en el editor y al exportar a PDF, Word y HTML.
-- **Referencias de bloque**: enlaza o incrusta un párrafo concreto de otra nota con `[[Nota#^id]]`.
-- **Bases**: una tabla de notas con sus propiedades como columnas, en el formato `.base` de Obsidian.
-- **Notas al pie, etiquetas, listas plegables, vista previa de enlaces, diapositivas** y fusionar o dividir notas.
-- **Historial de cada nota**, bloqueo con contraseña y temas propios.
-- **Todo con el teclado**: F6 para pasar entre el árbol, las pestañas y la nota, y flechas en el árbol y los menús.
-- **Títulos propios** con espacios, distintos del nombre del archivo, y plantillas guardadas aparte en cada bóveda.
+- **Referencias de bloque**: enlaza o incrusta un párrafo concreto de otra hoja con `[[Nota#^id]]`.
+- **Bases**: una tabla de hojas con sus propiedades como columnas, en el formato `.base` de Obsidian.
+- **Notas al pie, etiquetas, listas plegables, vista previa de enlaces, diapositivas** y fusionar o dividir hojas.
+- **Historial de cada hoja**, bloqueo con contraseña y temas propios.
+- **Todo con el teclado**: F6 para pasar entre el árbol, las pestañas y la hoja, y flechas en el árbol y los menús.
+- **Títulos propios** con espacios, distintos del nombre del archivo, y plantillas guardadas aparte en cada rama.
 
 La lista completa está en el [registro de cambios](CHANGELOG.md).
 
 ## En qué se diferencia
 
-Yggdrasil comparte la idea de otros editores de notas en Markdown, como Obsidian: tus notas son archivos que viven en una carpeta tuya, y muchos de sus formatos (enlaces, etiquetas, notas al pie, referencias de bloque, Bases) se leen igual en los dos. Algunas cosas lo hacen distinto:
+Drasil comparte la idea de otros editores de hojas en Markdown, como Obsidian: tus hojas son archivos que viven en una carpeta tuya, y muchos de sus formatos (enlaces, etiquetas, notas al pie, referencias de bloque, Bases) se leen igual en los dos. Algunas cosas lo hacen distinto:
 
 - **Es una aplicación nativa**, escrita en Rust con [GPUI], sin un navegador por dentro. Arranca rápido y suelta la memoria de lo que dejas de ver.
 - **Editas por bloques**, sin ver los símbolos de Markdown, y el archivo sigue siendo Markdown normal.
-- **La IA viene integrada y con límites.** Un servidor MCP propio da acceso solo a las bóvedas que elijas, con permisos por tipo de cambio, y cada cambio se puede deshacer.
-- **Memorias entre bóvedas**: una búsqueda que cruza tus bóvedas globales y deja fuera las aisladas.
-- **Convive con otros programas.** Si otro editor o una sincronización cambia una nota abierta, se reúnen los dos textos en lugar de pisarse.
+- **La IA viene integrada y con límites.** Un servidor MCP propio da acceso solo a las ramas que elijas, con permisos por tipo de cambio, y cada cambio se puede deshacer.
+- **Memorias entre ramas**: una búsqueda que cruza tus ramas globales y deja fuera las aisladas.
+- **Convive con otros programas.** Si otro editor o una sincronización cambia una hoja abierta, se reúnen los dos textos en lugar de pisarse.
 - **Trae de serie** lo que en otros sitios suele ser un complemento: diario, plantillas, exportar a PDF, Word y HTML, fórmulas, diagramas Mermaid, un canvas para dibujar y webs en una pestaña.
 
 [GPUI]: https://www.gpui.rs/
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/images/portada.png" alt="Portada con el logo y tres bóvedas, en el tema oscuro"></td>
-    <td width="50%"><img src="docs/images/paleta.png" alt="Paleta de búsqueda abierta sobre una nota, en el tema claro"></td>
+    <td width="50%"><img src="docs/images/portada.png" alt="Portada con el logo y tres ramas, en el tema oscuro"></td>
+    <td width="50%"><img src="docs/images/paleta.png" alt="Paleta de búsqueda abierta sobre una hoja, en el tema claro"></td>
   </tr>
   <tr>
-    <td align="center">Tus bóvedas, en la portada</td>
-    <td align="center">Notas, texto y órdenes con <kbd>Ctrl</kbd> <kbd>K</kbd> o <kbd>⌘</kbd> <kbd>K</kbd></td>
+    <td align="center">Tus ramas, en la portada</td>
+    <td align="center">Hojas, texto y órdenes con <kbd>Ctrl</kbd> <kbd>K</kbd> o <kbd>⌘</kbd> <kbd>K</kbd></td>
   </tr>
 </table>
 
@@ -111,7 +111,7 @@ cargo run --locked --release
 
 ## Documentación
 
-| Para usar Yggdrasil | Para trabajar en el proyecto |
+| Para usar Drasil | Para trabajar en el proyecto |
 | --- | --- |
 | [Instalación](docs/instalar.md) | [Compilar y probar](docs/compilar.md) |
 | [Guía de uso y atajos](docs/guia.md) | [Arquitectura](docs/arquitectura.md) |

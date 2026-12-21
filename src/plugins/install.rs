@@ -191,7 +191,7 @@ impl Entry {
         }
         let app = Requirement::parse(&self.yggdrasil).ok()?;
         (!app.matches(env!("CARGO_PKG_VERSION")))
-            .then(|| format!("Necesita Yggdrasil {}.", self.yggdrasil))
+            .then(|| format!("Necesita Drasil {}.", self.yggdrasil))
     }
 }
 

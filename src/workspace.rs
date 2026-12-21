@@ -1,4 +1,5 @@
 mod advanced;
+mod agent_review;
 mod agents_panel;
 mod backlinks;
 mod bases_view;
@@ -29,11 +30,13 @@ mod privacy;
 mod props_view;
 mod reshaping;
 mod schema_map;
+mod sections;
 mod selection;
 mod spacing;
 mod sql_files;
 mod tagging;
 mod timeline;
+mod trash_view;
 mod typed;
 pub(crate) mod web;
 use super::*;
@@ -171,7 +174,7 @@ fn open_registered(path: &Path) -> io::Result<(Vault, Vec<Entry>)> {
     let vault = records
         .into_iter()
         .find(|v| v.path == path || same_file::is_same_file(&v.path, path).unwrap_or(false))
-        .ok_or_else(|| io::Error::other("La bóveda ya no está registrada."))?;
+        .ok_or_else(|| io::Error::other("La rama ya no está registrada."))?;
     let entries = browse(&vault.path)?;
     Ok((vault, entries))
 }
@@ -227,10 +230,7 @@ impl Home {
                             WindowOptions {
                                 #[cfg(target_os = "linux")]
                                 window_decorations: Some(WindowDecorations::Client),
-                                titlebar: Some(ui::titlebar(format!(
-                                    "{} · Yggdrasil",
-                                    label(&root)
-                                ))),
+                                titlebar: Some(ui::titlebar(format!("{} · Drasil", label(&root)))),
                                 app_owns_titlebar_drag: cfg!(target_os = "macos"),
                                 app_id: Some(crate::APP_ID.into()),
                                 window_min_size: Some(size(px(640.), px(420.))),
@@ -637,7 +637,7 @@ impl Workspace {
         let task = cx.background_executor().spawn(async move {
             let result = fs::symlink_metadata(&path).and_then(|meta| {
                 if !meta.is_file() {
-                    return Err(io::Error::other("Nota no disponible."));
+                    return Err(io::Error::other("Hoja no disponible."));
                 }
                 fs::read_to_string(&path)
             });
@@ -787,7 +787,7 @@ impl Render for Workspace {
                         div()
                             .id("tree")
                             .role(Role::Group)
-                            .aria_label("Notas de la bóveda")
+                            .aria_label("Hojas de la rama")
                             .overflow_y_scroll()
                             .track_scroll(&self.keys.scroll)
                             .min_h_0()
@@ -801,7 +801,7 @@ impl Render for Workspace {
                                 .py(px(6.))
                                 .text_color(t.muted)
                                 .line_height(px(20.))
-                                .child("Aún no hay notas. Crea la primera con el botón de arriba."),
+                                .child("Aún no hay hojas. Crea la primera con el botón de arriba."),
                         )
                             })
                             .children(self.bookmark_section(cx))
@@ -810,14 +810,18 @@ impl Render for Workspace {
                             .children(self.plugin_sections(cx)),
                     )
                 })
+                .when(advanced, |d| d.children(self.trash_dock(cx)))
                 .child(
                     div()
                         .flex_none()
                         .flex()
+                        .items_center()
+                        .gap(px(2.))
                         .px(px(8.))
                         .py(px(7.))
                         .child(ui::theme_switch(cx))
                         .child(div().flex_1())
+                        .when(advanced, |d| d.child(self.trash_button(cx)))
                         .child(ui::settings_button(cx)),
                 );
         // El contenido conserva su ancho y se desliza; solo cambia el hueco que ocupa.
@@ -894,6 +898,9 @@ impl Render for Workspace {
             })
             .when_some(self.advanced.look.as_ref(), |d, look| {
                 d.child(self.look_dialog(look, cx))
+            })
+            .when_some(self.agents.review.as_ref(), |d, review| {
+                d.child(self.review_dialog(review, cx))
             })
             .when_some(self.prompt.as_ref(), |d, p| {
                 d.child(ui::layer(self.scope_dialog(p, cx)))

@@ -38,7 +38,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
-        let editor = self.tab_editor(tab).ok_or("La nota ya no está abierta.")?;
+        let editor = self.tab_editor(tab).ok_or("La hoja ya no está abierta.")?;
         let text = properties::set(&editor.read(cx).content, key, value)?;
         editor.update(cx, |editor, cx| editor.rewrite(text, window, cx));
         Ok(())
@@ -63,7 +63,7 @@ impl Workspace {
                 (None, _) => "nombre: valor".into(),
                 (_, Kind::Date) => "AAAA-MM-DD".into(),
                 (_, Kind::List) => "uno, dos, tres".into(),
-                (_, Kind::Link) => "Nombre de la nota".into(),
+                (_, Kind::Link) => "Nombre de la hoja".into(),
                 _ => "Vacío".into(),
             };
             field
@@ -108,7 +108,7 @@ impl Workspace {
             if key.is_empty() {
                 return Ok(());
             }
-            let editor = self.tab_editor(tab).ok_or("La nota ya no está abierta.")?;
+            let editor = self.tab_editor(tab).ok_or("La hoja ya no está abierta.")?;
             let exists = properties::get(&editor.read(cx).content, &key).is_some();
             // Un campo de su tipo que se deja vacío sigue sin escribirse.
             if !exists && typed.trim().is_empty() {
@@ -422,7 +422,7 @@ impl Workspace {
             let keys = job.await;
             this.update_in(cx, |view, window, cx| {
                 if keys.is_empty() {
-                    view.announce("Ninguna nota de la bóveda tiene propiedades todavía.", cx);
+                    view.announce("Ninguna hoja de la rama tiene propiedades todavía.", cx);
                 } else {
                     let keys = std::rc::Rc::new(keys);
                     view.open_pick(super::reshaping::Pick::Properties(keys), window, cx);
@@ -474,7 +474,7 @@ impl Workspace {
                 }
                 let mut message = format!(
                     "«{from}» se llama ahora «{to}» en {done} {}.",
-                    if done == 1 { "nota" } else { "notas" }
+                    if done == 1 { "hoja" } else { "hojas" }
                 );
                 if skipped > 0 {
                     message.push_str(&format!(

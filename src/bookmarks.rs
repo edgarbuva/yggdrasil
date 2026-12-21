@@ -80,7 +80,7 @@ fn change(
 pub fn add(data: &Path, root: &Path, mark: Mark) -> io::Result<Vec<Mark>> {
     if mark.path.is_empty() && mark.query.is_none() {
         return Err(io::Error::other(
-            "Un marcador necesita una nota o una búsqueda.",
+            "Un marcador necesita una hoja o una búsqueda.",
         ));
     }
     change(data, root, |marks| {
@@ -89,7 +89,7 @@ pub fn add(data: &Path, root: &Path, mark: Mark) -> io::Result<Vec<Mark>> {
         }
         if marks.len() >= MAX {
             return Err(io::Error::other(format!(
-                "Ya hay {MAX} marcadores en esta bóveda. Quita alguno antes."
+                "Ya hay {MAX} marcadores en esta rama. Quita alguno antes."
             )));
         }
         marks.push(mark);

@@ -31,6 +31,33 @@ pub(super) struct Draft {
     folder: bool,
     board: bool,
     error: Option<String>,
+    /// La lista para elegir otra carpeta está abierta.
+    choosing: bool,
+    /// Las carpetas de la rama, con su profundidad. Se leen al abrir la lista y se sueltan
+    /// con el diálogo.
+    folders: Option<Vec<(PathBuf, usize)>>,
+}
+
+/// Carpetas que se listan como mucho al elegir dónde crear.
+const MAX_FOLDERS: usize = 500;
+
+/// Las carpetas de `root`, la raíz incluida, en orden de árbol y con su profundidad. Salta las
+/// ocultas y los enlaces, como el explorador, y se corta en `MAX_FOLDERS`.
+fn folder_tree(root: &Path) -> Vec<(PathBuf, usize)> {
+    fn walk(dir: &Path, depth: usize, out: &mut Vec<(PathBuf, usize)>) {
+        if out.len() >= MAX_FOLDERS {
+            return;
+        }
+        out.push((dir.to_owned(), depth));
+        for entry in list(dir).unwrap_or_default() {
+            if entry.folder {
+                walk(&entry.path, depth + 1, out);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(root, 0, &mut out);
+    out
 }
 
 pub(crate) fn note_name(name: &str) -> io::Result<String> {
@@ -175,7 +202,7 @@ impl Workspace {
             field.placeholder = if folder {
                 "Nombre de la carpeta"
             } else {
-                "Nombre de la nota"
+                "Nombre de la hoja"
             }
             .into();
             field
@@ -190,8 +217,68 @@ impl Workspace {
             name,
             saving: false,
             error: None,
+            choosing: false,
+            folders: None,
         });
         cx.notify();
+    }
+
+    /// La carpeta en la que se está: la elegida en la vista avanzada o, en la simple, la fila
+    /// del árbol que se pulsó por última vez (o la carpeta de esa hoja). Si no hay ninguna, o
+    /// ya no existe, la raíz de la rama.
+    pub(super) fn focus_dir(&self, cx: &App) -> PathBuf {
+        let root = &self.vault.path;
+        let chosen = if theme::advanced(cx) {
+            Some(self.new_note_dir())
+        } else {
+            self.keys.cursor.as_ref().and_then(|path| {
+                if path.is_dir() {
+                    Some(path.clone())
+                } else {
+                    path.parent().map(Path::to_owned)
+                }
+            })
+        };
+        chosen
+            .filter(|dir| dir.starts_with(root) && dir.is_dir())
+            .unwrap_or_else(|| root.clone())
+    }
+
+    /// Abre o cierra la lista de carpetas del diálogo de crear. La primera vez la lee en
+    /// segundo plano.
+    fn choose_dir(&mut self, cx: &mut Context<Self>) {
+        let Some(draft) = self.draft.as_mut() else {
+            return;
+        };
+        draft.choosing = !draft.choosing;
+        if draft.choosing && draft.folders.is_none() {
+            let root = self.vault.path.clone();
+            let job = cx
+                .background_executor()
+                .spawn(async move { folder_tree(&root) });
+            cx.spawn(async move |this, cx| {
+                let folders = job.await;
+                this.update(cx, |view, cx| {
+                    if let Some(draft) = view.draft.as_mut() {
+                        draft.folders = Some(folders);
+                        cx.notify();
+                    }
+                })
+                .ok();
+            })
+            .detach();
+        }
+        cx.notify();
+    }
+
+    fn pick_dir(&mut self, dir: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(draft) = self.draft.as_mut() {
+            draft.dir = dir;
+            draft.choosing = false;
+            draft.error = None;
+            window.focus(&draft.name.read(cx).focus_handle(cx), cx);
+            cx.notify();
+        }
     }
 
     fn cancel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -328,6 +415,7 @@ impl Workspace {
             || self.palette_key(key, window, cx)
             || self.keyboard_key(key, window, cx)
             || self.look_key(key, window, cx)
+            || self.review_key(key, window, cx)
             || self.dress_key(key, window, cx)
             || self.explorer_key(key, window, cx)
             || self.edit_key(key, window, cx)
@@ -439,10 +527,11 @@ impl Workspace {
         } else if draft.folder {
             "Nueva carpeta"
         } else {
-            "Nueva nota"
+            "Nueva hoja"
         };
         let mut place = vec![label(&self.vault.path)];
         place.extend(crumbs(&self.vault.path, &draft.dir.join("_")));
+        let choosing = draft.choosing;
         let card = div()
             .child(ui::heading(title))
             .child(draft.name.clone())
@@ -454,8 +543,19 @@ impl Workspace {
                     .text_size(px(13.))
                     .text_color(t.muted)
                     .child(ui::icon("folder", 15., t.muted))
-                    .child(div().min_w_0().truncate().child(place.join(" / "))),
+                    .child(div().flex_1().min_w_0().truncate().child(place.join(" / ")))
+                    .child(
+                        ui::button(
+                            "choose-dir",
+                            if choosing { "Listo" } else { "Cambiar" },
+                            ui::Kind::Plain,
+                            free,
+                            t,
+                        )
+                        .on_click(cx.listener(|v, _, _, cx| v.choose_dir(cx))),
+                    ),
             )
+            .when(choosing, |d| d.child(self.folder_choices(draft, cx)))
             .children(draft.error.clone().map(|e| ui::problem(e, t)))
             .child(
                 div()
@@ -472,6 +572,68 @@ impl Workspace {
                     ),
             );
         ui::modal("create-entry", title, card, t)
+    }
+
+    /// La lista de carpetas del diálogo de crear: la raíz arriba y cada carpeta bajo la suya.
+    fn folder_choices(&self, draft: &Draft, cx: &Context<Self>) -> Stateful<Div> {
+        let t = theme::of(cx);
+        let list = div()
+            .id("dir-choices")
+            .role(Role::ListBox)
+            .aria_label("Carpetas de la rama")
+            .max_h(px(220.))
+            .overflow_y_scroll()
+            .p(px(4.))
+            .rounded(t.round(8.))
+            .border_1()
+            .border_color(t.line)
+            .bg(t.raised)
+            .text_size(px(13.));
+        let Some(folders) = draft.folders.as_deref() else {
+            return list.child(
+                div()
+                    .px(px(8.))
+                    .py(px(6.))
+                    .text_color(t.faint)
+                    .child("Leyendo…"),
+            );
+        };
+        let root = &self.vault.path;
+        list.children(folders.iter().enumerate().map(|(i, (dir, depth))| {
+            let on = *dir == draft.dir;
+            let name = if dir == root {
+                label(root)
+            } else {
+                dir.file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned()
+            };
+            let dir = dir.clone();
+            div()
+                .id(("dir-choice", i))
+                .role(Role::ListBoxOption)
+                .aria_label(name.clone())
+                .aria_selected(on)
+                .flex()
+                .items_center()
+                .gap(px(7.))
+                .h(px(28.))
+                .pl(px(8. + 14. * *depth as f32))
+                .pr(px(8.))
+                .rounded(t.round(6.))
+                .cursor_pointer()
+                .text_color(if on { t.text } else { t.muted })
+                .when(on, |d| d.bg(t.accent_soft))
+                .when(!on, |d| d.hover(|s| s.bg(t.hover)))
+                .child(ui::icon(
+                    if *depth == 0 { "vault" } else { "folder" },
+                    14.,
+                    if on { t.accent_text } else { t.faint },
+                ))
+                .child(div().min_w_0().truncate().child(name))
+                .on_click(cx.listener(move |v, _, w, cx| v.pick_dir(dir.clone(), w, cx)))
+        }))
     }
 
     fn split_menu(&self, id: usize, cx: &Context<Self>) -> Stateful<Div> {
@@ -568,7 +730,7 @@ impl Workspace {
         for (index, item) in pane.tabs.iter().enumerate() {
             let title = match item.shown() {
                 Some(path) => self.shown_name(path),
-                None if item.map.is_some() => "Mapa de notas".into(),
+                None if item.map.is_some() => "Mapa de hojas".into(),
                 None if item.journal.is_some() => "Diario".into(),
                 #[cfg(any(windows, target_os = "macos"))]
                 None if let Some(web) = &item.web => web.title.to_string(),
@@ -739,9 +901,9 @@ impl Workspace {
                 .bg(t.active)
         };
         let reason = if loading.cloud {
-            "Descargando la nota de iCloud…"
+            "Descargando la hoja de iCloud…"
         } else {
-            "Abriendo la nota…"
+            "Abriendo la hoja…"
         };
         let body = div()
             .w_full()
@@ -964,13 +1126,13 @@ impl Workspace {
                         .flex_col()
                         .gap(px(2.))
                         .text_size(px(14.))
-                        .child(row("Buscar una nota", "search", "K").on_click(cx.listener(
+                        .child(row("Buscar una hoja", "search", "K").on_click(cx.listener(
                             move |v, _, w, cx| {
                                 v.panes.active = id;
                                 v.open_palette(w, cx)
                             },
                         )))
-                        .child(row("Nueva nota", "note-plus", "N").on_click(cx.listener(
+                        .child(row("Nueva hoja", "note-plus", "N").on_click(cx.listener(
                             move |v, _, w, cx| {
                                 v.panes.active = id;
                                 v.run(Command::NewNote, w, cx)
@@ -982,7 +1144,7 @@ impl Workspace {
                                 v.run(Command::NewFolder, w, cx)
                             }),
                         ))
-                        .child(row("Mapa de notas", "graph", "G").on_click(cx.listener(
+                        .child(row("Mapa de hojas", "graph", "G").on_click(cx.listener(
                             move |v, _, w, cx| {
                                 v.panes.active = id;
                                 v.run(Command::Map, w, cx)
@@ -1015,6 +1177,45 @@ mod tests {
             io::ErrorKind::AlreadyExists
         );
         assert_eq!(fs::read_to_string(path)?, "texto");
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod folder_tests {
+    use super::folder_tree;
+    use std::{fs, io};
+
+    #[::core::prelude::v1::test]
+    fn folders_come_in_tree_order_without_hidden_ones() -> io::Result<()> {
+        let root = tempfile::tempdir()?;
+        let dir = root.path();
+        fs::create_dir_all(dir.join("Proyectos/Casa"))?;
+        fs::create_dir_all(dir.join("Archivo"))?;
+        fs::create_dir_all(dir.join(".yggdrasil/templates"))?;
+        fs::write(dir.join("Proyectos/Plan.md"), "plan")?;
+        let got: Vec<_> = folder_tree(dir)
+            .into_iter()
+            .map(|(path, depth)| {
+                let name = path
+                    .strip_prefix(dir)
+                    .unwrap()
+                    .to_string_lossy()
+                    .into_owned();
+                (name, depth)
+            })
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                (String::new(), 0),
+                ("Archivo".to_owned(), 1),
+                ("Proyectos".to_owned(), 1),
+                ("Proyectos/Casa".to_owned(), 2),
+            ]
+        );
+        // Una carpeta que no existe solo devuelve ella misma, sin fallar.
+        assert_eq!(folder_tree(&dir.join("ausente")).len(), 1);
         Ok(())
     }
 }

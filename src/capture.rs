@@ -42,7 +42,7 @@ impl Target {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Journal => "Nota del día",
+            Self::Journal => "Hoja del día",
             Self::Inbox => "Bandeja de entrada",
         }
     }
@@ -160,7 +160,7 @@ pub(crate) fn store(
     }
     let path = note_path(root, kit, target, now)?;
     if fs::symlink_metadata(&path).is_ok_and(|meta| !meta.is_file()) {
-        return Err(io::Error::other("La nota no es un archivo normal."));
+        return Err(io::Error::other("La hoja no es un archivo normal."));
     }
     if !path.exists() {
         let title = path.file_stem().unwrap_or_default().to_string_lossy();
@@ -297,7 +297,7 @@ impl Capture {
             return self.close(window, cx);
         }
         let Some(root) = self.vaults.get(self.vault).cloned() else {
-            self.error = Some("No hay ninguna bóveda. Crea una en Yggdrasil.".into());
+            self.error = Some("No hay ninguna rama. Crea una en Drasil.".into());
             return cx.notify();
         };
         self.saving = true;
@@ -382,7 +382,7 @@ impl Render for Capture {
                         div()
                             .id("capture-vault")
                             .role(Role::Button)
-                            .aria_label(SharedString::from(format!("Bóveda: {name}")))
+                            .aria_label(SharedString::from(format!("Rama: {name}")))
                             .px(px(8.))
                             .h(px(28.))
                             .flex()

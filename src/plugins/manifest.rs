@@ -162,10 +162,10 @@ pub enum Incompatible {
     #[error("El id «{0}» debe ir en minúsculas con guiones (kebab-case), de 3 a 40 caracteres.")]
     Id(String),
     #[error(
-        "El plugin usa la API {wanted} de plugins y esta versión de Yggdrasil ofrece la API {API_VERSION}."
+        "El plugin usa la API {wanted} de plugins y esta versión de Drasil ofrece la API {API_VERSION}."
     )]
     Api { wanted: String },
-    #[error("El plugin necesita Yggdrasil {wanted} y esta es la {app}.")]
+    #[error("El plugin necesita Drasil {wanted} y esta es la {app}.")]
     App { wanted: String, app: String },
     #[error("El plugin no trae un programa para este sistema.")]
     NoRun,
@@ -357,7 +357,7 @@ mod tests {
     fn rejects_a_plugin_for_a_newer_app() {
         let mut m = base();
         m["yggdrasil"] = ">=9.0.0".into();
-        assert!(error(m).contains("necesita Yggdrasil 9.0.0"));
+        assert!(error(m).contains("necesita Drasil 9.0.0"));
     }
 
     #[test]

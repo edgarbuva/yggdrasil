@@ -136,7 +136,7 @@ pub fn mcp_allowed(data: &Path) -> Result<(), String> {
         Ok(())
     } else {
         Err(
-            "Yggdrasil está bloqueada con contraseña. Pide a la persona que la abra y la \
+            "Drasil está bloqueada con contraseña. Pide a la persona que la abra y la \
              desbloquee; mientras tanto no se puede leer ni cambiar nada."
                 .into(),
         )

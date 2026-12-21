@@ -40,7 +40,7 @@ impl Home {
         let options = ui::icon_button(
             ("vault-options", index),
             "more",
-            "Opciones de la bóveda",
+            "Opciones de la rama",
             None,
             t,
         )
@@ -219,7 +219,7 @@ impl Home {
         let t = theme::of(cx);
         let retry = edit.moved.is_some();
         let card = div()
-            .child(ui::heading("Renombrar bóveda"))
+            .child(ui::heading("Renombrar rama"))
             .child(
                 div()
                     .text_color(t.muted)
@@ -251,7 +251,7 @@ impl Home {
                         |home, _, cx| home.confirm_rename(cx),
                     )),
             );
-        ui::modal("rename-vault", "Renombrar bóveda", card, t)
+        ui::modal("rename-vault", "Renombrar rama", card, t)
     }
 
     fn manage(&mut self, path: PathBuf, action: Operation, cx: &mut Context<Self>) {
@@ -262,7 +262,7 @@ impl Home {
                 .is_some_and(|v| v.vault.path.starts_with(&path))
         {
             if let Some(edit) = &mut self.rename {
-                edit.error = Some("Cambia de bóveda antes de renombrar la que está en uso.".into());
+                edit.error = Some("Cambia de rama antes de renombrar la que está en uso.".into());
             }
             cx.notify();
             return;

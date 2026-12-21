@@ -26,6 +26,7 @@ mod json_canvas;
 mod links;
 mod lock;
 mod lockscreen;
+mod manual;
 mod map;
 mod math;
 mod mcp;
@@ -56,6 +57,7 @@ mod status;
 mod tags;
 mod theme;
 mod themes;
+mod trash;
 mod trim;
 mod types;
 mod ui;
@@ -397,7 +399,7 @@ impl Home {
                 |home, window, cx| home.adopt(window.window_handle(), cx),
             ))
             .child(self.action(
-                "Nueva bóveda",
+                "Nueva rama",
                 ui::Kind::Primary,
                 free,
                 cx,
@@ -412,7 +414,7 @@ impl Home {
                             .text_size(px(15.))
                             .line_height(px(23.))
                             .child(
-                                "Una bóveda es una carpeta con tus notas en Markdown. \
+                                "Una rama es una carpeta con tus hojas en Markdown. \
                                  Crea una nueva o abre una carpeta que ya tengas.",
                             ),
                     )
@@ -430,7 +432,7 @@ impl Home {
                     .flex()
                     .items_center()
                     .justify_between()
-                    .child(ui::heading(format!("Tus bóvedas · {}", self.vaults.len())))
+                    .child(ui::heading(format!("Tus ramas · {}", self.vaults.len())))
                     .child(actions),
             )
             .children(self.vault_error.clone().map(|e| ui::problem(e, t)))
@@ -464,7 +466,7 @@ impl Home {
             .flex_col()
             .gap(px(20.))
             .w_full()
-            .child(ui::heading("Nueva bóveda"));
+            .child(ui::heading("Nueva rama"));
         if self.created.is_none() {
             let name = input.read(cx).content.trim().to_owned();
             form = form
@@ -534,7 +536,7 @@ impl Home {
                         if retry {
                             "Reintentar registro"
                         } else {
-                            "Crear bóveda"
+                            "Crear rama"
                         },
                         ui::Kind::Primary,
                         free && self.parent.is_some(),
@@ -580,7 +582,7 @@ fn titlebar(
                 .pl_4()
                 .text_size(px(13.))
                 .text_color(t.muted)
-                .child("Yggdrasil")
+                .child("Drasil")
                 .on_mouse_down(MouseButton::Left, |_, window, _| window.start_window_move()),
         )
         .child(
@@ -683,7 +685,7 @@ impl Render for Home {
                                                         .text_size(px(32.))
                                                         .line_height(px(38.))
                                                         .font_weight(FontWeight::SEMIBOLD)
-                                                        .child("Yggdrasil"),
+                                                        .child("Drasil"),
                                                 ),
                                             ),
                                     )
@@ -720,7 +722,7 @@ fn home_options(cx: &App) -> WindowOptions {
     WindowOptions {
         #[cfg(target_os = "linux")]
         window_decorations: Some(WindowDecorations::Client),
-        titlebar: Some(ui::titlebar("Yggdrasil".into())),
+        titlebar: Some(ui::titlebar("Drasil".into())),
         app_owns_titlebar_drag: cfg!(target_os = "macos"),
         app_id: Some(APP_ID.into()),
         window_min_size: Some(size(px(520.), px(440.))),
@@ -837,14 +839,16 @@ fn main() {
             capture::init(cx);
             cx.on_action(quit);
             cx.on_action(|_: &settings::OpenSettings, cx| settings::open(cx));
+            cx.on_action(|_: &manual::OpenManual, cx| manual::open(cx));
             cx.bind_keys([
                 KeyBinding::new(input::shortcut("secondary-q"), Quit, None),
                 KeyBinding::new(input::shortcut("secondary-,"), settings::OpenSettings, None),
             ]);
             cx.set_menus([
-                Menu::new("Yggdrasil").items([
+                Menu::new("Drasil").items([
                     MenuItem::action("Configuración…", settings::OpenSettings),
-                    MenuItem::action("Salir de Yggdrasil", Quit),
+                    MenuItem::action("Manual de usuario", manual::OpenManual),
+                    MenuItem::action("Salir de Drasil", Quit),
                 ]),
                 Menu::new("Edición").items(input::menu()),
             ]);
@@ -863,7 +867,7 @@ fn main() {
                     cx.update(welcome::open_if_needed);
                 }
                 Err(error) => {
-                    eprintln!("Error al abrir Yggdrasil: {error:?}");
+                    eprintln!("Error al abrir Drasil: {error:?}");
                     cx.update(|cx| cx.quit());
                 }
             })

@@ -111,7 +111,7 @@ impl Workspace {
             .child(div().text_lg().font_weight(FontWeight::SEMIBOLD)
                 .child(format!("Configurar «{}»", label(&self.vault.path))))
             .child(div().text_color(t.muted).mt_1().mb_4()
-                .child("Esta bóveda se creó antes de elegir un contexto. Si lo aplazas, podrás editar tus notas sin usar la memoria."))
+                .child("Esta rama se creó antes de elegir un contexto. Si lo aplazas, podrás editar tus hojas sin usar la memoria."))
             .when_some(prompt.error.clone(), |d,e| d.child(div().text_color(t.danger).child(e)));
         if self.explorer.busy {
             return overlay.child(card.child("Guardando…"));

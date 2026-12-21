@@ -23,12 +23,12 @@ impl Session {
         let gone = self.note(&vault, args, "from")?;
         let into = self.note(&vault, args, "into")?;
         if gone == into {
-            return fail("No se puede fusionar una nota consigo misma.");
+            return fail("No se puede fusionar una hoja consigo misma.");
         }
         let (Some(gone_id), Some(into_id)) =
             (links::id(&vault.root, &gone), links::id(&vault.root, &into))
         else {
-            return fail("Las dos tienen que ser notas .md de la bóveda.");
+            return fail("Las dos tienen que ser hojas .md de la rama.");
         };
         let (gone_text, into_text) = (read_note(&gone)?, read_note(&into)?);
         let graph = self.graph(&vault);
@@ -67,7 +67,7 @@ impl Session {
                 .to_owned();
             Ok(format!(
                 "«{}» está ahora al final de «{}» y fue a la papelera. Enlaces corregidos en {} \
-                 notas más. Cambio {id}.",
+                 hojas más. Cambio {id}.",
                 inside(&vault.root, &gone),
                 inside(&vault.root, &into),
                 others.len()
@@ -83,7 +83,7 @@ impl Session {
         let section = args["section"].as_str().filter(|t| !t.trim().is_empty());
         let range = match (wanted, section) {
             (Some(wanted), None) => match text.match_indices(wanted).count() {
-                0 => return fail("Ese texto no está en la nota."),
+                0 => return fail("Ese texto no está en la hoja."),
                 1 => {
                     let start = text.find(wanted).unwrap();
                     start..start + wanted.len()
@@ -104,12 +104,12 @@ impl Session {
         let (dirs, name) = place(arg(args, "to")?)?;
         let to = super::join(&vault.root, &dirs).join(name);
         if to.exists() {
-            return fail("Ya existe una nota en el destino.");
+            return fail("Ya existe una hoja en el destino.");
         }
         let (Some(source_id), Some(new_id)) =
             (links::id(&vault.root, &source), links::id(&vault.root, &to))
         else {
-            return fail("El destino tiene que ser una nota .md de la bóveda.");
+            return fail("El destino tiene que ser una hoja .md de la rama.");
         };
         let graph = self.graph(&vault);
         let change = Relocate::extract(new_id.clone(), graph.names.clone());
@@ -121,7 +121,7 @@ impl Session {
             let id = me.create_at(&vault, &to, format!("{piece}\n"))?;
             me.save(&vault, &source, &text, rest)?;
             Ok(format!(
-                "Nueva nota «{}»; en «{}» queda un enlace en su lugar. Cambio {id}.",
+                "Nueva hoja «{}»; en «{}» queda un enlace en su lugar. Cambio {id}.",
                 inside(&vault.root, &to),
                 inside(&vault.root, &source)
             ))

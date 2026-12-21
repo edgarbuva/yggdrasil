@@ -103,17 +103,17 @@ impl Access {
     }
 }
 
-const INDEX: &str = "---\nicon: 🧠\ncover: degradado-aurora\n---\nPunto de partida de la memoria. Cada línea enlaza una nota y resume lo que hay en ella.\n\n## Preferencias\n\n## Proyectos\n\n## Personas\n\n## Referencias\n";
+const INDEX: &str = "---\nicon: 🧠\ncover: degradado-aurora\n---\nPunto de partida de la memoria. Cada línea enlaza una hoja y resume lo que hay en ella.\n\n## Preferencias\n\n## Proyectos\n\n## Personas\n\n## Referencias\n";
 pub const INDEX_NAME: &str = "Índice.md";
 
 /// Crea una bóveda en la carpeta permitida, la registra y da acceso a ella.
 pub fn create_vault(data: &Path, name: &str, memory: bool) -> io::Result<PathBuf> {
     let access = Access::load(data);
     let home = access.home.ok_or_else(|| {
-        io::Error::other("Falta elegir en Configuración la carpeta donde se pueden crear bóvedas.")
+        io::Error::other("Falta elegir en Configuración la carpeta donde se pueden crear ramas.")
     })?;
     if memory && access.memory.is_some_and(|path| path.is_dir()) {
-        return Err(io::Error::other("Ya hay una bóveda de memoria."));
+        return Err(io::Error::other("Ya hay una rama de memoria."));
     }
     let root = storage::create(&home, name.trim()).map_err(|e| {
         if e.kind() == io::ErrorKind::AlreadyExists {
@@ -134,7 +134,7 @@ pub fn create_vault(data: &Path, name: &str, memory: bool) -> io::Result<PathBuf
     let root = storage::register(&storage::registry_in(data), &vault)?
         .into_iter()
         .find(|v| v.id == vault.id || same_file::is_same_file(&v.path, &root).unwrap_or(false))
-        .ok_or_else(|| io::Error::other("No se pudo verificar la bóveda registrada."))?
+        .ok_or_else(|| io::Error::other("No se pudo verificar la rama registrada."))?
         .path;
     Access::change(data, |access| {
         access.set(&root, Level::Write);

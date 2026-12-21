@@ -16,12 +16,12 @@ impl Workspace {
     pub(super) fn start_slides(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let current = self.panes.current();
         let (Some(path), Some(editor)) = (current.path(), current.editor.as_ref()) else {
-            self.announce("Abre antes la nota que quieres presentar.", cx);
+            self.announce("Abre antes la hoja que quieres presentar.", cx);
             return;
         };
         let pages = crate::slides::split(&editor.read(cx).content);
         if pages.is_empty() {
-            self.announce("La nota está vacía: no hay nada que presentar.", cx);
+            self.announce("La hoja está vacía: no hay nada que presentar.", cx);
             return;
         }
         let title = label(path).into();

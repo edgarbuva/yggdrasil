@@ -83,7 +83,7 @@ La rama sigue los pendientes del nivel 4 de [continua_1.6.0.md](continua_1.6.0.m
 
 ## 9. Tableros: notas, PDFs y webs
 
-**Hecho (2026-12-19)**, explicado en la [guía](guia.md#tarjetas-de-notas-pdfs-y-webs):
+**Hecho (2026-12-19)**, explicado en la [guía](guia.md#tarjetas-de-hojas-pdfs-y-webs):
 
 - Formato: una tarjeta es una forma (`Rectángulo`) con `file` (ruta desde la raíz de la bóveda, como en JSON Canvas) o `url`. Así los tableros viejos y las importaciones de Obsidian ya las tienen, y JSON Canvas las exporta como `file` y `link` sin color propio (el aspecto de tarjeta lo pone el tablero web).
 - **Seguridad:** el servidor del tablero no sirve nada de la bóveda: la guía promete que el enlace compartido no da acceso al resto. La tarjeta guarda la ruta y quien la abre es la app: el tablero web manda por el puente de la vista integrada `{"open": ruta}` o `{"web": dirección}` (`Signal::Card` y `Signal::Open` en `src/workspace/embedded.rs`), solo atendidos justo después de un clic. `json_canvas::vault_file` no deja salir de la bóveda (ni `..`, ni `C:`, ni enlaces simbólicos hacia fuera). En el navegador de un invitado, una nota avisa de que se abre desde Yggdrasil y una web se abre en otra pestaña.
@@ -96,7 +96,7 @@ La rama sigue los pendientes del nivel 4 de [continua_1.6.0.md](continua_1.6.0.m
 
 ## 10. De tablero a nota
 
-**Hecho (2026-12-19)**, explicado en la [guía](guia.md#de-tablero-a-nota):
+**Hecho (2026-12-19)**, explicado en la [guía](guia.md#de-tablero-a-hoja):
 
 - Tablero web: «Crear nota con la selección» en Editar selección (solo con `window.ipc` y anfitrión). `summarize` manda `{summary: [{file, url, text}], at}` con las formas elegidas en orden de lectura (filas de 40 px, luego x), sin líneas, escenas, dibujos ni adjuntos, y el sitio a la derecha de la selección.
 - App: `Signal::Summary` (tras un clic, como las demás) → `board_note` en `src/workspace/canvases.rs`. `picked` limpia lo recibido (200 tarjetas como mucho, 2000 letras cada texto, webs solo http(s)); `summary_text` escribe el título y una viñeta por tarjeta: nota → `[[enlace]]` más corto desde la nota nueva (`Names::shortest`, o `/id`), con el texto de la tarjeta si es otro; imagen → `![…](ruta relativa)`; otro archivo o web → enlace Markdown; texto → sus líneas. La nota se crea con `write_new` (prueba «2», «3»… sin pisar), entra en el explorador y en el índice (`learn`), se pone como tarjeta en `at` con `CanvasServer::add` y se abre en una pestaña nueva.
