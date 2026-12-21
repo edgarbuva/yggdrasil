@@ -416,6 +416,7 @@ impl Workspace {
             || self.keyboard_key(key, window, cx)
             || self.look_key(key, window, cx)
             || self.review_key(key, window, cx)
+            || self.trash_key(key, window, cx)
             || self.dress_key(key, window, cx)
             || self.explorer_key(key, window, cx)
             || self.edit_key(key, window, cx)
@@ -1020,6 +1021,14 @@ impl Workspace {
                     cx.notify();
                 }
             }))
+            // Una hoja de la lista de la vista avanzada se abre en el panel donde se suelta.
+            .drag_over::<note_drag::ListDrag>(move |s, _, _, _| s.bg(soft))
+            .on_drop(
+                cx.listener(move |view, drag: &note_drag::ListDrag, window, cx| {
+                    view.panes.active = id;
+                    view.navigate(Navigation::Open(drag.0.clone()), window, cx);
+                }),
+            )
             .size_full()
             .flex()
             .flex_col()
@@ -1201,7 +1210,7 @@ mod folder_tests {
                     .strip_prefix(dir)
                     .unwrap()
                     .to_string_lossy()
-                    .into_owned();
+                    .replace('\\', "/");
                 (name, depth)
             })
             .collect();

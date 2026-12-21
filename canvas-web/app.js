@@ -62,6 +62,85 @@ let objects = Object.create(null),
   revoked = false;
 const ink = () =>
   "hsl(" + (parseInt(client.slice(0, 6), 16) % 360) + " 68% 32%)";
+
+// Tema: el de la app (?app=) salvo que el tablero tenga uno propio (?look=). Los invitados,
+// sin app, siguen al sistema. Los colores guardados no cambian: los neutros oscuros se pintan
+// claros sobre el papel oscuro y al revés, y al exportar todo sale como se guardó.
+const params = new URLSearchParams(location.search),
+  systemDark = matchMedia("(prefers-color-scheme: dark)");
+let appDark = params.has("app")
+    ? params.get("app") === "dark"
+    : systemDark.matches,
+  look = ["light", "dark"].includes(params.get("look"))
+    ? params.get("look")
+    : "auto";
+const paper = {
+  dark: false,
+  dot: "#d3d7d3",
+  select: "#c98516",
+  guide: "#d26a2c",
+};
+function applyTheme() {
+  const dark = look === "auto" ? appDark : look === "dark";
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+  Object.assign(
+    paper,
+    dark
+      ? { dark, dot: "#343a37", select: "#e5a33d", guide: "#f08a4b" }
+      : { dark, dot: "#d3d7d3", select: "#c98516", guide: "#d26a2c" },
+  );
+  const button = document.getElementById("look");
+  if (button) {
+    const name = { auto: "como la app", light: "claro", dark: "oscuro" }[look];
+    button.title = "Tema del tablero: " + name;
+    button.setAttribute("aria-label", button.title);
+    button.dataset.look = look;
+  }
+  if ($("swatches")?.children.length) paintSwatches();
+  if (typeof draw === "function") draw();
+}
+// La app avisa al cambiar de tema mientras el tablero está abierto.
+window.appTheme = (mode) => {
+  appDark = mode === "dark";
+  applyTheme();
+};
+if (!params.has("app"))
+  systemDark.addEventListener?.("change", (e) => {
+    appDark = e.matches;
+    applyTheme();
+  });
+function rgbOf(color) {
+  const m = /^#([0-9a-f]{3}|[0-9a-f]{6})([0-9a-f]{2})?$/i.exec(String(color));
+  if (!m) return null;
+  const hex =
+    m[1].length === 3
+      ? [...m[1]].map((c) => c + c).join("")
+      : m[1];
+  return [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+}
+const luminance = ([r, g, b]) =>
+  [r, g, b]
+    .map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+    .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+// Un neutro se pinta con la luminosidad al revés: el negro de tinta se ve claro de noche.
+function adapt(color) {
+  if (!paper.dark) return color;
+  const rgb = rgbOf(color);
+  if (!rgb || Math.max(...rgb) - Math.min(...rgb) > 0.15) return color;
+  const alpha = String(color).length === 9 ? String(color).slice(7) : "";
+  const v = rgb.map((c) => 1 - c);
+  const shade = (c) =>
+    Math.round(Math.min(1, Math.max(0, c)) * 255)
+      .toString(16)
+      .padStart(2, "0");
+  // Ni blanco puro ni negro puro: el papel oscuro no es negro.
+  const lift = luminance(rgb) < 0.5 ? -0.06 : 0.08;
+  return "#" + v.map((c) => shade(c + lift)).join("") + alpha;
+}
+const isLight = (color) => {
+  const rgb = rgbOf(color);
+  return !!rgb && luminance(rgb) > 0.45;
+};
 const scene = (o) => o?.type === "Escena";
 const list = () =>
   Object.keys(objects)
@@ -284,7 +363,7 @@ async function sync() {
     if (data.deviceName) deviceName = data.deviceName;
     if (data.title) {
       $("title").textContent = data.title;
-      document.title = data.title + " · Yggdrasil";
+      document.title = data.title + " · Drasil";
     }
     let viewChanged = false;
     if (follow && !gesture) {
@@ -421,7 +500,7 @@ function render(g, o, Path = Path2D) {
     g.translate(-p.x, -p.y);
     g.lineJoin = g.lineCap = "round";
     g.lineWidth = o.size || 2;
-    g.strokeStyle = o.color;
+    g.strokeStyle = adapt(o.color);
     g.globalAlpha = o.opacity ?? 1;
     let shape = new Path();
     if (Array.isArray(o.points)) {
@@ -430,7 +509,7 @@ function render(g, o, Path = Path2D) {
         for (let [i, a] of pts.entries())
           shape[i ? "lineTo" : "moveTo"](o.x + a[0] * o.w, o.y + a[1] * o.h);
         shape.closePath();
-        g.fillStyle = o.fill;
+        g.fillStyle = adapt(o.fill);
         g.fill(shape);
       }
       // A single path for constant-pressure ink avoids dark joins and excess SVG nodes.
@@ -506,9 +585,14 @@ function render(g, o, Path = Path2D) {
       shape.lineTo(x, o.type === "Rombo" ? p.y : y + h);
       shape.closePath();
     } else shape.rect(x, y, w, h);
+    // El fondo que de verdad se ve, para elegir encima un texto que se lea.
+    let shown = null;
     if (o.fill || o.type === "Nota" || card(o)) {
-      g.fillStyle =
-        o.fill || (o.type === "Nota" ? "#ffeb95" : o.url ? "#e8f1fb" : "#f4f1ea");
+      shown =
+        o.type === "Nota" && !o.fill
+          ? "#ffeb95"
+          : adapt(o.fill || (o.url ? "#e8f1fb" : "#f4f1ea"));
+      g.fillStyle = shown;
       g.fill(shape);
     }
     if (o.data) {
@@ -544,7 +628,8 @@ function render(g, o, Path = Path2D) {
         "px " +
         (o.font || "sans-serif");
       g.textAlign = o.align || "center";
-      g.fillStyle = o.color || (o.url ? "#165980" : "#222");
+      const text = o.color || (o.url ? "#165980" : "#222");
+      g.fillStyle = shown && isLight(shown) ? text : adapt(text);
       g.clip(shape);
       let lines = String(o.text).split("\n");
       lines.forEach((l, i) =>
@@ -585,7 +670,7 @@ function draw() {
   g.scale(z, z);
   if (grid) {
     let step = 32 * Math.pow(2, -Math.floor(Math.log2(z)));
-    g.fillStyle = "#c5c9d1";
+    g.fillStyle = paper.dot;
     for (
       let x = Math.floor((view.x - width / 2 / z) / step) * step;
       x < view.x + width / 2 / z;
@@ -606,13 +691,13 @@ function draw() {
     if (gesture?.moves?.[k]) o = { ...o, ...gesture.moves[k] };
     render(g, o);
     if (selection.includes(k) && [o.x, o.y, o.w, o.h].every(Number.isFinite)) {
-      g.strokeStyle = "#1474d0";
+      g.strokeStyle = paper.select;
       g.lineWidth = 1.6 / z;
       g.strokeRect(o.x, o.y, o.w, o.h);
     }
   }
   if (gesture?.mode === "Seleccionar" && !gesture.key && pointer) {
-    g.strokeStyle = "#1474d0";
+    g.strokeStyle = paper.select;
     g.lineWidth = 1 / view.z;
     g.strokeRect(
       gesture.p.x,
@@ -623,7 +708,7 @@ function draw() {
   }
   if (gesture?.guides) {
     g.save();
-    g.strokeStyle = "#ca6932";
+    g.strokeStyle = paper.guide;
     g.lineWidth = 1 / view.z;
     g.setLineDash([5 / view.z, 4 / view.z]);
     g.beginPath();
@@ -852,7 +937,10 @@ c.onpointerdown = (e) => {
         opacity * ({ Resaltador: 0.28, Acuarela: 0.15, Lápiz: 0.6 }[mode] || 1),
       fill,
     };
-    if (pens.includes(mode) || mode === "Lazo") stroke();
+    if (pens.includes(mode) || mode === "Lazo") {
+      stroke();
+      document.body.classList.add("drawing");
+    }
     if (lines.includes(mode) && key) draft.start = key;
   }
   draw();
@@ -946,6 +1034,7 @@ c.onpointermove = (e) => {
 };
 function finish(e, cancel) {
   touches.delete(e.pointerId);
+  document.body.classList.remove("drawing");
   pinch = null;
   if (!gesture || gesture.id !== e.pointerId) return;
   if (!cancel && draft?.points && !ruler) {
@@ -1120,6 +1209,7 @@ c.ondblclick = (e) => {
 const menu = $("menu"),
   panel = $("panel");
 function page(title) {
+  closePop();
   menu.dataset.anchor =
     title === "Herramientas" || title === "Tabla" ? "center" : "right";
   panel.replaceChildren();
@@ -1157,10 +1247,6 @@ function editText(o, k) {
     choose("Seleccionar");
   });
   t.focus();
-}
-function pick(items) {
-  page("Herramientas");
-  for (let t of items) btn(t, () => choose(t));
 }
 function duplicate(keys) {
   let id = uuid();
@@ -1329,57 +1415,8 @@ actions(
     Mano: () => choose("Mano"),
     Pluma: () => choose("Pluma"),
     Borrar: () => choose("Borrar"),
-    Figuras: () => {
-      pick(shapes);
-    },
-    Tabla: () => {
-      page("Tabla");
-      const dimension = (title, value) => {
-        let l = document.createElement("label"),
-          n = document.createElement("input");
-        l.textContent = title;
-        n.type = "number";
-        n.min = 1;
-        n.max = 20;
-        n.value = value;
-        l.append(n);
-        panel.append(l);
-        return n;
-      };
-      let rows = dimension("Filas ", 3),
-        cols = dimension("Columnas ", 3);
-      btn("Insertar", () => {
-        if (
-          !rows.checkValidity() ||
-          !cols.checkValidity() ||
-          !+rows.value ||
-          !+cols.value
-        )
-          return;
-        const group = uuid(),
-          cells = [];
-        for (let y = 0; y < +rows.value; y++)
-          for (let x = 0; x < +cols.value; x++)
-            cells.push([
-              uuid(),
-              {
-                type: "Rectángulo",
-                z: Date.now(),
-                x: view.x + 120 * (x - cols.value / 2),
-                y: view.y + 50 * (y - rows.value / 2),
-                w: 120,
-                h: 50,
-                size: 1,
-                color: $("color").value,
-                fill: y ? "#ffffff" : "#e6ecf5",
-                bold: y === 0,
-                group,
-              },
-            ]);
-        commit(cells);
-        choose("Seleccionar");
-      });
-    },
+    Figuras: () => shapeTray(),
+    Tabla: () => tableTray(),
     Texto: () => choose("Texto"),
     Nota: () => choose("Nota"),
     Adjuntar: () => $("file").click(),
@@ -1428,20 +1465,393 @@ $("palette").append(controls.get("Borrar"), controls.get("Editar"));
 document
   .querySelector("footer")
   .prepend(controls.get("Seleccionar"), controls.get("Mano"));
-$("ink").onclick = () => {
-  pick([...pens, "Lazo", "Segmento"]);
-  menu.dataset.anchor = "ink";
-  btn(ruler ? "Desactivar regla" : "Regla · 15°", () => {
-    ruler = !ruler;
-    choose("Pluma");
+$("ink").onclick = () => brushTray();
+
+// ——— Bandejas emergentes: se eligen las herramientas por su dibujo, no por una lista. ———
+const pop = $("pop"),
+  svgNS = "http://www.w3.org/2000/svg";
+let popFrom = null;
+function svgIcon(paths, viewBox = "0 0 24 24") {
+  const icon = document.createElementNS(svgNS, "svg");
+  icon.setAttribute("viewBox", viewBox);
+  icon.setAttribute("aria-hidden", "true");
+  for (const spec of paths) {
+    const { d, ...attrs } = typeof spec === "string" ? { d: spec } : spec;
+    const path = document.createElementNS(svgNS, "path");
+    path.setAttribute("d", d);
+    for (const [k, v] of Object.entries(attrs)) path.setAttribute(k, v);
+    icon.append(path);
+  }
+  return icon;
+}
+function openPop(anchor, build, above = false) {
+  if (!pop.hidden && popFrom === anchor) return closePop();
+  if (menu.open) menu.close();
+  popFrom = anchor;
+  pop.replaceChildren();
+  build(pop);
+  pop.hidden = false;
+  pop.style.animation = "none";
+  const a = anchor.getBoundingClientRect(),
+    r = pop.getBoundingClientRect();
+  const left = Math.min(
+    innerWidth - r.width - 8,
+    Math.max(8, a.left + a.width / 2 - r.width / 2),
+  );
+  let top = above ? a.top - r.height - 10 : a.bottom + 10;
+  if (!above && top + r.height > innerHeight - 8) top = a.top - r.height - 10;
+  pop.style.left = left + "px";
+  pop.style.top = Math.max(8, top) + "px";
+  pop.style.setProperty(
+    "--from",
+    `${a.left + a.width / 2 - left}px ${top < a.top ? r.height : 0}px`,
+  );
+  void pop.offsetWidth;
+  pop.style.animation = "";
+  anchor.setAttribute("aria-expanded", "true");
+  pop.querySelector(".active, button, [tabindex]")?.focus({ preventScroll: true });
+}
+function closePop(refocus = false) {
+  if (pop.hidden) return;
+  pop.hidden = true;
+  pop.replaceChildren();
+  popFrom?.setAttribute("aria-expanded", "false");
+  if (refocus) popFrom?.focus({ preventScroll: true });
+  popFrom = null;
+}
+document.addEventListener(
+  "pointerdown",
+  (e) => {
+    if (!pop.hidden && !pop.contains(e.target) && !popFrom?.contains(e.target))
+      closePop();
+  },
+  true,
+);
+function heading(box, text) {
+  const h = document.createElement("h4");
+  h.textContent = text;
+  box.append(h);
+}
+function tiles(box, items, className = "") {
+  const grid = document.createElement("div");
+  grid.className = "tiles " + className;
+  items.forEach(({ label, icon, active, action }, i) => {
+    const b = document.createElement("button");
+    b.className = "tile" + (active ? " active" : "");
+    b.title = label;
+    b.setAttribute("aria-label", label);
+    b.setAttribute("aria-pressed", String(!!active));
+    b.style.setProperty("--i", i);
+    const name = document.createElement("span");
+    name.textContent = label;
+    b.append(icon, name);
+    b.onclick = () => {
+      action();
+      closePop();
+    };
+    grid.append(b);
   });
-  btn(correct ? "Sin corrección" : "Corregir figuras", () => {
-    correct = !correct;
-    choose("Pluma");
-  });
+  box.append(grid);
+  return grid;
+}
+const shapeIcons = {
+  Rectángulo: ["M4 6q0-1.5 1.5-1.5h13Q20 4.5 20 6v12q0 1.5-1.5 1.5h-13Q4 19.5 4 18z"],
+  Óvalo: ["M12 5c5 0 9 3.1 9 7s-4 7-9 7-9-3.1-9-7 4-7 9-7z"],
+  Triángulo: ["M12 4.5 21 19.5H3z"],
+  Rombo: ["M12 3l9 9-9 9-9-9z"],
+  Línea: ["M4.5 19.5 19.5 4.5"],
+  Flecha: ["M4.5 19.5 19.5 4.5M11 4.5h8.5V13"],
+  Curva: ["M3 18.5c7 0 5-13 13-13h4.5M17 2.5l3.5 3-3.5 3"],
+  Angular: ["M3 18.5h8.5v-13h9M17 2.5l3.5 3-3.5 3"],
 };
-$("color").oninput = () =>
-  document.documentElement.style.setProperty("--pen", $("color").value);
+function shapeTray() {
+  openPop(controls.get("Figuras"), (box) => {
+    const item = (type) => ({
+      label: type,
+      icon: svgIcon(shapeIcons[type]),
+      active: tool === type,
+      action: () => choose(type),
+    });
+    heading(box, "Figuras");
+    tiles(box, ["Rectángulo", "Óvalo", "Triángulo", "Rombo"].map(item));
+    heading(box, "Líneas y conectores");
+    tiles(box, lines.map(item).sort((a, b) => lines.indexOf(a.label) - lines.indexOf(b.label)));
+  });
+}
+// Cada punta se enseña con un trazo de muestra, del color que se está usando.
+const brushLook = {
+  Pluma: [{ "stroke-width": 2.4 }],
+  Lápiz: [{ "stroke-width": 2, opacity: 0.6, "stroke-dasharray": "5 1.2" }],
+  Marcador: [{ "stroke-width": 6 }],
+  Resaltador: [{ "stroke-width": 11, opacity: 0.32, "stroke-linecap": "butt" }],
+  Acuarela: [
+    { "stroke-width": 13, opacity: 0.16 },
+    { "stroke-width": 7, opacity: 0.18 },
+  ],
+  Crayón: [{ "stroke-width": 5, "stroke-dasharray": "2.2 1.4" }],
+  Cálamo: [
+    { "stroke-width": 1.4 },
+    { "stroke-width": 1.4, transform: "translate(2 -2)" },
+  ],
+  Estilográfica: [{ "stroke-width": 3.2 }],
+};
+const sample = "M5 22c6-12 11-12 14-4s8 6 13-6 8-6 11-2";
+function brushTray() {
+  openPop(
+    $("ink"),
+    (box) => {
+      box.style.setProperty("color", "var(--ink)");
+      heading(box, "Puntas");
+      const grid = tiles(
+        box,
+        pens.map((pen) => {
+          const icon = svgIcon(
+            brushLook[pen].map((attrs) => ({ d: sample, ...attrs })),
+            "0 0 48 32",
+          );
+          icon.style.color = "var(--pen, var(--ink))";
+          return {
+            label: pen,
+            icon,
+            active: tool === pen,
+            action: () => choose(pen),
+          };
+        }),
+        "brushes",
+      );
+      grid.setAttribute("role", "group");
+      heading(box, "Elegir y borrar");
+      tiles(box, [
+        {
+          label: "Lazo",
+          icon: svgIcon([
+            "M12 4c5 0 8.5 2.5 8.5 5.5S17 15 12 15 3.5 12.5 3.5 9.5 7 4 12 4z",
+            "M7.5 13.5c-1.5 2-.5 4.5 2 5.5l-1.5 2.5",
+          ]),
+          active: tool === "Lazo",
+          action: () => choose("Lazo"),
+        },
+        {
+          label: "Segmento",
+          icon: svgIcon([
+            "M9 20l-6-6L14 3l7 7-10 10H9z",
+            "M7 10l7 7",
+            { d: "M15 21h6", "stroke-dasharray": "1.5 2.5" },
+          ]),
+          active: tool === "Segmento",
+          action: () => choose("Segmento"),
+        },
+        {
+          label: "Borrar",
+          icon: svgIcon(["M9 20l-6-6L14 3l7 7-10 10H9z", "M7 10l7 7", "M14 20h7"]),
+          active: tool === "Borrar",
+          action: () => choose("Borrar"),
+        },
+      ]);
+      const row = document.createElement("div");
+      row.className = "row";
+      const toggle = (label, icon, on, flip) => {
+        const b = document.createElement("button");
+        b.className = "toggle";
+        b.setAttribute("aria-pressed", String(on));
+        b.append(icon, document.createTextNode(label));
+        b.onclick = () => {
+          const next = flip();
+          b.setAttribute("aria-pressed", String(next));
+          if (!pens.includes(tool)) choose("Pluma");
+        };
+        row.append(b);
+      };
+      toggle(
+        "Regla 15°",
+        svgIcon(["M3 17 17 3l4 4L7 21z", "M7 13l2 2M10 10l2 2M13 7l2 2"]),
+        ruler,
+        () => (ruler = !ruler),
+      );
+      toggle(
+        "Corregir figuras",
+        svgIcon([
+          { d: "M12 4a8 8 0 1 0 8 8", "stroke-dasharray": "2 2.6" },
+          "M17 3l1 2.5L20.5 6.5 18 7.5 17 10l-1-2.5L13.5 6.5 16 5.5z",
+        ]),
+        correct,
+        () => (correct = !correct),
+      );
+      box.append(row);
+    },
+    true,
+  );
+}
+// Tablas como en un procesador de textos: se señala el tamaño sobre una rejilla.
+function tableTray() {
+  const COLS = 10,
+    ROWS = 8;
+  let pick = { r: 3, c: 3 };
+  openPop(controls.get("Tabla"), (box) => {
+    heading(box, "Insertar tabla");
+    const grid = document.createElement("div");
+    grid.className = "grid-pick";
+    grid.tabIndex = 0;
+    grid.setAttribute("role", "grid");
+    grid.style.setProperty("--cols", COLS);
+    const cells = [];
+    for (let r = 1; r <= ROWS; r++)
+      for (let c = 1; c <= COLS; c++) {
+        const b = document.createElement("b");
+        b.dataset.r = r;
+        b.dataset.c = c;
+        cells.push(b);
+        grid.append(b);
+      }
+    const size = document.createElement("div");
+    size.className = "grid-size";
+    const label = document.createElement("strong"),
+      hint = document.createElement("span");
+    hint.textContent = "Clic o Intro para insertar";
+    size.append(label, hint);
+    const show = () => {
+      for (const b of cells)
+        b.classList.toggle("on", +b.dataset.r <= pick.r && +b.dataset.c <= pick.c);
+      label.textContent = `${pick.r} × ${pick.c}`;
+      grid.setAttribute(
+        "aria-label",
+        `Tabla de ${pick.r} filas y ${pick.c} columnas`,
+      );
+    };
+    grid.onpointermove = (e) => {
+      const b = e.target.closest("b");
+      if (!b) return;
+      pick = { r: +b.dataset.r, c: +b.dataset.c };
+      show();
+    };
+    grid.onclick = (e) => {
+      if (!e.target.closest("b")) return;
+      insertTable(pick.r, pick.c);
+      closePop();
+    };
+    grid.onkeydown = (e) => {
+      const step = {
+        ArrowRight: [0, 1],
+        ArrowLeft: [0, -1],
+        ArrowDown: [1, 0],
+        ArrowUp: [-1, 0],
+      }[e.key];
+      if (step) {
+        e.preventDefault();
+        pick = {
+          r: Math.min(ROWS, Math.max(1, pick.r + step[0])),
+          c: Math.min(COLS, Math.max(1, pick.c + step[1])),
+        };
+        show();
+      } else if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        insertTable(pick.r, pick.c);
+        closePop();
+      }
+    };
+    box.append(grid, size);
+    show();
+  });
+}
+function insertTable(rows, cols) {
+  const group = uuid(),
+    cells = [],
+    w = 132,
+    h = 44,
+    z = Date.now();
+  for (let y = 0; y < rows; y++)
+    for (let x = 0; x < cols; x++)
+      cells.push([
+        uuid(),
+        {
+          type: "Rectángulo",
+          z: z + y * cols + x,
+          x: view.x + w * (x - cols / 2),
+          y: view.y + h * (y - rows / 2),
+          w,
+          h,
+          size: 1,
+          color: "#8b938e",
+          // Blanco neutro: con el tema oscuro se pinta oscuro. La cabecera va en negrita.
+          fill: "#ffffff",
+          bold: y === 0,
+          text: "",
+          group,
+        },
+      ]);
+  commit(cells);
+  choose("Seleccionar");
+  selection = cells.map(([k]) => k);
+  draw();
+}
+
+// ——— Color y grosor ———
+const swatchColors = [
+  ["Tinta", "#1d211f"],
+  ["Rojo", "#d9483b"],
+  ["Ámbar", "#e5a33d"],
+  ["Verde", "#2f9e6a"],
+  ["Azul", "#2f7fd1"],
+  ["Violeta", "#8a5cd6"],
+];
+for (const [name, value] of swatchColors) {
+  const b = document.createElement("button");
+  b.className = "swatch";
+  b.title = name;
+  b.setAttribute("role", "radio");
+  b.setAttribute("aria-label", name);
+  b.dataset.color = value;
+  b.onclick = () => {
+    $("color").value = value;
+    $("color").dispatchEvent(new Event("input"));
+    $("color").dispatchEvent(new Event("change"));
+  };
+  $("swatches").append(b);
+}
+function paintSwatches() {
+  const current = $("color").value.toLowerCase();
+  for (const b of $("swatches").children) {
+    b.style.setProperty("--c", adapt(b.dataset.color));
+    b.setAttribute("aria-checked", String(b.dataset.color === current));
+  }
+  document.documentElement.style.setProperty("--pen", adapt(current));
+}
+$("color").oninput = paintSwatches;
+$("size").oninput = () =>
+  document
+    .querySelector(".size i")
+    .style.setProperty("--dot", Math.max(3, Math.min(22, +$("size").value)) + "px");
+$("size").oninput();
+
+// ——— Sin interfaz: para dibujar con el tablero entero a la vista. ———
+function setBare(on) {
+  document.body.classList.toggle("bare", on);
+  closePop();
+  if (menu.open) menu.close();
+  $("bare").setAttribute("aria-pressed", String(on));
+  (on ? $("reveal") : $("bare")).focus({ preventScroll: true });
+}
+$("bare").onclick = () => setBare(true);
+$("reveal").onclick = () => setBare(false);
+
+// ——— Tema del tablero: como la app, claro u oscuro. ———
+const lookIcons = {
+  auto: [{ d: "M12 3a9 9 0 1 0 0 18Z", fill: "currentColor", stroke: "none" }, "M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18Z"],
+  light: [
+    "M12 8a4 4 0 1 1 0 8 4 4 0 0 1 0-8Z",
+    "M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4",
+  ],
+  dark: ["M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5Z"],
+};
+$("look").onclick = () => {
+  look = { auto: "light", light: "dark", dark: "auto" }[look];
+  applyTheme();
+  $("look").replaceChildren(svgIcon(lookIcons[look]));
+  paintSwatches();
+  // La app la recuerda para la próxima vez que se abra un tablero.
+  window.ipc?.postMessage(JSON.stringify({ look }));
+};
+$("look").replaceChildren(svgIcon(lookIcons[look]));
 $("grid").setAttribute("aria-pressed", String(grid));
 $("grid").onclick = () => {
   grid = !grid;
@@ -1662,7 +2072,39 @@ function save(data, filename) {
     setTimeout(() => URL.revokeObjectURL(a.href), 30000);
 }
 window.addEventListener("keydown", (e) => {
+  if (!pop.hidden && e.key === "Escape") {
+    e.preventDefault();
+    return closePop(true);
+  }
+  if ((e.ctrlKey || e.metaKey) && (e.key === "." || e.code === "Period")) {
+    e.preventDefault();
+    return setBare(!document.body.classList.contains("bare"));
+  }
   if (menu.open || e.target.matches("input,textarea,select")) return;
+  if (e.key === "Escape" && document.body.classList.contains("bare")) {
+    e.preventDefault();
+    return setBare(false);
+  }
+  // Una letra elige herramienta, como en otros editores de dibujo.
+  const quick = {
+    v: "Seleccionar",
+    h: "Mano",
+    p: "Pluma",
+    e: "Borrar",
+    t: "Texto",
+    n: "Nota",
+    r: "Rectángulo",
+    o: "Óvalo",
+    l: "Línea",
+    a: "Flecha",
+  }[e.key];
+  if (quick && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
+    e.preventDefault();
+    return choose(quick);
+  }
+  if (!e.ctrlKey && !e.metaKey && (e.key === "+" || e.key === "=")) return $("zoomIn").click();
+  if (!e.ctrlKey && !e.metaKey && e.key === "-") return $("zoomOut").click();
+  if (!e.ctrlKey && !e.metaKey && e.shiftKey && e.key === "!") return $("fit").click();
   if (e.key === "Delete" || e.key === "Backspace") {
     e.preventDefault();
     commit(selected().map((k) => [k, null]));
@@ -1682,10 +2124,25 @@ window.addEventListener("keydown", (e) => {
   if (e.key === "c") clipboard = selected().map((k) => objects[k]);
   if (e.key === "v") duplicate(clipboard);
 });
-window.onresize = draw;
+window.onresize = () => {
+  closePop();
+  draw();
+};
+applyTheme();
+paintSwatches();
 choose("Pluma");
 sync();
 function exportFile(ext) {
+  // Lo exportado sale con los colores guardados, sobre blanco, sea cual sea el tema.
+  const dark = paper.dark;
+  paper.dark = false;
+  try {
+    exportBoard(ext);
+  } finally {
+    paper.dark = dark;
+  }
+}
+function exportBoard(ext) {
   const b = bounds(list()),
     s = Math.min(2, 4096 / Math.max(b.w, b.h)),
     out = document.createElement("canvas");

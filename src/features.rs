@@ -1015,6 +1015,89 @@ pub const ALL: &[Feature] = &[
             "Con «Reducir movimiento» del sistema, cuelga recta.",
         ]),
     },
+    Feature {
+        icon: "monitor",
+        title: "Presentaciones completas",
+        about: "Al presentar una hoja, las diapositivas enseñan tablas, imágenes, casillas, \
+                fórmulas y código, sobre un fondo opaco aunque la ventana sea translúcida.",
+        since: "1.7.2",
+        control: Control::Tour(&[
+            "Separa las diapositivas con una línea que solo tenga ---.",
+            "Abre la paleta con ⌘K y elige «Presentar la hoja».",
+            "← → o un clic para moverte, 1 a 9 para saltar, F para pantalla completa y \
+             Escape para salir.",
+        ]),
+    },
+    Feature {
+        icon: "list",
+        title: "La lista de hojas con el teclado",
+        about: "En la vista avanzada, F6 y ⌘0 llevan el teclado a la lista de hojas, que se \
+                recorre con las flechas.",
+        since: "1.7.2",
+        control: Control::Tour(&[
+            "Pulsa ⌘0 (Ctrl+0 en Windows) para ir a la lista.",
+            "↑ ↓ eligen, Intro abre, Espacio la abre sin dejar la lista y unas letras saltan \
+             a la hoja que empieza por ellas.",
+            "F2 renombra, Supr la manda a la papelera y Mayús+F10 abre su menú.",
+        ]),
+    },
+    Feature {
+        icon: "grip",
+        title: "Arrastrar hojas a carpetas y a otras apps",
+        about: "Las hojas de la lista se sueltan en una carpeta de la barra lateral para \
+                moverlas, en un panel para abrirlas o fuera de la ventana, también en Windows.",
+        since: "1.7.2",
+        control: Control::Tour(&[
+            "Arrastra una hoja de la lista a una carpeta de la sección Ramas.",
+            "Suéltala sobre un panel para abrirla ahí.",
+            "Sácala de la ventana para dejar su archivo en una carpeta, un chat o un agente.",
+        ]),
+    },
+    Feature {
+        icon: "trash",
+        title: "Papelera en una ventanita",
+        about: "La papelera de Drasil se abre en una ventana pequeña desde el botón de abajo, \
+                y lo que borras aparece en ella al momento.",
+        since: "1.7.2",
+        control: Control::Tour(&[
+            "Pulsa la papelera, abajo junto a Configuración.",
+            "El reloj devuelve una hoja a su sitio; Escape cierra la ventana.",
+        ]),
+    },
+    Feature {
+        icon: "canvas",
+        title: "Canvas renovado",
+        about: "Las puntas y las figuras se eligen por su dibujo, las tablas se señalan en una \
+                rejilla como en un procesador de textos y hay colores a mano.",
+        since: "1.7.2",
+        control: Control::Tour(&[
+            "Pulsa la punta de abajo a la izquierda para ver cada trazo antes de elegirlo.",
+            "En Tabla, pasa el puntero por la rejilla y haz clic en el tamaño que quieras.",
+            "Atajos: V elegir, H mano, P pluma, E borrar, T texto, N nota, R rectángulo.",
+        ]),
+    },
+    Feature {
+        icon: "maximize",
+        title: "Dibujar sin interfaz",
+        about: "Un botón del canvas oculta todas las herramientas para dibujar con el tablero \
+                entero a la vista. Mientras trazas, la interfaz se aparta sola.",
+        since: "1.7.2",
+        control: Control::Tour(&[
+            "Pulsa el botón de esquinas, abajo a la derecha, o Ctrl+. (⌘. en Mac).",
+            "Para volver, el ojo que queda en la esquina, Escape o el mismo atajo.",
+        ]),
+    },
+    Feature {
+        icon: "moon",
+        title: "Canvas claro u oscuro",
+        about: "El canvas sigue al tema de la app y se puede poner claro u oscuro solo para \
+                él, sin cambiar el resto. Los trazos negros se ven claros de noche.",
+        since: "1.7.2",
+        control: Control::Tour(&[
+            "Pulsa el círculo de arriba a la derecha del canvas: como la app, claro u oscuro.",
+            "Lo exportado sale siempre con sus colores de verdad, sobre blanco.",
+        ]),
+    },
     #[cfg(any(windows, target_os = "macos"))]
     Feature {
         icon: "link",

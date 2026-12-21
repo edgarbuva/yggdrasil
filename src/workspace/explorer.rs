@@ -628,6 +628,10 @@ impl Workspace {
                             }
                         }
                         v.apply_change(&path, new.as_deref());
+                        if new.is_none() {
+                            // Sale ya en la Papelera, sin esperar a que se relea la rama.
+                            v.read_trash(cx);
+                        }
                         if new.is_none() && !is_canvas(&path) {
                             v.forget(&path, cx);
                         } else if let Some(done) = relinked {

@@ -2,6 +2,19 @@
 
 Cada apartado encabeza la página de su versión en GitHub. El proyecto sigue el [versionado semántico](https://semver.org/lang/es/).
 
+## [1.7.2] - 2026-12-21
+
+- **Presentaciones completas**: las diapositivas enseñan tablas, imágenes, casillas, fórmulas y bloques de código, con el texto a la medida de la pantalla, una transición al pasar y una barra de progreso. Si una diapositiva no cabe, la letra se encoge hasta que quepa; las columnas de las tablas toman el ancho de su contenido y los comentarios no salen. El fondo es opaco aunque la ventana sea translúcida. 1 a 9 saltan a una diapositiva y F pone la pantalla completa.
+- **La lista de hojas con el teclado**: en la vista avanzada, F6 y ⌘/Ctrl+0 llevan a la lista de hojas (antes iban al árbol, que ahí no se ve). Flechas, Intro, Espacio, F2, Supr, Mayús+F10 y saltar escribiendo el nombre.
+- **Arrastrar hojas en Windows**: las hojas de la lista se sueltan en una carpeta de la barra lateral (se mueven), en «Todas las hojas» (van a la raíz), en un panel (se abren) o fuera de la ventana, que en Windows no hacía nada.
+- **Papelera en una ventanita**: sale de la barra lateral y se abre desde su botón de abajo. Lo que borras aparece en ella al momento, sin esperar a que se relea la rama.
+- **Canvas renovado**: puntas y figuras se eligen por su dibujo, con iconos propios; las tablas se insertan señalando su tamaño en una rejilla, como en un procesador de textos; seis colores a mano y un punto que enseña el grosor; atajos de una letra (V, H, P, E, T, N, R, O, L, A) y bandejas que entran con una animación breve.
+- **Dibujar sin interfaz**: un botón del canvas (o Ctrl/⌘+.) oculta las herramientas; mientras trazas, la interfaz se aparta sola.
+- **Canvas claro u oscuro**: sigue al tema de la app, al momento, y se puede cambiar solo para el tablero desde su círculo de arriba. Los trazos y fondos neutros se pintan al revés de noche; al exportar salen con sus colores.
+- Vista avanzada: plegar o desplegar una sección ya no vuelve a animar todas las demás como al abrir la app.
+- Vista avanzada: pasar el ratón por la cabecera Ramas ya no ilumina todas las cabeceras, y las de Estados, Etiquetas y las demás se iluminan al pasar por ellas.
+- Los botones redondos ya no enseñan esquinas cuadradas al pasar el ratón.
+
 ## [1.7.1] - 2026-12-20
 
 - Yggdrasil ahora se llama **Drasil**, más fácil de pronunciar. Con el nombre cambian dos palabras en toda la app: las bóvedas son **ramas** y las notas son **hojas**. Las carpetas, los archivos y la carpeta `.yggdrasil` de cada rama no cambian, y las actualizaciones siguen llegando igual.

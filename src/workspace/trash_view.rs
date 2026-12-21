@@ -1,7 +1,7 @@
-//! La papelera, fija abajo en la barra lateral avanzada junto al botón de Configuración: las
-//! hojas que Drasil borró en esta rama, con un botón para devolver cada una a su sitio. Se lee en segundo plano mientras la vista
-//! avanzada está puesta y se suelta al volver a la simple.
-use super::sections::{Head, Section};
+//! La papelera de Drasil: un botón abajo en la barra lateral avanzada, junto al de
+//! Configuración, que abre una ventanita con las hojas que Drasil borró en esta rama y un botón
+//! para devolver cada una a su sitio. Se lee en segundo plano mientras la vista avanzada está
+//! puesta y se suelta al volver a la simple.
 use super::*;
 
 /// Hojas que se enseñan como mucho; las demás siguen guardadas.
@@ -77,30 +77,149 @@ impl Workspace {
         cx.notify();
     }
 
-    /// La sección «Papelera»: solo lo que borró Drasil, nunca el resto de la papelera del
-    /// sistema. Va fija sobre la barra de abajo y solo se pinta abierta; su cabecera la cierra.
-    pub(super) fn trash_dock(&self, cx: &Context<Self>) -> Option<Stateful<Div>> {
+    /// Abre o cierra la Papelera. Al abrirse se relee, para enseñar lo último que se borró.
+    pub(super) fn toggle_trash(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.advanced.trash_open {
+            self.close_trash(window, cx);
+        } else {
+            self.advanced.trash_open = true;
+            self.read_trash(cx);
+            cx.notify();
+        }
+    }
+
+    pub(super) fn close_trash(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if std::mem::take(&mut self.advanced.trash_open) {
+            window.focus(&self.focus, cx);
+            cx.notify();
+        }
+    }
+
+    /// Escape cierra la Papelera.
+    pub(super) fn trash_key(
+        &mut self,
+        key: &Keystroke,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !self.advanced.trash_open || key.key != "escape" {
+            return false;
+        }
+        self.close_trash(window, cx);
+        true
+    }
+
+    /// La Papelera de Drasil en una ventanita: solo lo que borró Drasil, nunca el resto de la
+    /// papelera del sistema. Pulsar fuera o Escape la cierra.
+    pub(super) fn trash_dialog(&self, cx: &Context<Self>) -> Option<Div> {
         if !self.advanced.trash_open {
             return None;
         }
-        let items = self.advanced.trash.as_deref();
-        let head = match items {
-            Some(items) => Head::count(items.len()),
-            None => Head::bare(),
+        let t = theme::of(cx);
+        let count = self.advanced.trash.as_deref().map(<[_]>::len);
+        let subtitle = match count {
+            Some(0) | None => format!("En «{}». Se guardan 30 días.", label(&self.vault.path)),
+            Some(1) => format!(
+                "1 hoja en «{}». Se guardan 30 días.",
+                label(&self.vault.path)
+            ),
+            Some(n) => format!(
+                "{n} hojas en «{}». Se guardan 30 días.",
+                label(&self.vault.path)
+            ),
         };
-        let card = self.section_card(Section::Trash, head, || self.trash_rows(cx), cx);
-        Some(
+        let card = div()
+            .id("trash-card")
+            .role(Role::Dialog)
+            .aria_label("Papelera de Drasil")
+            .relative()
+            .occlude()
+            .overflow_hidden()
+            .w(px(420.))
+            .max_w_full()
+            .max_h(px(520.))
+            .flex()
+            .flex_col()
+            .rounded(t.round(18.))
+            .bg(t.raised)
+            .border_1()
+            .border_color(t.line_strong)
+            .shadow(ui::lift(t, 48.))
+            .text_color(t.text)
+            .text_size(px(13.))
+            .child(ui::sheen(t, 96.))
+            .child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap(px(10.))
+                    .px(px(16.))
+                    .h(px(56.))
+                    .border_b_1()
+                    .border_color(t.line)
+                    .child(
+                        div()
+                            .flex_none()
+                            .size(px(28.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded(t.round(8.))
+                            .bg(t.hover)
+                            .child(ui::icon("trash", 15., t.muted)),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .child(ui::heading("Papelera").text_size(px(15.)))
+                            .child(
+                                div()
+                                    .truncate()
+                                    .text_size(px(12.))
+                                    .text_color(t.muted)
+                                    .child(subtitle),
+                            ),
+                    )
+                    .child(
+                        ui::icon_button("trash-close", "close", "Cerrar", Some("Esc".into()), t)
+                            .on_click(cx.listener(|v, _, w, cx| v.close_trash(w, cx))),
+                    ),
+            )
+            .child(
+                div()
+                    .id("trash-list")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .p(px(6.))
+                    .flex()
+                    .flex_col()
+                    .gap(px(1.))
+                    .children(self.trash_rows(cx)),
+            );
+        Some(ui::layer(
             div()
-                .id("trash-dock")
-                .flex_none()
-                .max_h(px(300.))
-                .overflow_y_scroll()
-                .px(px(8.))
-                .child(motion::rise("trash-dock-in", 180, 8., card)),
-        )
+                .child(motion::glow("scrim", t.scrim, 0., true).entering())
+                .flex()
+                .items_center()
+                .justify_center()
+                .p(px(24.))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|v, _, w, cx| v.close_trash(w, cx)),
+                )
+                .child(motion::pop(
+                    "trash",
+                    card.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()),
+                )),
+        ))
     }
 
-    /// El botón de la barra de abajo que abre y cierra la Papelera, con cuántas hojas guarda.
+    /// El botón de la barra de abajo que abre la Papelera, con cuántas hojas guarda.
     pub(super) fn trash_button(&self, cx: &Context<Self>) -> Stateful<Div> {
         let t = theme::of(cx);
         let open = self.advanced.trash_open;
@@ -135,7 +254,7 @@ impl Workspace {
                         .child(count.to_string()),
                 )
             })
-            .on_click(cx.listener(|v, _, _, cx| v.fold_section(Section::Trash, cx)))
+            .on_click(cx.listener(|v, _, w, cx| v.toggle_trash(w, cx)))
     }
 
     fn trash_rows(&self, cx: &Context<Self>) -> Vec<AnyElement> {
@@ -145,12 +264,12 @@ impl Workspace {
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_secs());
         let Some(items) = self.advanced.trash.as_deref() else {
-            return vec![self.section_note("Leyendo…", cx)];
+            return vec![trash_note("Leyendo…", t)];
         };
         if items.is_empty() {
-            return vec![self.section_note(
+            return vec![trash_note(
                 "Vacía. Las hojas que borres desde Drasil esperan aquí 30 días.",
-                cx,
+                t,
             )];
         }
         let mut rows = Vec::new();
@@ -237,4 +356,15 @@ impl Workspace {
         }
         rows
     }
+}
+
+fn trash_note(text: &'static str, t: &theme::Theme) -> AnyElement {
+    div()
+        .px(px(10.))
+        .py(px(18.))
+        .text_center()
+        .text_size(px(12.5))
+        .text_color(t.faint)
+        .child(text)
+        .into_any_element()
 }

@@ -241,7 +241,7 @@ pub fn button(
         .text_color(ink)
         .text_size(px(13.5))
         .font_weight(FontWeight::MEDIUM)
-        .when(enabled, |d| d.child(motion::hover(ink.opacity(0.1), 7.)))
+        .when(enabled, |d| d.child(motion::hover(ink.opacity(0.1), 999.)))
         .child(label)
         .when(enabled, |d| {
             d.tab_index(0)

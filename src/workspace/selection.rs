@@ -410,6 +410,10 @@ impl Workspace {
                     ));
                 }
                 if !done.is_empty() {
+                    if matches!(op, Op::Trash) {
+                        // Salen ya en la Papelera, sin esperar a que se relea la rama.
+                        v.read_trash(cx);
+                    }
                     let what = if done.len() == 1 {
                         format!("«{}»", note_drag::name(&done[0]))
                     } else {

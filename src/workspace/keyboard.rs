@@ -1,7 +1,8 @@
 //! Moverse por la app solo con el teclado. F6 (y Mayús+F6) pasa entre el árbol de notas, las
 //! pestañas y la nota, y ⌘/Ctrl+0 va directo al árbol. En el árbol, las flechas eligen, abren
 //! y pliegan; en las pestañas, cambian de una a otra. Tab recorre los botones y Mayús+F10 abre
-//! el menú de la fila elegida, que se recorre con las flechas.
+//! el menú de la fila elegida, que se recorre con las flechas. En la vista avanzada, el árbol
+//! no se ve: el mismo F6 y ⌘/Ctrl+0 llevan a la lista de hojas, que se recorre igual.
 use super::*;
 use std::time::{Duration, Instant};
 
@@ -16,6 +17,8 @@ pub(super) enum Region {
     #[default]
     None,
     Tree,
+    /// La lista de hojas de la vista avanzada.
+    List,
     Tabs,
 }
 
@@ -121,6 +124,10 @@ impl Workspace {
         if self.collapsed {
             self.run(palette::Command::Sidebar, window, cx);
         }
+        if theme::advanced(cx) {
+            self.focus_list(window, cx);
+            return;
+        }
         let rows = self.visible_rows();
         let active = self.panes.current().shown().map(Path::to_owned);
         let keep = self
@@ -135,6 +142,116 @@ impl Workspace {
         window.focus(&self.focus, cx);
         self.reveal_cursor(&rows);
         cx.notify();
+    }
+
+    /// Lleva el teclado a la lista de hojas de la vista avanzada: a la abierta, si está, o a la
+    /// primera.
+    fn focus_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let paths = self.listed_paths();
+        let active = self.panes.current().shown().map(Path::to_owned);
+        let keep = self
+            .keys
+            .cursor
+            .clone()
+            .filter(|cursor| paths.contains(cursor));
+        self.keys.cursor = keep
+            .or(active.filter(|path| paths.contains(path)))
+            .or_else(|| paths.first().cloned());
+        self.keys.region = Region::List;
+        window.focus(&self.focus, cx);
+        self.reveal_listed(&paths);
+        cx.notify();
+    }
+
+    fn reveal_listed(&self, paths: &[PathBuf]) {
+        if let Some(at) = self
+            .keys
+            .cursor
+            .as_ref()
+            .and_then(|cursor| paths.iter().position(|p| p == cursor))
+        {
+            self.advanced.reveal(at);
+        }
+    }
+
+    fn list_key(&mut self, key: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let paths = self.listed_paths();
+        if paths.is_empty() {
+            return false;
+        }
+        let at = self
+            .keys
+            .cursor
+            .as_ref()
+            .and_then(|cursor| paths.iter().position(|p| p == cursor))
+            .unwrap_or(0);
+        let path = paths[at].clone();
+        let command = key.modifiers.secondary(cx);
+        let mut go = |view: &mut Self, to: usize| {
+            view.keys.cursor = Some(paths[to].clone());
+            view.reveal_listed(&paths);
+            cx.notify();
+        };
+        match key.key.as_str() {
+            name if !command && step(name, at, paths.len()).is_some() => {
+                go(self, step(name, at, paths.len()).unwrap_or(at));
+            }
+            "enter" if command => self.open_in_tab(path, window, cx),
+            "enter" | "right" => {
+                self.keys.region = Region::None;
+                self.navigate(Navigation::Open(path), window, cx);
+                self.focus_editor(window, cx);
+            }
+            // Espacio abre la hoja sin dejar la lista, para ir mirando.
+            "space" => {
+                self.navigate(Navigation::Open(path), window, cx);
+                window.focus(&self.focus, cx);
+            }
+            "f2" => self.rename_entry(path, false, window, cx),
+            "delete" => self.trash_entry(path, false, window, cx),
+            "backspace" if command => self.trash_entry(path, false, window, cx),
+            "f10" if key.modifiers.shift => self.list_menu(path, at, window, cx),
+            "menu" | "contextmenu" | "apps" => self.list_menu(path, at, window, cx),
+            typed
+                if !command
+                    && !key.modifiers.control
+                    && typed.chars().count() == 1
+                    && key.key_char.is_some() =>
+            {
+                let names: Vec<String> = paths.iter().map(|p| self.shown_name(p)).collect();
+                if let Some(to) = self.typed_jump(typed, &names, at) {
+                    go(self, to);
+                }
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    /// Las letras escritas seguidas saltan a la fila cuyo nombre empieza por ellas.
+    fn typed_jump(&mut self, typed: &str, names: &[String], at: usize) -> Option<usize> {
+        let now = Instant::now();
+        let fresh = self.keys.typed.1.is_none_or(|last| now - last > TYPED);
+        if fresh {
+            self.keys.typed.0.clear();
+        }
+        let again = self.keys.typed.0 == typed || self.keys.typed.0.is_empty();
+        self.keys.typed.0.push_str(typed);
+        self.keys.typed.1 = Some(now);
+        // «aa» sigue pasando por las que empiezan por «a».
+        let wanted = if self.keys.typed.0.chars().all(|c| typed.starts_with(c)) {
+            typed.to_owned()
+        } else {
+            self.keys.typed.0.clone()
+        };
+        find_typed(names, at, &wanted, again)
+    }
+
+    /// Mayús+F10 en la lista: el menú de la hoja elegida, junto a ella.
+    fn list_menu(&mut self, path: PathBuf, at: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let pos = self.advanced.row_point(at);
+        self.show_context(path, false, pos, window, cx);
+        window.focus(&self.focus, cx);
     }
 
     fn focus_tabs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -156,11 +273,16 @@ impl Workspace {
         } else {
             Region::None
         };
-        let order = [Region::Tree, Region::Tabs, Region::None];
+        let side = if theme::advanced(cx) {
+            Region::List
+        } else {
+            Region::Tree
+        };
+        let order = [side, Region::Tabs, Region::None];
         let at = order.iter().position(|r| *r == here).unwrap_or(2);
         let next = order[(at + if back { 2 } else { 1 }) % 3];
         match next {
-            Region::Tree => self.focus_tree(window, cx),
+            Region::Tree | Region::List => self.focus_tree(window, cx),
             Region::Tabs => self.focus_tabs(window, cx),
             Region::None => self.leave_region(window, cx),
         }
@@ -211,6 +333,7 @@ impl Workspace {
         }
         match self.keys.region {
             Region::Tree => self.tree_key(key, window, cx),
+            Region::List => self.list_key(key, window, cx),
             Region::Tabs => self.tabs_key(key, window, cx),
             Region::None => false,
         }
@@ -282,14 +405,6 @@ impl Workspace {
                     && typed.chars().count() == 1
                     && key.key_char.is_some() =>
             {
-                let now = Instant::now();
-                let fresh = self.keys.typed.1.is_none_or(|last| now - last > TYPED);
-                if fresh {
-                    self.keys.typed.0.clear();
-                }
-                let again = self.keys.typed.0 == typed || self.keys.typed.0.is_empty();
-                self.keys.typed.0.push_str(typed);
-                self.keys.typed.1 = Some(now);
                 let names: Vec<String> = rows
                     .iter()
                     .map(|row| {
@@ -300,13 +415,7 @@ impl Workspace {
                         }
                     })
                     .collect();
-                // «aa» sigue pasando por las que empiezan por «a».
-                let wanted = if self.keys.typed.0.chars().all(|c| typed.starts_with(c)) {
-                    typed.to_owned()
-                } else {
-                    self.keys.typed.0.clone()
-                };
-                if let Some(to) = find_typed(&names, at, &wanted, again) {
+                if let Some(to) = self.typed_jump(typed, &names, at) {
                     go(self, to);
                 }
             }

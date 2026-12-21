@@ -219,9 +219,12 @@ impl Element for Glow {
         });
         if value > 0. {
             let smooth = value * value * (3. - 2. * value);
+            // Nunca más redondo que la mitad del lado corto: así sigue la forma de una píldora
+            // (radio 999) en vez de asomar esquinas cuadradas por fuera.
+            let radius = (self.radius * crate::theme::of(cx).radius)
+                .min(bounds.size.width.min(bounds.size.height) / 2.);
             window.paint_quad(
-                fill(bounds, self.color.opacity(smooth))
-                    .corner_radii(Corners::all(self.radius * crate::theme::of(cx).radius)),
+                fill(bounds, self.color.opacity(smooth)).corner_radii(Corners::all(radius)),
             );
         }
         if let Some(hitbox) = hitbox.clone() {
