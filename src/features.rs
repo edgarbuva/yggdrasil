@@ -1212,6 +1212,18 @@ pub const ALL: &[Feature] = &[
         ]),
     },
     Feature {
+        icon: "pencil",
+        title: "Subrayados de un PDF",
+        about: "Lo que marcaste en un PDF pasa a una hoja, cada cita con el enlace a su página y \
+                tu comentario.",
+        since: "1.9.0",
+        control: Control::Tour(&[
+            "Busca «Pasar los subrayados de un PDF» en la paleta y elige el archivo.",
+            "Se abre la hoja «Subrayados de…». El PDF queda en adjuntos si no estaba en la rama.",
+            "Si marcas más cosas, repítelo: solo se añade lo nuevo.",
+        ]),
+    },
+    Feature {
         icon: "spark",
         title: "Preguntar a la rama",
         about: "La IA que ya tienes conectada responde con lo que dicen tus hojas, o resume la \

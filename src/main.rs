@@ -20,6 +20,7 @@ mod features;
 mod folds;
 mod footnotes;
 mod formula;
+mod highlights;
 mod history;
 mod import;
 mod input;

@@ -168,6 +168,26 @@ fn links_lead_nowhere() -> io::Result<()> {
 }
 
 #[test]
+fn highlights_are_read_only_from_a_pdf_in_the_vault() {
+    let mut b = setup().unwrap();
+    fs::write(b.root.join("a.pdf"), crate::highlights::tests::sample()).unwrap();
+    fs::write(b.root.join("b.txt"), "x").unwrap();
+    let mut ask = |args: Value| b.run("read_highlights", args);
+    let first: Value =
+        serde_json::from_str(&ask(json!({ "path": "a.pdf", "limit": 3 })).unwrap()).unwrap();
+    assert_eq!(first["total"], 4);
+    assert_eq!(first["highlights"][0]["text"], "ñandú corre");
+    assert_eq!(first["highlights"][2]["kind"], "nota");
+    let rest = ask(json!({ "path": "a.pdf", "cursor": first["cursor"] })).unwrap();
+    let rest: Value = serde_json::from_str(&rest).unwrap();
+    assert_eq!(rest["highlights"].as_array().unwrap().len(), 1);
+    assert!(rest["cursor"].is_null());
+    for path in ["b.txt", "no.pdf", "../a.pdf", ""] {
+        assert!(ask(json!({ "path": path })).is_err(), "{path}");
+    }
+}
+
+#[test]
 fn attachments_are_listed_by_kind_note_and_page() {
     let mut b = setup().unwrap();
     fs::create_dir_all(b.root.join("adjuntos/.oculta")).unwrap();

@@ -345,8 +345,29 @@ fn answer(said: &[u8], errors: &str) -> io::Result<String> {
             },
         ));
     }
-    // Una imagen de la respuesta podría llamar a una dirección de fuera: se queda en enlace.
-    Ok(text.replace("![", "["))
+    Ok(harmless(text))
+}
+
+/// Una imagen de la respuesta podría llamar a una dirección de fuera con lo que dicen las hojas:
+/// se queda en texto o en enlace. Separa en vez de quitar, para que lo que queda no forme otra.
+fn harmless(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find(['!', '<']) {
+        let (before, tail) = rest.split_at(at + 1);
+        out += before;
+        let tag = tail.trim_start_matches('/');
+        // De `<`, solo pasan los enlaces automáticos y las comparaciones.
+        let html = before.ends_with('<')
+            && tag.starts_with(|c: char| c.is_ascii_alphabetic())
+            && !tag.starts_with("http://")
+            && !tag.starts_with("https://");
+        if html || before.ends_with('!') && tail.starts_with('[') {
+            out.push(' ');
+        }
+        rest = tail;
+    }
+    out + rest
 }
 
 /// Guarda la respuesta como una hoja nueva en la raíz de la rama, sin pisar ninguna.
@@ -431,7 +452,18 @@ mod tests {
     #[test]
     fn answers_and_failures_are_told_apart() {
         let ok = br#"{"is_error":false,"result":"Hola ![x](http://a.b/c.png)"}"#;
-        assert_eq!(answer(ok, "").unwrap(), "Hola [x](http://a.b/c.png)");
+        assert_eq!(answer(ok, "").unwrap(), "Hola ! [x](http://a.b/c.png)");
+        for sly in [
+            "!![x](http://a.b)",
+            "!!![x](u)",
+            "<img src=u>",
+            "<<img src=u>",
+            "![[a]]",
+        ] {
+            let text = harmless(sly);
+            assert!(!text.contains("![") && !text.contains("<img"), "{text}");
+        }
+        assert_eq!(harmless("a < b, <https://a.b>!"), "a < b, <https://a.b>!");
         let out = br#"{"is_error":true,"result":"Failed to authenticate: OAuth session expired"}"#;
         assert!(answer(out, "").unwrap_err().to_string().contains("sesión"));
         let old = answer(b"", "error: unknown option '--safe-mode'").unwrap_err();

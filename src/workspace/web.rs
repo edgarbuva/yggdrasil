@@ -29,7 +29,12 @@ impl Workspace {
             .find(|tab| tab.editor.as_ref() == Some(editor))
             .and_then(Tab::path)
             .map(Path::to_owned);
-        let dest = dest.split('#').next().unwrap_or(dest);
+        let (dest, anchor) = dest.split_once('#').unwrap_or((dest, ""));
+        let page = (anchor.strip_prefix("page=")).map(|n| {
+            n.chars()
+                .take_while(char::is_ascii_digit)
+                .collect::<String>()
+        });
         let file = note
             .and_then(|note| input::local(note.parent()?, dest))
             .and_then(|path| inside(&self.vault.path, &path));
@@ -40,6 +45,10 @@ impl Workspace {
             return self.navigate(Navigation::Open(path), window, cx);
         }
         if document(&path) {
+            // El visor del sistema abre por donde quiere: al menos se dice dónde ir.
+            if let Some(page) = page.filter(|p| !p.is_empty()) {
+                self.announce(format!("Página {page} de «{}».", label(&path)), cx);
+            }
             cx.open_with_system(&path);
         } else if let Err(e) = storage::reveal_note(&path) {
             self.explorer.error = Some(format!("No se pudo enseñar el archivo. {e}"));

@@ -299,6 +299,22 @@ El sonido va directo a un archivo de `adjuntos`, sin pasar por la memoria ni sal
 
 ⌘/Ctrl + clic en el enlace abre la grabación con el reproductor del sistema. Lo mismo vale para cualquier enlace a un PDF, un vídeo o un documento de la rama; los archivos que podrían ejecutarse solo se enseñan en su carpeta.
 
+## Subrayados de un PDF
+
+Subraya en el programa que uses (Vista Previa, Acrobat, Zotero, el navegador…), guarda el PDF y busca **Pasar los subrayados de un PDF a una hoja** en la paleta. Drasil copia el PDF a `adjuntos` si no estaba en la rama y abre la hoja «Subrayados de…», por orden de página:
+
+```markdown
+## Página 12
+
+> El texto que marcaste. [p. 12](<adjuntos/Libro.pdf#page=12>) ^pdf-1a2b3c4d
+
+El comentario que le pusiste.
+```
+
+Entran los resaltados, los subrayados, los tachados y las notas adhesivas. Cada cita tiene su nombre (`^pdf-…`), así que puedes enlazarla o incrustarla en otra hoja. Si después marcas más cosas, repítelo: lo nuevo se añade al final y lo que hayas escrito no se toca. Drasil reconoce cada cita por ese nombre: si lo borras, volverá a añadirla.
+
+⌘/Ctrl + clic en el enlace abre el PDF con el programa del sistema y dice a qué página ir. En un PDF escaneado no hay texto que copiar, así que solo se guardan la página y los comentarios. Los protegidos con contraseña o permisos no se pueden leer, y el máximo son 300 MB. El PDF nunca se modifica.
+
 ## Escribir con calma
 
 - **Modo foco** (⌘⇧M): esconde la barra lateral, las pestañas y los demás paneles, y deja el renglón que escribes en el centro. Esc lo deshace.

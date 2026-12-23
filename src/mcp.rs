@@ -27,6 +27,7 @@ mod attachments;
 mod bases;
 mod formulas;
 pub(crate) mod graph;
+mod highlights;
 mod kit;
 mod mentions;
 mod props;
@@ -691,6 +692,7 @@ impl Session {
             "set_vault_look" => self.set_vault_look(args),
             "add_image" => self.add_image(args),
             "import" => self.import(args),
+            "read_highlights" => self.read_highlights(args),
             "list_attachments" => self.list_attachments(args),
             "undo_change" => self.undo(args),
             "list_changes" => self.list_changes(args),
