@@ -1,6 +1,7 @@
 mod advanced;
 mod agent_review;
 mod agents_panel;
+mod asking;
 mod backlinks;
 mod bases_view;
 mod canvases;
@@ -416,6 +417,8 @@ pub(super) struct Workspace {
     agents: agents_panel::Agents,
     /// La grabación en marcha, si hay una.
     recording: Option<recording::Live>,
+    /// La pregunta a la rama, mientras su ventanita está abierta.
+    asking: Option<asking::Asking>,
 }
 
 impl Workspace {
@@ -458,6 +461,7 @@ impl Workspace {
             advanced: Default::default(),
             agents: Default::default(),
             recording: None,
+            asking: None,
         }
     }
     /// Hay un diálogo u operación que debe terminar antes de empezar otra cosa.
@@ -477,6 +481,7 @@ impl Workspace {
             || self.editing.leaving.is_some()
             || self.editing.renaming
             || self.advanced.look.is_some()
+            || self.asking.is_some()
     }
 
     pub(super) fn exit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -919,6 +924,9 @@ impl Render for Workspace {
                 d.child(self.review_dialog(review, cx))
             })
             .children(self.trash_dialog(cx))
+            .when_some(self.asking.as_ref(), |d, asking| {
+                d.child(self.ask_dialog(asking, cx))
+            })
             .when_some(self.prompt.as_ref(), |d, p| {
                 d.child(ui::layer(self.scope_dialog(p, cx)))
             })

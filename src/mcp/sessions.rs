@@ -550,7 +550,7 @@ fn note_text(id: &str, project: &str, digest: &Digest) -> io::Result<String> {
 }
 
 /// `redact` línea a línea, para conservar los saltos del texto largo.
-fn redact_lines(text: &str) -> String {
+pub(crate) fn redact_lines(text: &str) -> String {
     text.lines().map(redact).collect::<Vec<_>>().join("\n")
 }
 

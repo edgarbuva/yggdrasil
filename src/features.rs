@@ -1212,6 +1212,19 @@ pub const ALL: &[Feature] = &[
         ]),
     },
     Feature {
+        icon: "spark",
+        title: "Preguntar a la rama",
+        about: "La IA que ya tienes conectada responde con lo que dicen tus hojas, o resume la \
+                rama. Antes de enviar nada ves qué hojas saldrían y su texto exacto.",
+        since: "1.9.0",
+        control: Control::Tour(&[
+            "En Configuración › Inteligencia artificial, da permiso de «Leer» a la rama.",
+            "Busca «Preguntar a la rama» en la paleta y escribe la pregunta, o déjala vacía para \
+             un resumen.",
+            "Quita las hojas que no quieras enviar y pulsa «Enviar».",
+        ]),
+    },
+    Feature {
         icon: "mic",
         title: "Grabar audio en la hoja",
         about: "La grabación va directa a un archivo de adjuntos y deja su enlace donde estaba \

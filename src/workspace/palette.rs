@@ -43,6 +43,7 @@ pub(super) enum Command {
     ImportFolder,
     ImportFile,
     Record,
+    Ask,
     Capture,
     NoteCard,
     FileCard,
@@ -66,7 +67,7 @@ pub(super) enum Command {
     Manual,
 }
 
-const COMMANDS: [(Command, &str, &str, &str); 56] = [
+const COMMANDS: [(Command, &str, &str, &str); 57] = [
     (Command::NewNote, "note-plus", "Nueva hoja", "N"),
     (Command::Today, "calendar", "Hoja de hoy", "Mayús+D"),
     (Command::Journal, "calendar", "Diario continuo", "Mayús+J"),
@@ -124,6 +125,7 @@ const COMMANDS: [(Command, &str, &str, &str); 56] = [
         "Grabar audio en la hoja, o parar",
         "",
     ),
+    (Command::Ask, "spark", "Preguntar a la rama o resumirla", ""),
     (Command::Capture, "pencil", "Captura rápida", ""),
     (Command::NoteCard, "note", "Añadir hoja al tablero", ""),
     (
@@ -1063,6 +1065,7 @@ impl Workspace {
             Command::ImportFolder => self.import(true, window, cx),
             Command::ImportFile => self.import(false, window, cx),
             Command::Record => self.toggle_recording(window, cx),
+            Command::Ask => self.open_ask(window, cx),
             Command::Capture => crate::capture::open(false, cx),
             Command::NoteCard => self.start_note_card(window, cx),
             Command::FileCard => self.start_file_card(cx),

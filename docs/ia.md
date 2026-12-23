@@ -27,6 +27,16 @@ Otros dos permisos se conceden aparte:
 - **Puede crear ramas**, dentro de la carpeta que elijas.
 - **Puede borrar hojas**. Siempre van a la papelera y se recuperan desde Historial.
 
+## Preguntar a la rama
+
+Desde la paleta, **Preguntar a la rama o resumirla** responde sin salir de Drasil. Usa Claude Code, con la cuenta que ya tengas en él, y necesita que la rama tenga al menos el nivel «Leer».
+
+1. Escribe la pregunta. Si la dejas vacía, resume la rama.
+2. Drasil busca en tu equipo las hojas que tienen que ver (hasta 12; para un resumen, un trozo de hasta 200) y te enseña la lista. Pulsa una para leer el texto exacto que saldría y quita las que no quieras. Nunca salen más de 120 kB, las carpetas excluidas de la memoria no entran y lo que parece una contraseña va tapado, con el mismo filtro aproximado de las sesiones.
+3. **Enviar** manda ese texto a Anthropic. Claude trabaja sin herramientas, sin servidores MCP y sin guardar la sesión: no puede leer nada más ni cambiar nada. Al cerrar la ventana se cancela.
+
+La respuesta cita las hojas con `[[ ]]`. Puedes copiarla o guardarla como una hoja nueva, que dice de qué hojas salió.
+
 ## Memoria entre conversaciones
 
 Con **Rama de memoria** creas una rama llamada «Memoria», con permiso para la IA, donde guarda lo que deba recordar. El asistente la consulta al empezar.

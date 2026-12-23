@@ -446,6 +446,7 @@ impl Workspace {
             || self.look_key(key, window, cx)
             || self.review_key(key, window, cx)
             || self.trash_key(key, window, cx)
+            || self.ask_key(key, window, cx)
             || self.dress_key(key, window, cx)
             || self.explorer_key(key, window, cx)
             || self.edit_key(key, window, cx)

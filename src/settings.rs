@@ -14,7 +14,6 @@ use serde_json::json;
 use std::{
     io,
     path::{Path, PathBuf},
-    process::Command,
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -198,15 +197,10 @@ fn snippet() -> io::Result<String> {
 
 fn claude(args: &[&str]) -> io::Result<std::process::Output> {
     let run = |name: &str| {
-        let mut command = Command::new(name);
-        command.args(args).stdin(std::process::Stdio::null());
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-            command.creation_flags(CREATE_NO_WINDOW);
-        }
-        command.output()
+        crate::ask::claude(name)
+            .args(args)
+            .stdin(std::process::Stdio::null())
+            .output()
     };
     match run("claude") {
         // Instalado con npm, en Windows es un guion y no un programa.

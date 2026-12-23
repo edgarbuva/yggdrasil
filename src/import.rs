@@ -141,7 +141,7 @@ fn split_ext(name: &str) -> (&str, &str) {
 }
 
 /// Un nombre que vale en los tres sistemas y dentro de un `[[enlace]]`.
-fn clean(name: &str) -> String {
+pub(crate) fn clean(name: &str) -> String {
     let spaced: String = name
         .chars()
         .map(|c| match c {
