@@ -2,6 +2,7 @@
 
 mod access;
 mod agents;
+mod ask;
 mod assets;
 mod bases;
 mod blocks;
@@ -19,10 +20,11 @@ mod features;
 mod folds;
 mod footnotes;
 mod formula;
+mod highlights;
 mod history;
+mod import;
 mod input;
 mod journal;
-mod json_canvas;
 mod links;
 mod lock;
 mod lockscreen;
@@ -40,6 +42,7 @@ mod pictures;
 mod plugins;
 mod properties;
 mod raster;
+mod recorder;
 mod reshape;
 mod scene;
 mod scope;
@@ -67,6 +70,7 @@ mod update;
 mod vault_menu;
 mod welcome;
 mod workspace;
+use yggdrasil::json_canvas;
 
 use gpui::{App, prelude::*, *};
 use std::path::PathBuf;
@@ -99,6 +103,8 @@ struct Home {
     splash: bool,
     /// Donde cae el foco al abrirse, para que las teclas funcionen sin pulsar antes.
     focus: Option<FocusHandle>,
+    /// Se dibujó bloqueada: al desbloquear, el foco vuelve a la lista.
+    gated: bool,
 }
 
 impl Home {
@@ -623,6 +629,20 @@ fn logo() -> Div {
 
 impl Render for Home {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // Bloqueada, tampoco se ven los nombres de las ramas ni se llega a Configuración.
+        if lockscreen::is_locked(cx) {
+            self.gated = true;
+            return lockscreen::view(window, cx)
+                .when(self.splash, |frame| {
+                    frame.child(splash::view(cx, cx.reduce_motion()))
+                })
+                .into_any_element();
+        }
+        if std::mem::take(&mut self.gated)
+            && let Some(focus) = &self.focus
+        {
+            window.focus(focus, cx);
+        }
         let t = theme::of(cx);
         let frame = div()
             .size_full()
@@ -713,6 +733,7 @@ impl Render for Home {
                 frame.child(splash::view(cx, cx.reduce_motion()))
             })
             .children(overlay::render(window, cx))
+            .into_any_element()
     }
 }
 
@@ -894,6 +915,12 @@ fn main() {
                         splash::TOTAL
                     };
                     cx.background_executor().timer(time).await;
+                    // Con contraseña, espera también a que se escriba.
+                    while cx.update(|cx| lockscreen::is_locked(cx)) {
+                        cx.background_executor()
+                            .timer(std::time::Duration::from_millis(500))
+                            .await;
+                    }
                     cx.update(welcome::open_if_needed);
                 }
                 Err(error) => {

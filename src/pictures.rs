@@ -91,7 +91,10 @@ impl Pictures {
                 (fit(extent).ceil() as u32).clamp(1, extent.0.max(1))
             });
             let held = store.held.entry(path.to_owned()).or_default();
-            if held.width != width || held.shown.is_none() && held.loading.is_none() {
+            // La misma imagen puede verse en la nota y, algo menor, en una tarjeta incrustada:
+            // vale la grande para las dos. Si no, cada una pediría su tamaño sin parar.
+            let fits = width <= held.width && width * 7 >= held.width * 4;
+            if !fits || held.shown.is_none() && held.loading.is_none() {
                 // Mientras llega el tamaño nuevo se sigue viendo el anterior.
                 held.width = width;
                 held.loading = Some(self.load(path, still.then_some(width), view, cx));

@@ -219,6 +219,93 @@ pub fn new_group() -> String {
     format!("{:013}-{}", now(), uuid::Uuid::new_v4().simple())
 }
 
+/// Carpeta aparte para lo que hizo la persona desde la app y se puede deshacer de una vez
+/// (fusionar dos hojas): no es un cambio de la IA y no sale en su historial.
+pub fn own(data: &Path) -> PathBuf {
+    data.join("propio")
+}
+
+/// Apunta varios cambios que se hacen juntos. O quedan todos apuntados o ninguno.
+pub fn record(data: &Path, changes: Vec<Change>) -> io::Result<()> {
+    let group = new_group();
+    let mut done = Vec::new();
+    for mut change in changes {
+        change.group = Some(group.clone());
+        match change.run(data, |_| Ok(())) {
+            Ok((id, ())) => done.push(id),
+            Err(e) => {
+                for id in done {
+                    fs::remove_file(folder(data).join(format!("{id}.json"))).ok();
+                }
+                return Err(e);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Los cambios del último grupo de esta bóveda que aún no se deshizo, del más nuevo al más
+/// viejo.
+pub fn last_group(data: &Path, vault: &Path) -> Vec<Change> {
+    let mut all = list(data, usize::MAX);
+    all.retain(|c| c.vault == vault && !c.undone && c.group.is_some());
+    let group = all.first().and_then(|c| c.group.clone());
+    all.retain(|c| c.group == group);
+    all
+}
+
+/// Lo que hay que escribir para deshacer un grupo, sin escribir nada: cada nota editada con
+/// su texto de ahora y el de vuelta, conservando lo escrito después. `now` lee la nota como
+/// se ve. Falla entero si alguna no se puede.
+pub fn plan(
+    group: &[Change],
+    now: impl Fn(&Path) -> io::Result<String>,
+) -> io::Result<Vec<(PathBuf, Option<String>, String)>> {
+    let mut out = Vec::new();
+    for change in group {
+        let path = place(&change.vault, &change.path)?;
+        let before = change.before.clone().unwrap_or_default();
+        match change.action {
+            Action::Edit => {
+                let text = now(&path).map_err(|_| {
+                    io::Error::other(format!("«{}» ya no está en ese sitio.", change.path))
+                })?;
+                let after = change.after.clone().unwrap_or_default();
+                let back = merge(&after, &before, &text).ok_or_else(|| {
+                    io::Error::other(format!(
+                        "«{}» se volvió a editar después en el mismo sitio. Corrígela a mano.",
+                        change.path
+                    ))
+                })?;
+                out.push((path, Some(text), back));
+            }
+            Action::Delete => {
+                if fs::symlink_metadata(&path).is_ok() {
+                    return Err(io::Error::other(format!(
+                        "Ya hay otra hoja en «{}».",
+                        change.path
+                    )));
+                }
+                out.push((path, None, before));
+            }
+            _ => return Err(io::Error::other("Ese cambio no se puede deshacer.")),
+        }
+    }
+    Ok(out)
+}
+
+/// Marca como deshechos los cambios de un grupo.
+pub fn close(data: &Path, group: Vec<Change>) -> io::Result<()> {
+    for mut change in group {
+        change.undone = true;
+        // Ya no hace falta para nada: no se guardan dos copias de cada nota.
+        change.before = None;
+        change.after = None;
+        change.write(data)?;
+    }
+    Ok(())
+}
+
 /// Deshace un cambio y conserva lo que se haya escrito después. Devuelve qué pasó. Si el
 /// cambio es de un grupo, se deshacen todos los del grupo, o ninguno si alguno no puede.
 pub fn undo(
@@ -577,6 +664,30 @@ mod tests {
             "uno\n\nIA corregida\n\ntres mío\n"
         );
         assert!(!get(dir.path(), &id)?.undone);
+        Ok(())
+    }
+
+    #[test]
+    fn a_group_is_planned_whole_and_keeps_later_writing() -> io::Result<()> {
+        let (data, vault) = (tempfile::tempdir()?, tempfile::tempdir()?);
+        let root = vault.path();
+        let mut edit = Change::new(root, "a.md", Action::Edit, "Tú");
+        edit.before = Some("Uno\n\nDos\n".into());
+        edit.after = Some("Uno\n\nDos\n\nTres\n".into());
+        let mut gone = Change::new(root, "b.md", Action::Delete, "Tú");
+        gone.before = Some("Tres\n".into());
+        record(data.path(), vec![edit, gone])?;
+        let group = last_group(data.path(), root);
+        assert_eq!(group.len(), 2);
+        let now = |_: &Path| Ok("Cero\n\nUno\n\nDos\n\nTres\n".to_owned());
+        let plan = super::plan(&group, now)?;
+        assert_eq!(plan[0], (root.join("b.md"), None, "Tres\n".into()));
+        assert_eq!(plan[1].2, "Cero\n\nUno\n\nDos\n");
+        // Si la nota borrada ya existe otra vez, no se toca nada.
+        fs::write(root.join("b.md"), "otra")?;
+        assert!(super::plan(&group, now).is_err());
+        close(data.path(), group)?;
+        assert!(last_group(data.path(), root).is_empty());
         Ok(())
     }
 

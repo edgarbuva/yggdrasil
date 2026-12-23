@@ -17,9 +17,15 @@ use std::path::Path;
 pub const VAULT_MACROS: &str = ".yggdrasil/macros.tex";
 
 /// Órdenes de LaTeX que el motor no tiene y se escriben con las que sí tiene.
-const BUILTINS: [(&str, usize, &str); 2] = [
+const BUILTINS: [(&str, usize, &str); 3] = [
     ("pmod", 1, "\\quad(\\operatorname{mod}\\ #1)"),
     ("bmod", 0, "\\;\\operatorname{mod}\\;"),
+    // El motor le pone la raya de una fracción.
+    (
+        "binom",
+        2,
+        "\\left(\\begin{matrix}#1\\\\#2\\end{matrix}\\right)",
+    ),
 ];
 
 /// Si `latex` usa alguna orden de `BUILTINS` que hay que escribir de otro modo.

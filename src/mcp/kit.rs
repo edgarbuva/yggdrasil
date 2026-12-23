@@ -475,6 +475,14 @@ impl Session {
                 return fail("Da type o template, no los dos: el tipo ya trae su plantilla.");
             }
             let ty = crate::types::get(&vault.root, kind)?;
+            let missing = crate::types::unfilled(&ty, &given);
+            if !missing.is_empty() {
+                return fail(format!(
+                    "Faltan campos obligatorios de #{}: {}. Dalos en properties.",
+                    ty.name,
+                    missing.join(", ")
+                ));
+            }
             let title = path.file_stem().unwrap_or_default().to_string_lossy();
             let start =
                 crate::types::note_text(&ty, &title, &now, given).map_err(io::Error::other)?;
@@ -519,6 +527,9 @@ impl Session {
                         let mut out = json!({ "key": f.key, "type": f.kind.name() });
                         if let Some(default) = &f.default {
                             out["default"] = default.json();
+                        }
+                        if f.required {
+                            out["required"] = json!(true);
                         }
                         out
                     })

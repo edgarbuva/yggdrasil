@@ -13,6 +13,7 @@
     <key>CFBundleShortVersionString</key><string>@VERSION@</string>
     <key>CFBundleVersion</key><string>@VERSION@</string>
     <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
+    <key>NSMicrophoneUsageDescription</key><string>Para grabar audio en tus hojas. La grabación se guarda en tu rama y no sale de este equipo.</string>
     <key>NSHighResolutionCapable</key><true/>
 </dict>
 </plist>

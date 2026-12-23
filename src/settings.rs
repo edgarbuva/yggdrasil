@@ -14,7 +14,6 @@ use serde_json::json;
 use std::{
     io,
     path::{Path, PathBuf},
-    process::Command,
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -74,6 +73,8 @@ pub struct Settings {
     limits: Option<crate::snapshots::Limits>,
     /// Una carpeta «Memoria» de antes que se puede adoptar en lugar de crear otra.
     found_memory: bool,
+    /// Esperando a que se pulse el atajo nuevo de la captura rápida.
+    recording: Option<Subscription>,
 }
 
 struct LockForm {
@@ -165,6 +166,7 @@ pub fn open(cx: &mut App) {
                     themes: vec![],
                     limits: None,
                     found_memory: false,
+                    recording: None,
                 };
                 view.reload(cx);
                 view
@@ -195,15 +197,10 @@ fn snippet() -> io::Result<String> {
 
 fn claude(args: &[&str]) -> io::Result<std::process::Output> {
     let run = |name: &str| {
-        let mut command = Command::new(name);
-        command.args(args).stdin(std::process::Stdio::null());
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-            command.creation_flags(CREATE_NO_WINDOW);
-        }
-        command.output()
+        crate::ask::claude(name)
+            .args(args)
+            .stdin(std::process::Stdio::null())
+            .output()
     };
     match run("claude") {
         // Instalado con npm, en Windows es un guion y no un programa.
@@ -292,6 +289,56 @@ fn about(change: &Change) -> String {
 }
 
 impl Settings {
+    /// Escucha la próxima combinación de teclas, antes que nadie, para el atajo de captura.
+    /// Pulsar otra vez el botón, o Esc, lo deja.
+    fn record_hotkey(&mut self, window: &Window, cx: &mut Context<Self>) {
+        if self.recording.take().is_some() {
+            return cx.notify();
+        }
+        self.notice = None;
+        let view = cx.weak_entity();
+        let here = window.window_handle();
+        self.recording = Some(cx.intercept_keystrokes(move |event, window, cx| {
+            if window.window_handle() != here {
+                return;
+            }
+            cx.stop_propagation();
+            let key = event.keystroke.clone();
+            // El código de la tecla solo se sabe ahora, mientras se atiende.
+            let pressed = crate::capture::Combo::pressed(&key);
+            let view = view.clone();
+            cx.defer(move |cx| {
+                view.update(cx, |v, cx| {
+                    let plain = !key.modifiers.modified();
+                    match pressed {
+                        _ if plain && key.key == "escape" => {}
+                        Ok(combo) => return v.use_hotkey(&combo, cx),
+                        Err(why) => {
+                            v.notice = Some((false, why.to_owned()));
+                            return cx.notify();
+                        }
+                    }
+                    v.recording = None;
+                    cx.notify();
+                })
+                .ok();
+            });
+        }));
+        cx.notify();
+    }
+
+    fn use_hotkey(&mut self, combo: &crate::capture::Combo, cx: &mut Context<Self>) {
+        self.recording = None;
+        self.notice = Some(match crate::capture::set_combo(combo, cx) {
+            Ok(()) => (
+                true,
+                format!("La captura rápida se abre con {}.", combo.label()),
+            ),
+            Err(why) => (false, why),
+        });
+        cx.notify();
+    }
+
     fn reload(&mut self, cx: &mut Context<Self>) {
         // Al volver del editor con el que se retoca un tema, se ve ya cambiado.
         if let Err(e) = theme::refresh_custom(cx) {
@@ -337,8 +384,10 @@ impl Settings {
         });
         let second = (!removing).then(|| cx.new(|cx| Secret::new("Repítela", cx)));
         for field in std::iter::once(&first).chain(second.as_ref()) {
-            cx.subscribe(field, |view, _, _: &Submit, cx| view.finish_lock(cx))
-                .detach();
+            cx.subscribe_in(field, window, |view, _, _: &Submit, window, cx| {
+                view.finish_lock(window, cx)
+            })
+            .detach();
         }
         window.focus(&first.read(cx).handle(), cx);
         self.lock_form = Some(LockForm {
@@ -350,10 +399,12 @@ impl Settings {
         cx.notify();
     }
 
-    fn finish_lock(&mut self, cx: &mut Context<Self>) {
+    fn finish_lock(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(form) = self.lock_form.take() else {
             return;
         };
+        // Los campos desaparecen: sin esto, Escape ya no cerraría el panel.
+        window.focus(&self.focus, cx);
         let first = form.first.update(cx, |f, cx| f.take(cx));
         if form.removing {
             self.run(cx, move || {
@@ -423,12 +474,15 @@ impl Settings {
                             .gap(px(8.))
                             .child(
                                 ui::button("lock-ok", label, ui::Kind::Primary, !self.busy, t)
-                                    .on_click(cx.listener(|view, _, _, cx| view.finish_lock(cx))),
+                                    .on_click(cx.listener(|view, _, window, cx| {
+                                        view.finish_lock(window, cx)
+                                    })),
                             )
                             .child(
                                 ui::button("lock-cancel", "Cancelar", ui::Kind::Plain, true, t)
-                                    .on_click(cx.listener(|view, _, _, cx| {
+                                    .on_click(cx.listener(|view, _, window, cx| {
                                         view.lock_form = None;
+                                        window.focus(&view.focus, cx);
                                         cx.notify();
                                     })),
                             ),
@@ -824,15 +878,65 @@ impl Settings {
                 ];
                 if crate::capture::HOTKEY_SUPPORTED {
                     let on = crate::capture::hotkey_on();
-                    let about = format!(
-                        "{} abre la captura desde cualquier programa mientras Drasil está \
-                         abierto.",
-                        crate::capture::HOTKEY_LABEL
-                    );
+                    let keys = crate::capture::combo().label();
+                    let about = if crate::capture::hotkey_taken() {
+                        format!("Otro programa ya usa {keys}. Elige otras teclas aquí debajo.")
+                    } else {
+                        format!(
+                            "{keys} abre la captura desde cualquier programa mientras Drasil \
+                             está abierto."
+                        )
+                    };
                     rows.push(row("Atajo de todo el sistema", about, t).child(
                         switch("capture-hotkey", "Atajo de todo el sistema", on, t)
                             .on_click(move |_, _, cx| crate::capture::set_hotkey(!on, cx)),
                     ));
+                    let recording = self.recording.is_some();
+                    let usual = crate::capture::combo() == crate::capture::Combo::default();
+                    rows.push(
+                        row(
+                            "Teclas del atajo",
+                            if recording {
+                                "Pulsa las teclas nuevas, o Esc para dejar las que hay."
+                            } else {
+                                "Con Ctrl o la tecla de comando, o una tecla de función."
+                            },
+                            t,
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .gap(px(4.))
+                                .child(
+                                    ui::button(
+                                        "capture-keys",
+                                        if recording {
+                                            "Pulsa las teclas…".to_owned()
+                                        } else {
+                                            crate::capture::combo().label()
+                                        },
+                                        ui::Kind::Plain,
+                                        true,
+                                        t,
+                                    )
+                                    .on_click(cx.listener(|v, _, w, cx| v.record_hotkey(w, cx))),
+                                )
+                                .when(!usual && !recording, |d| {
+                                    d.child(
+                                        ui::icon_button(
+                                            "capture-keys-reset",
+                                            "restore",
+                                            "Volver al atajo de siempre",
+                                            None,
+                                            t,
+                                        )
+                                        .on_click(cx.listener(|v, _, _, cx| {
+                                            v.use_hotkey(&crate::capture::Combo::default(), cx)
+                                        })),
+                                    )
+                                }),
+                        ),
+                    );
                 } else {
                     rows.push(row(
                         "Atajo de todo el sistema",
@@ -1630,6 +1734,7 @@ impl Render for Settings {
                         if view.page != page {
                             view.page = page;
                             view.notice = None;
+                            view.recording = None;
                             view.reload(cx);
                             if page == Page::Plugins {
                                 view.open_plugins(window, cx);

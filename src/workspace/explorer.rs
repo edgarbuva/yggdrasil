@@ -20,6 +20,8 @@ pub(super) struct Explorer {
     pub seen: outside::Seen,
     pub selection: selection::Selection,
     pub batch: Option<selection::Dialog>,
+    /// La importación en marcha, para contarla y poder pararla.
+    pub importing: Option<std::sync::Arc<crate::import::Progress>>,
 }
 
 impl Explorer {
@@ -745,6 +747,7 @@ impl Workspace {
 
     pub(super) fn switch(&mut self, path: PathBuf, w: &mut Window, cx: &mut Context<Self>) {
         self.explorer.vaults = None;
+        self.advanced.after = None;
         cx.notify();
         if self.vault.path == path {
             self.prompt = memory_scope::Prompt::for_vault(&self.vault);
@@ -1112,7 +1115,7 @@ impl Workspace {
         )
     }
 
-    fn picker(&self, paths: &[Vault], cx: &Context<Self>) -> Div {
+    fn picker(&self, paths: &[Vault], cx: &Context<Self>) -> Stateful<Div> {
         let t = theme::of(cx);
         let mut list = div().id("registered").max_h(px(320.)).overflow_y_scroll();
         for (i, vault) in paths.iter().enumerate() {
@@ -1139,7 +1142,7 @@ impl Workspace {
                     .on_click(cx.listener(move |v, _, w, cx| v.switch(target.clone(), w, cx))),
             );
         }
-        ui::menu(t)
+        ui::keyboard_menu("vault-picker", self.keys.menu.as_ref(), t)
             .w(px((self.sidebar - 16.).max(240.)))
             .on_mouse_down_out(cx.listener(|v, _, _, cx| {
                 v.explorer.vaults = None;

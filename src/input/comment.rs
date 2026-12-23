@@ -191,8 +191,9 @@ impl TextInput {
             1 => " · 1 respuesta".to_owned(),
             n => format!(" · {n} respuestas"),
         };
-        ui::menu(t)
-            .id("comment-here")
+        let walk = &self.body.as_ref().unwrap().walk;
+        ui::arrows(ui::menu(t).id("comment-here"), walk)
+            .on_key_down(cx.listener(Self::menu_escape))
             .w(px(300.))
             .p(px(10.))
             .flex()

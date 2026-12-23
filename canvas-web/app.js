@@ -448,6 +448,168 @@ function bounds(keys) {
     ? { x: x - 20, y: y - 20, w: r - x + 40, h: b - y + 40 }
     : { x: -200, y: -200, w: 400, h: 400 };
 }
+// Lo que lleva cada tarjeta de hoja o imagen. Solo lo tiene quien abrió el tablero en su
+// equipo: un invitado ve el nombre. Se pide lo que está a la vista, y se suelta lo demás.
+const contents = new Map(),
+  FRESH = 15000;
+let wanting;
+const roomy = (o) => Math.abs(o.h) >= 110 && Math.abs(o.w) >= 120;
+const picture = (file) => /\.(png|jpe?g|gif|webp)$/i.test(file);
+const cardKey = (o) => o.file + "\n" + (o.subpath || "");
+function content(o) {
+  if (!host || !roomy(o) || typeof o.file !== "string") return null;
+  if (!picture(o.file) && !/\.md$/i.test(o.file)) return null;
+  const known = contents.get(cardKey(o));
+  if (!known || (!known.busy && performance.now() - known.at > FRESH && !picture(o.file)))
+    want();
+  return known?.value ?? null;
+}
+function inView(o) {
+  const { x, y, w, h } = box(o),
+    r = c.getBoundingClientRect();
+  return (
+    x < view.x + r.width / 2 / view.z &&
+    x + w > view.x - r.width / 2 / view.z &&
+    y < view.y + r.height / 2 / view.z &&
+    y + h > view.y - r.height / 2 / view.z
+  );
+}
+function want() {
+  wanting ??= setTimeout(load, 120);
+}
+const askApp = (body) =>
+  fetch("/app", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ token, ...body }),
+  });
+async function load() {
+  const seen = new Map();
+  for (const k of list()) {
+    const o = objects[k];
+    if (card(o) && typeof o.file === "string" && roomy(o) && inView(o))
+      seen.set(cardKey(o), o);
+  }
+  for (const [key, known] of contents)
+    if (!seen.has(key) && !known.busy) {
+      known.value?.close?.();
+      contents.delete(key);
+    }
+  const now = performance.now(),
+    texts = [],
+    pictures = [];
+  for (const [key, o] of seen) {
+    const known = contents.get(key);
+    if (known && (known.busy || picture(o.file) || now - known.at < FRESH)) continue;
+    if (picture(o.file)) {
+      if (pictures.length < 24) pictures.push([key, o]);
+    } else if (/\.md$/i.test(o.file) && texts.length < 64) texts.push([key, o]);
+  }
+  const put = (key, value) => contents.set(key, { value, at: performance.now() });
+  for (const [key] of [...texts, ...pictures])
+    contents.set(key, { ...contents.get(key), busy: true });
+  let changed = false;
+  if (texts.length)
+    try {
+      const response = await askApp({
+        files: texts.map(([, o]) => ({ file: o.file, sub: o.subpath })),
+      });
+      const found = response.ok ? (await response.json()).texts : [];
+      texts.forEach(([key], i) => {
+        const value = found[i] ?? null;
+        changed ||= value !== contents.get(key)?.value;
+        put(key, value);
+      });
+    } catch {
+      texts.forEach(([key]) => put(key, contents.get(key)?.value ?? null));
+    }
+  for (const [key, o] of pictures)
+    try {
+      const response = await askApp({ image: o.file });
+      const blob = response.ok ? await response.blob() : null;
+      // Al tamaño de una tarjeta: una foto entera ocuparía decenas de MB.
+      put(key, blob && (await createImageBitmap(blob, { resizeWidth: 800, resizeQuality: "high" })));
+      changed = true;
+    } catch {
+      put(key, null);
+    }
+  wanting = null;
+  if (changed) draw();
+}
+// Una línea de Markdown como se lee: sin símbolos, con su viñeta y su peso.
+function readable(line) {
+  const title = /^#{1,6} +(.*)$/.exec(line);
+  let text = title ? title[1] : line;
+  text = text
+    .replace(/^(\s*)[-*+] \[[ ]\] /, "$1☐ ")
+    .replace(/^(\s*)[-*+] \[[^\]]\] /, "$1☑ ")
+    .replace(/^(\s*)[-*+] /, "$1• ")
+    .replace(/^\s*> ?/, "")
+    .replace(/!?\[\[([^\]|]*\|)?([^\]]*)\]\]/g, "$2")
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/(\*\*|__|~~|==|`)/g, "")
+    .replace(/<[^>]+>/g, "")
+    .replace(/ \^[\w-]+$/, "");
+  return { text, bold: !!title };
+}
+const ruler2d = document.createElement("canvas").getContext("2d");
+function wrap(text, font, width) {
+  ruler2d.font = font;
+  const out = [];
+  let line = "";
+  for (const word of text.split(/(?<=\s)/)) {
+    if (line && ruler2d.measureText(line + word).width > width) {
+      out.push(line);
+      line = "";
+    }
+    line += word;
+  }
+  if (line.trim()) out.push(line);
+  return out;
+}
+// El título arriba y debajo lo que cabe de la hoja, o la imagen entera.
+function cardBody(g, o, value, { x, y, w, h }, color) {
+  g.fillStyle = color;
+  g.textAlign = "left";
+  g.font = "bold 14px sans-serif";
+  const name = String(o.text || o.file).split("\n")[0];
+  g.fillText(name, x + 32, y + 20, Math.max(1, w - 40));
+  if (typeof value !== "string") {
+    const s = Math.min((w - 16) / value.width, (h - 40) / value.height);
+    g.drawImage(
+      value,
+      x + (w - value.width * s) / 2,
+      y + 32 + (h - 40 - value.height * s) / 2,
+      value.width * s,
+      value.height * s,
+    );
+    return;
+  }
+  let at = y + 42;
+  for (const raw of value.split("\n")) {
+    if (!raw.trim()) continue;
+    const { text, bold } = readable(raw);
+    const font = (bold ? "bold " : "") + "13px sans-serif";
+    for (const line of wrap(text, font, w - 20)) {
+      if (at > y + h - 8) return;
+      g.font = font;
+      g.fillText(line, x + 10, at, Math.max(1, w - 20));
+      at += 17;
+    }
+  }
+}
+// La app suelta aquí las hojas que se arrastran desde el explorador.
+window.appDrop = (cards, clientX, clientY) => {
+  if (rev < 0) return;
+  const p = pos({ clientX, clientY });
+  const made = cards.map((o, i) => [
+    uuid(),
+    { ...o, x: p.x + i * 24, y: p.y + i * 24, z: Date.now() + i },
+  ]);
+  selection = made.map(([k]) => k);
+  commit(made);
+  choose("Seleccionar");
+};
 const images = new Map();
 function image(o) {
   if (!/^data:image\/(jpeg|webp|png|gif);base64,/.test(o.data)) return;
@@ -500,7 +662,7 @@ function render(g, o, Path = Path2D) {
     g.translate(-p.x, -p.y);
     g.lineJoin = g.lineCap = "round";
     g.lineWidth = o.size || 2;
-    g.strokeStyle = adapt(o.color);
+    g.strokeStyle = adapt(o.color || "#224538");
     g.globalAlpha = o.opacity ?? 1;
     let shape = new Path();
     if (Array.isArray(o.points)) {
@@ -618,6 +780,13 @@ function render(g, o, Path = Path2D) {
       g.textAlign = "left";
       g.fillText(cardIcon(o), x + 8, y + 21);
       g.restore();
+      const inside = content(o);
+      if (inside) {
+        const color = o.color || "#222";
+        g.clip(shape);
+        cardBody(g, o, inside, { x, y, w, h }, shown && isLight(shown) ? color : adapt(color));
+        return;
+      }
     }
     if (o.text) {
       let sz = o.fontSize || 20;
@@ -1167,6 +1336,15 @@ function cardIcon(o) {
   if (["canvas", "ycanvas"].includes(ext)) return "🧩";
   return "📎";
 }
+// A la app: por la ventana que la contiene o, desde el navegador del equipo, por su servidor.
+function askHost(message) {
+  if (window.ipc) return window.ipc.postMessage(JSON.stringify(message));
+  askApp({ ask: message })
+    .then((r) => {
+      if (!r.ok) throw Error();
+    })
+    .catch(() => alert("Drasil no responde: comprueba que el tablero siga abierto en la app."));
+}
 // Las notas y archivos los abre Yggdrasil: el tablero no lee nada más de la bóveda.
 function openCard(o) {
   // Lo pidió la persona (doble clic o el botón del menú): la app solo abre tras un clic.
@@ -1175,8 +1353,8 @@ function openCard(o) {
     if (!web(o.url)) return;
     if (window.ipc) window.ipc.postMessage(JSON.stringify({ web: o.url }));
     else window.open(o.url, "_blank", "noopener,noreferrer");
-  } else if (window.ipc && host) {
-    window.ipc.postMessage(JSON.stringify({ open: o.file }));
+  } else if (host) {
+    askHost({ open: o.file });
   } else {
     alert("«" + o.file + "» está en la bóveda de quien comparte: ábrelo desde Yggdrasil.");
   }
@@ -1188,16 +1366,27 @@ function summarize() {
     const o = objects[k];
     return o && !o.group && !lines.includes(o.type) && !scene(o) && !o.points && !o.data;
   });
+  keys.sort((k, l) => {
+    const [a, b] = [objects[k], objects[l]];
+    return Math.round(a.y / 40) - Math.round(b.y / 40) || a.x - b.x;
+  });
   const items = keys
     .map((k) => objects[k])
-    .sort((a, b) => Math.round(a.y / 40) - Math.round(b.y / 40) || a.x - b.x)
-    .map((o) => ({ file: o.file, url: o.url, text: String(o.text ?? "") }));
+    .map((o) => ({ file: o.file, sub: o.subpath, url: o.url, text: String(o.text ?? "") }));
+  // Las flechas entre lo elegido, aunque no estén elegidas ellas.
+  const relations = list()
+    .map((k) => objects[k])
+    .filter((o) => lines.includes(o.type) && keys.includes(o.start) && keys.includes(o.end))
+    .map((o) => ({
+      from: keys.indexOf(o.start),
+      to: keys.indexOf(o.end),
+      arrows: o.arrows || (o.type === "Línea" ? "ninguno" : "fin"),
+      text: String(o.text ?? ""),
+    }));
   if (!items.length) return alert("Elige tarjetas o textos para la nota.");
   const b = bounds(keys);
-  window.ipc.postMessage("active");
-  window.ipc.postMessage(
-    JSON.stringify({ summary: items, at: { x: b.x + b.w + 60, y: b.y } }),
-  );
+  window.ipc?.postMessage("active");
+  askHost({ summary: items, relations, at: { x: b.x + b.w + 60, y: b.y } });
 }
 c.ondblclick = (e) => {
   let k = hit(pos(e));
@@ -1274,7 +1463,7 @@ function edit() {
   const target = selected().map((k) => objects[k]).find(card);
   if (target) btn(target.url ? "Abrir web" : "Abrir en Yggdrasil", () => openCard(target));
   // De tablero a nota: Yggdrasil escribe una nota con lo elegido, enlazada a cada tarjeta.
-  if (window.ipc && host && selected().length)
+  if (host && selected().length)
     btn("Crear nota con la selección", summarize);
   actions({
     Texto: () => {

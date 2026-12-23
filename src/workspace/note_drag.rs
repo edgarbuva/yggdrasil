@@ -4,8 +4,8 @@ use crate::theme::Theme;
 pub(super) struct DragNote {
     source: PathBuf,
     /// Todas las notas que viajan: la elegida entre varias, o solo `source`.
-    all: Vec<PathBuf>,
-    epoch: u64,
+    pub(super) all: Vec<PathBuf>,
+    pub(super) epoch: u64,
 }
 
 pub(super) struct Preview {

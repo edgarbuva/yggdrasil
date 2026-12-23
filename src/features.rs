@@ -1125,6 +1125,205 @@ pub const ALL: &[Feature] = &[
              Sesiones, dentro de la rama de memoria.",
         ]),
     },
+    Feature {
+        icon: "table",
+        title: "Bases con cuentas y resúmenes",
+        about: "Columnas calculadas a partir de otras, con fechas y condiciones, y al pie de \
+                cada columna su suma, su media o cuántas hojas la tienen.",
+        since: "1.9.0",
+        control: Control::Tour(&[
+            "Abre una Base y pulsa «Columnas», arriba.",
+            "En «Fórmula», escribe un nombre y su cuenta, como precio * cantidad, y añádela.",
+            "Pasa el ratón por el pie de una columna y pulsa «Resumir».",
+        ]),
+    },
+    Feature {
+        icon: "list",
+        title: "Bases con botones",
+        about: "Añade columnas, condiciones, vistas y hojas sin escribir YAML. Las tarjetas se \
+                ordenan arrastrándolas y el calendario se ve también por semana.",
+        since: "1.9.0",
+        control: Control::Tour(&[
+            "Abre una Base: arriba están Columnas, Condiciones, Vistas y Hoja nueva.",
+            "En un kanban, el «+» de una columna crea la hoja ya con ese valor; en el \
+             calendario, el de un día.",
+            "Arrastra una tarjeta sobre otra para dejarla delante.",
+        ]),
+    },
+    Feature {
+        icon: "hash",
+        title: "Campos obligatorios y renombrar tipos",
+        about: "Un tipo puede pedir que un campo se rellene siempre, y al cambiarle el nombre \
+                cambia su etiqueta en todas las hojas.",
+        since: "1.9.0",
+        control: Control::Tour(&[
+            "Elige «Editar un tipo» en la paleta y escribe «obligatorio» tras el tipo de un \
+             campo: empresa: texto obligatorio.",
+            "Mientras falte, sale en rojo bajo el título de la hoja.",
+            "«Renombrar un tipo», en la paleta, cambia el tipo y su etiqueta.",
+        ]),
+    },
+    Feature {
+        icon: "canvas",
+        title: "Tableros que enseñan tus hojas",
+        about: "Las tarjetas llevan dentro el principio de la hoja o la imagen, y las hojas se \
+                arrastran desde el explorador.",
+        since: "1.9.0",
+        control: Control::Tour(&[
+            "Abre un tablero y arrastra hasta él una hoja del explorador.",
+            "Estira la tarjeta para ver más; doble clic abre la hoja.",
+            "Elige varias y pulsa Editar selección → Crear hoja con la selección: cita cada \
+             una y escribe sus flechas.",
+        ]),
+    },
+    Feature {
+        icon: "restart",
+        title: "Tableros a la par con Obsidian",
+        about: "Un tablero y su .canvas se mantienen iguales: lo que cambias en uno aparece en \
+                el otro.",
+        since: "1.9.0",
+        control: Control::Tour(&[
+            "Abre un tablero.",
+            "En la paleta, elige «Sincronizar tablero con Obsidian (.canvas)».",
+            "Elígelo otra vez para dejar de hacerlo.",
+        ]),
+    },
+    #[cfg(any(windows, target_os = "macos"))]
+    Feature {
+        icon: "key",
+        title: "Elige el atajo de la captura rápida",
+        about: "Si ⌃⌥Espacio o Ctrl+Alt+Espacio ya los usa otro programa, pon los tuyos.",
+        since: "1.9.0",
+        control: Control::Tour(&[
+            "Abre Configuración › Escritura › Captura rápida.",
+            "Pulsa «Teclas del atajo» y luego las teclas nuevas.",
+        ]),
+    },
+    Feature {
+        icon: "vault",
+        title: "Hojas de todas las ramas",
+        about: "En la vista avanzada, una lista con las hojas de todas tus ramas, de la más \
+                reciente a la más antigua.",
+        since: "1.9.0",
+        control: Control::Tour(&[
+            "Pon la vista avanzada en Configuración › Apariencia.",
+            "En la barra lateral, pulsa «Hojas de todas las ramas».",
+            "Abrir una hoja de otra rama cambia a ella.",
+        ]),
+    },
+    Feature {
+        icon: "sigma",
+        title: "Ecuaciones editables en Word",
+        about: "Las fórmulas de la hoja se exportan a Word como ecuaciones, no como imágenes, y \
+                en HTML llevan MathML para los lectores de pantalla.",
+        since: "1.9.0",
+        control: Control::Tour(&[
+            "Escribe una fórmula, como $E=mc^2$, y exporta la hoja a Word.",
+            "En Word, púlsala para cambiarla con su editor de ecuaciones.",
+        ]),
+    },
+    Feature {
+        icon: "pencil",
+        title: "Subrayados de un PDF",
+        about: "Lo que marcaste en un PDF pasa a una hoja, cada cita con el enlace a su página y \
+                tu comentario.",
+        since: "1.9.0",
+        control: Control::Tour(&[
+            "Busca «Pasar los subrayados de un PDF» en la paleta y elige el archivo.",
+            "Se abre la hoja «Subrayados de…». El PDF queda en adjuntos si no estaba en la rama.",
+            "Si marcas más cosas, repítelo: solo se añade lo nuevo.",
+        ]),
+    },
+    Feature {
+        icon: "spark",
+        title: "Preguntar a la rama",
+        about: "La IA que ya tienes conectada responde con lo que dicen tus hojas, o resume la \
+                rama. Antes de enviar nada ves qué hojas saldrían y su texto exacto.",
+        since: "1.9.0",
+        control: Control::Tour(&[
+            "En Configuración › Inteligencia artificial, da permiso de «Leer» a la rama.",
+            "Busca «Preguntar a la rama» en la paleta y escribe la pregunta, o déjala vacía para \
+             un resumen.",
+            "Quita las hojas que no quieras enviar y pulsa «Enviar».",
+        ]),
+    },
+    Feature {
+        icon: "mic",
+        title: "Grabar audio en la hoja",
+        about: "La grabación va directa a un archivo de adjuntos y deja su enlace donde estaba \
+                el cursor. No sale de tu equipo.",
+        since: "1.9.0",
+        control: Control::Tour(&[
+            "Escribe / y elige «Grabación», o busca «Grabar audio» en la paleta.",
+            "La primera vez, el sistema te pide permiso para usar el micrófono.",
+            "Pulsa «Parar» abajo a la derecha. Para oírla, ⌘ o Ctrl + clic en su enlace.",
+        ]),
+    },
+    Feature {
+        icon: "link",
+        title: "Abrir los archivos enlazados",
+        about: "Un enlace a un PDF, un audio o un documento de la rama se abre con su programa.",
+        since: "1.9.0",
+        control: Control::Tour(&[
+            "⌘ + clic (Ctrl + clic en Windows y Linux) en un enlace a un archivo.",
+        ]),
+    },
+    Feature {
+        icon: "restore",
+        title: "Importar de Obsidian, Notion, Bear y Evernote",
+        about: "Trae tus hojas con sus adjuntos, enlaces, etiquetas y tareas a una carpeta \
+                nueva, sin pisar nada, y te deja un informe de lo que entró y lo que no.",
+        since: "1.9.0",
+        control: Control::Tour(&[
+            "Obsidian: en la paleta, «Importar una carpeta», y elige la de tu bóveda.",
+            "Notion: exporta como «Markdown & CSV» y elige el ZIP con «Importar un archivo».",
+            "Bear: haz una copia de seguridad (.bear2bk). Evernote: exporta un cuaderno (.enex).",
+        ]),
+    },
+    Feature {
+        icon: "footnote",
+        title: "Notas al pie de cada página",
+        about: "Al exportar a PDF, cada nota al pie sale en la página donde se cita, y no todas \
+                juntas al final.",
+        since: "1.9.0",
+        control: Control::Tour(&[
+            "Escribe una nota al pie: [^1] en el texto y [^1]: con lo que dice.",
+            "Exporta la hoja a PDF.",
+        ]),
+    },
+    Feature {
+        icon: "undo-time",
+        title: "Deshacer una fusión",
+        about: "Si fusionaste dos hojas y no era eso, vuelven las dos con sus enlaces.",
+        since: "1.9.0",
+        control: Control::Tour(&[
+            "Abre la paleta y elige «Deshacer la última fusión de hojas».",
+            "Si cambiaste alguna de esas hojas después, Drasil te lo dice y no la pisa.",
+        ]),
+    },
+    Feature {
+        icon: "note",
+        title: "Incrustaciones con imágenes y tablas",
+        about: "La tarjeta de una hoja incrustada enseña sus imágenes y sus tablas, también de \
+                una parte de la misma hoja, y sale entera al exportar.",
+        since: "1.9.0",
+        control: Control::Tour(&[
+            "Escribe ![[Nombre de una hoja]] en su propia línea.",
+            "Para una parte de esta hoja: ![[#Un título]].",
+            "Exporta a PDF, Word o HTML: el contenido va dentro, como cita.",
+        ]),
+    },
+    Feature {
+        icon: "enter",
+        title: "Menús con las flechas",
+        about: "Los menús de rama, propiedades, comentarios y editor se recorren sin ratón.",
+        since: "1.9.0",
+        control: Control::Tour(&[
+            "Con el cursor en un bloque, Mayús+F10 abre su menú; muévete con las flechas.",
+            "F6 pasa por la barra lateral, las pestañas, las propiedades y el texto.",
+            "Escape cierra el menú y vuelve a donde estabas.",
+        ]),
+    },
     #[cfg(any(windows, target_os = "macos"))]
     Feature {
         icon: "link",

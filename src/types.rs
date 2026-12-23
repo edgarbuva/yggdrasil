@@ -34,6 +34,21 @@ pub struct Field {
     pub kind: Kind,
     /// El valor con el que nace, si el tipo lo da.
     pub default: Option<Value>,
+    /// Si el tipo pide que toda hoja lo lleve (`empresa: texto obligatorio`).
+    pub required: bool,
+}
+
+/// «texto», «fecha obligatoria» o «texto!»: el tipo del campo y si hay que rellenarlo.
+fn declared(text: &str) -> Option<(Kind, bool)> {
+    let text = text.trim();
+    let (name, required) = match text.strip_suffix('!') {
+        Some(name) => (name, true),
+        None => match text.rsplit_once(char::is_whitespace) {
+            Some((name, "obligatorio" | "obligatoria" | "required")) => (name, true),
+            _ => (text, false),
+        },
+    };
+    Some((Kind::parse(name.trim())?, required))
 }
 
 /// Un tipo, ya leído.
@@ -82,20 +97,26 @@ pub fn parse(name: &str, path: PathBuf, text: &str) -> Type {
         .filter(|p| !NOT_FIELDS.contains(&p.key.to_lowercase().as_str()))
         .map(|p| match &p.value {
             // «empresa: texto» declara el tipo; lo demás es un valor por defecto.
-            Value::Text(t) if Kind::parse(t.trim()).is_some() => Field {
-                key: p.key,
-                kind: Kind::parse(t.trim()).unwrap_or(Kind::Text),
-                default: None,
-            },
+            Value::Text(t) if declared(t).is_some() => {
+                let (kind, required) = declared(t).unwrap_or((Kind::Text, false));
+                Field {
+                    key: p.key,
+                    kind,
+                    default: None,
+                    required,
+                }
+            }
             Value::Text(t) if t.trim().is_empty() => Field {
                 key: p.key,
                 kind: Kind::Text,
                 default: None,
+                required: false,
             },
             value => Field {
                 key: p.key.clone(),
                 kind: value.kind(),
                 default: Some(value.clone()),
+                required: false,
             },
         })
         .collect();
@@ -154,8 +175,14 @@ pub fn fields_for<'a>(types: &'a [Type], tags: &[String]) -> Vec<&'a Field> {
     let mut out: Vec<&Field> = Vec::new();
     for ty in types.iter().filter(|t| t.tags(tags)) {
         for field in &ty.fields {
-            if !out.iter().any(|f| f.key.eq_ignore_ascii_case(&field.key)) {
-                out.push(field);
+            match out
+                .iter_mut()
+                .find(|f| f.key.eq_ignore_ascii_case(&field.key))
+            {
+                // Basta con que uno de sus tipos lo pida.
+                Some(same) if field.required && !same.required => *same = field,
+                Some(_) => {}
+                None => out.push(field),
             }
         }
     }
@@ -176,6 +203,20 @@ pub fn validate(ty: &Type, given: Vec<(String, Value)>) -> Result<Vec<(String, V
             Some(field) => Ok((field.key.clone(), value)),
             None => Ok((key, value)),
         })
+        .collect()
+}
+
+/// Los campos obligatorios que una hoja con estos valores no rellena.
+pub fn unfilled<'a>(ty: &'a Type, given: &[(String, Value)]) -> Vec<&'a str> {
+    ty.fields
+        .iter()
+        .filter(|f| f.required && f.default.is_none())
+        .filter(|f| {
+            !given
+                .iter()
+                .any(|(k, v)| k.eq_ignore_ascii_case(&f.key) && !v.plain().trim().is_empty())
+        })
+        .map(|f| f.key.as_str())
         .collect()
 }
 
@@ -257,14 +298,82 @@ pub fn create(root: &Path, name: &str) -> io::Result<PathBuf> {
     Ok(path)
 }
 
-/// El YAML de la Base de un tipo: las notas con su etiqueta y sus campos como columnas.
+/// Cambia el nombre de un tipo: su archivo y su Base, con el filtro por la etiqueta nueva.
+/// La etiqueta de las hojas la cambia quien llama. Devuelve el nombre nuevo.
+pub fn rename(root: &Path, from: &Type, to: &str) -> io::Result<String> {
+    let to = type_name(to)?;
+    if to == from.name {
+        return Err(io::Error::other("El nombre nuevo es igual al actual."));
+    }
+    if get(root, &to).is_ok_and(|other| other.path != from.path) {
+        return Err(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            format!("Ya hay un tipo «{to}»."),
+        ));
+    }
+    let path = from.path.with_file_name(format!("{to}.md"));
+    let (old_base, base) = (base_path(from), path.with_extension("base"));
+    let same = to.to_lowercase() == from.name.to_lowercase();
+    if !same && base.try_exists()? {
+        return Err(io::Error::other(format!(
+            "Ya hay una Base «{to}» junto a los tipos: muévela o bórrala antes."
+        )));
+    }
+    let text = match fs::read_to_string(&old_base) {
+        Ok(text) => Some(text),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+        Err(e) => return Err(e),
+    };
+    fs::rename(&from.path, &path)?;
+    if let Some(text) = text {
+        // Si la Base no se puede mover, el tipo vuelve a su nombre: nada a medias.
+        if let Err(e) = fs::rename(&old_base, &base) {
+            let _ = fs::rename(&path, &from.path);
+            return Err(e);
+        }
+        let old = from.name.as_str();
+        // Según cómo se escribió el YAML, las comillas de dentro llevan barra o no.
+        let mut new = text.clone();
+        for quote in ["\"", "\\\"", "'"] {
+            new = new.replace(
+                &format!("hasTag({quote}{old}{quote})"),
+                &format!("hasTag({quote}{to}{quote})"),
+            );
+        }
+        if new != text {
+            fs::write(&base, new)?;
+        }
+    }
+    Ok(to)
+}
+
+/// El YAML de la Base de un tipo: las notas con su etiqueta y sus campos como columnas. Si
+/// tiene campos obligatorios, otra vista con las hojas a las que les falta alguno.
 pub fn base_yaml(ty: &Type) -> String {
     let tag = ty.name.replace('\\', "\\\\").replace('"', "\\\"");
     let mut order = vec![serde_json::json!("file.name")];
     order.extend(ty.fields.iter().map(|f| serde_json::json!(f.key)));
+    let mut views = vec![serde_json::json!({ "type": "table", "name": ty.name, "order": order })];
+    let missing: Vec<String> = ty
+        .fields
+        .iter()
+        .filter(|f| f.required)
+        .map(|f| {
+            let key = f.key.replace('\\', "\\\\").replace('"', "\\\"");
+            format!("note[\"{key}\"].isEmpty()")
+        })
+        .collect();
+    if !missing.is_empty() {
+        views.push(serde_json::json!({
+            "type": "table",
+            "name": "Por completar",
+            "filters": { "or": missing },
+            "order": views[0]["order"],
+        }));
+    }
     let definition = serde_json::json!({
         "filters": format!("file.hasTag(\"{tag}\")"),
-        "views": [{ "type": "table", "name": ty.name, "order": order }]
+        "views": views,
     });
     crate::bases::query::to_yaml(&definition)
         .unwrap_or_else(|_| "views:\n  - type: table\n".to_owned())
@@ -347,6 +456,60 @@ mod tests {
             vec![("cumpleaños".into(), Value::Text("ayer".into()))],
         );
         assert!(bad.unwrap_err().contains("cumpleaños"));
+    }
+
+    #[test]
+    fn required_fields_are_asked_for() {
+        let ty = parse(
+            "cliente",
+            PathBuf::from("cliente.md"),
+            "---\nempresa: texto obligatorio\nalta: fecha obligatoria\nplan: lista!\nzona: texto\nlema: hecho obligatorio\n---\n",
+        );
+        let required: Vec<_> = ty.fields.iter().map(|f| (f.kind, f.required)).collect();
+        assert_eq!(
+            required,
+            [
+                (Kind::Text, true),
+                (Kind::Date, true),
+                (Kind::List, true),
+                (Kind::Text, false),
+                (Kind::Text, false)
+            ]
+        );
+        // «hecho obligatorio» no nombra un tipo de propiedad: es un valor de partida.
+        assert!(ty.fields[4].default.is_some());
+        let given = [
+            ("Empresa".to_owned(), Value::Text("Acme".into())),
+            ("alta".to_owned(), Value::Text(" ".into())),
+        ];
+        assert_eq!(unfilled(&ty, &given), ["alta", "plan"]);
+        let base = crate::bases::Base::parse(&base_yaml(&ty)).unwrap();
+        assert_eq!(base.views[1].name, "Por completar");
+        assert!(base.views[1].warnings.is_empty());
+        // Si otro tipo de la hoja lo pide, es obligatorio.
+        let loose = parse("a", PathBuf::new(), "---\nempresa: texto\n---\n");
+        let types = [loose, ty];
+        let fields = fields_for(&types, &["a".into(), "cliente".into()]);
+        assert!(fields[0].key == "empresa" && fields[0].required);
+    }
+
+    #[test]
+    fn renaming_a_type_takes_its_base_along() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        create(root, "libro").unwrap();
+        create(root, "otro").unwrap();
+        let ty = get(root, "libro").unwrap();
+        ensure_base(&ty).unwrap();
+        assert!(rename(root, &ty, "otro").is_err());
+        assert!(rename(root, &ty, "dos palabras").is_err());
+        assert!(rename(root, &ty, "libro").is_err());
+        assert_eq!(rename(root, &ty, "#obra").unwrap(), "obra");
+        assert!(get(root, "libro").is_err());
+        let ty = get(root, "obra").unwrap();
+        let base = fs::read_to_string(base_path(&ty)).unwrap();
+        assert!(base.contains("hasTag(\\\"obra\\\")") || base.contains("hasTag(\"obra\")"));
+        assert!(!base.contains("hasTag(\\\"libro") && !base.contains("hasTag(\"libro"));
     }
 
     #[test]

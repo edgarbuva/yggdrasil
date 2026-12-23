@@ -92,6 +92,35 @@ pub(super) fn write_new(path: &Path, text: &str) -> io::Result<()> {
 }
 
 impl Workspace {
+    /// Crea la hoja `name` en `dir` con esas propiedades, sin abrirla ni pisar otra.
+    pub(super) fn new_note_with(
+        &mut self,
+        dir: &Path,
+        name: &str,
+        props: &[(String, crate::properties::Value)],
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        explorer::check_directory(&self.vault.path, dir).map_err(|e| e.to_string())?;
+        let path = dir.join(note_name(name).map_err(|e| e.to_string())?);
+        let mut text = String::new();
+        for (key, value) in props {
+            text = crate::properties::set(&text, key, Some(value))?;
+        }
+        write_new(&path, &text).map_err(|e| {
+            if e.kind() == io::ErrorKind::AlreadyExists {
+                format!("Ya hay una hoja «{}» en esa carpeta.", name.trim())
+            } else {
+                e.to_string()
+            }
+        })?;
+        self.learn(&path, &text, cx);
+        if let Some(entries) = self.visible_entries(Some(dir)) {
+            explorer::insert_entry(entries, &path, false);
+        }
+        cx.notify();
+        Ok(())
+    }
+
     /// Crea una nota en la raíz sin pasar por el diálogo, salvo que algo falle.
     pub(super) fn create_named(
         &mut self,
@@ -417,6 +446,7 @@ impl Workspace {
             || self.look_key(key, window, cx)
             || self.review_key(key, window, cx)
             || self.trash_key(key, window, cx)
+            || self.ask_key(key, window, cx)
             || self.dress_key(key, window, cx)
             || self.explorer_key(key, window, cx)
             || self.edit_key(key, window, cx)

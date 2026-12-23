@@ -7169,9 +7169,10 @@ dependencies = [
 
 [[package]]
 name = "yggdrasil"
-version = "1.8.0"
+version = "1.9.0"
 dependencies = [
  "axum",
+ "block2 0.6.2",
  "dirs 6.0.0",
  "embed-resource",
  "flate2",
@@ -7184,10 +7185,12 @@ dependencies = [
  "jiff",
  "krilla",
  "latex-rust",
+ "md-5",
  "objc2 0.6.5",
  "pbkdf2",
  "pulldown-cmark",
  "qrcode",
+ "quick-xml",
  "raw-window-handle",
  "resvg",
  "rusqlite",
@@ -7203,6 +7206,7 @@ dependencies = [
  "ttf-parser",
  "unicode-segmentation",
  "uuid",
+ "weezl",
  "windows 0.61.3",
  "windows-core 0.61.2",
  "windows-sys 0.61.2",

@@ -13,7 +13,7 @@
 //!   una «Escena» es un grupo y cada línea unida por los dos extremos es una arista. No
 //!   tienen equivalente, y se cuentan: dibujos a mano, imágenes adjuntas y líneas sueltas.
 use serde_json::{Map, Value, json};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 /// Lo más grande que se lee de un tablero.
 pub const MAX_BYTES: usize = 32 * 1024 * 1024;
@@ -262,6 +262,217 @@ fn whole(value: f64) -> i64 {
     value.round() as i64
 }
 
+/// Lo que Drasil escribe en un nodo o una arista. Lo demás es de Obsidian y se respeta.
+const OURS: [&str; 16] = [
+    "type", "text", "file", "subpath", "url", "label", "x", "y", "width", "height", "color",
+    "fromNode", "toNode", "fromEnd", "toEnd", "id",
+];
+
+/// Un nodo o arista con solo lo que Drasil entiende y sin lo que es igual que no ponerlo,
+/// para comparar lo de un lado con lo del otro.
+fn essence(value: &Value) -> Map<String, Value> {
+    let mut out = Map::new();
+    for key in OURS {
+        let value = &value[key];
+        let kept = match key {
+            "color" => canvas_color(value).map(Value::from),
+            "x" | "y" | "width" | "height" => number(value).map(|n| whole(n).into()),
+            "fromEnd" => (value == "arrow").then(|| value.clone()),
+            "toEnd" => (value == "none").then(|| value.clone()),
+            "label" | "subpath" => value.as_str().filter(|s| !s.is_empty()).map(Value::from),
+            _ => (!value.is_null()).then(|| value.clone()),
+        };
+        if let Some(kept) = kept {
+            out.insert(key.into(), kept);
+        }
+    }
+    out
+}
+
+/// Los nodos y aristas de un `.canvas`, por su id.
+fn by_id(doc: &Value) -> HashMap<&str, &Value> {
+    ["nodes", "edges"]
+        .iter()
+        .filter_map(|key| doc[key].as_array())
+        .flatten()
+        .filter_map(|v| Some((v["id"].as_str()?, v)))
+        .collect()
+}
+
+/// Los ids que un tablero lleva a su `.canvas`.
+pub fn ids(doc: &Value) -> BTreeSet<String> {
+    by_id(doc).into_keys().map(str::to_owned).collect()
+}
+
+/// Lo que hay que cambiar en el tablero para que recoja lo que Obsidian cambió en `text`:
+/// pares de clave y campos (`null` borra). `synced` son los ids que ya se compartieron:
+/// uno que falta en el `.canvas` se borró allí, y uno que falta aquí se borró aquí. Con
+/// `adopt` a falso, lo que está en los dos se queda como en el tablero.
+pub fn changes(
+    objects: &Map<String, Value>,
+    synced: &BTreeSet<String>,
+    text: &str,
+    adopt: bool,
+) -> Result<Vec<(String, Value)>, String> {
+    let theirs: Value =
+        serde_json::from_str(text).map_err(|e| format!("No es un JSON Canvas válido: {e}"))?;
+    let incoming: Value = serde_json::from_str(&to_ycanvas(text)?.text)
+        .map_err(|e| format!("Tablero ilegible: {e}"))?;
+    let theirs = by_id(&theirs);
+    let (ours, _) = canvas_of(objects);
+    let ours = by_id(&ours);
+    let z = |o: &Value| o["z"].as_f64().unwrap_or(0.);
+    let (mut low, mut high) = objects
+        .values()
+        .map(z)
+        .fold((0., 0.), |(a, b): (f64, f64), z| (a.min(z), b.max(z)));
+    let empty = Map::new();
+    let mut arrived: Vec<(&String, &Value)> = incoming["objects"]
+        .as_object()
+        .unwrap_or(&empty)
+        .iter()
+        .collect();
+    arrived.sort_by(|a, b| z(a.1).total_cmp(&z(b.1)));
+    let mut out = Vec::new();
+    for (id, object) in arrived {
+        // Un id repetido o que no sirve cambia al importarlo: no se puede seguir.
+        let Some(theirs) = theirs.get(id.as_str()) else {
+            continue;
+        };
+        let Some(current) = objects.get(id) else {
+            if synced.contains(id) {
+                continue;
+            }
+            let mut object = object.clone();
+            object["z"] = if object["group"] == true {
+                low -= 1.;
+                low.into()
+            } else {
+                high += 1.;
+                high.into()
+            };
+            out.push((id.clone(), object));
+            continue;
+        };
+        let Some(ours) = ours.get(id.as_str()).filter(|_| adopt) else {
+            continue;
+        };
+        let (a, b) = (essence(ours), essence(theirs));
+        if a == b {
+            continue;
+        }
+        let same = |keys: &[&str]| keys.iter().all(|k| a.get(*k) == b.get(*k));
+        let take = |keys: &[&str], fields: &mut Map<String, Value>| {
+            for key in keys {
+                let new = &object[*key];
+                if *new != current[*key] {
+                    fields.insert((*key).into(), new.clone());
+                }
+            }
+        };
+        let mut fields = Map::new();
+        let line = LINES.contains(&object["type"].as_str().unwrap_or_default());
+        if line {
+            if !same(&["fromNode", "toNode"]) {
+                take(&["start", "end"], &mut fields);
+            }
+            if !same(&["fromEnd", "toEnd"]) {
+                take(&["arrows"], &mut fields);
+                // «Línea» no lleva punta si no se dice: aquí se dice siempre.
+                if object["arrows"].is_null() {
+                    fields.insert("arrows".into(), "fin".into());
+                }
+            }
+            if !same(&["label"]) {
+                take(&["text"], &mut fields);
+            }
+        } else {
+            if !same(&["x", "y", "width", "height"]) {
+                take(&["x", "y", "w", "h"], &mut fields);
+            }
+            if !same(&["type"]) {
+                take(&["type", "group"], &mut fields);
+            }
+            if !same(&["type", "text", "file", "subpath", "url", "label"]) {
+                take(&["text", "file", "subpath", "url"], &mut fields);
+            }
+        }
+        if !same(&["color"]) {
+            take(
+                if line { &["color"] } else { &["color", "fill"] },
+                &mut fields,
+            );
+        }
+        if !fields.is_empty() {
+            out.push((id.clone(), Value::Object(fields)));
+        }
+    }
+    for id in synced {
+        if ours.contains_key(id.as_str()) && !theirs.contains_key(id.as_str()) {
+            out.push((id.clone(), Value::Null));
+        }
+    }
+    Ok(out)
+}
+
+/// El `.canvas` de un tablero, con lo que Obsidian guardaba en `old` y Drasil no entiende:
+/// lados de las aristas, fondos de los grupos, tarjetas de plugins y demás. `synced` son
+/// los ids que se compartieron, para no devolver lo que aquí se borró.
+pub fn merged(
+    objects: &Map<String, Value>,
+    synced: &BTreeSet<String>,
+    old: Option<&str>,
+) -> (String, BTreeSet<String>) {
+    let (mut doc, _) = canvas_of(objects);
+    let shared = ids(&doc);
+    if let Some(old) = old.and_then(|text| serde_json::from_str::<Value>(text).ok()) {
+        let before = by_id(&old);
+        for list in ["nodes", "edges"] {
+            let Some(items) = doc[list].as_array_mut() else {
+                continue;
+            };
+            for item in items.iter_mut() {
+                let Some(was) = item["id"].as_str().and_then(|id| before.get(id)) else {
+                    continue;
+                };
+                // Igual que estaba: se deja como lo escribió Obsidian.
+                if essence(was) == essence(item) {
+                    *item = (*was).clone();
+                    continue;
+                }
+                let moved = ["fromNode", "toNode"].iter().any(|k| was[*k] != item[*k]);
+                for (key, value) in was.as_object().into_iter().flatten() {
+                    let side = moved && matches!(key.as_str(), "fromSide" | "toSide");
+                    if !OURS.contains(&key.as_str()) && !side {
+                        item[key.as_str()] = value.clone();
+                    }
+                }
+            }
+            items.extend(
+                old[list]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter(|v| {
+                        v["id"]
+                            .as_str()
+                            .is_none_or(|id| !shared.contains(id) && !synced.contains(id))
+                    })
+                    .cloned(),
+            );
+        }
+        for (key, value) in old.as_object().into_iter().flatten() {
+            if !matches!(key.as_str(), "nodes" | "edges") {
+                doc[key.as_str()] = value.clone();
+            }
+        }
+    }
+    (
+        serde_json::to_string_pretty(&doc).unwrap_or_default(),
+        shared,
+    )
+}
+
 /// De `.ycanvas` a `.canvas`.
 pub fn from_ycanvas(text: &str) -> Result<Converted, String> {
     if text.len() > MAX_BYTES {
@@ -271,6 +482,13 @@ pub fn from_ycanvas(text: &str) -> Result<Converted, String> {
     let objects = doc["objects"]
         .as_object()
         .ok_or("Tablero ilegible: faltan los objetos.")?;
+    let (doc, dropped) = canvas_of(objects);
+    let text = serde_json::to_string_pretty(&doc).map_err(|e| e.to_string())?;
+    Ok(Converted { text, dropped })
+}
+
+/// Los objetos de un tablero como JSON Canvas, y cuántos no tienen equivalente.
+fn canvas_of(objects: &Map<String, Value>) -> (Value, usize) {
     let mut ordered: Vec<(&String, &Value)> = objects.iter().collect();
     ordered.sort_by(|a, b| {
         let z = |o: &Value| o["z"].as_f64().unwrap_or(0.);
@@ -368,9 +586,7 @@ pub fn from_ycanvas(text: &str) -> Result<Converted, String> {
         }
         edges.push(edge);
     }
-    let text = serde_json::to_string_pretty(&json!({ "nodes": nodes, "edges": edges }))
-        .map_err(|e| e.to_string())?;
-    Ok(Converted { text, dropped })
+    (json!({ "nodes": nodes, "edges": edges }), dropped)
 }
 
 /// Cómo decir lo que no pasó de un formato a otro, o nada si pasó todo.
@@ -436,7 +652,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("Obsidian.ycanvas");
         std::fs::write(&path, to_ycanvas(OBSIDIAN).unwrap().text).unwrap();
-        assert!(yggdrasil::canvas_server::CanvasServer::open(&path).is_ok());
+        assert!(crate::canvas_server::CanvasServer::open(&path).is_ok());
     }
 
     #[test]
@@ -476,6 +692,51 @@ mod tests {
             (json!("arrow"), json!("none"))
         );
         assert_eq!(e2["color"], "#44cf6e");
+    }
+
+    #[test]
+    fn obsidian_changes_reach_only_what_changed() {
+        let doc: Value = serde_json::from_str(&to_ycanvas(OBSIDIAN).unwrap().text).unwrap();
+        let mut objects = doc["objects"].as_object().unwrap().clone();
+        let (text, synced) = merged(&objects, &BTreeSet::new(), Some(OBSIDIAN));
+        // Lo que Obsidian guarda y Drasil no entiende sigue ahí, y volver a leerlo no cambia nada.
+        assert!(text.contains("\"fromSide\": \"right\"") && text.contains("vídeo"));
+        assert!(changes(&objects, &synced, &text, true).unwrap().is_empty());
+        // Aquí: «a» es un óvalo movido y «l» se borró.
+        objects["a"]["type"] = "Óvalo".into();
+        objects.remove("l");
+        objects.remove("e2");
+        // Allí: «a» cambió de texto y de color, «f» se borró y hay una nueva.
+        let mut other: Value = serde_json::from_str(&text).unwrap();
+        let nodes = other["nodes"].as_array_mut().unwrap();
+        nodes.retain(|n| n["id"] != "f");
+        for node in nodes.iter_mut().filter(|n| n["id"] == "a") {
+            node["text"] = "Otra".into();
+            node.as_object_mut().unwrap().remove("color");
+        }
+        nodes.push(json!({"id":"n","type":"text","text":"Nueva","x":0,"y":0,"width":9,"height":9}));
+        other["edges"]
+            .as_array_mut()
+            .unwrap()
+            .retain(|e| e["id"] != "e1");
+        let found: HashMap<_, _> = changes(&objects, &synced, &other.to_string(), true)
+            .unwrap()
+            .into_iter()
+            .collect();
+        assert_eq!(
+            found["a"],
+            json!({ "text": "Otra", "color": null, "fill": null })
+        );
+        assert!(found["f"].is_null() && found["e1"].is_null());
+        assert_eq!(found["n"]["text"], "Nueva");
+        assert!(!found.contains_key("l") && !found.contains_key("g"));
+        // Sin adoptar, lo común se queda como estaba y lo nuevo entra igual.
+        let kept = changes(&objects, &BTreeSet::new(), &other.to_string(), false).unwrap();
+        assert!(kept.iter().all(|(id, _)| id != "a") && kept.iter().any(|(id, _)| id == "n"));
+        // Lo borrado aquí no vuelve al escribir.
+        let (text, _) = merged(&objects, &synced, Some(&text));
+        assert!(!text.contains("jsoncanvas.org") && text.contains("fromSide"));
+        assert!(changes(&objects, &synced, "{", true).is_err());
     }
 
     #[test]

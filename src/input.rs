@@ -13,6 +13,7 @@ pub mod visual;
 use crate::theme;
 pub use chrome::fold;
 
+pub(crate) use markdown::embed;
 pub use markdown::{GUTTER, local, render_slide, render_static};
 use std::{ops::Range, time::Instant};
 
@@ -22,6 +23,14 @@ impl gpui::EventEmitter<Edited> for TextInput {}
 /// Se ha pedido una imagen: quien conoce la bóveda la elige y la copia.
 pub struct PickImage;
 impl gpui::EventEmitter<PickImage> for TextInput {}
+
+/// Grabar audio en el cursor.
+pub struct RecordHere;
+impl gpui::EventEmitter<RecordHere> for TextInput {}
+
+/// Un enlace a un archivo de la rama, tal como está escrito.
+pub struct FileLink(pub String);
+impl gpui::EventEmitter<FileLink> for TextInput {}
 
 /// Un enlace a otra nota, tal como está escrito: hay que abrirla o, si no, solo crearla.
 pub struct NoteLink {
@@ -439,6 +448,10 @@ impl TextInput {
             }
             if let Some(url) = self.link_at(at) {
                 cx.emit(WebLink(url));
+                return;
+            }
+            if let Some(file) = self.file_at(at) {
+                cx.emit(FileLink(file));
                 return;
             }
             if let Some(range) = self.footnote_jump(at) {

@@ -14,7 +14,11 @@ use krilla::{
     paint::{Fill, Stroke},
     text::{Font, TextDirection},
 };
-use std::{collections::HashMap, rc::Rc, sync::Arc};
+use std::{
+    collections::{HashMap, HashSet, VecDeque},
+    rc::Rc,
+    sync::Arc,
+};
 use unicode_segmentation::UnicodeSegmentation;
 
 /// A4, en puntos.
@@ -356,6 +360,119 @@ struct Composer<'a> {
     place: &'a Place,
     pages: Vec<Vec<Draw>>,
     y: f32,
+    /// Las notas al pie de la hoja, por su número menos uno.
+    notes: &'a [super::doc::Item],
+    /// Las que ya tienen sitio: cada una sale una vez, en la página donde se cita primero.
+    cited: HashSet<usize>,
+    /// Trozos de nota que esperan sitio al pie de esta página o de las siguientes.
+    waiting: VecDeque<Foot>,
+    /// Lo que ocupan las notas al pie de cada página, con su raya.
+    feet: Vec<f32>,
+    /// Sus dibujos, que se escriben tras los del texto: así se leen y se copian en orden.
+    footers: Vec<Vec<Draw>>,
+    /// Al componer una nota: página sin fin, y las alturas por donde se puede cortar.
+    cuts: Option<Vec<f32>>,
+}
+
+/// Una nota al pie compuesta aparte, con `y` desde cero.
+struct Foot {
+    draws: Vec<Draw>,
+    cuts: Vec<f32>,
+    height: f32,
+}
+
+/// Las notas van más pequeñas que el texto.
+const FOOT: f32 = 0.82;
+/// La raya y su aire, sobre las notas de una página.
+const FOOT_RULE: f32 = 14.;
+/// Lo más que ocupan las notas en una página: el resto de una larga sigue en la siguiente.
+const MAX_FOOT: f32 = (BOTTOM - TOP) * 0.5;
+
+impl Draw {
+    /// El mismo dibujo, `zoom` veces más grande desde el origen y luego movido.
+    fn moved(mut self, zoom: f32, dx: f32, dy: f32) -> Self {
+        let place = |x: &mut f32, y: &mut f32| {
+            *x = *x * zoom + dx;
+            *y = *y * zoom + dy;
+        };
+        match &mut self {
+            Draw::Text { x, y, size, .. } => {
+                place(x, y);
+                *size *= zoom;
+            }
+            Draw::Check { x, y, .. } => place(x, y),
+            Draw::Formula { x, y, zoom: z, .. } => {
+                place(x, y);
+                *z *= zoom;
+            }
+            Draw::Rect { x, y, w, h, .. }
+            | Draw::Image { x, y, w, h, .. }
+            | Draw::Link { x, y, w, h, .. } => {
+                place(x, y);
+                *w *= zoom;
+                *h *= zoom;
+            }
+            Draw::Path { points, .. } => {
+                for (x, y) in points {
+                    place(x, y);
+                }
+            }
+        }
+        self
+    }
+
+    fn top(&self) -> f32 {
+        match self {
+            Draw::Text { y, .. }
+            | Draw::Check { y, .. }
+            | Draw::Formula { y, .. }
+            | Draw::Rect { y, .. }
+            | Draw::Image { y, .. }
+            | Draw::Link { y, .. } => *y,
+            Draw::Path { points, .. } => points.iter().map(|p| p.1).fold(f32::INFINITY, f32::min),
+        }
+    }
+}
+
+impl Foot {
+    /// Aparta lo que cabe en `room`, por la última línea que entra entera. Con `force`, al
+    /// menos la primera, aunque no quepa.
+    fn split(&mut self, room: f32, force: bool) -> Option<Foot> {
+        if self.height <= room {
+            return Some(Foot {
+                draws: std::mem::take(&mut self.draws),
+                cuts: Vec::new(),
+                height: std::mem::take(&mut self.height),
+            });
+        }
+        let cut = self
+            .cuts
+            .iter()
+            .copied()
+            .rfind(|c| *c <= room)
+            .or_else(|| force.then(|| self.cuts.first().copied().unwrap_or(self.height)))?;
+        let (head, rest): (Vec<Draw>, Vec<Draw>) = std::mem::take(&mut self.draws)
+            .into_iter()
+            .partition(|d| d.top() < cut - 0.01);
+        self.draws = rest.into_iter().map(|d| d.moved(1., 0., -cut)).collect();
+        self.cuts.retain(|c| *c > cut + 0.01);
+        for c in &mut self.cuts {
+            *c -= cut;
+        }
+        self.height -= cut;
+        Some(Foot {
+            draws: head,
+            cuts: Vec::new(),
+            height: cut,
+        })
+    }
+}
+
+/// Los números de nota de una línea, como posiciones.
+fn marks(line: &Line) -> impl Iterator<Item = usize> + '_ {
+    line.frags
+        .iter()
+        .filter_map(|f| f.style.note.as_ref()?.parse::<usize>().ok()?.checked_sub(1))
 }
 
 fn compose(doc: &Document, place: &Place, fonts: &mut Fonts) -> Vec<Vec<Draw>> {
@@ -364,6 +481,12 @@ fn compose(doc: &Document, place: &Place, fonts: &mut Fonts) -> Vec<Vec<Draw>> {
         place,
         pages: vec![Vec::new()],
         y: TOP,
+        notes: &doc.notes.items,
+        cited: HashSet::new(),
+        waiting: VecDeque::new(),
+        feet: vec![0.],
+        footers: vec![Vec::new()],
+        cuts: None,
     };
     let all = Context {
         x: MARGIN,
@@ -382,13 +505,19 @@ fn compose(doc: &Document, place: &Place, fonts: &mut Fonts) -> Vec<Vec<Draw>> {
     composer.text(&title, 24., 1.25, &bold, all, Align::Left);
     composer.y += 12.;
     composer.blocks(&doc.blocks, all);
-    if !doc.notes.items.is_empty() {
-        // Las notas al pie van al final, tras una raya, numeradas como en el texto.
-        composer.y += 8.;
-        composer.blocks(&[Block::Rule], all);
-        composer.list(&doc.notes, all);
+    // Las que solo se citan dentro de otra nota van al pie de la última página, y lo que
+    // quede de una nota larga, en páginas propias.
+    composer.hold(0., (0..doc.notes.items.len()).collect());
+    while !composer.waiting.is_empty() {
+        composer.new_page();
     }
-    composer.pages
+    let Composer {
+        mut pages, footers, ..
+    } = composer;
+    for (page, footer) in pages.iter_mut().zip(footers) {
+        page.extend(footer);
+    }
+    pages
 }
 
 impl Composer<'_> {
@@ -398,16 +527,139 @@ impl Composer<'_> {
 
     fn new_page(&mut self) {
         self.pages.push(Vec::new());
+        self.feet.push(0.);
+        self.footers.push(Vec::new());
         self.y = TOP;
+        // Lo que no cupo de las notas de antes sigue aquí, y algo entra siempre.
+        self.fill(TOP, true);
+    }
+
+    /// Hasta dónde llega el texto en una página: encima de sus notas.
+    fn floor(&self, page: usize) -> f32 {
+        match self.cuts {
+            Some(_) => f32::INFINITY,
+            None => BOTTOM - self.feet[page],
+        }
+    }
+
+    fn bottom(&self) -> f32 {
+        self.floor(self.pages.len() - 1)
+    }
+
+    /// Como `need`, para una línea de `height` que cita estas notas: pasa de página si no
+    /// cabe con el principio de la primera, y les hace sitio al pie.
+    fn hold(&mut self, height: f32, marks: Vec<usize>) -> bool {
+        let mut new = Vec::new();
+        for n in marks {
+            if self.cuts.is_none() && n < self.notes.len() && self.cited.insert(n) {
+                new.push(self.foot(n));
+            }
+        }
+        let least = match new.first() {
+            Some(foot) if self.waiting.is_empty() => {
+                let rule = if self.feet.last() == Some(&0.) {
+                    FOOT_RULE
+                } else {
+                    0.
+                };
+                rule + foot.cuts.first().copied().unwrap_or(foot.height)
+            }
+            _ => 0.,
+        };
+        let broke = self.need(height + least);
+        if !new.is_empty() {
+            self.waiting.extend(new);
+            self.fill(self.y + height, false);
+        }
+        broke
+    }
+
+    /// Una nota compuesta aparte, con su número.
+    fn foot(&mut self, n: usize) -> Foot {
+        let mut inner = Composer {
+            fonts: &mut *self.fonts,
+            place: self.place,
+            pages: vec![Vec::new()],
+            y: 0.,
+            notes: &[],
+            cited: HashSet::new(),
+            waiting: VecDeque::new(),
+            feet: vec![0.],
+            footers: vec![Vec::new()],
+            cuts: Some(Vec::new()),
+        };
+        let cx = Context {
+            x: 0.,
+            width: WIDTH / FOOT,
+            color: TEXT,
+            tight: true,
+        };
+        inner.item(&self.notes[n], Some(n as u64 + 1), 0, cx);
+        let height = inner.y * FOOT;
+        Foot {
+            draws: inner
+                .pages
+                .into_iter()
+                .flatten()
+                .map(|d| d.moved(FOOT, MARGIN, 0.))
+                .collect(),
+            cuts: inner
+                .cuts
+                .unwrap_or_default()
+                .into_iter()
+                .map(|c| c * FOOT)
+                .filter(|c| *c < height - 0.01)
+                .collect(),
+            height,
+        }
+    }
+
+    /// Pone al pie las notas que esperan, en orden, con el texto llegando hasta `used`.
+    fn fill(&mut self, used: f32, mut force: bool) {
+        let page = self.pages.len() - 1;
+        while let Some(foot) = self.waiting.front_mut() {
+            let taken = self.feet[page];
+            let start = if taken == 0. { FOOT_RULE } else { taken };
+            let room = MAX_FOOT.min(BOTTOM - used) - start;
+            let Some(piece) = foot.split(room, std::mem::take(&mut force)) else {
+                return;
+            };
+            let footer = &mut self.footers[page];
+            if taken == 0. {
+                footer.push(Draw::Rect {
+                    x: MARGIN,
+                    y: BOTTOM - FOOT_RULE + 5.,
+                    w: WIDTH / 3.,
+                    h: 0.6,
+                    color: LINE,
+                });
+            }
+            // Las que ya estaban suben para dejar sitio debajo.
+            *footer = std::mem::take(footer)
+                .into_iter()
+                .map(|d| d.moved(1., 0., -piece.height))
+                .collect();
+            self.feet[page] = start + piece.height;
+            let y = BOTTOM - piece.height;
+            footer.extend(piece.draws.into_iter().map(|d| d.moved(1., 0., y)));
+            if foot.height > 0.01 {
+                return;
+            }
+            self.waiting.pop_front();
+        }
     }
 
     /// Pasa de página si `height` no cabe, salvo que la página esté vacía.
     fn need(&mut self, height: f32) -> bool {
-        if self.y + height > BOTTOM && self.y > TOP + 0.5 {
+        let mut broke = false;
+        while self.y + height > self.bottom()
+            // Una página que empieza con notas de la anterior también puede no bastar.
+            && (self.y > TOP + 0.5 || self.feet.last() > Some(&0.) && height < BOTTOM - TOP)
+        {
             self.new_page();
-            return true;
+            broke = true;
         }
-        false
+        broke
     }
 
     fn blocks(&mut self, blocks: &[Block], cx: Context) {
@@ -479,6 +731,17 @@ impl Composer<'_> {
                     self.y += 20.;
                 }
             }
+            self.cut();
+        }
+    }
+
+    /// Por aquí se puede partir una nota al pie.
+    fn cut(&mut self) {
+        let y = self.y;
+        if let Some(cuts) = &mut self.cuts
+            && cuts.last().is_none_or(|last| *last < y)
+        {
+            cuts.push(y);
         }
     }
 
@@ -494,9 +757,10 @@ impl Composer<'_> {
         color: Color,
     ) {
         let last = self.pages.len() - 1;
+        let floors: Vec<f32> = (0..=last).map(|page| self.floor(page)).collect();
         for (page, draws) in self.pages.iter_mut().enumerate().skip(start.0) {
             let top = if page == start.0 { start.1 } else { TOP };
-            let bottom = if page == last { end_y } else { BOTTOM };
+            let bottom = if page == last { end_y } else { floors[page] };
             if bottom <= top {
                 continue;
             }
@@ -548,11 +812,12 @@ impl Composer<'_> {
             let gap = 1.;
             let extra_above = (above + gap - ascent).max(0.);
             let extra_below = (below + gap - (height - ascent)).max(0.);
-            self.need(height + extra_above + extra_below);
+            self.hold(height + extra_above + extra_below, marks(&line).collect());
             let baseline = self.y + extra_above + ascent;
             first.get_or_insert((self.pages.len() - 1, baseline));
             self.emit(&line, cx.x, baseline, size, cx.width, align, cx.color, true);
             self.y += height + extra_above + extra_below;
+            self.cut();
         }
         first
     }
@@ -818,27 +1083,34 @@ impl Composer<'_> {
     }
 
     fn list(&mut self, list: &List, cx: Context) {
-        let level = ((cx.x - MARGIN) / INDENT) as usize;
+        let level = ((cx.x - MARGIN).max(0.) / INDENT) as usize;
+        for (i, item) in list.items.iter().enumerate() {
+            self.item(item, list.start.map(|start| start + i as u64), level, cx);
+        }
+    }
+
+    /// Un elemento de lista, con su casilla, su número o su viñeta.
+    fn item(&mut self, item: &super::doc::Item, number: Option<u64>, level: usize, cx: Context) {
         let inside = Context {
             x: cx.x + INDENT,
             width: cx.width - INDENT,
             tight: true,
             ..cx
         };
-        for (i, item) in list.items.iter().enumerate() {
+        {
             // La marca va en la línea del primer párrafo: los dos pasan juntos de página.
             self.need(BODY * 1.45);
             let page = self.pages.len() - 1;
             let baseline = self.y + (BODY * 1.45 - BODY) / 2. + BODY * 0.8;
             let mark_x = cx.x + 4.;
-            match (item.task, list.start) {
+            match (item.task, number) {
                 (Some(done), _) => self.pages[page].push(Draw::Check {
                     x: mark_x - 1.,
                     y: baseline - 8.,
                     done,
                 }),
-                (None, Some(start)) => {
-                    let number = format!("{}.", start + i as u64);
+                (None, Some(number)) => {
+                    let number = format!("{number}.");
                     let style = Style::default();
                     let w = self.measure(&number, &style, BODY);
                     let span = [Span {
@@ -908,7 +1180,7 @@ impl Composer<'_> {
             // `scale` ya reduce el código: aquí se compensa para que mida `size`.
             let lines = self.wrap(&span, size / 0.9, cx.width - 2. * pad, &style, true);
             for line in lines {
-                if self.y + height > BOTTOM - pad && self.y > TOP + 0.5 {
+                if self.y + height > self.bottom() - pad && self.y > TOP + 0.5 {
                     self.new_page();
                     self.y += pad;
                 }
@@ -1006,7 +1278,8 @@ impl Composer<'_> {
             } else {
                 row_lines(self, r)
             };
-            let broke = self.need(row_height);
+            let cited = lines.iter().flatten().flat_map(marks).collect();
+            let broke = self.hold(row_height, cited);
             // La cabecera se repite al principio de cada página.
             if broke && r > 0 {
                 let again = header
@@ -1629,7 +1902,7 @@ mod tests {
 
     fn place() -> Place {
         Place {
-            base: "/no/existe".into(),
+            note: "/no/existe/Nota.md".into(),
             root: "/no/existe".into(),
         }
     }
@@ -1678,6 +1951,85 @@ mod tests {
     }
 
     #[test]
+    fn each_footnote_goes_at_the_foot_of_the_page_that_cites_it() {
+        let Some(mut fonts) = fonts() else { return };
+        let mut note = String::new();
+        for i in 1..=90 {
+            note.push_str(&format!("Párrafo {i} con su dato[^{i}] y algo más.\n\n"));
+        }
+        note.push_str("| a |\n|---|\n| celda[^t] |\n\n");
+        for i in 1..=90 {
+            note.push_str(&format!("[^{i}]: Fuente número {i}.\n"));
+        }
+        note.push_str("[^t]: Fuente de la tabla.\n");
+        let pages = compose(&parse("N", &note), &place(), &mut fonts);
+        assert!(pages.len() > 2);
+        for (n, page) in pages.iter().enumerate() {
+            let mut body: f32 = 0.;
+            let mut foot = f32::INFINITY;
+            let mut last = 0.;
+            for draw in page {
+                let Draw::Text { text, y, size, .. } = draw else {
+                    continue;
+                };
+                assert!(*y < BOTTOM + 2., "página {n}: {text} en {y}");
+                if text.starts_with("Fuente") {
+                    assert!(*y > last, "en orden");
+                    last = *y;
+                    foot = foot.min(*y - size);
+                    // En la misma página que su cita.
+                    if let Some(i) = text.strip_prefix("Fuente número ") {
+                        let cited = format!("Párrafo {} con su dato", i.trim_end_matches('.'));
+                        assert!(
+                            page.iter()
+                                .any(|d| matches!(d, Draw::Text { text, .. } if *text == cited)),
+                            "{cited}"
+                        );
+                    }
+                } else if text.starts_with("Párrafo") || text == "celda" {
+                    body = body.max(*y);
+                }
+            }
+            assert!(body < foot, "página {n}: el texto pisa las notas");
+        }
+        let all = texts(&pages);
+        assert_eq!(
+            all.iter().filter(|(_, t)| t.starts_with("Fuente")).count(),
+            91
+        );
+    }
+
+    #[test]
+    fn a_huge_footnote_goes_on_in_the_next_pages() {
+        let Some(mut fonts) = fonts() else { return };
+        let lines: Vec<String> = (0..150).map(|i| format!("    Renglón {i}.")).collect();
+        let note = format!(
+            "Dato[^1] y otro[^2].\n\n{}\n[^1]: Empieza.\n\n{}\n\n[^2]: La segunda, que cita otra[^3].\n[^3]: La tercera.\n",
+            "Texto que sigue.\n\n".repeat(20),
+            lines.join("\n\n"),
+        );
+        let pages = compose(&parse("N", &note), &place(), &mut fonts);
+        let all = texts(&pages);
+        let found: Vec<_> = all
+            .iter()
+            .filter(|(_, t)| t.starts_with("Renglón"))
+            .map(|(_, t)| t.clone())
+            .collect();
+        let wanted: Vec<_> = (0..150).map(|i| format!("Renglón {i}.")).collect();
+        assert_eq!(found, wanted);
+        let at = |start: &str| all.iter().find(|(_, t)| t.starts_with(start)).unwrap().0;
+        assert_eq!(at("Empieza"), 0);
+        assert!(at("La segunda") >= at("Renglón 149") && at("La tercera") >= at("La segunda"));
+        for page in &pages {
+            for draw in page {
+                if let Draw::Text { y, .. } = draw {
+                    assert!(*y > TOP - 1. && *y < BOTTOM + 2., "{y}");
+                }
+            }
+        }
+    }
+
+    #[test]
     fn long_notes_flow_onto_new_pages() {
         let Some(mut fonts) = fonts() else { return };
         let note: String = (0..120)
@@ -1713,6 +2065,12 @@ mod tests {
             place: &place(),
             pages: Vec::new(),
             y: TOP,
+            notes: &[],
+            cited: Default::default(),
+            waiting: Default::default(),
+            feet: Vec::new(),
+            footers: Vec::new(),
+            cuts: None,
         };
         for page in &pages {
             for draw in page {
