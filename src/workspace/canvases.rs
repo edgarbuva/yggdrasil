@@ -794,7 +794,7 @@ impl Workspace {
             let closing = match action {
                 Navigation::Exit | Navigation::Switch(..) | Navigation::Space(_) => true,
                 Navigation::Fragment(reference) => reference.vault != self.vault.id,
-                Navigation::Change(path, ..) => path == &board.path,
+                Navigation::Change(path, ..) => board.path.starts_with(path),
                 Navigation::Close(id, index) => {
                     self.panes.items[id].tabs[*index].id == tab.id
                         && Rc::strong_count(&board.server) == 1

@@ -2,6 +2,22 @@
 
 Cada apartado encabeza la página de su versión en GitHub. El proyecto sigue el [versionado semántico](https://semver.org/lang/es/).
 
+## [1.9.1] - 2026-12-23
+
+- **Kanban dentro de una hoja**: `/` › Kanban pone un tablero con sus columnas, sin crear una Base. Las tarjetas se arrastran, se escriben y se cambian ahí mismo, y pueden enlazar hojas. En el archivo es una tabla Markdown con `<!-- kanban -->` encima; cualquier tabla se puede ver así desde su menú.
+- **Bases más fáciles**: las vistas son pestañas con su menú para renombrarlas, duplicarlas, moverlas, cambiar su forma y, por fin, **eliminarlas**. «+ Vista» explica cada una, un kanban nuevo trae ya sus columnas, y los botones dicen lo que hacen.
+- **Audios en la hoja**: un enlace a un audio en su propia línea se ve como un reproductor, con botón de reproducir y la onda del sonido como barra de progreso.
+- **Manual nuevo**: índice desplegable con los apartados de cada capítulo, buscador en todo el texto, capturas, los atajos con las teclas de tu sistema, y capítulos propios para Kanban, Bases y Carpetas.
+- **Vista avanzada por carpetas**: la lista separa las carpetas, que se despliegan, de las hojas sueltas, y tiene buscador. Las Bases salen ahí, entre las hojas. Un botón vuelve a la lista por fecha.
+- **El camino de la hoja lleva a su sitio**: pulsar la rama, una carpeta o el nombre, arriba de la hoja, la busca en la barra lateral, despliega lo que haga falta y la resalta unos segundos.
+- **Carpetas**: se pueden borrar, renombrar y arrastrar dentro y fuera de otras. Los enlaces, las imágenes y los audios de sus hojas siguen funcionando.
+- **Borrar es inmediato**: la hoja o la carpeta sale de la lista en el momento, sin esperar a la papelera del sistema, y vuelve si algo falla.
+- **Pegar imágenes** del portapapeles en una hoja: se guardan en `adjuntos`.
+- **Permiso del micrófono**: Windows y Linux no lo piden a las apps de escritorio, así que lo pide Drasil la primera vez. Si está bloqueado, lo dice y abre los ajustes del sistema.
+- En Windows, un campo recién abierto (como el nombre de una hoja nueva) podía verse activo y no dejar escribir hasta cambiar de aplicación.
+- Renombrar una Base ya no la convierte en una hoja `.md`, y un canvas o una Base recién creados salen en la vista avanzada al momento.
+- Escribir «-» y luego texto sin espacio ya no deshace la viñeta.
+
 ## [1.9.0] - 2026-12-23
 
 - **Bases con cuentas**: columnas calculadas (`formulas`) con aritmética, `if()`, fechas y funciones, y resúmenes al pie de cada columna (suma, media, cuántas tienen valor…). Leen el formato de Obsidian y también las ve la IA con `query_base`.

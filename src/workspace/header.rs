@@ -174,6 +174,53 @@ pub(crate) fn adopt(root: &Path, source: &Path) -> io::Result<String> {
     copy_in(root, source)
 }
 
+/// Guarda una imagen del portapapeles en `adjuntos` y devuelve su ruta desde la raíz. Lo que
+/// llega sin comprimir (BMP, TIFF…) pasa a PNG, que ocupa muchísimo menos.
+fn keep_image(root: &Path, image: gpui::Image) -> io::Result<String> {
+    use gpui::ImageFormat as F;
+    let (bytes, ext) = match image.format {
+        F::Png => (image.bytes, "png"),
+        F::Jpeg => (image.bytes, "jpg"),
+        F::Webp => (image.bytes, "webp"),
+        F::Gif => (image.bytes, "gif"),
+        F::Svg => (image.bytes, "svg"),
+        _ => {
+            let read = ::image::load_from_memory(&image.bytes).map_err(io::Error::other)?;
+            drop(image);
+            let mut png = io::Cursor::new(Vec::new());
+            read.write_to(&mut png, ::image::ImageFormat::Png)
+                .map_err(io::Error::other)?;
+            (png.into_inner(), "png")
+        }
+    };
+    let dir = root.join(FOLDER);
+    fs::create_dir_all(&dir)?;
+    let stem = jiff::Zoned::now()
+        .strftime("Imagen %Y-%m-%d %H.%M.%S")
+        .to_string();
+    for n in 1..1000 {
+        let name = match n {
+            1 => format!("{stem}.{ext}"),
+            n => format!("{stem} {n}.{ext}"),
+        };
+        let mut file = match fs::File::create_new(dir.join(&name)) {
+            Ok(file) => file,
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        };
+        if let Err(e) = io::Write::write_all(&mut file, &bytes) {
+            drop(file);
+            // A medias no sirve, y la acaba de crear esta función.
+            fs::remove_file(dir.join(&name)).ok();
+            return Err(e);
+        }
+        return Ok(format!("{FOLDER}/{name}"));
+    }
+    Err(io::Error::other(
+        "Ya hay demasiadas imágenes de este segundo.",
+    ))
+}
+
 /// Copia un archivo a `adjuntos` de la bóveda y devuelve su ruta desde la raíz. Si ya estaba
 /// dentro, lo usa donde está; si ya se copió igual, no lo copia otra vez.
 pub(crate) fn copy_in(root: &Path, source: &Path) -> io::Result<String> {
@@ -378,6 +425,66 @@ impl Workspace {
                 cx.notify();
             }
         });
+    }
+
+    /// Guarda en `adjuntos` lo pegado que no es texto y lo pone en el cursor: las imágenes a la
+    /// vista y los demás archivos como enlace.
+    pub(super) fn paste_media(
+        &mut self,
+        editor: Entity<input::TextInput>,
+        media: &input::PasteMedia,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let root = self.vault.path.clone();
+        let job = match media {
+            input::PasteMedia::Image(image) => {
+                let image = image.clone();
+                cx.background_executor()
+                    .spawn(async move { vec![keep_image(&root, image).map(|path| (path, true))] })
+            }
+            input::PasteMedia::Files(files) => {
+                let files = files.clone();
+                cx.background_executor().spawn(async move {
+                    files
+                        .iter()
+                        .map(|file| {
+                            if !file.is_file() {
+                                let why = format!("«{}» no es un archivo.", label(file));
+                                return Err(io::Error::other(why));
+                            }
+                            copy_in(&root, file).map(|path| (path, drawable(file)))
+                        })
+                        .collect()
+                })
+            }
+        };
+        cx.spawn_in(w, async move |this, cx| {
+            let done: Vec<io::Result<(String, bool)>> = job.await;
+            this.update_in(cx, |v, w, cx| {
+                for item in done {
+                    match item {
+                        Ok((path, image)) => {
+                            let file = v.vault.path.join(&path);
+                            let Some(path) = v.path_from(&editor, &file) else {
+                                continue;
+                            };
+                            editor.update(cx, |editor, cx| {
+                                if image {
+                                    editor.insert_image(&path, w, cx)
+                                } else {
+                                    editor.insert_file(&path, w, cx)
+                                }
+                            });
+                        }
+                        Err(e) => v.explorer.error = Some(format!("No se pudo pegar. {e}")),
+                    }
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
     }
 
     fn cover_image(&mut self, tab: usize, w: &mut Window, cx: &mut Context<Self>) {
@@ -825,7 +932,7 @@ impl Workspace {
 
 #[cfg(test)]
 mod tests {
-    use super::{BLENDS, COLORS, adopt, fs, icon_of, io, paint, peek};
+    use super::{BLENDS, COLORS, adopt, fs, icon_of, io, keep_image, paint, peek};
 
     #[test]
     fn every_cover_has_paint() {
@@ -847,6 +954,27 @@ mod tests {
             "---\ntags: x\nicon: 🌱\n---\n".to_owned() + &"ñ".repeat(9000),
         )?;
         assert_eq!(peek(&path).as_deref(), Some("🌱"));
+        Ok(())
+    }
+
+    #[test]
+    fn pasted_images_are_kept_as_files() -> io::Result<()> {
+        let vault = tempfile::tempdir()?;
+        let png = |bytes: &[u8]| gpui::Image::from_bytes(gpui::ImageFormat::Png, bytes.to_vec());
+        let first = keep_image(vault.path(), png(b"uno"))?;
+        let second = keep_image(vault.path(), png(b"dos"))?;
+        assert!(first.starts_with("adjuntos/Imagen ") && first.ends_with(".png"));
+        assert_ne!(first, second, "no se pisan");
+        assert_eq!(fs::read(vault.path().join(&first))?, b"uno");
+        // Lo que el editor no sabe pintar se guarda como PNG.
+        let mut bmp = io::Cursor::new(Vec::new());
+        ::image::DynamicImage::new_rgb8(2, 2)
+            .write_to(&mut bmp, ::image::ImageFormat::Bmp)
+            .map_err(io::Error::other)?;
+        let image = gpui::Image::from_bytes(gpui::ImageFormat::Bmp, bmp.into_inner());
+        let third = keep_image(vault.path(), image)?;
+        assert!(third.ends_with(".png"));
+        assert!(fs::read(vault.path().join(third))?.starts_with(b"\x89PNG"));
         Ok(())
     }
 

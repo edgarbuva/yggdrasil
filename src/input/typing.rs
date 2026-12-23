@@ -602,6 +602,34 @@ fn join(text: &str, list: &[Block], i: usize, j: usize) -> Edit {
     )
 }
 
+/// Una línea con solo «-», «+» o «1.» ya se ve como viñeta, pero sin espacio detrás dejaría de
+/// serlo al escribir («-texto»). Dice si hay que poner ese espacio antes de `typed`.
+///
+/// No lo pide lo que con ese signo es otra cosa: «--», «->», «+-», «1.5» o el propio espacio.
+/// «*» queda fuera porque también empieza una cursiva.
+pub fn wants_space(text: &str, list: &[Block], at: usize, typed: &str) -> bool {
+    let Some(first) = typed.chars().next() else {
+        return false;
+    };
+    let block = &list[home(list, at)];
+    if block.item.is_none() || block.literal || block.code {
+        return false;
+    }
+    let line = text[..at].rfind('\n').map_or(0, |i| i + 1);
+    if !text[at..].is_empty() && !text[at..].starts_with(['\n', '\r']) {
+        return false;
+    }
+    let mark = text[line..at].trim_start();
+    let digits = mark.bytes().take_while(u8::is_ascii_digit).count();
+    match &mark[digits..] {
+        "-" | "+" if digits == 0 => {
+            !first.is_whitespace() && !matches!(first, '-' | '+' | '>' | '=' | '|')
+        }
+        "." | ")" if digits > 0 => first.is_alphabetic(),
+        _ => false,
+    }
+}
+
 /// Intro con el cursor en `at`.
 pub fn enter(text: &str, list: &[Block], at: usize) -> Edit {
     let eol = visual::eol(text);
@@ -812,6 +840,36 @@ mod tests {
             assert_eq!(at, *expected);
         }
         assert_eq!(step(text, &list, at, false), at);
+    }
+
+    #[test]
+    fn a_bare_bullet_gets_its_space_when_writing() {
+        let wants = |text: &str, typed: &str| {
+            super::wants_space(
+                text,
+                &super::super::markdown::blocks(text),
+                text.len(),
+                typed,
+            )
+        };
+        for text in ["-", "+", "1.", "- uno\n-", "Texto\n\n-"] {
+            assert!(wants(text, "t"), "{text:?}");
+        }
+        assert!(wants("-", "5") && wants("-", "["));
+        // Lo que ya tiene espacio, o es otra cosa, se queda como está.
+        for (text, typed) in [
+            ("- ", "t"),
+            ("-", " "),
+            ("-", "-"),
+            ("-", ">"),
+            ("1.", "5"),
+            ("*", "c"),
+            ("hola", "t"),
+            ("", "-"),
+            ("```\n-", "t"),
+        ] {
+            assert!(!wants(text, typed), "{text:?} + {typed:?}");
+        }
     }
 
     #[test]

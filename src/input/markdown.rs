@@ -77,9 +77,10 @@ pub(super) struct Body {
     highlight: Option<(Range<usize>, Instant, SharedString)>,
     pub(super) reveal: bool,
     /// Carpeta de la nota: de ella parten las rutas de las imágenes.
-    base: PathBuf,
+    pub(super) base: PathBuf,
     pub(super) root: PathBuf,
     pub(super) pictures: Pictures,
+    pub(super) sounds: super::sounds::Sounds,
     /// Notas, apartados y bloques incrustados con `![[…]]`.
     pub(super) embeds: super::embeds::Embeds,
     /// Consultas vivas, bloques ```consulta.
@@ -108,6 +109,8 @@ pub(super) struct Body {
     pub(super) comment: Option<Entity<TextInput>>,
     /// Respuesta que se está escribiendo, y a qué comentario.
     pub(super) reply: Option<(String, Entity<TextInput>)>,
+    /// La tarjeta o la columna de un kanban que se está escribiendo.
+    pub(super) board: Option<super::boards::Writing>,
     /// Markdown puro: el archivo tal cual, como un solo texto, con colores de sintaxis.
     pub(super) raw: bool,
     /// Código (un archivo SQL): siempre puro, sin colores de Markdown y en fuente mono.
@@ -1114,8 +1117,12 @@ pub(super) struct Block {
     pub item: Option<Item>,
     /// Destino y texto alternativo de una imagen que ocupa su propia línea.
     pub image: Option<(String, String)>,
+    /// Un párrafo que es solo un enlace a un audio: destino y texto. Se ve un reproductor.
+    pub sound: Option<(String, String)>,
     /// Comentario que pide un gráfico de la tabla de debajo.
     pub chart: Option<crate::chart::Kind>,
+    /// La tabla de un kanban: el bloque es ella y el comentario de encima.
+    pub board: Option<Range<usize>>,
     pub rows: Vec<Vec<Range<usize>>>,
     pub literal: bool,
     /// Propiedades del principio: no se dibujan como texto.
@@ -1185,13 +1192,14 @@ impl Block {
                 || self.code
                 || self.rule
                 || self.image.is_some()
+                || self.sound.is_some()
                 || self.quote && !self.line
                 || !self.rows.is_empty())
     }
 
     /// Se selecciona y se borra entero: no tiene texto propio.
     pub fn solid(&self) -> bool {
-        self.rule || self.image.is_some()
+        self.rule || self.image.is_some() || self.sound.is_some() || self.board.is_some()
     }
 
     /// Parte que se puede editar, sin el prefijo que da tipo al bloque.
@@ -1601,16 +1609,28 @@ pub(super) fn blocks(text: &str) -> Vec<Block> {
             block.literal = true;
         } else if paragraph {
             block.embed = embed(raw);
+            block.sound = super::sounds::sound(raw);
         }
         if block.heading > 0 && raw.trim().bytes().all(|b| b == b'#') && !raw.ends_with([' ', '\t'])
         {
             // «#» a secas todavía no es un título: falta el espacio.
             block.heading = 0;
             block.literal = true;
-        } else if raw.starts_with("![") {
+        } else if raw.starts_with("![") && block.sound.is_none() {
             block.image = image(raw);
         }
         seen = span.end.max(block.range.end);
+        if super::table::is(&block)
+            && let Some(mark) = out.list.last_mut()
+            && mark.chart == Some(crate::chart::Kind::Board)
+            && text[mark.range.end..block.range.start].trim().is_empty()
+        {
+            // Un kanban es un solo bloque: se mueve, se copia y se borra entero.
+            mark.board = Some(block.range.clone());
+            mark.range.end = block.range.end;
+            out.end = Some(block.range.end);
+            continue;
+        }
         out.push(block);
     }
     out.fill(text.len());
@@ -1781,6 +1801,7 @@ impl TextInput {
             base: base.to_owned(),
             root: root.to_owned(),
             pictures: Pictures::default(),
+            sounds: Default::default(),
             embeds: Default::default(),
             queries: Default::default(),
             origin: Cell::default(),
@@ -1797,6 +1818,7 @@ impl TextInput {
             find: None,
             comment: None,
             reply: None,
+            board: None,
             raw: false,
             code: false,
             sketch: None,
@@ -3324,6 +3346,14 @@ impl TextInput {
                             // Con el ancho ya decidido, el alto sale de la proporción.
                             .child(div().flex_1().min_w_0().child(picture))
                     }
+                    _ if let Some((dest, name)) = &block.sound => row
+                        .relative()
+                        .child(div().absolute().top_0().left_0().child(piece))
+                        .child(self.sound_view(start, dest, name, active, t, cx)),
+                    _ if block.board.is_some() => row
+                        .relative()
+                        .child(div().absolute().top_0().left_0().child(piece))
+                        .child(self.board_view(block, active, t, cx)),
                     // Las notas al pie van en su recuadro, y se editan ahí mismo.
                     _ if !source
                         && crate::footnotes::only_notes(&self.content[block.range.clone()]) =>

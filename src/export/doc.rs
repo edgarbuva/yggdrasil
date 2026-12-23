@@ -364,10 +364,13 @@ fn blocks(events: &mut Events) -> Vec<Block> {
                         .iter()
                         .map(|row| row.iter().map(words).collect())
                         .collect();
-                    out.push(Block::Figure(Figure::Chart(
-                        kind,
-                        crate::chart::data(&rows),
-                    )));
+                    // Un kanban se exporta como la tabla que es.
+                    if kind != crate::chart::Kind::Board {
+                        out.push(Block::Figure(Figure::Chart(
+                            kind,
+                            crate::chart::data(&rows),
+                        )));
+                    }
                     out.push(Block::Table(table));
                     continue;
                 }

@@ -11,7 +11,7 @@ Drasil guarda tus **hojas** (archivos Markdown, `.md`) en **ramas**, que son car
 3. Abre la **paleta** con ⌘K para buscar hojas por nombre o contenido y para cualquier orden de la app, también este manual.
 4. En **Configuración** (⌘,) eliges el tema, la letra, la vista de la barra lateral y todo lo demás.
 
-Este manual se abre desde la paleta («Manual de usuario»), desde el menú **Drasil › Manual de usuario** o desde **Configuración › Actualizaciones y ayuda**. ↑ y ↓ cambian de capítulo y Escape lo cierra.
+Este manual se abre desde la paleta («Manual de usuario»), desde el menú **Drasil › Manual de usuario** o desde **Configuración › Actualizaciones y ayuda**. A la izquierda, cada capítulo se despliega para ver sus apartados. Escribe en **Buscar en el manual** para encontrar una palabra en cualquier sitio, sin preocuparte de tildes ni mayúsculas: ↑ y ↓ eligen un resultado e Intro lo abre. Sin nada escrito, ↑ y ↓ cambian de capítulo. Escape borra la búsqueda y, después, cierra el manual.
 
 ## Ramas
 
@@ -19,9 +19,27 @@ Crea una nueva o abre una carpeta que ya tengas. Son carpetas normales con archi
 
 Cada rama tiene un contexto. Las **globales** comparten las búsquedas de [Memorias](memoria.md). Las **aisladas** solo se consultan a sí mismas.
 
+## Carpetas
+
+Una carpeta de la rama es una carpeta del disco. Crea una con **Nueva carpeta** (⌘⇧N) o con el clic derecho sobre otra carpeta.
+
+### Mover una carpeta, o sacarla de otra
+
+Arrástrala hasta la carpeta en la que la quieras. Para sacarla de donde está, suéltala sobre el nombre de la rama (o, en la vista sencilla, en el hueco de debajo del árbol), que la lleva a la raíz, o elige **Sacar a la carpeta de arriba** en su menú. Los enlaces entre hojas y las imágenes siguen funcionando.
+
+### Renombrar y borrar una carpeta
+
+Las dos cosas están en el menú del clic derecho: **Renombrar carpeta** y **Eliminar carpeta**. Al borrarla desaparece de la lista en el momento, con todo lo que tiene dentro. Va a la papelera del sistema, de donde se puede recuperar entera, y sus hojas quedan además en la [Papelera de Drasil](#papelera-de-drasil) durante 30 días.
+
+Si otro programa tiene abierto algo de la carpeta, Drasil lo dice y la deja donde estaba.
+
+### Encontrar en la lista la hoja abierta
+
+Arriba de cada hoja está su camino: la rama, las carpetas y el nombre. Pulsa cualquiera de ellos y la barra lateral va hasta ahí, despliega lo que haga falta y lo resalta unos segundos. Sirve también si la hoja es de otra carpeta o de otra rama que la que estás viendo.
+
 ### Varias hojas a la vez
 
-En la barra lateral, **⌘-clic** (Ctrl-clic en Windows y Linux) añade o quita una hoja de la selección y **Mayús-clic** elige todas las que hay entre la última y la pulsada. Arriba aparece una barra con lo que se puede hacer con ellas; el clic derecho sobre una hoja elegida muestra lo mismo:
+En la barra lateral, **⌘-clic** añade o quita una hoja de la selección y **Mayús-clic** elige todas las que hay entre la última y la pulsada. Arriba aparece una barra con lo que se puede hacer con ellas; el clic derecho sobre una hoja elegida muestra lo mismo:
 
 - **Mover a otra rama.**
 - **Exportar** a PDF, Word o HTML: eliges una carpeta y cada hoja se guarda en su archivo, sin pisar ninguno que ya exista.
@@ -104,6 +122,10 @@ Qué pasa de un formato a otro:
 
 Escribe sin ver los símbolos de Markdown. Con `+` o `/` añades títulos, listas, tareas, citas, código, separadores e imágenes. Arrastra `⠿` para reordenar o púlsalo para convertir, duplicar o eliminar el bloque. Las tablas también se editan como se ven.
 
+### Imágenes
+
+Para pegar una imagen, cópiala o haz una captura de pantalla y pulsa ⌘V en la hoja (Ctrl+V en Windows y Linux). Se guarda en la carpeta `adjuntos` de la rama y la hoja la enseña en su sitio. También puedes arrastrar un archivo hasta la hoja o elegir **Imagen** en el menú `/`.
+
 ### Propiedades
 
 Pasa el ratón por el título de una hoja y pulsa **Añadir propiedad**. Escribe el nombre, dos puntos y el valor (`estado: en curso`, `precio: 12.50`, `entrega: 2026-03-14`, `invitados: Ana, Luis`, `autor: [[Ana]]`) y pulsa Intro: el tipo se deduce de lo que escribes. Cada propiedad queda en una fila bajo el título:
@@ -158,7 +180,7 @@ Si te arrepientes, **Deshacer la última fusión de hojas** en la paleta devuelv
 
 Deja el ratón quieto sobre un `[[enlace]]` y, tras una pausa corta, aparece una tarjeta con el principio de esa hoja, ya con formato. Si el enlace apunta a un título (`[[Nota#Título]]`), la tarjeta empieza en él y termina en el siguiente título de su nivel. Al mover el ratón fuera del enlace, o al hacer clic, la tarjeta desaparece.
 
-Si prefieres que no salga sola, activa **Configuración › Escritura › Vista previa de enlaces solo con una tecla**: entonces aparece solo mientras pulsas ⌘ (Ctrl en Windows y Linux).
+Si prefieres que no salga sola, activa **Configuración › Escritura › Vista previa de enlaces solo con una tecla**: entonces aparece solo mientras pulsas ⌘.
 
 ### Plegar listas y entrar en una viñeta
 
@@ -198,6 +220,74 @@ En el menú de la tabla, elige «Gráfico de barras», «de líneas», «de áre
 
 Al exportar, el gráfico sale encima de su tabla en PDF, Word y HTML.
 
+## Kanban
+
+Un kanban reparte el trabajo en columnas, como «Por hacer», «En curso» y «Hecho»: cada cosa es una tarjeta y se arrastra a la columna siguiente cuando avanza. Hay dos maneras de tener uno.
+
+![Un kanban dentro de una hoja, con tres columnas y sus tarjetas](images/manual-kanban.png)
+
+### Un kanban dentro de una hoja
+
+Escribe `/` en una línea vacía y elige **Kanban**. Sale con tres columnas y listo para usar:
+
+- **Añadir tarjeta**, al pie de cada columna, escribe una nueva. Intro la guarda y deja escribir la siguiente; Escape termina.
+- **Arrastra** una tarjeta a otra columna, o encima de otra tarjeta para ponerla en su sitio.
+- Pulsa una tarjeta para cambiar su texto. Si escribes `[[Nombre de una hoja]]`, la tarjeta lleva un botón que la abre.
+- Pulsa el nombre de una columna para cambiarlo. **Añadir columna** está a la derecha de la última, y las flechas de la cabecera la mueven. Una columna se quita cuando está vacía.
+
+En el archivo es una tabla Markdown con la línea `<!-- kanban -->` encima, así que cualquier otro editor la lee como una tabla. **Ver como tabla** quita esa línea, y en el menú de cualquier tabla **Ver como kanban** la pone. Al exportar sale como tabla.
+
+### Un kanban con tus hojas
+
+Si cada tarjeta tiene que ser una hoja entera, con su texto y sus propiedades, usa una [Base](#bases): elige **Nueva Base** en la paleta, pulsa **+ Vista** y elige **Kanban**. Mover una tarjeta cambia el `estado` de esa hoja.
+
+### Cuál elegir
+
+| Quieres | Usa |
+| --- | --- |
+| Una lista rápida de cosas por hacer dentro de una hoja | `/` › Kanban |
+| Que cada tarjeta sea una hoja con su propio texto | Una Base con vista Kanban |
+| Ver lo mismo también como tabla o calendario | Una Base |
+
+## Bases
+
+Una Base reúne las hojas de una carpeta y las enseña juntas, con sus propiedades: como una tabla, un kanban, tarjetas o un calendario. Las hojas siguen siendo las de siempre; la Base solo es una manera de verlas.
+
+![Una Base vista como kanban, con sus vistas y sus botones arriba](images/manual-base.png)
+
+### Crear una Base
+
+Elige **Nueva Base** en la paleta o en el menú de una carpeta. Se crea `Sin título.base` con las hojas de esa carpeta y se abre como tabla. **Nueva hoja**, arriba a la derecha, añade una que ya entra en ella.
+
+### Las vistas
+
+Las pestañas de arriba son las vistas: maneras de ver las mismas hojas.
+
+- **+ Vista** añade una: Tabla, Kanban, Tarjetas o Calendario.
+- La flecha de la pestaña elegida abre su menú: **Renombrar**, **Duplicar**, **Mover**, **Cambiar a** otra forma y **Eliminar vista**.
+- Eliminar una vista no borra ninguna hoja. La última no se puede quitar.
+
+Un kanban nuevo trae ya las columnas «Por hacer», «En curso» y «Hecho», que son los valores de la propiedad `estado`; si tus hojas ya tienen un estado, usa el suyo. **Columnas por** elige otra propiedad. En un calendario, **Días por** elige la fecha que cuenta, y se ve por mes o por semana.
+
+### Filtrar, ordenar y elegir propiedades
+
+- **Filtros** decide qué hojas entran.
+- **Propiedades** elige qué se ve de cada una y añade fórmulas como `precio * cantidad`.
+- El título de una columna ordena por ella; otro clic, al revés.
+- Al pie de cada columna, **Resumir** pone la suma, la media o cuántas hojas la tienen.
+
+En la tabla, pulsa el nombre para abrir la hoja y una celda para cambiar esa propiedad: Intro guarda en la hoja y Escape cancela. Si el valor no vale para el tipo de la columna, te lo dice y no se guarda.
+
+En un kanban o en las tarjetas, arrastra una sobre otra para ordenarlas. El «+» de una columna o de un día del calendario crea la hoja ya en su sitio.
+
+### Propiedades de otra hoja
+
+Una propiedad que enlaza con otra hoja, como `proyecto: "[[Alfa]]"`, deja leer las propiedades de esa hoja: añade `proyecto.estado` para ver el estado del proyecto de cada tarea, o filtra con `proyecto.estado == "activo"`. Esa columna no se edita: pulsarla abre el proyecto.
+
+### El archivo de una Base
+
+El botón de código enseña su YAML, por si prefieres escribirlo; al hacerlo, la vista se rehace sola. Sigue el formato de las Bases de Obsidian. Lo que Drasil entiende está en [Bases](bases.md); lo demás se conserva.
+
 ## Enlaces entre hojas
 
 Escribe `[[` y elige una hoja, o crea la que falte sin salir de donde estás. En el archivo queda `[[Nota]]`, igual que en Obsidian. También puedes escribir estas formas:
@@ -223,20 +313,6 @@ Cuando renombras o mueves una hoja desde Drasil, los enlaces que llevan a ella s
 Un párrafo o una viñeta pueden llevar un nombre al final, como `Una idea clave ^idea`. Abre el menú ⠿ del bloque y elige **Copiar referencia** (o «Copiar referencia del bloque» en la paleta, con el cursor en él): si no tiene nombre, se le pone uno y se copia `[[Nota#^idea]]`. Pégalo en otra hoja y ⌘ + clic lleva justo a ese bloque; al pasar el ratón se ve solo ese texto. En un título, se copia `[[Nota#Título]]`.
 
 Con `!` delante y en su propia línea, el bloque se **incrusta**: `![[Nota#^idea]]` se ve como una tarjeta con su texto, de solo lectura. Funciona igual con `![[Nota#Título]]` (ese apartado) y con `![[Nota]]` (el principio de la hoja). Pulsa la tarjeta para editar el enlace, o **Ir al original** para cambiar el texto; al guardar el original, la tarjeta se actualiza. Las tarjetas enseñan también imágenes y tablas, y `![[#Título]]` o `![[#^idea]]` incrustan una parte de la misma hoja. Al exportar, sale el texto incrustado como cita. Los nombres de bloque son letras, cifras y guiones, como en Obsidian.
-
-### Bases
-
-Una Base es una tabla de hojas con sus propiedades como columnas. Elige **Nueva Base** en la paleta o en el menú de una carpeta: se crea `Sin título.base` con las hojas de esa carpeta y se abre como tabla. Arriba a la derecha, el botón de código enseña su YAML para cambiar qué hojas entran (`filters`), qué columnas salen (`order`) y en qué orden (`sort`); al escribir, la tabla se rehace sola.
-
-En la tabla, pulsa el nombre para abrir la hoja y una celda para cambiar esa propiedad: Intro guarda en la hoja y Escape cancela. Si el valor no vale para el tipo de la columna, te lo dice y no se guarda. Pulsa el título de una columna para ordenar por ella (otro clic, al revés). Con varias vistas, se eligen arriba.
-
-Una propiedad que enlaza con otra hoja, como `proyecto: "[[Alfa]]"`, deja leer las propiedades de esa hoja: añade `proyecto.estado` a `order` para ver el estado del proyecto de cada tarea, o filtra con `proyecto.estado == "activo"`. Esa columna no se edita: pulsarla abre el proyecto.
-
-Una Base también se ve como **kanban**, **tarjetas** o **calendario**: añade una vista con `type: kanban` y `groupBy: estado` y arrastra las tarjetas entre columnas para cambiar el estado de cada hoja; `type: cards` enseña fichas con la portada y el icono; `type: calendar` con `date: fecha` pone cada hoja en su día del mes. Arriba se elige la vista.
-
-Los botones de arriba cambian la Base sin escribir YAML: **Columnas** (con fórmulas como `precio * cantidad`), **Condiciones**, **Vistas** y **Hoja nueva**; al pie de cada columna, **Resumir** pone la suma, la media o cuántas hojas lo tienen. En un kanban o en las tarjetas, arrastra una sobre otra para ordenarlas, y el «+» de una columna o de un día del calendario crea la hoja ya en su sitio. El calendario se ve por mes o por semana.
-
-El archivo sigue el formato de las Bases de Obsidian. Lo que Drasil entiende está en [Bases](bases.md); lo demás se conserva.
 
 ### Consultas en una hoja
 
@@ -295,11 +371,21 @@ Para apuntar algo sin dejar lo que estás haciendo: **⌃⌥Espacio** en macOS (
 
 ## Grabar audio
 
-Escribe `/` y elige **Grabación**, o busca «Grabar audio en la hoja» en la paleta. La hoja recibe enseguida el enlace y abajo a la derecha aparece el tiempo, con **Parar**; puedes seguir escribiendo o cambiar de hoja mientras tanto. La primera vez el sistema pide permiso para usar el micrófono.
+Escribe `/` y elige **Grabación**, o busca «Grabar audio en la hoja» en la paleta. La hoja recibe enseguida el enlace y abajo a la derecha aparece el tiempo, con **Parar**; puedes seguir escribiendo o cambiar de hoja mientras tanto. La primera vez, Drasil (o macOS) te pide permiso para usar el micrófono; si los ajustes del sistema lo tienen bloqueado, te lo dice y te lleva a ellos.
 
 El sonido va directo a un archivo de `adjuntos`, sin pasar por la memoria ni salir del equipo: un `.m4a` en macOS (medio mega por minuto) y un `.wav` en Windows y Linux (dos megas por minuto). En Linux hace falta `pw-record`, `parecord` o `arecord`, que suelen venir con el escritorio. Si la app se cierra de golpe, el `.wav` se conserva hasta ese momento; el `.m4a` puede quedar ilegible.
 
-⌘/Ctrl + clic en el enlace abre la grabación con el reproductor del sistema. Lo mismo vale para cualquier enlace a un PDF, un vídeo o un documento de la rama; los archivos que podrían ejecutarse solo se enseñan en su carpeta.
+### Oír un audio en la hoja
+
+Un enlace a un audio solo en su línea se ve como un reproductor. Pulsa el botón redondo para oírlo o ponerlo en pausa. La onda es también la barra de progreso: se va coloreando según avanza, y al pulsarla o arrastrar por ella se salta a ese momento.
+
+![El reproductor de una grabación, con su onda](images/manual-audio.png)
+
+Suenan los archivos `wav`, `mp3`, `m4a`, `aac`, `ogg`, `flac`, `aiff` y `caf`. Un `opus`, o cualquier otro que Drasil no entienda, se abre con el botón de la derecha en el reproductor del sistema. Si cierras la hoja, deja de sonar.
+
+### Enlaces a otros archivos
+
+⌘ + clic en un enlace a un audio dentro de un párrafo lo abre con el reproductor del sistema. Lo mismo vale para cualquier enlace a un PDF, un vídeo o un documento de la rama; los archivos que podrían ejecutarse solo se enseñan en su carpeta.
 
 ## Subrayados de un PDF
 
@@ -315,7 +401,7 @@ El comentario que le pusiste.
 
 Entran los resaltados, los subrayados, los tachados y las notas adhesivas. Cada cita tiene su nombre (`^pdf-…`), así que puedes enlazarla o incrustarla en otra hoja. Si después marcas más cosas, repítelo: lo nuevo se añade al final y lo que hayas escrito no se toca. Drasil reconoce cada cita por ese nombre: si lo borras, volverá a añadirla.
 
-⌘/Ctrl + clic en el enlace abre el PDF con el programa del sistema y dice a qué página ir. En un PDF escaneado no hay texto que copiar, así que solo se guardan la página y los comentarios. Los protegidos con contraseña o permisos no se pueden leer, y el máximo son 300 MB. El PDF nunca se modifica.
+⌘ + clic en el enlace abre el PDF con el programa del sistema y dice a qué página ir. En un PDF escaneado no hay texto que copiar, así que solo se guardan la página y los comentarios. Los protegidos con contraseña o permisos no se pueden leer, y el máximo son 300 MB. El PDF nunca se modifica.
 
 ## Escribir con calma
 
@@ -399,11 +485,17 @@ Cada sección va en su propia tarjeta, separada de las demás: **Ramas**, **Esta
 
 ### La lista de hojas
 
+![La vista avanzada, con las carpetas plegadas y las hojas sueltas debajo](images/manual-lista.png)
+
+La lista empieza por las **carpetas**, cada una con cuántas hojas tiene; púlsala para desplegarla o plegarla. Debajo van las **hojas sueltas**, las que están en la raíz. El botón que hay junto al buscador cambia a una sola lista por fecha, de la más reciente a la más antigua, y la elección se recuerda.
+
+**Buscar una hoja**, arriba, filtra por el nombre, la carpeta y las primeras palabras mientras escribes. Intro abre la primera, la flecha abajo pasa a la lista y Escape borra lo escrito.
+
 Cada hoja ocupa una fila compacta con lo importante a la vista: su icono o estado, el título, hace cuánto cambió, las primeras palabras del texto, sus estados, cuántas tareas lleva hechas, sus etiquetas y la carpeta donde está. La fila de la hoja abierta lleva una barra de color a la izquierda.
 
 ### Arrastrar hojas
 
-Arrastra una hoja de la lista o del árbol hasta una carpeta para moverla. Mientras la llevas, cuelga del puntero como una tarjeta con su icono y el título completo, en dos líneas si es largo, y se balancea como un péndulo con el movimiento. Si tienes activado **Reducir movimiento** en el sistema, la tarjeta no se balancea.
+Arrastra una hoja, o una carpeta entera, de la lista o del árbol hasta otra carpeta para moverla. Mientras la llevas, cuelga del puntero como una tarjeta con su icono y el título completo, en dos líneas si es largo, y se balancea como un péndulo con el movimiento. Si tienes activado **Reducir movimiento** en el sistema, la tarjeta no se balancea.
 
 ## Papelera de Drasil
 
@@ -517,7 +609,7 @@ En Linux y Windows usa Ctrl en lugar de ⌘.
 ### Con el teclado, sin ratón
 
 - **Árbol de hojas** (F6 o ⌘0): ↑ ↓ eligen una fila (Inicio, Fin y Av Pág / Re Pág también); → abre una carpeta o entra en ella y ← la cierra o sube a la de arriba. Intro abre la hoja y pasa a ella, Espacio la abre sin dejar el árbol y ⌘ + Intro la abre en otra pestaña. Escribe las primeras letras de un nombre para saltar a él. F2 renombra, Supr manda a la papelera y ⇧F10 abre el menú de la fila. Escape vuelve a la hoja.
-- **Lista de hojas** (F6 o ⌘0 en la vista avanzada): igual que el árbol, sin carpetas que abrir: ↑ ↓ eligen, Intro abre, Espacio la abre sin dejar la lista, ⌘ + Intro en otra pestaña, F2 renombra, Supr la manda a la papelera y ⇧F10 abre su menú.
+- **Lista de hojas** (F6 o ⌘0 en la vista avanzada): igual que el árbol: ↑ ↓ eligen, → y ← despliegan y pliegan una carpeta, Intro abre, Espacio la abre sin dejar la lista, ⌘ + Intro en otra pestaña, F2 renombra, Supr la manda a la papelera y ⇧F10 abre su menú.
 - **Pestañas** (F6 desde el árbol): ← → cambian de una a otra, Inicio y Fin van a la primera y la última, Supr cierra la pestaña e Intro o ↓ vuelven a la hoja.
 - **Menús**: ↑ ↓ recorren las opciones, Intro elige y Escape cierra. Vale también para los de rama, propiedades, comentarios, bloques y tablas. En la hoja, ⇧F10 abre el del comentario, la tabla o el bloque donde está el cursor.
 - **Propiedades** (F6 desde las pestañas): las flechas pasan de una a otra y Escape vuelve a la hoja.

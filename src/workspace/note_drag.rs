@@ -13,7 +13,10 @@ pub(super) struct Preview {
     all: Vec<PathBuf>,
     icon: Option<SharedString>,
     target: Option<PathBuf>,
+    /// La fila que puso `target`: varias pueden llevar a la misma carpeta.
+    row: Option<PathBuf>,
     root: PathBuf,
+    folder: bool,
     offset: Point<Pixels>,
     since: Instant,
     swing: Swing,
@@ -102,16 +105,16 @@ impl Workspace {
 pub(super) struct Leaving {
     name: String,
     offset: Point<Pixels>,
-    board: bool,
+    icon: &'static str,
     swing: Swing,
 }
 
 impl Leaving {
-    pub(super) fn new(name: String, offset: Point<Pixels>, board: bool) -> Self {
+    pub(super) fn new(name: String, offset: Point<Pixels>, icon: &'static str) -> Self {
         Self {
             name,
             offset,
-            board,
+            icon,
             swing: Swing::default(),
         }
     }
@@ -121,12 +124,11 @@ impl Render for Leaving {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = theme::of(cx);
         let angle = self.swing.step(window, cx.reduce_motion());
-        let icon = if self.board { "canvas" } else { "note" };
         hanging(
             t,
             self.offset,
             angle,
-            badge(t, icon, angle),
+            badge(t, self.icon, angle),
             self.name.clone(),
             "Suéltala en una carpeta, un panel u otra app".into(),
         )
@@ -340,16 +342,36 @@ impl Render for Preview {
                 .bg(t.hover)
                 .child(header::badge(self.icon.as_ref(), 18., t.muted))
                 .into_any_element(),
-            None => badge(t, "note", angle),
+            None => badge(t, if self.folder { "folder" } else { "note" }, angle),
         };
         hanging(t, self.offset, angle, badge, title, detail)
     }
 }
 
+/// Si soltar `path` en `dir` lo cambia de sitio: ni ya está ahí, ni es una carpeta que acabaría
+/// dentro de sí misma.
+pub(super) fn moves(path: &Path, dir: &Path) -> bool {
+    path.parent() != Some(dir) && !dir.starts_with(path)
+}
+
 impl Workspace {
-    fn destination(&self, row: Stateful<Div>, dir: &Path, cx: &Context<Self>) -> Stateful<Div> {
+    fn is_folder(&self, path: &Path) -> bool {
+        path != self.vault.path && path.is_dir()
+    }
+
+    /// Hace de `row` un sitio donde soltar: lo que llegue va a `dir`. `key` es la ruta de la
+    /// fila, que no siempre es `dir`: soltar sobre una hoja lleva a la carpeta de esa hoja.
+    pub(super) fn destination(
+        &self,
+        row: Stateful<Div>,
+        key: &Path,
+        dir: &Path,
+        cx: &Context<Self>,
+    ) -> Stateful<Div> {
         let target = dir.to_owned();
         let folder = target.clone();
+        let own = key.to_owned();
+        let key = own.clone();
         row.on_drag_move(
             cx.listener(move |v, event: &DragMoveEvent<DragNote>, _, cx| {
                 let Some(preview) = v.explorer.drag.as_ref().and_then(WeakEntity::upgrade) else {
@@ -357,21 +379,30 @@ impl Workspace {
                 };
                 let inside = event.bounds.contains(&event.event.position);
                 let state = preview.read(cx);
-                if state.all.iter().all(|p| p.parent() == Some(&target))
-                    || inside == (state.target.as_ref() == Some(&target))
+                if state.all.iter().all(|p| !moves(p, &target))
+                    || inside == (state.row.as_ref() == Some(&key))
                 {
                     return;
                 }
                 preview.update(cx, |p, cx| {
                     p.target = inside.then(|| target.clone());
+                    p.row = inside.then(|| key.clone());
                     cx.notify();
                 });
                 cx.notify();
             }),
         )
         .on_drop(cx.listener(move |v, drag: &DragNote, w, cx| {
-            v.explorer.drag = None;
+            let preview = v.explorer.drag.take().and_then(|p| p.upgrade());
+            let slip = preview.is_some_and(|p| p.read(cx).since.elapsed() < SLIP);
             cx.notify();
+            if slip && drag.source == own {
+                match v.is_folder(&own) {
+                    true => v.toggle(own.clone(), cx),
+                    false => v.navigate(Navigation::Open(own.clone()), w, cx),
+                }
+                return;
+            }
             if drag.epoch != v.explorer.epoch
                 || !folder.starts_with(&v.vault.path)
                 || v.explorer.busy
@@ -382,7 +413,7 @@ impl Workspace {
             let mut moves = drag
                 .all
                 .iter()
-                .filter(|p| p.parent() != Some(&folder))
+                .filter(|p| moves(p, &folder))
                 .filter_map(|p| Some((p.clone(), folder.join(p.file_name()?))))
                 .collect::<Vec<_>>()
                 .into_iter();
@@ -436,7 +467,7 @@ impl Workspace {
             .px(px(8.))
             .pt(px(8.))
             .pb(px(4.))
-            .child(self.destination(root, &self.vault.path, cx))
+            .child(self.destination(root, &self.vault.path, &self.vault.path, cx))
     }
 
     /// Alto de una lista ya desplegada, para abrirla y cerrarla sin saltos.
@@ -525,6 +556,8 @@ impl Workspace {
                     |d| d.border_color(t.text),
                 )
                 .when(source, |d| d.opacity(0.45))
+                .relative()
+                .children(self.flash(path, Some(&self.keys.scroll), cx))
                 .when(target, |d| d.text_color(t.accent_text))
                 .child(match branch {
                     Some(Branch::Loading) => {
@@ -585,11 +618,14 @@ impl Workspace {
                     cx.stop_propagation();
                 }),
             );
-            if folder {
-                row = self.destination(row, path, cx);
+            let into = if folder {
+                path.as_path()
             } else {
+                path.parent().unwrap_or(&self.vault.path)
+            };
+            row = self.destination(row, path, into, cx);
+            {
                 let owner = cx.weak_entity();
-                let own = path.clone();
                 let icon = entry.icon.clone();
                 // Si la nota forma parte de una selección, el arrastre lleva toda la selección.
                 let all = match &self.explorer.selection.notes {
@@ -597,25 +633,15 @@ impl Workspace {
                     _ => vec![path.clone()],
                 };
                 row = row
-                    .on_drop(cx.listener(move |v, drag: &DragNote, w, cx| {
-                        let slip = v
-                            .explorer
-                            .drag
-                            .take()
-                            .and_then(|preview| preview.upgrade())
-                            .is_some_and(|preview| preview.read(cx).since.elapsed() < SLIP);
-                        cx.notify();
-                        if slip && drag.source == own {
-                            v.navigate(Navigation::Open(own.clone()), w, cx);
-                        }
-                    }))
                     .on_mouse_down(MouseButton::Left, |_, w, _| w.prevent_default())
                     .on_mouse_down(MouseButton::Middle, {
                         let note = path.clone();
                         cx.listener(move |v, _, w, cx| {
                             w.prevent_default();
                             cx.stop_propagation();
-                            v.open_behind(note.clone(), w, cx);
+                            if !folder {
+                                v.open_behind(note.clone(), w, cx);
+                            }
                         })
                     })
                     .on_drag(
@@ -631,7 +657,9 @@ impl Workspace {
                                 all: drag.all.clone(),
                                 icon: icon.clone(),
                                 target: None,
+                                row: None,
                                 root,
+                                folder,
                                 offset,
                                 since: Instant::now(),
                                 swing: Swing::default(),

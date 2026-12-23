@@ -5,25 +5,62 @@
 use std::{
     fs, io,
     path::{Path, PathBuf},
-    sync::atomic::{AtomicBool, Ordering},
+    sync::{
+        Mutex, MutexGuard,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{Duration, Instant},
 };
 
 static BUSY: AtomicBool = AtomicBool::new(false);
+/// El archivo que se está grabando.
+static LIVE: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+fn live() -> MutexGuard<'static, Option<PathBuf>> {
+    LIVE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Si `path` es la grabación en marcha: aún no se puede oír.
+pub fn is_live(path: &Path) -> bool {
+    let live = live();
+    (live.as_ref()).is_some_and(|l| l == path || same_file::is_same_file(l, path).unwrap_or(false))
+}
 
 /// Muestras por segundo: de sobra para voz, y cuatro veces menos espacio que la de un disco.
 #[cfg(not(target_os = "macos"))]
 const RATE: u32 = 16_000;
 
-/// Solo macOS pide permiso antes de grabar; en los demás siempre es `Yes`.
-#[cfg_attr(not(target_os = "macos"), expect(dead_code))]
+/// macOS enseña su propio aviso. Windows y Linux no preguntan a las apps de escritorio, así que
+/// la primera vez lo pregunta Drasil y recuerda la respuesta en `ALLOWED`.
+#[cfg_attr(target_os = "linux", expect(dead_code))]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Permission {
     Yes,
-    /// Hay que pedirlo: el sistema enseña su aviso.
+    /// Hay que pedirlo antes de la primera grabación.
     Ask,
     No,
 }
+
+/// La preferencia con el permiso que se dio dentro de Drasil.
+#[cfg(not(target_os = "macos"))]
+pub const ALLOWED: &str = "microphone";
+
+#[cfg(not(target_os = "macos"))]
+fn asked() -> Permission {
+    match yggdrasil::storage::setting(ALLOWED) {
+        Some(serde_json::Value::Bool(true)) => Permission::Yes,
+        _ => Permission::Ask,
+    }
+}
+
+/// La página de los ajustes del sistema donde se permite el micrófono.
+#[cfg(target_os = "macos")]
+pub const PRIVACY: Option<&str> =
+    Some("x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone");
+#[cfg(windows)]
+pub const PRIVACY: Option<&str> = Some("ms-settings:privacy-microphone");
+#[cfg(target_os = "linux")]
+pub const PRIVACY: Option<&str> = None;
 
 pub struct Recording {
     /// Se suelta antes que lo demás: cierra el archivo.
@@ -49,11 +86,14 @@ impl Recording {
                 }
             });
         match started {
-            Ok((path, backend)) => Ok(Self {
-                backend: Some(backend),
-                path,
-                since: Instant::now(),
-            }),
+            Ok((path, backend)) => {
+                *live() = Some(path.clone());
+                Ok(Self {
+                    backend: Some(backend),
+                    path,
+                    since: Instant::now(),
+                })
+            }
             Err(e) => {
                 BUSY.store(false, Ordering::SeqCst);
                 Err(e)
@@ -88,6 +128,7 @@ impl Recording {
 impl Drop for Recording {
     fn drop(&mut self) {
         self.backend.take();
+        *live() = None;
         BUSY.store(false, Ordering::SeqCst);
     }
 }
@@ -125,7 +166,9 @@ pub fn clock(time: Duration) -> String {
     }
 }
 
-pub use system::{ask, permission};
+#[cfg(target_os = "macos")]
+pub use system::ask;
+pub use system::permission;
 
 #[cfg(target_os = "macos")]
 mod system {
@@ -306,19 +349,62 @@ mod system {
         thread::JoinHandle,
         time::Duration,
     };
-    use windows_sys::Win32::Media::Audio::*;
+    use windows_sys::Win32::{
+        Media::Audio::*,
+        System::Registry::{
+            HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW,
+        },
+    };
 
     pub const EXTENSION: &str = "wav";
     /// Medio segundo por trozo, y cuatro en la cola.
     const CHUNK: usize = RATE as usize;
     const QUEUE: usize = 4;
 
-    /// Windows no pregunta a las apps de escritorio: si está prohibido, falla al abrir.
+    /// Windows no pregunta a las apps de escritorio, pero sus ajustes de privacidad mandan.
     pub fn permission() -> Permission {
-        Permission::Yes
+        if denied() {
+            Permission::No
+        } else {
+            super::asked()
+        }
     }
-    pub fn ask(done: impl Fn(bool) + Send + 'static) {
-        done(true);
+
+    /// Si el micrófono está apagado en Configuración › Privacidad, para todos o para las apps
+    /// de escritorio.
+    fn denied() -> bool {
+        const STORE: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\\
+                             CapabilityAccessManager\\ConsentStore\\microphone";
+        let desktop = format!("{STORE}\\NonPackaged");
+        [
+            (HKEY_LOCAL_MACHINE, STORE),
+            (HKEY_CURRENT_USER, STORE),
+            (HKEY_CURRENT_USER, desktop.as_str()),
+        ]
+        .into_iter()
+        .any(|(root, key)| read(root, key, "Value").is_some_and(|v| v == "Deny"))
+    }
+
+    /// Un texto corto del registro.
+    fn read(root: HKEY, key: &str, name: &str) -> Option<String> {
+        let wide = |text: &str| text.encode_utf16().chain([0]).collect::<Vec<u16>>();
+        let (key, name) = (wide(key), wide(name));
+        let mut value = [0u16; 32];
+        let mut size = size_of_val(&value) as u32;
+        // SAFETY: las dos cadenas acaban en cero y `size` es lo que cabe en `value`.
+        let failed = unsafe {
+            RegGetValueW(
+                root,
+                key.as_ptr(),
+                name.as_ptr(),
+                RRF_RT_REG_SZ,
+                std::ptr::null_mut(),
+                value.as_mut_ptr().cast(),
+                &mut size,
+            )
+        };
+        let len = value.iter().position(|c| *c == 0)?;
+        (failed == 0).then(|| String::from_utf16_lossy(&value[..len]))
     }
 
     pub struct Backend {
@@ -459,10 +545,7 @@ mod system {
     pub const EXTENSION: &str = "wav";
 
     pub fn permission() -> Permission {
-        Permission::Yes
-    }
-    pub fn ask(done: impl Fn(bool) + Send + 'static) {
-        done(true);
+        super::asked()
     }
 
     pub struct Backend(Child);

@@ -813,6 +813,7 @@ pub(super) fn kind(block: &Block) -> Kind {
             || block.code
             || block.literal
             || block.image.is_some()
+            || block.sound.is_some()
             || !block.rows.is_empty() =>
         {
             Kind::Other

@@ -71,24 +71,28 @@ pub(super) struct Surface {
 }
 
 impl Surface {
-    fn hide(&self) {
-        if self.showing.replace(false)
-            && let Some(view) = self.view.borrow().as_ref()
-        {
+    /// Esconde la vista web. Devuelve si se estaba viendo: entonces pudo quedarse con el
+    /// teclado del sistema, y hay que devolverlo a la ventana.
+    fn hide(&self) -> bool {
+        let shown = self.showing.replace(false);
+        if shown && let Some(view) = self.view.borrow().as_ref() {
             let _ = view.set_visible(false);
         }
+        shown
     }
 
     pub(super) fn failed(&self) -> bool {
         self.failed.get()
     }
 
-    /// Suelta la vista web. Si la pestaña vuelve a verse, se crea otra.
-    fn free(&self) {
-        self.showing.set(false);
+    /// Suelta la vista web. Si la pestaña vuelve a verse, se crea otra. Devuelve lo mismo
+    /// que `hide`.
+    fn free(&self) -> bool {
+        let shown = self.showing.replace(false);
         self.bounds.set(None);
         self.dark.set(None);
         drop(self.view.take());
+        shown
     }
 
     pub(super) fn load(&self, url: &str) {
@@ -234,6 +238,13 @@ impl Surface {
                 self.bounds.set(Some(bounds));
                 self.showing.set(true);
                 *self.view.borrow_mut() = Some(view);
+                // Una vista recién creada toma el teclado. Si mientras se creaba se abrió un
+                // diálogo, se esconde y el teclado vuelve al campo que lo espera.
+                if self.blocked.get() && self.hide() {
+                    window
+                        .update(cx, |_, window, cx| crate::native_focus::claim(window, cx))
+                        .ok();
+                }
                 let weak = Rc::downgrade(self);
                 cx.spawn(async move |cx| {
                     while let Some(signal) = rx.recv().await {
@@ -338,6 +349,7 @@ impl Workspace {
             || self.advanced.trash_open
             || crate::overlay::covers(window, cx)
             || crate::lockscreen::is_locked(cx);
+        let mut left = false;
         for pane in self.panes.items.values() {
             for (i, tab) in pane.tabs.iter().enumerate() {
                 let surface = &tab.surface;
@@ -359,11 +371,14 @@ impl Workspace {
                 }
                 // Una página fuera de la vista no se guarda: ocupa decenas de MB.
                 if tab.web.is_some() && i != pane.current {
-                    surface.free();
+                    left |= surface.free();
                 } else if hidden {
-                    surface.hide();
+                    left |= surface.hide();
                 }
             }
+        }
+        if left {
+            crate::native_focus::claim(window, cx);
         }
     }
 

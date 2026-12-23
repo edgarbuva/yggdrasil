@@ -138,6 +138,11 @@ pub(super) enum Op {
 }
 
 pub(super) enum Dialog {
+    /// Permiso para grabar. `denied` si es el sistema quien no deja.
+    Mic {
+        editor: Entity<input::TextInput>,
+        denied: bool,
+    },
     Trash(Vec<PathBuf>),
     Move(Mover),
     /// Notas excluidas de la memoria que la otra bóveda sí podría consultar.
@@ -343,7 +348,12 @@ impl Workspace {
                     .and_then(|t| t.note.as_ref().map(|n| n.1.clone()))
             })
             .collect();
-        self.explorer.busy = true;
+        let deleting = matches!(op, Op::Trash);
+        if deleting {
+            paths.iter().for_each(|path| self.hide(path));
+        } else {
+            self.explorer.busy = true;
+        }
         let work = op.clone();
         let job = cx.background_executor().spawn(async move {
             let registry = matches!(work, Op::Move { .. }).then(storage::registry);
@@ -378,17 +388,29 @@ impl Workspace {
         cx.spawn_in(w, async move |this, cx| {
             let results = job.await;
             this.update_in(cx, |v, _, cx| {
-                v.explorer.busy = false;
+                if !deleting {
+                    v.explorer.busy = false;
+                }
                 let (mut done, mut held, mut failed) = (Vec::new(), Vec::new(), Vec::new());
                 for (path, result) in results {
+                    if deleting {
+                        v.explorer.leaving.retain(|p| *p != path);
+                    }
                     match result {
                         Ok(true) => {
-                            v.apply_change(&path, None);
+                            if !deleting {
+                                v.apply_change(&path, None);
+                            }
                             v.forget(&path, cx);
                             done.push(path);
                         }
                         Ok(false) => held.push(path),
-                        Err(e) => failed.push(format!("«{}»: {e}", note_drag::name(&path))),
+                        Err(e) => {
+                            if deleting {
+                                v.unhide(&path, cx);
+                            }
+                            failed.push(format!("«{}»: {e}", note_drag::name(&path)))
+                        }
                     }
                 }
                 let verb = match &op {
@@ -685,6 +707,9 @@ impl Workspace {
         let t = theme::of(cx);
         let cancel = ui::button("cancel-batch", "Cancelar", ui::Kind::Plain, true, t)
             .on_click(cx.listener(|v, _, w, cx| v.close_batch(w, cx)));
+        if let Dialog::Mic { editor, denied } = dialog {
+            return self.mic_dialog(editor, *denied, cancel, cx);
+        }
         let actions = |confirm: Stateful<Div>| {
             div()
                 .flex()
@@ -745,6 +770,7 @@ impl Workspace {
                 ui::modal("batch-consent", "Mover hojas excluidas", card, t)
             }
             Dialog::Move(m) => self.mover_view(m, cx),
+            Dialog::Mic { .. } => unreachable!(),
         }
     }
 

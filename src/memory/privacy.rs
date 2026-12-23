@@ -125,9 +125,105 @@ pub fn guarded_move<T>(
     apply().map(Some)
 }
 
+/// Borra (sin `to`) o mueve una carpeta entera dentro de su rama. Las exclusiones propias de la
+/// carpeta y de lo que lleva dentro viajan con ella. `None` si hace falta permiso: dependía de
+/// la exclusión de una carpeta superior que ya no la cubriría.
+pub fn guarded_folder<T>(
+    file: &Path,
+    from: &Path,
+    to: Option<&Path>,
+    consent: bool,
+    apply: impl FnOnce() -> io::Result<T>,
+) -> io::Result<Option<T>> {
+    let _mutation = note_mutation();
+    let (_lock, all) = storage::locked_vaults(file)?;
+    if all.iter().any(|v| v.path.starts_with(from)) {
+        return Err(io::Error::other(
+            "Dentro hay otra rama registrada. Quítala antes en «Administrar ramas».",
+        ));
+    }
+    let lost = || {
+        io::Error::other(
+            "No se pudo verificar la privacidad de la carpeta. Revisa el registro de ramas.",
+        )
+    };
+    let home = owner(&all, from)
+        .filter(|v| !v.blocked())
+        .ok_or_else(lost)?;
+    let Some(to) = to else {
+        return apply().map(Some);
+    };
+    if owner(&all, to).is_none_or(|v| v.id != home.id) {
+        return Err(lost());
+    }
+    let local = |path: &Path| path.strip_prefix(&home.path).map(Path::to_owned);
+    let (old, new) = (
+        local(from).map_err(io::Error::other)?,
+        local(to).map_err(io::Error::other)?,
+    );
+    if !consent
+        && matches!(rule(home, &old, &all), Participation::Inherited(_))
+        && !restricted(&all, to)
+    {
+        return Ok(None);
+    }
+    let carried: Vec<PathBuf> = home
+        .excluded
+        .iter()
+        .map(|r| match r.strip_prefix(&old) {
+            Ok(rest) if rest.as_os_str().is_empty() => new.clone(),
+            Ok(rest) => new.join(rest),
+            Err(_) => r.clone(),
+        })
+        .collect();
+    if carried == home.excluded {
+        return apply().map(Some);
+    }
+    // Las dos rutas a la vez mientras se mueve: en ningún momento queda algo sin proteger.
+    let both = home.excluded.iter().chain(&carried).cloned().collect();
+    storage::write_rules(file, home.id, both)?;
+    let done = apply();
+    let rules = if done.is_ok() {
+        carried
+    } else {
+        home.excluded.clone()
+    };
+    // Si no se pudieran limpiar, las de sobra no apuntan a nada.
+    storage::write_rules(file, home.id, rules).ok();
+    done.map(Some)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_moved_folder_keeps_its_exclusions() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let file = dir.path().join("vaults.json");
+        let root = dir.path().join("Rama");
+        std::fs::create_dir_all(root.join("a/b"))?;
+        std::fs::create_dir_all(root.join("c"))?;
+        let vault = Vault::new(root.clone(), Scope::Global);
+        storage::register(&file, &vault)?;
+        storage::set_excluded(&file, vault.id, Path::new("a/b/x.md"), true)?;
+        let (from, to) = (root.join("a/b"), root.join("c/b"));
+        let rename = || std::fs::rename(&from, &to);
+        assert!(guarded_folder(&file, &from, Some(&to), false, rename)?.is_some());
+        let rules = |all: Vec<Vault>| all[0].excluded.clone();
+        assert_eq!(rules(storage::load(&file)?), [PathBuf::from("c/b/x.md")]);
+        // Un fallo deja las reglas como estaban.
+        let failed = || Err::<(), _>(io::Error::other("en uso"));
+        assert!(guarded_folder(&file, &to, Some(&from), false, failed).is_err());
+        assert_eq!(rules(storage::load(&file)?), [PathBuf::from("c/b/x.md")]);
+        // Lo que protegía la carpeta de arriba pide permiso para salir de ella.
+        storage::set_excluded(&file, vault.id, Path::new("c"), true)?;
+        assert!(guarded_folder(&file, &to, Some(&from), false, || Ok(()))?.is_none());
+        // Una rama dentro de la carpeta no se toca.
+        storage::register(&file, &Vault::new(to.clone(), Scope::Global))?;
+        assert!(guarded_folder(&file, &to, None, false, || Ok(())).is_err());
+        Ok(())
+    }
     #[test]
     fn paths_respect_components_ancestors_and_nested_roots() -> Result<()> {
         use Participation::*;

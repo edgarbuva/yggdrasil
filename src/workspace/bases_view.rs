@@ -16,6 +16,7 @@ use std::sync::Arc;
 
 mod board;
 mod tools;
+mod views;
 use tools::{Panel, Tools};
 
 /// Pausa tras teclear en el YAML o guardar una nota antes de repetir la consulta.
@@ -87,6 +88,11 @@ pub(super) struct BasesView {
     problem: Option<String>,
     /// Calendario: un día del mes o de la semana que se ve; `None` es hoy.
     month: Option<jiff::civil::Date>,
+    /// Las vistas de la Base: nombre y tipo. Siguen a la vista aunque la consulta falle.
+    views: Vec<(String, String)>,
+    menu: Option<views::Menu>,
+    /// La columna de kanban que se está añadiendo.
+    column: Option<Entity<input::TextInput>>,
     /// El panel de botones abierto.
     tools: Option<Tools>,
     /// Las portadas de las tarjetas que se ven.
@@ -115,6 +121,9 @@ impl BasesView {
             editing: None,
             problem: None,
             month: None,
+            views: Vec::new(),
+            menu: None,
+            column: None,
             tools: None,
             covers: Pictures::default(),
             watch: Arc::from([]),
@@ -202,18 +211,30 @@ impl BasesView {
         let (root, text, view) = (self.root.clone(), self.text.clone(), self.view.clone());
         let job = cx.background_executor().spawn(async move {
             let base = Base::parse(&text)?;
-            let table = query(&root, &base, view.as_deref())?;
-            let files = watched(&table);
-            let print = fingerprint(&files);
-            Ok::<_, String>((table, files, print))
+            let views: Vec<(String, String)> = (base.views.iter())
+                .map(|v| (v.name.clone(), v.kind.clone()))
+                .collect();
+            // Si la vista ya no está (se deshizo o se cambió en el YAML), la primera.
+            let view = view.filter(|name| views.iter().any(|(n, _)| n == name));
+            let table = query(&root, &base, view.as_deref()).map(|table| {
+                let files = watched(&table);
+                let print = fingerprint(&files);
+                (table, files, print)
+            });
+            Ok::<_, String>((views, view, table))
         });
         self.query = Some(cx.spawn(async move |this, cx| {
             let result = job.await;
             this.update(cx, |view, cx| {
                 view.query = None;
-                if std::mem::take(&mut view.stale) {
-                    view.run(cx);
-                }
+                let stale = std::mem::take(&mut view.stale);
+                let result = result.and_then(|(views, chosen, table)| {
+                    view.views = views;
+                    if !stale {
+                        view.view = chosen;
+                    }
+                    table
+                });
                 match result {
                     Ok((mut table, files, print)) => {
                         view.watch = files.into();
@@ -230,6 +251,9 @@ impl BasesView {
                         view.table = None;
                         view.error = Some(error);
                     }
+                }
+                if stale {
+                    view.run(cx);
                 }
                 cx.notify();
             })
@@ -476,39 +500,6 @@ impl Render for BasesView {
             (None, Some(_)) => "No se puede ver la tabla".to_owned(),
             (None, None) => "Buscando las hojas…".to_owned(),
         };
-        let views = self
-            .table
-            .as_ref()
-            .filter(|table| table.views.len() > 1)
-            .map(|table| {
-                let chosen = table.view.clone();
-                table
-                    .views
-                    .iter()
-                    .enumerate()
-                    .map(|(i, name)| {
-                        let on = *name == chosen;
-                        let pick = name.clone();
-                        div()
-                            .id(("base-view", i))
-                            .role(Role::Tab)
-                            .aria_label(SharedString::from(name.clone()))
-                            .aria_selected(on)
-                            .px(px(10.))
-                            .h(px(26.))
-                            .flex()
-                            .items_center()
-                            .rounded(t.round(6.))
-                            .cursor_pointer()
-                            .text_size(px(13.))
-                            .when(on, |d| d.bg(t.active).text_color(t.text))
-                            .when(!on, |d| d.text_color(t.muted).hover(|s| s.bg(t.hover)))
-                            .on_click(cx.listener(move |v, _, _, cx| v.choose(pick.clone(), cx)))
-                            .child(name.clone())
-                    })
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default();
         let warnings = self
             .table
             .as_ref()
@@ -519,48 +510,66 @@ impl Render for BasesView {
             .flex_none()
             .w_full()
             .px(px(input::GUTTER))
-            .min_h(px(44.))
+            .py(px(7.))
             .flex()
-            .items_center()
-            .gap(px(10.))
+            .flex_col()
+            .gap(px(6.))
             .border_b_1()
             .border_color(t.line)
-            .child(ui::icon("table", 16., t.muted))
-            .children(views)
             .child(
                 div()
-                    .flex_none()
-                    .text_size(px(13.))
-                    .text_color(t.muted)
-                    .child(if busy && self.table.is_some() {
-                        format!("{summary} · actualizando…")
-                    } else {
-                        summary
-                    }),
+                    .flex()
+                    .items_center()
+                    .gap(px(10.))
+                    .child(self.tabs(t, cx))
+                    .child(self.new_button(t, cx)),
             )
-            .children(problem.map(|p| {
+            .child(
                 div()
-                    .flex_none()
-                    .text_size(px(12.5))
-                    .text_color(t.danger)
-                    .child(p)
-            }))
-            .child(self.buttons(t, cx))
-            .children(warnings.map(|w| {
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .text_size(px(12.5))
-                    .text_color(t.faint)
-                    .child(w)
-            }));
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(px(10.))
+                    .child(self.buttons(t, cx).ml(px(-9.)))
+                    .child(
+                        div()
+                            .flex_none()
+                            .text_size(px(12.5))
+                            .text_color(t.faint)
+                            .child(if busy && self.table.is_some() {
+                                format!("{summary} · actualizando…")
+                            } else {
+                                summary
+                            }),
+                    )
+                    .children(warnings.map(|w| {
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_size(px(12.5))
+                            .text_color(t.faint)
+                            .child(w)
+                    })),
+            )
+            .children(problem.map(|p| ui::problem(p, t)));
         let body = match (&self.table, &self.error) {
             (_, Some(error)) => div()
                 .p(px(input::GUTTER))
                 .child(ui::problem(error.clone(), t))
                 .into_any_element(),
-            (Some(table), None) if table.kind == "kanban" && table.group.is_some() => {
+            (Some(table), None) if table.kind == "kanban" && table.group.is_none() => {
+                self.kanban_guide(t, cx).into_any_element()
+            }
+            // Un kanban con columnas o un calendario vacíos ya enseñan dónde poner la primera.
+            (Some(table), None)
+                if table.rows.is_empty()
+                    && table.kind != "calendar"
+                    && table.group.as_ref().is_none_or(|g| g.values.is_empty()) =>
+            {
+                self.empty_guide(t, cx).into_any_element()
+            }
+            (Some(table), None) if table.kind == "kanban" => {
                 self.kanban(table, t, cx).into_any_element()
             }
             (Some(table), None) if table.kind == "cards" => {
