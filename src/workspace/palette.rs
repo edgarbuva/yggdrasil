@@ -39,6 +39,7 @@ pub(super) enum Command {
     RenameType,
     DeleteType,
     ExportCanvas,
+    SyncCanvas,
     Capture,
     NoteCard,
     FileCard,
@@ -62,7 +63,7 @@ pub(super) enum Command {
     Manual,
 }
 
-const COMMANDS: [(Command, &str, &str, &str); 52] = [
+const COMMANDS: [(Command, &str, &str, &str); 53] = [
     (Command::NewNote, "note-plus", "Nueva hoja", "N"),
     (Command::Today, "calendar", "Hoja de hoy", "Mayús+D"),
     (Command::Journal, "calendar", "Diario continuo", "Mayús+J"),
@@ -94,6 +95,12 @@ const COMMANDS: [(Command, &str, &str, &str); 52] = [
         Command::ExportCanvas,
         "export",
         "Exportar tablero a JSON Canvas (Obsidian)",
+        "",
+    ),
+    (
+        Command::SyncCanvas,
+        "restart",
+        "Sincronizar tablero con Obsidian (.canvas), o dejar de hacerlo",
         "",
     ),
     (Command::Capture, "pencil", "Captura rápida", ""),
@@ -1031,6 +1038,7 @@ impl Workspace {
             Command::RenameType => self.pick_template(TemplateUse::TypeRename, window, cx),
             Command::DeleteType => self.pick_template(TemplateUse::TypeDelete, window, cx),
             Command::ExportCanvas => self.export_canvas(cx),
+            Command::SyncCanvas => self.sync_canvas(cx),
             Command::Capture => crate::capture::open(false, cx),
             Command::NoteCard => self.start_note_card(window, cx),
             Command::FileCard => self.start_file_card(cx),

@@ -2,7 +2,7 @@
 use super::*;
 use crate::json_canvas;
 use std::rc::Rc;
-use yggdrasil::canvas_server::{CanvasServer, qr};
+use yggdrasil::canvas_server::{self, CanvasServer, qr};
 
 pub(super) struct Board {
     pub path: PathBuf,
@@ -75,25 +75,154 @@ fn qr_image(url: &str) -> impl IntoElement + use<> {
     .flex_none()
 }
 
-// Lo de la nota resumen lo pide el tablero web, que solo existe en Windows y macOS.
-
 /// Tarjetas que entran como mucho en una nota resumen, y letras de cada texto.
-#[cfg(any(windows, target_os = "macos", test))]
 const MAX_PICKED: usize = 200;
-#[cfg(any(windows, target_os = "macos", test))]
 const MAX_PICKED_TEXT: usize = 2000;
 
+/// Lo que se cita de cada hoja en la nota resumen: hasta tantas líneas y bytes.
+const QUOTE: (usize, usize) = (6, 480);
+/// Lo que enseña de una hoja su tarjeta del tablero.
+const SHOWN: (usize, usize) = (40, 1800);
+/// Lo más que se lee de una hoja para su extracto, y lo más grande de una imagen.
+const MAX_READ: u64 = 256 * 1024;
+const MAX_IMAGE: u64 = 12 * 1024 * 1024;
+
+/// El principio de una hoja del tablero, desde el título o bloque `sub` si se da.
+fn card_text(
+    root: &Path,
+    file: &str,
+    sub: Option<&str>,
+    (lines, chars): (usize, usize),
+) -> Option<String> {
+    use io::Read;
+    if !file.ends_with(".md") {
+        return None;
+    }
+    let path = json_canvas::vault_file(root, file).ok()?;
+    let mut bytes = Vec::new();
+    fs::File::open(path)
+        .ok()?
+        .take(MAX_READ)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    let from = sub
+        .map(|s| s.trim_start_matches('#'))
+        .filter(|s| !s.is_empty());
+    Some(crate::peek::section(
+        &String::from_utf8_lossy(&bytes),
+        from,
+        lines,
+        chars,
+    ))
+}
+
+/// Una imagen de la rama para su tarjeta.
+fn card_image(root: &Path, file: &str) -> Option<(Vec<u8>, &'static str)> {
+    let ext = Path::new(file).extension()?.to_str()?.to_lowercase();
+    let mime = match ext.as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        _ => return None,
+    };
+    let path = json_canvas::vault_file(root, file).ok()?;
+    (fs::metadata(&path).ok()?.len() <= MAX_IMAGE)
+        .then(|| fs::read(path).ok())
+        .flatten()
+        .map(|bytes| (bytes, mime))
+}
+
+/// La tarjeta de un archivo, con sitio para enseñar lo que lleva si es una hoja o imagen.
+fn roomy_card(file: &str) -> serde_json::Value {
+    let mut card = json_canvas::file_card(file);
+    if file.ends_with(".md") || header::drawable(Path::new(file)) {
+        card["w"] = 300.into();
+        card["h"] = 200.into();
+    }
+    card
+}
+
+/// Una flecha entre dos tarjetas elegidas, por su orden en la nota resumen.
+#[derive(Debug, PartialEq)]
+pub(super) struct Relation {
+    from: usize,
+    to: usize,
+    sign: &'static str,
+    text: String,
+}
+
+/// Las flechas que manda el tablero web (`{from, to, arrows, text}`).
+pub(super) fn relations(items: &[serde_json::Value], cards: usize) -> Vec<Relation> {
+    items
+        .iter()
+        .take(MAX_PICKED)
+        .filter_map(|item| {
+            let end = |key: &str| {
+                let at = item[key].as_u64()? as usize;
+                (at < cards).then_some(at)
+            };
+            let (mut from, mut to) = (end("from")?, end("to")?);
+            let sign = match item["arrows"].as_str() {
+                Some("ambos") => "↔",
+                Some("ninguno") => "—",
+                Some("inicio") => {
+                    std::mem::swap(&mut from, &mut to);
+                    "→"
+                }
+                _ => "→",
+            };
+            let text: String = item["text"]
+                .as_str()
+                .unwrap_or_default()
+                .chars()
+                .take(MAX_PICKED_TEXT)
+                .collect();
+            Some(Relation {
+                from,
+                to,
+                sign,
+                text: text.split_whitespace().collect::<Vec<_>>().join(" "),
+            })
+        })
+        .collect()
+}
+
+/// Un extracto dentro de una cita: los títulos en negrita, para que no entren en el
+/// esquema, sin marcas de bloque y con las incrustaciones como enlace.
+fn quoted(text: &str) -> String {
+    let mut out = String::new();
+    for line in text.lines().map(str::trim_end).filter(|l| !l.is_empty()) {
+        let title = line.trim_start_matches('#');
+        let line = if title.len() < line.len() && title.starts_with(' ') {
+            format!("**{}**", title.trim().trim_matches('*'))
+        } else {
+            line.replace("![[", "[[")
+        };
+        let line = match line.rsplit_once(" ^") {
+            Some((rest, id)) if id.chars().all(|c| c.is_alphanumeric() || c == '-') => rest,
+            _ => &line,
+        };
+        out.push_str("  > ");
+        out.push_str(line);
+        out.push('\n');
+    }
+    out
+}
+
 /// Una tarjeta elegida en el tablero para la nota resumen.
-#[cfg(any(windows, target_os = "macos", test))]
 #[derive(Debug, Default, PartialEq)]
 pub(super) struct Picked {
     pub file: Option<String>,
     pub url: Option<String>,
     pub text: String,
+    /// La parte de la hoja que enseña la tarjeta (`#Título`).
+    pub sub: Option<String>,
+    /// Su principio, para citarlo.
+    pub quote: Option<String>,
 }
 
 /// Las tarjetas que manda el tablero web (`{file, url, text}`), sin las vacías.
-#[cfg(any(windows, target_os = "macos", test))]
 pub(super) fn picked(items: &[serde_json::Value]) -> Vec<Picked> {
     items
         .iter()
@@ -113,14 +242,15 @@ pub(super) fn picked(items: &[serde_json::Value]) -> Vec<Picked> {
                     .filter(|u| json_canvas::is_web(u))
                     .map(str::to_owned),
                 text,
+                sub: item["sub"].as_str().map(str::to_owned),
+                quote: None,
             }
         })
-        .filter(|p| p.file.is_some() || p.url.is_some() || !p.text.is_empty())
+        // Con todas en su sitio: las flechas las nombran por su orden.
         .collect()
 }
 
 /// La ruta de `file` (desde la raíz) vista desde la carpeta `dir` (también desde la raíz).
-#[cfg(any(windows, target_os = "macos", test))]
 fn relative(dir: &str, file: &str) -> String {
     let from: Vec<&str> = dir.split('/').filter(|p| !p.is_empty()).collect();
     let to: Vec<&str> = file.split('/').filter(|p| !p.is_empty()).collect();
@@ -131,7 +261,6 @@ fn relative(dir: &str, file: &str) -> String {
 }
 
 /// Una ruta en un enlace Markdown: entre `<>` si tiene espacios o paréntesis.
-#[cfg(any(windows, target_os = "macos", test))]
 fn target(path: &str) -> String {
     if path.contains([' ', '(', ')']) {
         format!("<{path}>")
@@ -143,14 +272,16 @@ fn target(path: &str) -> String {
 /// El texto de la nota resumen: un título y una viñeta por tarjeta, enlazada a lo que
 /// lleva. `dir` es la carpeta de la nota desde la raíz y `link` da el texto de
 /// `[[enlace]]` a una nota (su id, sin `.md`).
-#[cfg(any(windows, target_os = "macos", test))]
 pub(super) fn summary_text(
     title: &str,
     dir: &str,
     items: &[Picked],
+    relations: &[Relation],
     link: impl Fn(&str) -> String,
 ) -> String {
     let mut out = format!("# {title}\n\n");
+    // Cómo se nombra cada tarjeta en las relaciones.
+    let mut names = Vec::new();
     for item in items {
         let text = item.text.replace(['[', ']'], "");
         let first = text.lines().next().unwrap_or_default().trim();
@@ -185,6 +316,10 @@ pub(super) fn summary_text(
             }
             (None, None) => first.to_owned(),
         };
+        names.push(line.trim_start_matches('!').to_owned());
+        if line.is_empty() {
+            continue;
+        }
         out.push_str("- ");
         out.push_str(&line);
         out.push('\n');
@@ -199,6 +334,22 @@ pub(super) fn summary_text(
             out.push_str(more);
             out.push('\n');
         }
+        out.push_str(&item.quote.as_deref().map(quoted).unwrap_or_default());
+    }
+    let mut lines = relations
+        .iter()
+        .filter(|r| !names[r.from].is_empty() && !names[r.to].is_empty())
+        .map(|r| {
+            let label = match r.text.as_str() {
+                "" => String::new(),
+                text => format!(": {text}"),
+            };
+            format!("- {} {} {}{label}\n", names[r.from], r.sign, names[r.to])
+        })
+        .peekable();
+    if lines.peek().is_some() {
+        out.push_str("\n## Relaciones\n\n");
+        out.extend(lines);
     }
     out
 }
@@ -316,7 +467,6 @@ impl Workspace {
 
     /// Abre la nota o el archivo de una tarjeta del tablero: lo que Yggdrasil sabe abrir, en
     /// una pestaña nueva junto al tablero; lo demás (un PDF), con la app del sistema.
-    #[cfg(any(windows, target_os = "macos"))]
     pub(super) fn open_card(&mut self, file: &str, w: &mut Window, cx: &mut Context<Self>) {
         let path = match json_canvas::vault_file(&self.vault.path, file) {
             Ok(path) => path,
@@ -377,7 +527,142 @@ impl Workspace {
     /// La nota elegida en la paleta, como tarjeta.
     pub(super) fn add_note_card(&mut self, note: &Path, cx: &mut Context<Self>) {
         let file = crate::mcp::inside(&self.vault.path, note);
-        self.add_card(json_canvas::file_card(&file), cx);
+        self.add_card(roomy_card(&file), cx);
+    }
+
+    /// Hojas soltadas sobre el tablero desde el explorador: una tarjeta por cada una, donde
+    /// se soltaron si el tablero se ve aquí; si no, a la derecha de lo que ya tiene.
+    pub(super) fn drop_cards(
+        &mut self,
+        drag: &note_drag::DragNote,
+        server: &CanvasServer,
+        put: impl FnOnce(&[serde_json::Value]) -> bool,
+        cx: &mut Context<Self>,
+    ) {
+        self.explorer.drag = None;
+        cx.notify();
+        if drag.epoch != self.explorer.epoch {
+            return;
+        }
+        let cards: Vec<_> = drag
+            .all
+            .iter()
+            .take(MAX_PICKED)
+            .map(|note| roomy_card(&crate::mcp::inside(&self.vault.path, note)))
+            .collect();
+        if put(&cards) {
+            return;
+        }
+        for card in cards {
+            if let Err(why) = server.add(card) {
+                self.explorer.error = Some(why);
+                return;
+            }
+        }
+    }
+
+    /// Lo que el editor de este equipo puede pedir a la app, también desde el navegador.
+    fn canvas_app(&self, board: &Path, w: &Window, cx: &mut Context<Self>) -> canvas_server::App {
+        let (tx, mut rx) = tokio::sync::mpsc::channel::<serde_json::Value>(8);
+        let path = board.to_owned();
+        cx.spawn_in(w, async move |this, cx| {
+            while let Some(ask) = rx.recv().await {
+                let done = this.update_in(cx, |v, w, cx| {
+                    let found = v.panes.items.iter().find_map(|(&id, pane)| {
+                        let at = |t: &panes::Tab| t.board.as_ref().is_some_and(|b| b.path == path);
+                        Some((id, pane.tabs.iter().position(at)?))
+                    });
+                    let Some((id, at)) = found.filter(|_| !v.blocked()) else {
+                        return;
+                    };
+                    v.panes.active = id;
+                    if let Some(pane) = v.panes.items.get_mut(&id) {
+                        pane.current = at;
+                    }
+                    w.activate_window();
+                    cx.activate(true);
+                    match ask["open"].as_str() {
+                        Some(file) => v.open_card(file, w, cx),
+                        None if ask["summary"].is_array() => v.board_note(&ask, w, cx),
+                        None => {}
+                    }
+                });
+                if done.is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+        let (root, images) = (self.vault.path.clone(), self.vault.path.clone());
+        canvas_server::App {
+            excerpt: Box::new(move |file, sub| card_text(&root, file, sub, SHOWN)),
+            image: Box::new(move |file| card_image(&images, file)),
+            ask: Box::new(move |ask| {
+                let _ = tx.try_send(ask);
+            }),
+        }
+    }
+
+    /// «Sincronizar tablero con Obsidian»: lo pone a la par con su `.canvas`, o lo deja.
+    pub(super) fn sync_canvas(&mut self, cx: &mut Context<Self>) {
+        let Some(board) = self.panes.current().board.as_ref() else {
+            return self.announce("Abre el tablero que quieras sincronizar.", cx);
+        };
+        let (path, server) = (board.path.clone(), board.server.clone());
+        let target = path.with_extension("canvas");
+        if server.mirrored() {
+            let text = match server.unfollow() {
+                Ok(()) => format!(
+                    "Ya no se sincroniza con «{}», que se queda como está.",
+                    shown(&target)
+                ),
+                Err(why) => why,
+            };
+            return self.announce(text, cx);
+        }
+        let dest = target.clone();
+        // El que hubiera va a la papelera antes de escribir encima.
+        let old = cx.background_executor().spawn(async move {
+            if fs::symlink_metadata(&dest).is_err() {
+                return Ok(None);
+            }
+            let text = read_board(&dest)?;
+            json_canvas::to_ycanvas(&text).map_err(io::Error::other)?;
+            let when = |p: &Path| fs::metadata(p).and_then(|m| m.modified()).ok();
+            let newer = when(&dest) > when(&path);
+            storage::recycle(&dest)?;
+            Ok::<_, io::Error>(Some((text, newer)))
+        });
+        cx.spawn(async move |this, cx| {
+            let old = old.await;
+            this.update(cx, |v, cx| {
+                let done = old.map_err(|e| e.to_string()).and_then(|old| {
+                    let newer = old.as_ref().is_some_and(|o| o.1);
+                    server.follow(old.as_ref().map(|o| o.0.as_str()), newer)?;
+                    Ok(old.is_some())
+                });
+                match done {
+                    Ok(replaced) => {
+                        let mut text = format!(
+                            "Este tablero y «{}» van a la par mientras esté abierto.",
+                            shown(&target)
+                        );
+                        if replaced {
+                            text.push_str(" El anterior está en la papelera.");
+                        } else if let Some(entries) = v.visible_entries(target.parent()) {
+                            explorer::insert_entry(entries, &target, false);
+                        }
+                        v.announce(text, cx);
+                    }
+                    Err(why) => {
+                        v.explorer.error = Some(format!("No se pudo sincronizar: {why}"));
+                        cx.notify();
+                    }
+                }
+            })
+            .ok();
+        })
+        .detach();
     }
 
     /// «Añadir PDF o imagen al tablero»: se elige en el sistema; si está fuera de la bóveda,
@@ -411,7 +696,6 @@ impl Workspace {
     /// De tablero a nota: escribe «Resumen de <tablero>.md» junto al tablero con las
     /// tarjetas elegidas, la pone como tarjeta al lado de ellas y la abre. Nunca pisa una
     /// nota: si el nombre está cogido, prueba con «2», «3»…
-    #[cfg(any(windows, target_os = "macos"))]
     pub(super) fn board_note(
         &mut self,
         request: &serde_json::Value,
@@ -422,16 +706,32 @@ impl Workspace {
             return;
         };
         let (board_path, server) = (board.path.clone(), board.server.clone());
-        let items = picked(
+        let mut items = picked(
             request["summary"]
                 .as_array()
                 .map(Vec::as_slice)
                 .unwrap_or_default(),
         );
-        if items.is_empty() {
+        let relations = relations(
+            request["relations"]
+                .as_array()
+                .map(Vec::as_slice)
+                .unwrap_or_default(),
+            items.len(),
+        );
+        if items
+            .iter()
+            .all(|p| p.file.is_none() && p.url.is_none() && p.text.is_empty())
+        {
             return self.announce("La selección no tiene tarjetas ni textos.", cx);
         }
         let root = self.vault.path.clone();
+        for item in &mut items {
+            item.quote = item
+                .file
+                .as_deref()
+                .and_then(|file| card_text(&root, file, item.sub.as_deref(), QUOTE));
+        }
         let Some(dir) = board_path.parent().map(Path::to_owned) else {
             return;
         };
@@ -446,7 +746,7 @@ impl Workspace {
             };
             let path = dir.join(format!("{title}.md"));
             let from = links::id(&root, &path).unwrap_or_default();
-            let text = summary_text(&title, &folder, &items, |id| {
+            let text = summary_text(&title, &folder, &items, &relations, |id| {
                 names
                     .as_ref()
                     .and_then(|names| names.shortest(id, &from))
@@ -577,7 +877,7 @@ impl Workspace {
             explorer::check_directory(&self.vault.path, path.parent().unwrap_or(Path::new("")))
                 .and_then(|_| explorer::regular(&path))
                 .map_err(|e| e.to_string())?;
-            CanvasServer::open(&path).map(Rc::new)
+            CanvasServer::open_with(&path, Some(self.canvas_app(&path, w, cx))).map(Rc::new)
         });
         let tab = self.panes.current();
         match server {
@@ -602,11 +902,15 @@ impl Workspace {
         cx: &Context<Self>,
     ) -> impl IntoElement + use<> {
         let t = theme::of(cx);
+        let target = board.server.clone();
         let server = Rc::downgrade(&board.server);
         let local = board.server.local_url();
         let mut body =
             div()
                 .id("canvas-panel")
+                .on_drop(cx.listener(move |v, drag: &note_drag::DragNote, _, cx| {
+                    v.drop_cards(drag, &target, |_| false, cx);
+                }))
                 .flex_1()
                 .min_h_0()
                 .overflow_y_scroll()
@@ -686,7 +990,7 @@ impl Workspace {
 
 #[cfg(test)]
 mod tests {
-    use super::{picked, relative, summary_text};
+    use super::{picked, relations, relative, summary_text};
     use serde_json::json;
 
     #[test]
@@ -702,22 +1006,37 @@ mod tests {
             json!({ "text": "Idea [suelta]\n  y otra línea  \n" }),
             json!({ "text": "   " }),
         ]);
-        // La web que no es http(s) y el texto en blanco no entran.
-        assert_eq!(items.len(), 7);
+        // La web que no es http(s) y el texto en blanco guardan su sitio, pero no salen.
+        assert_eq!(items.len(), 9);
+        let mut items = items;
+        items[1].quote = Some("## Uno\n\nDice ![[Foto]] ^id".into());
+        let arrows = relations(
+            &[
+                json!({ "from": 0, "to": 2, "text": "lleva\na" }),
+                json!({ "from": 3, "to": 5, "arrows": "inicio" }),
+                json!({ "from": 0, "to": 8 }),
+                json!({ "from": 0, "to": 99 }),
+            ],
+            items.len(),
+        );
+        assert_eq!(arrows.len(), 3);
         assert_eq!(items[5].url.as_deref(), Some("https://jsoncanvas.org"));
-        let text = summary_text("Resumen de Mapa", "Ñu", &items, |id| {
+        let text = summary_text("Resumen de Mapa", "Ñu", &items, &arrows, |id| {
             id.rsplit('/').next().unwrap().to_owned()
         });
         assert_eq!(
             text,
             "# Resumen de Mapa\n\n\
              - [[Año]]\n\
-             - [[Año]]\n\
+             - [[Año]]\n  > **Uno**\n  > Dice [[Foto]]\n\
              - [[Plan|El plan]]\n  de todo\n\
              - ![foto 1.png](<../adjuntos/foto 1.png>)\n\
              - [guía.pdf](guía.pdf)\n\
              - [jsoncanvas.org](https://jsoncanvas.org)\n\
-             - Idea suelta\n  y otra línea\n"
+             - Idea suelta\n  y otra línea\n\
+             \n## Relaciones\n\n\
+             - [[Año]] → [[Plan|El plan]]: lleva a\n\
+             - [jsoncanvas.org](https://jsoncanvas.org) → [foto 1.png](<../adjuntos/foto 1.png>)\n"
         );
         assert_eq!(relative("", "a/b.pdf"), "a/b.pdf");
         assert_eq!(relative("a/b", "a/c/d.pdf"), "../c/d.pdf");

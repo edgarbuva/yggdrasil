@@ -1164,6 +1164,31 @@ pub const ALL: &[Feature] = &[
         ]),
     },
     Feature {
+        icon: "canvas",
+        title: "Tableros que enseñan tus hojas",
+        about: "Las tarjetas llevan dentro el principio de la hoja o la imagen, y las hojas se \
+                arrastran desde el explorador.",
+        since: "1.9.0",
+        control: Control::Tour(&[
+            "Abre un tablero y arrastra hasta él una hoja del explorador.",
+            "Estira la tarjeta para ver más; doble clic abre la hoja.",
+            "Elige varias y pulsa Editar selección → Crear hoja con la selección: cita cada \
+             una y escribe sus flechas.",
+        ]),
+    },
+    Feature {
+        icon: "restart",
+        title: "Tableros a la par con Obsidian",
+        about: "Un tablero y su .canvas se mantienen iguales: lo que cambias en uno aparece en \
+                el otro.",
+        since: "1.9.0",
+        control: Control::Tour(&[
+            "Abre un tablero.",
+            "En la paleta, elige «Sincronizar tablero con Obsidian (.canvas)».",
+            "Elígelo otra vez para dejar de hacerlo.",
+        ]),
+    },
+    Feature {
         icon: "undo-time",
         title: "Deshacer una fusión",
         about: "Si fusionaste dos hojas y no era eso, vuelven las dos con sus enlaces.",

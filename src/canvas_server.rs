@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeSet, HashMap, HashSet},
     fs,
     io::{Read, Write},
     net::{IpAddr, Ipv4Addr, TcpListener},
@@ -67,6 +67,49 @@ pub fn qr(url: &str) -> Vec<Vec<bool>> {
 struct Document {
     version: u32,
     objects: Objects,
+    /// Si el tablero va a la par con su `.canvas` de Obsidian, los ids ya compartidos.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    obsidian: Option<BTreeSet<String>>,
+}
+
+type Excerpt = dyn Fn(&str, Option<&str>) -> Option<String> + Send + Sync;
+type Image = dyn Fn(&str) -> Option<(Vec<u8>, &'static str)> + Send + Sync;
+
+/// Lo que la app hace por el editor de su propio equipo. Los invitados no llegan aquí.
+pub struct App {
+    /// El principio de una hoja de la rama, desde un título o bloque si se da.
+    pub excerpt: Box<Excerpt>,
+    /// Los bytes de una imagen de la rama y su tipo.
+    pub image: Box<Image>,
+    /// Abrir una tarjeta (`{open}`) o crear una hoja con la selección (`{summary, at}`).
+    pub ask: Box<dyn Fn(Value) + Send + Sync>,
+}
+
+#[derive(Deserialize)]
+struct Ask {
+    token: String,
+    #[serde(default)]
+    files: Vec<Wanted>,
+    image: Option<String>,
+    ask: Option<Value>,
+}
+#[derive(Deserialize)]
+struct Wanted {
+    file: String,
+    sub: Option<String>,
+}
+
+/// Cada cuánto se mira si Obsidian cambió el `.canvas`, y cuánto se espera tras un cambio
+/// de aquí para escribirlo de una vez.
+const LOOK: Duration = Duration::from_secs(1);
+const SETTLE: Duration = Duration::from_millis(700);
+
+/// Cómo va la pareja `.canvas` del tablero.
+#[derive(Default)]
+struct Mirror {
+    stamp: Option<(u64, Option<std::time::SystemTime>)>,
+    looked: Option<Instant>,
+    dirty: Option<Instant>,
 }
 
 #[derive(Deserialize)]
@@ -140,6 +183,14 @@ struct Board {
     rev: i64,
     peers: HashMap<String, Peer>,
     seen: HashSet<(String, String)>,
+    mirror: Mirror,
+}
+
+impl Drop for Board {
+    /// Lo que quedara por llevar a Obsidian se escribe al cerrar.
+    fn drop(&mut self) {
+        self.mirror(true);
+    }
 }
 
 fn stamp(metadata: &fs::Metadata) -> (u64, Option<std::time::SystemTime>) {
@@ -231,7 +282,106 @@ impl Board {
             rev: 0,
             peers: HashMap::new(),
             seen: HashSet::new(),
+            mirror: Mirror::default(),
         })
+    }
+
+    /// Pone el tablero a la par con su `.canvas`: recoge lo que cambió allí y escribe lo de
+    /// aquí. Si el `.canvas` se borró, deja de seguirlo.
+    fn mirror(&mut self, now: bool) {
+        let Some(synced) = self.doc.obsidian.clone() else {
+            return;
+        };
+        if !now && self.mirror.looked.is_some_and(|at| at.elapsed() < LOOK) {
+            return;
+        }
+        let first = self.mirror.looked.replace(Instant::now()).is_none();
+        let path = self.path.with_extension("canvas");
+        let found = match path.symlink_metadata() {
+            Ok(meta) => stamp(&meta),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                let mut next = self.doc.clone();
+                next.obsidian = None;
+                let _ = self.store(next);
+                return;
+            }
+            Err(_) => return,
+        };
+        let mut disk = None;
+        if self.mirror.stamp != Some(found) {
+            // A medio escribir o ilegible: ni se recoge ni se pisa; se mira luego.
+            let Some(text) = read_file(&path)
+                .ok()
+                .and_then(|bytes| String::from_utf8(bytes).ok())
+            else {
+                return;
+            };
+            let Ok(changes) = crate::json_canvas::changes(&self.doc.objects, &synced, &text, true)
+            else {
+                return;
+            };
+            if self.absorb(changes).is_err() {
+                return;
+            }
+            self.mirror.stamp = Some(found);
+            disk = Some(text);
+            // Al abrir puede quedar algo de aquí que no llegó a escribirse.
+            if first {
+                self.mirror.dirty.get_or_insert_with(Instant::now);
+            }
+        }
+        if self
+            .mirror
+            .dirty
+            .is_some_and(|since| now || since.elapsed() >= SETTLE)
+        {
+            let old = disk.or_else(|| {
+                read_file(&path)
+                    .ok()
+                    .and_then(|bytes| String::from_utf8(bytes).ok())
+            });
+            self.write_mirror(&synced, old.as_deref());
+        }
+    }
+
+    /// Escribe el `.canvas` de una vez, y apunta en el tablero lo que ya se compartió.
+    fn write_mirror(&mut self, synced: &BTreeSet<String>, old: Option<&str>) {
+        let path = self.path.with_extension("canvas");
+        let (text, shared) = crate::json_canvas::merged(&self.doc.objects, synced, old);
+        if old != Some(text.as_str()) || !path.exists() {
+            let written = tempfile::NamedTempFile::new_in(path.parent().unwrap_or(Path::new(".")))
+                .and_then(|mut file| {
+                    file.write_all(text.as_bytes())?;
+                    file.as_file().sync_all()?;
+                    file.persist(&path).map_err(|e| e.error)
+                });
+            if let Err(e) = written {
+                eprintln!("No se pudo escribir el .canvas: {e}");
+                return;
+            }
+        }
+        self.mirror.dirty = None;
+        self.mirror.stamp = path.symlink_metadata().ok().map(|meta| stamp(&meta));
+        if self.doc.obsidian.as_ref() != Some(&shared) {
+            let mut next = self.doc.clone();
+            next.obsidian = Some(shared);
+            let _ = self.store(next);
+        }
+    }
+
+    /// Lo que cambió en Obsidian, como una edición más: llega a los demás navegadores.
+    fn absorb(&mut self, changes: Vec<(String, Value)>) -> Result<(), Status> {
+        let ops = changes
+            .into_iter()
+            .map(|(key, value)| Operation {
+                id: Uuid::new_v4().to_string(),
+                create: true,
+                key,
+                value,
+                base_text: None,
+            })
+            .collect();
+        self.apply("obsidian", ops)
     }
 
     // A whole batch is committed before acknowledging it. Failed writes leave
@@ -285,6 +435,20 @@ impl Board {
         if self.seen.len() + accepted.len() > 250_000 {
             return Err(Status::INSUFFICIENT_STORAGE);
         }
+        self.store(next)?;
+        for key in touched {
+            self.revisions.insert(key, self.rev + 1);
+        }
+        self.seen.extend(accepted);
+        self.rev += 1;
+        if self.doc.obsidian.is_some() && client != "obsidian" {
+            self.mirror.dirty.get_or_insert_with(Instant::now);
+        }
+        Ok(())
+    }
+
+    /// Escribe el tablero entero de una vez, si nadie lo cambió por fuera.
+    fn store(&mut self, next: Document) -> Result<(), Status> {
         let bytes = serde_json::to_vec(&next).map_err(|_| Status::BAD_REQUEST)?;
         if bytes.len() > LIMIT {
             return Err(Status::PAYLOAD_TOO_LARGE);
@@ -314,11 +478,6 @@ impl Board {
         self.doc = next;
         self.identity = identity;
         self.stamp = saved;
-        for key in touched {
-            self.revisions.insert(key, self.rev + 1);
-        }
-        self.seen.extend(accepted);
-        self.rev += 1;
         Ok(())
     }
 
@@ -370,6 +529,7 @@ impl Board {
             }
             self.stamp = actual;
         }
+        self.mirror(false);
         let changed = !req.ops.is_empty();
 
         let mut peers = Objects::new();
@@ -471,6 +631,55 @@ struct Session {
     host: bool,
     token: String,
     origin: String,
+    app: Option<Arc<App>>,
+}
+
+impl Session {
+    /// Solo la página que abrió Drasil, con su llave y desde su dirección.
+    fn trusted(&self, token: &str, headers: &HeaderMap) -> bool {
+        let is = |name, value| headers.get(name).and_then(|v| v.to_str().ok()) == value;
+        token == self.token
+            && is(header::ORIGIN, Some(self.origin.as_str()))
+            && is(header::HOST, self.origin.strip_prefix("http://"))
+    }
+}
+
+/// Lo que el editor de este equipo pide a la app: extractos, una imagen o abrir algo.
+async fn ask(
+    State(session): State<Session>,
+    headers: HeaderMap,
+    Json(req): Json<Ask>,
+) -> Result<axum::response::Response, Status> {
+    let Some(app) = session
+        .app
+        .as_ref()
+        .filter(|_| session.host && session.trusted(&req.token, &headers))
+    else {
+        return Err(Status::FORBIDDEN);
+    };
+    if let Some(ask) = req.ask {
+        (app.ask)(ask);
+        return Ok(Status::NO_CONTENT.into_response());
+    }
+    if let Some(file) = req.image {
+        let (bytes, mime) = (app.image)(&file).ok_or(Status::NOT_FOUND)?;
+        return Ok((
+            [
+                (header::CONTENT_TYPE, mime),
+                (header::CACHE_CONTROL, "no-store"),
+                (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            ],
+            bytes,
+        )
+            .into_response());
+    }
+    let texts: Vec<Option<String>> = req
+        .files
+        .iter()
+        .take(64)
+        .map(|w| (app.excerpt)(&w.file, w.sub.as_deref()))
+        .collect();
+    Ok(Json(json!({ "texts": texts })).into_response())
 }
 
 async fn sync(
@@ -478,12 +687,7 @@ async fn sync(
     headers: HeaderMap,
     Json(req): Json<Request>,
 ) -> Result<Json<Value>, Status> {
-    if req.token != session.token
-        || headers.get(header::ORIGIN).and_then(|v| v.to_str().ok())
-            != Some(session.origin.as_str())
-        || headers.get(header::HOST).and_then(|v| v.to_str().ok())
-            != session.origin.strip_prefix("http://")
-    {
+    if !session.trusted(&req.token, &headers) {
         return Err(Status::FORBIDDEN);
     }
     session
@@ -547,6 +751,7 @@ fn routes(session: Session) -> Router {
             }),
         )
         .route("/sync", post(sync))
+        .route("/app", post(ask))
         .layer(DefaultBodyLimit::max(LIMIT + 1024 * 1024))
         .with_state(session)
 }
@@ -557,7 +762,11 @@ struct Listener {
     worker: Option<thread::JoinHandle<()>>,
 }
 impl Listener {
-    fn start(board: Arc<Mutex<Board>>, ip: Ipv4Addr) -> Result<Self, String> {
+    fn start(
+        board: Arc<Mutex<Board>>,
+        ip: Ipv4Addr,
+        app: Option<Arc<App>>,
+    ) -> Result<Self, String> {
         let listener = TcpListener::bind((ip, 0)).map_err(|e| e.to_string())?;
         listener.set_nonblocking(true).map_err(|e| e.to_string())?;
         let origin = format!(
@@ -566,11 +775,12 @@ impl Listener {
         );
         let token = Uuid::new_v4().simple().to_string();
         let url = format!("{origin}/#{token}");
-        let app = routes(Session {
+        let router = routes(Session {
             board,
             host: ip.is_loopback(),
             token,
             origin,
+            app,
         });
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -587,7 +797,7 @@ impl Listener {
                 runtime.block_on(async move {
                     tokio::select! {
                         _ = rx => {},
-                        _ = async { axum::serve(socket, app).await } => {},
+                        _ = async { axum::serve(socket, router).await } => {},
                     }
                 });
             })
@@ -617,8 +827,16 @@ pub struct CanvasServer {
 }
 impl CanvasServer {
     pub fn open(path: &Path) -> Result<Self, String> {
-        let board = Arc::new(Mutex::new(Board::open(path)?));
-        let local = Listener::start(board.clone(), Ipv4Addr::LOCALHOST)?;
+        Self::open_with(path, None)
+    }
+
+    /// Como `open`, con lo que la app hace por el editor de este equipo.
+    pub fn open_with(path: &Path, app: Option<App>) -> Result<Self, String> {
+        let mut board = Board::open(path)?;
+        // Lo que Obsidian cambió con el tablero cerrado se ve ya al abrir.
+        board.mirror(true);
+        let board = Arc::new(Mutex::new(board));
+        let local = Listener::start(board.clone(), Ipv4Addr::LOCALHOST, app.map(Arc::new))?;
         Ok(Self {
             board,
             local,
@@ -669,6 +887,40 @@ impl CanvasServer {
         Ok(key)
     }
 
+    /// Si el tablero va a la par con su `.canvas`.
+    pub fn mirrored(&self) -> bool {
+        self.board.lock().is_ok_and(|b| b.doc.obsidian.is_some())
+    }
+
+    /// Empieza a ir a la par con el `.canvas` de al lado. `old` es el que había: lo que
+    /// solo está allí entra en el tablero y, si es más nuevo (`newer`), también sus cambios.
+    pub fn follow(&self, old: Option<&str>, newer: bool) -> Result<(), String> {
+        let mut board = self.board.lock().map_err(|_| "Sesión no disponible")?;
+        let none = BTreeSet::new();
+        if let Some(old) = old {
+            let changes = crate::json_canvas::changes(&board.doc.objects, &none, old, newer)?;
+            board
+                .absorb(changes)
+                .map_err(|status| format!("No se pudo guardar el tablero ({status})."))?;
+        }
+        board.write_mirror(&none, old);
+        if board.doc.obsidian.is_none() {
+            return Err("No se pudo escribir el .canvas.".into());
+        }
+        Ok(())
+    }
+
+    /// Deja de ir a la par. El `.canvas` se queda como está.
+    pub fn unfollow(&self) -> Result<(), String> {
+        let mut board = self.board.lock().map_err(|_| "Sesión no disponible")?;
+        board.mirror(true);
+        let mut next = board.doc.clone();
+        next.obsidian = None;
+        board
+            .store(next)
+            .map_err(|status| format!("No se pudo guardar el tablero ({status})."))
+    }
+
     pub fn local_url(&self) -> String {
         self.local.url.clone()
     }
@@ -698,7 +950,7 @@ impl CanvasServer {
             .min_by_key(|x| x.0)
             .ok_or("No hay una dirección IPv4 de red local disponible")?
             .1;
-        let listener = Listener::start(self.board.clone(), ip)?;
+        let listener = Listener::start(self.board.clone(), ip, None)?;
         let url = listener.url.clone();
         *shared = Some(listener);
         Ok(url)
@@ -778,6 +1030,53 @@ mod tests {
             ),
             (Some(5.), Some(0.))
         );
+    }
+
+    #[test]
+    fn a_board_goes_along_with_its_json_canvas() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Par.ycanvas");
+        let other = path.with_extension("canvas");
+        fs::write(
+            &path,
+            r#"{"version":1,"objects":{"a":{"type":"Nota","text":"Aquí","x":0,"y":0,"w":9,"h":9,"z":1}}}"#,
+        )
+        .unwrap();
+        let old = r#"{"nodes":[{"id":"b","type":"text","text":"Allí","x":50,"y":0,"width":9,"height":9,"propio":1}],"edges":[]}"#;
+        let server = CanvasServer::open(&path).unwrap();
+        assert!(!server.mirrored());
+        server.follow(Some(old), false).unwrap();
+        assert!(server.mirrored());
+        let text = fs::read_to_string(&other).unwrap();
+        assert!(text.contains("Aquí") && text.contains("Allí") && text.contains("propio"));
+        // Obsidian borra una y cambia otra; aquí llega en la siguiente vuelta.
+        let changed = r#"{"nodes":[{"id":"b","type":"text","text":"Cambiado allí","x":50,"y":0,"width":9,"height":9,"propio":1}],"edges":[]}"#;
+        fs::write(&other, changed).unwrap();
+        server.board.lock().unwrap().mirror(true);
+        {
+            let board = server.board.lock().unwrap();
+            assert!(!board.doc.objects.contains_key("a"));
+            assert_eq!(board.doc.objects["b"]["text"], "Cambiado allí");
+        }
+        // Un .canvas a medio escribir ni entra ni se pisa.
+        fs::write(&other, "{\"nodes\":").unwrap();
+        let key = server
+            .add(json!({ "type": "Nota", "text": "Mía", "w": 5, "h": 5 }))
+            .unwrap();
+        server.board.lock().unwrap().mirror(true);
+        assert_eq!(fs::read_to_string(&other).unwrap(), "{\"nodes\":");
+        fs::write(&other, changed).unwrap();
+        // Lo pendiente se escribe al cerrar.
+        drop(server);
+        let text = fs::read_to_string(&other).unwrap();
+        assert!(text.contains(&key) && text.contains("propio"));
+        // Con el tablero cerrado también se recoge, y borrar el .canvas deja de seguirlo.
+        fs::write(&other, r#"{"nodes":[],"edges":[]}"#).unwrap();
+        let server = CanvasServer::open(&path).unwrap();
+        assert!(server.board.lock().unwrap().doc.objects.is_empty());
+        fs::remove_file(&other).unwrap();
+        server.board.lock().unwrap().mirror(true);
+        assert!(!server.mirrored() && !other.exists());
     }
 
     #[test]

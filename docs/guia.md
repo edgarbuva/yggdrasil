@@ -41,18 +41,20 @@ Con una hoja o con varias, «Mover a otra rama…» lista las demás ramas. Las 
 ## Canvas colaborativo
 
 1. Pulsa el lápiz **Nuevo canvas** en el explorador o haz clic derecho en una carpeta y elige **Nuevo canvas aquí**. Escribe el nombre. La rama guarda un archivo independiente con extensión `.ycanvas`. Los canvas y sus adjuntos quedan fuera de Memorias.
-2. En Windows y macOS dibuja directamente en la pestaña del canvas. En Linux, o si el motor integrado no está disponible, pulsa **Abrir editor en el navegador**. Mantén la pestaña de Drasil abierta. Puedes trabajar sin internet y sin compartir.
+2. En Windows y macOS dibuja directamente en la pestaña del canvas. En Linux, o si el motor integrado no está disponible, pulsa **Abrir editor en el navegador**: desde él también se abren las hojas de las tarjetas, en Drasil. Mantén la pestaña de Drasil abierta. Puedes trabajar sin internet y sin compartir.
 3. Dibuja con **Pluma** o toca la pluma inferior para elegir un instrumento. El color y el grosor permanecen visibles abajo. Para mover el lienzo usa **Mano**. Con **Seleccionar** y **Editar** puedes modificar objetos. En **Menú** puedes guardar el encuadre como escena, activar la cuadrícula o elegir **Solo lápiz**.
 
 ### Tarjetas de hojas, PDFs y webs
 
 Una tarjeta lleva a algo: una hoja de la rama, un archivo (un PDF o una imagen) o una página web. Se ve como una ficha con un icono (📝 hoja, 📕 PDF, 🖼️ imagen, 🔗 web) y su nombre, y se mueve, se une con flechas y se colorea como cualquier forma.
 
-- **Hoja:** con el tablero abierto, elige **Añadir hoja al tablero** en la paleta y luego la hoja.
+- **Hoja:** arrástrala desde el explorador hasta el tablero (vale con varias elegidas), o con el tablero abierto elige **Añadir hoja al tablero** en la paleta y luego la hoja.
 - **PDF o imagen:** **Añadir PDF o imagen al tablero** abre el selector de archivos. Si el archivo está fuera de la rama, se copia a `adjuntos`.
 - **Web:** en el tablero, **Herramientas → Enlace** y escribe la dirección.
 
 Las tarjetas nuevas aparecen a la derecha de lo que ya hay. **Doble clic** abre la tarjeta: la hoja en una pestaña nueva junto al tablero, el PDF con la app del sistema y la web en el visor. Con **Alt + doble clic** se cambia el texto que enseña. **Editar selección → Abrir en Drasil** (o **Abrir web**) hace lo mismo que el doble clic.
+
+Si la tarjeta tiene sitio (unos 110 puntos de alto), debajo del nombre enseña el principio de la hoja o la imagen, siempre al día. Estírala o encógela para ver más o solo el nombre.
 
 El tablero guarda solo la ruta o la dirección, no el contenido: quien entra por la red local ve la tarjeta pero no puede abrir hojas de tu rama, solo las webs.
 
@@ -60,11 +62,13 @@ El tablero guarda solo la ruta o la dirección, no el contenido: quien entra por
 
 Selecciona varias tarjetas o textos y elige **Editar selección → Crear hoja con la selección**. Junto al tablero nace «Resumen de <tablero>.md» (o «… 2», «… 3» si ya existe; nunca pisa una hoja) con una viñeta por tarjeta, en orden de lectura, de arriba abajo y de izquierda a derecha:
 
-- una tarjeta de hoja es un `[[enlace]]` a ella;
+- una tarjeta de hoja es un `[[enlace]]` a ella, con su principio citado debajo;
 - una imagen se ve dentro de la hoja, y un PDF o una web son un enlace;
 - un texto o una hoja adhesiva es su texto.
 
-La hoja nueva aparece en el tablero como tarjeta, a la derecha de lo elegido, y se abre en una pestaña para que escribas el resumen. Solo se puede desde Drasil, no desde el navegador de un invitado.
+Las flechas entre lo elegido salen al final, en **Relaciones**: `[[Causa]] → [[Efecto]]: lo que ponga la flecha`.
+
+La hoja nueva aparece en el tablero como tarjeta, a la derecha de lo elegido, y se abre en una pestaña para que escribas el resumen. Se puede desde Drasil o desde el navegador de tu equipo, no desde el de un invitado.
 
 ### Invitar desde una tablet o un teléfono
 
@@ -87,6 +91,8 @@ El archivo completo admite hasta 32 MiB, incluidos los adjuntos codificados. Si 
 Los tableros de Obsidian son archivos `.canvas`, en el formato abierto [JSON Canvas](https://jsoncanvas.org), y salen en el explorador junto a los demás. Al abrir uno, Drasil lo **importa** a un `.ycanvas` con el mismo nombre, en la misma carpeta, y abre ese; el `.canvas` no se toca. Si ese `.ycanvas` ya existe, se abre el que hay, sin pisarlo: para importar de nuevo, bórralo o cámbiale el nombre.
 
 Para llevar un tablero a Obsidian, ábrelo y elige **Exportar tablero a JSON Canvas (Obsidian)** en la paleta: se escribe `Nombre.canvas` a su lado. Si ya había uno, el anterior va a la papelera.
+
+Para trabajar a la vez en los dos, elige **Sincronizar tablero con Obsidian (.canvas)** en la paleta. Desde ahí, cada cambio del tablero se escribe en `Nombre.canvas` al momento, y lo que cambies en Obsidian aparece en Drasil en un segundo; con el tablero cerrado, al volver a abrirlo. Drasil respeta lo que Obsidian guarda y él no entiende. Al empezar se juntan los dos: si una tarjeta está en ambos y es distinta, vale la del archivo más nuevo, y el `.canvas` que hubiera va a la papelera. Elige lo mismo otra vez para dejar de hacerlo, o borra el `.canvas`. Un tablero sincronizado no se abre en versiones de Drasil anteriores a la 1.9.0.
 
 Qué pasa de un formato a otro:
 

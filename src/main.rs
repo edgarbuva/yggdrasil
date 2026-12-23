@@ -22,7 +22,6 @@ mod formula;
 mod history;
 mod input;
 mod journal;
-mod json_canvas;
 mod links;
 mod lock;
 mod lockscreen;
@@ -67,6 +66,7 @@ mod update;
 mod vault_menu;
 mod welcome;
 mod workspace;
+use yggdrasil::json_canvas;
 
 use gpui::{App, prelude::*, *};
 use std::path::PathBuf;
