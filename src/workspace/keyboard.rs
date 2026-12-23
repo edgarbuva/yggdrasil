@@ -150,54 +150,54 @@ impl Workspace {
     /// Lleva el teclado a la lista de hojas de la vista avanzada: a la abierta, si está, o a la
     /// primera.
     fn focus_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let paths = self.listed_paths();
+        let rows = self.listed_rows();
         let active = self.panes.current().shown().map(Path::to_owned);
         let keep = self
             .keys
             .cursor
             .clone()
-            .filter(|cursor| paths.contains(cursor));
+            .filter(|cursor| rows.iter().any(|(path, _)| path == cursor));
         self.keys.cursor = keep
-            .or(active.filter(|path| paths.contains(path)))
-            .or_else(|| paths.first().cloned());
+            .or(active.filter(|path| rows.iter().any(|(row, _)| row == path)))
+            .or_else(|| rows.first().map(|(path, _)| path.clone()));
         self.keys.region = Region::List;
         window.focus(&self.focus, cx);
-        self.reveal_listed(&paths);
+        self.reveal_listed(&rows);
         cx.notify();
     }
 
-    fn reveal_listed(&self, paths: &[PathBuf]) {
+    fn reveal_listed(&self, rows: &[(PathBuf, bool)]) {
         if let Some(at) = self
             .keys
             .cursor
             .as_ref()
-            .and_then(|cursor| paths.iter().position(|p| p == cursor))
+            .and_then(|cursor| rows.iter().position(|(path, _)| path == cursor))
         {
             self.advanced.reveal(at);
         }
     }
 
     fn list_key(&mut self, key: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let paths = self.listed_paths();
-        if paths.is_empty() {
+        let rows = self.listed_rows();
+        if rows.is_empty() {
             return false;
         }
         let at = self
             .keys
             .cursor
             .as_ref()
-            .and_then(|cursor| paths.iter().position(|p| p == cursor))
+            .and_then(|cursor| rows.iter().position(|(path, _)| path == cursor))
             .unwrap_or(0);
-        let path = paths[at].clone();
+        let (path, folder) = rows[at].clone();
         let command = key.modifiers.secondary(cx);
         let mut go = |view: &mut Self, to: usize| {
-            view.keys.cursor = Some(paths[to].clone());
-            view.reveal_listed(&paths);
+            view.keys.cursor = Some(rows[to].0.clone());
+            view.reveal_listed(&rows);
             cx.notify();
         };
         match key.key.as_str() {
-            name if !command && step(name, at, paths.len()).is_some() => {
-                go(self, step(name, at, paths.len()).unwrap_or(at));
+            name if !command && step(name, at, rows.len()).is_some() => {
+                go(self, step(name, at, rows.len()).unwrap_or(at));
             }
             // Las de otra rama solo se abren: lo demás se hace desde la suya.
             "f2" | "delete" | "backspace" | "f10" | "menu" | "contextmenu" | "apps"
@@ -205,6 +205,13 @@ impl Workspace {
             {
                 self.announce("Esa hoja es de otra rama: ábrela antes.", cx);
             }
+            "right" | "left" if folder => {
+                let open = self.advanced.unfolded(&path);
+                if open != (key.key == "right") {
+                    self.fold_group(&path, cx);
+                }
+            }
+            "enter" | "space" if folder => self.fold_group(&path, cx),
             "enter" if command && self.listed_here(&path) => self.open_in_tab(path, window, cx),
             "enter" | "right" => {
                 self.keys.region = Region::None;
@@ -216,18 +223,23 @@ impl Workspace {
                 self.open_listed(path, window, cx);
                 window.focus(&self.focus, cx);
             }
-            "f2" => self.rename_entry(path, false, window, cx),
-            "delete" => self.trash_entry(path, false, window, cx),
-            "backspace" if command => self.trash_entry(path, false, window, cx),
-            "f10" if key.modifiers.shift => self.list_menu(path, at, window, cx),
-            "menu" | "contextmenu" | "apps" => self.list_menu(path, at, window, cx),
+            "f2" => self.rename_entry(path, folder, window, cx),
+            "delete" => self.trash_entry(path, folder, window, cx),
+            "backspace" if command => self.trash_entry(path, folder, window, cx),
+            "f10" if key.modifiers.shift => self.list_menu(path, folder, at, window, cx),
+            "menu" | "contextmenu" | "apps" => self.list_menu(path, folder, at, window, cx),
             typed
                 if !command
                     && !key.modifiers.control
                     && typed.chars().count() == 1
                     && key.key_char.is_some() =>
             {
-                let names: Vec<String> = paths.iter().map(|p| self.shown_name(p)).collect();
+                let names: Vec<String> = (rows.iter())
+                    .map(|(path, folder)| match folder {
+                        true => label(path),
+                        false => self.shown_name(path),
+                    })
+                    .collect();
                 if let Some(to) = self.typed_jump(typed, &names, at) {
                     go(self, to);
                 }
@@ -257,9 +269,16 @@ impl Workspace {
     }
 
     /// Mayús+F10 en la lista: el menú de la hoja elegida, junto a ella.
-    fn list_menu(&mut self, path: PathBuf, at: usize, window: &mut Window, cx: &mut Context<Self>) {
+    fn list_menu(
+        &mut self,
+        path: PathBuf,
+        folder: bool,
+        at: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let pos = self.advanced.row_point(at);
-        self.show_context(path, false, pos, window, cx);
+        self.show_context(path, folder, pos, window, cx);
         window.focus(&self.focus, cx);
     }
 
@@ -337,6 +356,9 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        if self.search_key(key, window, cx) {
+            return true;
+        }
         let command = key.modifiers.secondary(cx);
         if key.key == "f6" && !command && !key.modifiers.alt && !self.blocked() {
             self.cycle_region(key.modifiers.shift, window, cx);

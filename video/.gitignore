@@ -2,3 +2,5 @@ node_modules/
 out/
 # Lo genera scripts/sonido.mjs
 public/sonido.wav
+# Lo genera scripts/musica-showcase.mjs
+public/showcase.wav

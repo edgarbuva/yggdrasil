@@ -2,9 +2,6 @@
 use super::{panes::Tab, *};
 use crate::recorder::{self, Permission, Recording};
 
-const DENIED: &str = "Drasil no tiene permiso para usar el micrófono. Dáselo en los ajustes de \
-                      privacidad del sistema y vuelve a probar.";
-
 pub(super) struct Live {
     recording: Recording,
     /// Cuenta los segundos y vigila que siga entrando sonido.
@@ -39,10 +36,10 @@ impl Workspace {
         }
         match recorder::permission() {
             Permission::Yes => self.start_recording(editor, window, cx),
-            Permission::No => {
-                self.explorer.error = Some(DENIED.into());
-                cx.notify();
-            }
+            Permission::No => self.ask_mic(editor, true, window, cx),
+            #[cfg(not(target_os = "macos"))]
+            Permission::Ask => self.ask_mic(editor, false, window, cx),
+            #[cfg(target_os = "macos")]
             Permission::Ask => {
                 let (send, mut answer) = tokio::sync::mpsc::unbounded_channel();
                 recorder::ask(move |granted| {
@@ -51,11 +48,10 @@ impl Workspace {
                 cx.spawn_in(window, async move |this, cx| {
                     let granted = answer.recv().await.unwrap_or(false);
                     this.update_in(cx, |v, window, cx| {
-                        if granted && v.recording.is_none() {
+                        if !granted {
+                            v.ask_mic(editor, true, window, cx);
+                        } else if v.recording.is_none() {
                             v.start_recording(editor, window, cx);
-                        } else if !granted {
-                            v.explorer.error = Some(DENIED.into());
-                            cx.notify();
                         }
                     })
                     .ok();
@@ -63,6 +59,79 @@ impl Workspace {
                 .detach();
             }
         }
+    }
+
+    fn ask_mic(
+        &mut self,
+        editor: Entity<input::TextInput>,
+        denied: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.explorer.batch = Some(selection::Dialog::Mic { editor, denied });
+        window.focus(&self.focus, cx);
+        cx.notify();
+    }
+
+    /// Lo que se enseña antes de la primera grabación, o si el sistema tiene el micrófono
+    /// apagado.
+    pub(super) fn mic_dialog(
+        &self,
+        editor: &Entity<input::TextInput>,
+        denied: bool,
+        cancel: Stateful<Div>,
+        cx: &Context<Self>,
+    ) -> Div {
+        let t = theme::of(cx);
+        let (title, text, label) = if denied {
+            (
+                "El micrófono está bloqueado",
+                "Los ajustes de privacidad del sistema no dejan que Drasil lo use. Actívalo allí, \
+                 también para las apps de escritorio, y vuelve a pulsar «Probar de nuevo».",
+                "Probar de nuevo",
+            )
+        } else {
+            (
+                "¿Permitir que Drasil use el micrófono?",
+                "Solo se usa mientras grabas. El audio se guarda en la carpeta «adjuntos» de tu \
+                 rama y no sale de este equipo.",
+                "Permitir y grabar",
+            )
+        };
+        let target = editor.clone();
+        let confirm = ui::button("allow-mic", label, ui::Kind::Primary, true, t).on_click(
+            cx.listener(move |v, _, w, cx| {
+                v.explorer.batch = None;
+                #[cfg(not(target_os = "macos"))]
+                if !denied {
+                    storage::remember(cx, recorder::ALLOWED, true.into());
+                    v.start_recording(target.clone(), w, cx);
+                    return cx.notify();
+                }
+                v.record_in(target.clone(), w, cx);
+                cx.notify();
+            }),
+        );
+        let settings = recorder::PRIVACY.filter(|_| denied).map(|page| {
+            ui::button("mic-settings", "Abrir ajustes", ui::Kind::Plain, true, t)
+                .on_click(move |_, _, cx| cx.open_url(page))
+        });
+        let card = div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(ui::heading(title))
+            .child(div().text_color(t.muted).child(text))
+            .child(
+                div()
+                    .flex()
+                    .justify_end()
+                    .gap_2()
+                    .child(cancel)
+                    .children(settings)
+                    .child(confirm),
+            );
+        ui::modal("microphone", title, card, t)
     }
 
     fn start_recording(

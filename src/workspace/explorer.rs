@@ -20,6 +20,10 @@ pub(super) struct Explorer {
     pub seen: outside::Seen,
     pub selection: selection::Selection,
     pub batch: Option<selection::Dialog>,
+    /// Lo que se señala en el listado durante unos segundos.
+    pub flash: Option<shelf::Flash>,
+    /// Lo que se está borrando: ya no se enseña, aunque el sistema siga en ello.
+    pub leaving: Vec<PathBuf>,
     /// La importación en marcha, para contarla y poder pararla.
     pub importing: Option<std::sync::Arc<crate::import::Progress>>,
 }
@@ -40,6 +44,7 @@ pub(super) struct NoteMenu {
 }
 pub(super) struct Form {
     path: PathBuf,
+    folder: bool,
     name: Option<Entity<input::TextInput>>,
     error: Option<String>,
 }
@@ -58,6 +63,8 @@ enum Action {
     Template,
     Delete,
     MoveVault,
+    /// A la carpeta que contiene a la suya.
+    Up,
     Export(crate::export::Format),
 }
 
@@ -103,6 +110,15 @@ pub(crate) fn ensure_directory(root: &Path, dir: &Path) -> io::Result<()> {
     Ok(())
 }
 
+/// El nombre nuevo de una hoja o de una Base, que conserva su extensión.
+fn new_name(path: &Path, name: &str) -> io::Result<String> {
+    if path.extension().is_some_and(|x| x == "base") {
+        controls::file_name(name, "base")
+    } else {
+        controls::note_name(name)
+    }
+}
+
 fn relocate_on_disk(
     root: &Path,
     src: &Path,
@@ -135,8 +151,8 @@ fn relocate_on_disk(
 
 pub(super) fn insert_entry(entries: &mut Vec<Entry>, path: &Path, folder: bool) {
     entries.retain(|e| e.path != path);
-    let index =
-        entries.partition_point(|e| (e.folder && !folder) || (e.folder == folder && e.path < path));
+    let place = super::rank(path, folder);
+    let index = entries.partition_point(|e| super::rank(&e.path, e.folder) < place);
     entries.insert(
         index,
         Entry {
@@ -145,10 +161,6 @@ pub(super) fn insert_entry(entries: &mut Vec<Entry>, path: &Path, folder: bool) 
             icon: None,
         },
     );
-}
-
-fn insert_note(entries: &mut Vec<Entry>, path: &Path) {
-    insert_entry(entries, path, false);
 }
 
 /// Cuenta que una nota cambió de sitio: el índice la sigue y sus copias van con ella.
@@ -166,7 +178,14 @@ pub(super) fn change_on_disk(
     base: Option<&str>,
     recycle: impl FnOnce(&Path) -> io::Result<()>,
 ) -> io::Result<()> {
-    regular(path)?;
+    match regular(path) {
+        // Ya no estaba: es justo lo que se quería.
+        Err(e) if new.is_none() && e.kind() == io::ErrorKind::NotFound => {
+            confirmed(Change::Removed(path.to_owned()));
+            return Ok(());
+        }
+        other => other?,
+    }
     if let Some(base) = base {
         editing::verify(path, base)?;
     }
@@ -353,22 +372,24 @@ impl Workspace {
             self.start_create(self.panes.active, path, folder, w, cx);
             return;
         }
+        if matches!(action, Action::Up) {
+            self.move_up(path, w, cx);
+            return;
+        }
         if matches!(action, Action::Rename | Action::Delete) {
             let name = matches!(action, Action::Rename).then(|| {
-                let field = cx.new(|cx| {
-                    input::with_name(
-                        cx,
-                        path.file_stem()
-                            .unwrap_or_default()
-                            .to_string_lossy()
-                            .into_owned(),
-                    )
-                });
+                let name = if folder {
+                    label(&path)
+                } else {
+                    note_drag::name(&path)
+                };
+                let field = cx.new(|cx| input::with_name(cx, name));
                 w.focus(&field.read(cx).focus_handle(cx), cx);
                 field
             });
             self.explorer.form = Some(Form {
                 path,
+                folder,
                 name,
                 error: None,
             });
@@ -501,12 +522,21 @@ impl Workspace {
         };
         let new = if let Some(field) = &form.name {
             let content = &field.read(cx).content;
-            match if is_canvas(&form.path) {
+            match if form.folder {
+                let name = content.trim();
+                if storage::valid(name) {
+                    Ok(name.to_owned())
+                } else {
+                    Err(io::Error::other(
+                        "Escribe un nombre de carpeta válido, sin incluir una ruta.",
+                    ))
+                }
+            } else if is_canvas(&form.path) {
                 // Un .canvas sigue siendo .canvas al renombrarlo.
                 let ext = form.path.extension().unwrap_or_default().to_string_lossy();
                 canvases::filename(content, &ext)
             } else {
-                controls::note_name(content)
+                new_name(&form.path, content)
             } {
                 Ok(name) => Some(form.path.with_file_name(name)),
                 Err(e) => {
@@ -534,6 +564,10 @@ impl Workspace {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if path.is_dir() {
+            self.change_folder(path, new, consent, w, cx);
+            return;
+        }
         if new
             .as_ref()
             .is_some_and(|p| self.panes.tabs().any(|t| t.path() == Some(p)))
@@ -564,7 +598,12 @@ impl Workspace {
             .tabs()
             .find(|t| t.path() == Some(&path))
             .and_then(|t| t.note.as_ref().map(|n| n.1.clone()));
-        self.explorer.busy = true;
+        let deleting = new.is_none();
+        if deleting {
+            self.hide(&path);
+        } else {
+            self.explorer.busy = true;
+        }
         let root = self.vault.path.clone();
         let moving = new.as_ref().is_some_and(|n| n.parent() != path.parent());
         let focus = if moving {
@@ -611,7 +650,11 @@ impl Workspace {
                 {
                     w.focus(&handle, cx);
                 }
-                v.explorer.busy = false;
+                if deleting {
+                    v.explorer.leaving.retain(|p| *p != path);
+                } else {
+                    v.explorer.busy = false;
+                }
                 let moved = matches!(result, Ok(Some(_)));
                 match result {
                     Ok(None) => {
@@ -629,10 +672,12 @@ impl Workspace {
                                 v.branches.insert(dir.to_owned(), Branch::Open(entries));
                             }
                         }
-                        v.apply_change(&path, new.as_deref());
-                        if new.is_none() {
+                        if deleting {
                             // Sale ya en la Papelera, sin esperar a que se relea la rama.
                             v.read_trash(cx);
+                            v.announce(format!("«{}» en la papelera", note_drag::name(&path)), cx);
+                        } else {
+                            v.apply_change(&path, new.as_deref());
                         }
                         if new.is_none() && !is_canvas(&path) {
                             v.forget(&path, cx);
@@ -641,6 +686,9 @@ impl Workspace {
                         }
                     }
                     Err(e) => {
+                        if deleting {
+                            v.unhide(&path, cx);
+                        }
                         v.explorer.error = Some(format!(
                             "No se pudo {} {}. {e}",
                             if moving {
@@ -668,43 +716,63 @@ impl Workspace {
         .detach();
     }
 
+    /// Pone al día la ventana cuando una hoja o una carpeta cambió de sitio o se borró.
     pub(super) fn apply_change(&mut self, old: &Path, new: Option<&Path>) {
         self.explorer.epoch += 1;
+        let moved = |p: &mut PathBuf| {
+            if let Some(path) = new.and_then(|new| folders::repath(p, old, new)) {
+                *p = path;
+            }
+        };
         let selection = &mut self.explorer.selection.notes;
         match new {
-            Some(new) => selection
-                .iter_mut()
-                .filter(|p| p.as_path() == old)
-                .for_each(|p| *p = new.to_owned()),
-            None => selection.retain(|p| p != old),
+            Some(_) => selection.iter_mut().for_each(moved),
+            None => selection.retain(|p| !p.starts_with(old)),
         }
-        if let Some(new) = new {
+        if let Some(cursor) = &mut self.keys.cursor {
+            moved(cursor);
+        }
+        if new.is_some() {
             for tab in self.panes.tabs_mut() {
-                if let Some((path, _)) = &mut tab.note
-                    && path == old
-                {
-                    *path = new.to_owned();
+                if let Some((path, _)) = &mut tab.note {
+                    moved(path);
                 }
             }
         } else {
             self.panes.close_path(old);
         }
-        let mut icon = None;
-        if let Some(entries) = self.visible_entries(old.parent()) {
-            icon = entries
-                .iter()
-                .find(|entry| entry.path == old)
-                .and_then(|entry| entry.icon.clone());
-            entries.retain(|entry| entry.path != old);
-        }
-        if let Some(new) = new
-            && let Some(entries) = self.visible_entries(new.parent())
-        {
-            insert_note(entries, new);
-            if let Some(entry) = entries.iter_mut().find(|entry| entry.path == new) {
-                entry.icon = icon;
+        // Las carpetas abiertas de dentro siguen abiertas en su sitio nuevo.
+        let inside: Vec<PathBuf> = (self.branches.keys())
+            .filter(|dir| dir.starts_with(old))
+            .cloned()
+            .collect();
+        for dir in inside {
+            let branch = self.branches.remove(&dir);
+            self.motion.folds.remove(&dir);
+            if let (Some(to), Some(Branch::Open(mut entries))) =
+                (new.and_then(|new| folders::repath(&dir, old, new)), branch)
+            {
+                entries.iter_mut().for_each(|e| moved(&mut e.path));
+                self.branches.insert(to, Branch::Open(entries));
             }
         }
+        let mut found = None;
+        if let Some(entries) = self.visible_entries(old.parent())
+            && let Some(at) = entries.iter().position(|entry| entry.path == old)
+        {
+            found = Some(entries.remove(at));
+        }
+        if let Some(new) = new {
+            let folder = found.as_ref().map_or_else(|| new.is_dir(), |e| e.folder);
+            if let Some(entries) = self.visible_entries(new.parent()) {
+                insert_entry(entries, new, folder);
+                if let Some(entry) = entries.iter_mut().find(|entry| entry.path == new) {
+                    entry.icon = found.and_then(|entry| entry.icon);
+                }
+            }
+        }
+        let graph = self.links.graph().map(|g| &**g);
+        self.advanced.moved(old, new, graph, &self.vault.path);
     }
 
     pub(super) fn visible_entries(&mut self, dir: Option<&Path>) -> Option<&mut Vec<Entry>> {
@@ -1165,6 +1233,7 @@ impl Workspace {
         if !m.many.is_empty() {
             return self.many_menu(m, cx).into_any_element();
         }
+        let up = m.path.parent() != Some(self.vault.path.as_path());
         let menu = ui::keyboard_menu("note-menu", self.keys.menu.as_ref(), t)
             .w(px(262.))
             .when(m.folder || !is_canvas(&m.path), |d| {
@@ -1195,10 +1264,26 @@ impl Workspace {
                             Action::NewFolder,
                         ))
                         .child(ui::separator(t))
+                        .child(option("pencil", "Renombrar carpeta", Action::Rename))
+                        .children(
+                            up.then(|| {
+                                option("folder", "Sacar a la carpeta de arriba", Action::Up)
+                            }),
+                        )
                         .child(option("reveal", "Mostrar en la carpeta", Action::Reveal))
+                        .child(ui::separator(t))
+                        .child(
+                            option("trash", "Eliminar carpeta", Action::Delete)
+                                .text_color(t.danger),
+                        )
                 } else {
                     menu.child(option("plus", "Abrir en pestaña nueva", Action::Tab))
                         .child(option("pencil", "Renombrar", Action::Rename))
+                        .children(
+                            up.then(|| {
+                                option("folder", "Sacar a la carpeta de arriba", Action::Up)
+                            }),
+                        )
                         .when(m.path.extension().is_some_and(|e| e == "md"), |d| {
                             d.child(option("copy", "Convertir en plantilla", Action::Template))
                         })
@@ -1290,11 +1375,23 @@ impl Workspace {
     fn change_dialog(&self, f: &Form, cx: &Context<Self>) -> Div {
         let t = theme::of(cx);
         let rename = f.name.is_some();
-        let (title, label) = if is_canvas(&f.path) {
+        let (title, label) = if f.folder {
+            if rename {
+                ("Renombrar carpeta", "Renombrar")
+            } else {
+                ("¿Enviar la carpeta a la papelera?", "Enviar a la papelera")
+            }
+        } else if is_canvas(&f.path) {
             if rename {
                 ("Renombrar canvas", "Renombrar")
             } else {
                 ("¿Enviar el canvas a la papelera?", "Enviar a la papelera")
+            }
+        } else if f.path.extension().is_some_and(|x| x == "base") {
+            if rename {
+                ("Renombrar Base", "Renombrar")
+            } else {
+                ("¿Enviar la Base a la papelera?", "Enviar a la papelera")
             }
         } else if rename {
             ("Renombrar hoja", "Renombrar")
@@ -1304,20 +1401,34 @@ impl Workspace {
         let card = div()
             .child(ui::heading(title))
             .when(!rename, |d| {
-                d.child(div().text_color(t.muted).child(
-                    if f.path.extension().is_some_and(|x| x == "md") {
-                        format!(
-                            "«{}» se podrá restaurar durante 30 días desde la Papelera de la \
+                d.child(div().text_color(t.muted).child(if f.folder {
+                    let name = super::label(&f.path);
+                    match self.notes_in(&f.path) {
+                        Some(0) => format!(
+                            "«{name}» no tiene hojas. Se podrá recuperar desde la papelera \
+                                 del sistema."
+                        ),
+                        inside => format!(
+                            "Se va «{name}» con todo lo que tiene dentro{}. Las hojas se \
+                                 podrán restaurar durante 30 días desde la Papelera de la vista \
+                                 avanzada, y la carpeta entera desde la papelera del sistema.",
+                            inside
+                                .map(|n| format!(" ({})", selection::count(n)))
+                                .unwrap_or_default()
+                        ),
+                    }
+                } else if f.path.extension().is_some_and(|x| x == "md") {
+                    format!(
+                        "«{}» se podrá restaurar durante 30 días desde la Papelera de la \
                              vista avanzada, o desde la papelera del sistema.",
-                            note_drag::name(&f.path)
-                        )
-                    } else {
-                        format!(
-                            "«{}» se podrá recuperar desde la papelera del sistema.",
-                            note_drag::name(&f.path)
-                        )
-                    },
-                ))
+                        note_drag::name(&f.path)
+                    )
+                } else {
+                    format!(
+                        "«{}» se podrá recuperar desde la papelera del sistema.",
+                        note_drag::name(&f.path)
+                    )
+                }))
             })
             .children(f.name.clone())
             .children(f.error.clone().map(|e| ui::problem(e, t)))
@@ -1396,7 +1507,7 @@ mod tests {
         for dir in [&child, &parent, &root.to_owned()] {
             let dest = dir.join("Personal.md");
             let mut entries = super::relocate_on_disk(root, &src, &dest, Some(text))?;
-            super::insert_note(&mut entries, &dest);
+            super::insert_entry(&mut entries, &dest, false);
             assert_eq!(entries.iter().filter(|e| e.path == dest).count(), 1);
             assert!(entries[0].folder);
             assert_eq!(entries[1].path, dest);
@@ -1471,6 +1582,30 @@ mod tests {
         assert!(copy_path(root, &sub, true).is_err());
         fs::remove_file(&path)?;
         assert!(copy_path(root, &path, false).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn a_renamed_base_is_still_a_base() {
+        let name = |path: &str, new: &str| super::new_name(Path::new(path), new).unwrap();
+        assert_eq!(name("Viaje.base", "Ruta"), "Ruta.base");
+        assert_eq!(name("Viaje.base", "Ruta.base"), "Ruta.base");
+        assert_eq!(name("Viaje.md", "Ruta"), "Ruta.md");
+    }
+
+    #[test]
+    fn a_new_entry_goes_where_the_list_would_put_it() -> std::io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        for name in ["adjuntos", "Viajes", "Hoteles"] {
+            fs::create_dir(dir.path().join(name))?;
+        }
+        fs::write(dir.path().join("ideas.md"), "")?;
+        let listed = super::browse(dir.path())?;
+        let mut entries = super::browse(dir.path())?;
+        super::insert_entry(&mut entries, &dir.path().join("Hoteles"), true);
+        let names = |all: &[super::Entry]| all.iter().map(|e| e.path.clone()).collect::<Vec<_>>();
+        assert_eq!(names(&entries), names(&listed));
+        assert!(entries[1].path.ends_with("Hoteles"));
         Ok(())
     }
 

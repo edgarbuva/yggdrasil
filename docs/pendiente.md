@@ -1,6 +1,6 @@
 # Pendiente
 
-Revisado el 2026-12-23, con la 1.9.0 ya publicada. Lo hecho se cuenta en el [CHANGELOG](../CHANGELOG.md).
+Revisado el 2026-12-23, con la 1.9.0 publicada y la 1.9.1 sin publicar. Lo hecho se cuenta en el [CHANGELOG](../CHANGELOG.md).
 
 La 1.9.0 se publicó tras recorrerla en la app en Windows, en release y con datos de prueba. Lo que salió sin probar está en «Falta probar»: casi todo necesita una cuenta, otro sistema u otro programa. Las decisiones que se tomaron sin preguntar están en «Decisiones de la 1.9.0», con las otras opciones, por si quieres cambiar alguna.
 
@@ -9,6 +9,8 @@ La 1.9.0 se publicó tras recorrerla en la app en Windows, en release y con dato
 - [ ] **Entrar en Claude Code.** En este equipo su sesión ha caducado. Abre una terminal, escribe `claude` y entra. Sin eso, «Preguntar a la rama» solo dice que falta iniciar sesión.
 - [ ] **Preguntar a la rama** con la sesión iniciada: una pregunta, un resumen, cerrar a media respuesta y guardarla. En Windows están vistos la elección de hojas, la vista previa y el error sin sesión.
 - [ ] **Grabar audio en macOS y Linux**: el permiso del micrófono (y qué pasa si se niega), que el `.m4a` se oiga y salir de la app a media grabación. En Windows graba un `.wav` correcto.
+- [ ] **Oír audios en la hoja (1.9.1) en macOS y Linux**: la salida de sonido es distinta en cada sistema (`src/player.rs`). En Windows se oye, se pausa y se salta. Tampoco se ha probado con un `.m4a` grabado por la app en macOS.
+- [ ] **Permiso del micrófono (1.9.1)**: el aviso con el micrófono bloqueado en Windows y en Linux.
 - [ ] **Subrayados** de PDF de Acrobat, Zotero, Edge y alguno antiguo. Se probó con PDF hechos para la prueba.
 - [ ] **Importar** exportaciones reales de Notion, Bear, Evernote y Obsidian, y parar a medias.
 - [ ] **Ecuaciones en Word**: verlas y editarlas en Word. En LibreOffice se ven bien.
@@ -17,6 +19,15 @@ La 1.9.0 se publicó tras recorrerla en la app en Windows, en release y con dato
 - [ ] **Buscar Claude Code con el PATH de la terminal** en macOS y Linux: tiene prueba automática, pero no se ha abierto la app ahí.
 - [ ] **Bases y plantillas, lo que no se llegó a pulsar**: el «+» de una columna y de un día, los meses del calendario, editar una celda de una hoja abierta sin guardar, borrar un tipo y una plantilla, y los menús de varias hojas y de división.
 - [ ] **Vista avanzada**: menús de estado y de «Nueva» con el ratón, el cambio de rama al abrir una hoja de otra, y los paneles translúcidos.
+
+## Decisiones de la 1.9.1
+
+- **El kanban de una hoja es una tabla con `<!-- kanban -->` encima.** En Obsidian, en GitHub y al exportar se lee como una tabla. Otra opción: un bloque de código propio, que fuera de Drasil no se entendería. Una columna con tarjetas no se quita de un clic.
+- **La vista avanzada empieza por carpetas**, plegadas y con las hojas sueltas detrás; el botón de la lista vuelve a la fecha. Al buscar sale una lista seguida. Las Bases salen entre las hojas.
+- **Drasil pide el micrófono con su propio aviso** la primera vez, porque Windows y Linux no preguntan a las apps de escritorio.
+- **Eliminar una vista de una Base pide confirmación** y no toca las hojas. La última no se puede quitar.
+- **El reproductor no lee Opus**: esos audios se abren con el del sistema. Suena uno a la vez y se para al cerrar la hoja.
+- **Las capturas del manual son PNG de la app en claro**, unos 50 KB en total; solo se abren las del capítulo que se lee.
 
 ## RAM de la 1.9.0
 

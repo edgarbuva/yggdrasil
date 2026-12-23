@@ -85,7 +85,7 @@ fn condition(key: &str, kind: Kind, op: &str, typed: &str) -> Result<String, Str
     let typed = typed.trim();
     let needs = !matches!(op, "empty" | "filled") || key.starts_with("file.");
     if needs && typed.is_empty() {
-        return Err("Escribe el valor de la condición.".into());
+        return Err("Escribe el valor del filtro.".into());
     }
     if ABOUT.iter().any(|(k, _)| *k == key) {
         let no = if op == "!=" { "!" } else { "" };
@@ -111,6 +111,67 @@ fn condition(key: &str, kind: Kind, op: &str, typed: &str) -> Result<String, Str
             format!("{name} {op} {value}")
         }
     })
+}
+
+/// Una condición como se lee, si es de las que hacen los botones; si no, tal cual.
+fn readable(filter: &str) -> String {
+    let name = |key: &str| {
+        let key = key.trim();
+        let inner = key
+            .strip_prefix("note[\"")
+            .and_then(|k| k.strip_suffix("\"]"));
+        inner
+            .or_else(|| key.strip_prefix("note."))
+            .unwrap_or(key)
+            .to_owned()
+    };
+    let value = |text: &str| {
+        let text = text.trim();
+        let text = text
+            .strip_prefix("date(")
+            .and_then(|t| t.strip_suffix(')'))
+            .unwrap_or(text);
+        match text {
+            "true" => return Some("sí".to_owned()),
+            "false" => return Some("no".to_owned()),
+            _ => {}
+        }
+        let plain = text.strip_prefix('"').and_then(|t| t.strip_suffix('"'));
+        let plain = plain.unwrap_or(text);
+        // Una expresión con más cosas dentro se deja como está.
+        (!plain.contains(['"', '(', '&', '|'])).then(|| plain.to_owned())
+    };
+    let read = || {
+        let (no, rest) = match filter.trim().strip_prefix('!') {
+            Some(rest) => (true, rest),
+            None => (false, filter.trim()),
+        };
+        if let Some(key) = rest.strip_suffix(".isEmpty()") {
+            let what = if no { "tiene valor" } else { "está vacía" };
+            return Some(format!("{} {what}", name(key)));
+        }
+        let call = rest.strip_suffix(')').and_then(|r| r.split_once('('));
+        // `entrega < date("…")` también acaba en paréntesis, pero compara.
+        if let Some((key, inside)) = call.filter(|(key, _)| !key.contains(' ') || key.contains('['))
+        {
+            let value = value(inside)?;
+            if let Some((_, label)) = ABOUT.iter().find(|(k, _)| *k == key) {
+                let what = if no { "no es" } else { "es" };
+                return Some(format!("{label} {what} {value}"));
+            }
+            let key = key.strip_suffix(".contains")?;
+            let what = if no { "no contiene" } else { "contiene" };
+            return Some(format!("{} {what} {value}", name(key)));
+        }
+        let (op, label) = OPS
+            .iter()
+            .filter(|(op, _)| !op.starts_with(char::is_alphabetic))
+            .find(|(op, _)| rest.contains(&format!(" {op} ")))?;
+        let (key, right) = rest.split_once(&format!(" {op} "))?;
+        (!no && !key.contains(['(', '&', '|']))
+            .then(|| Some(format!("{} {label} {}", name(key), value(right)?)))?
+    };
+    read().unwrap_or_else(|| filter.to_owned())
 }
 
 fn chip(id: impl Into<ElementId>, label: SharedString, on: bool, t: &Theme) -> Stateful<Div> {
@@ -341,38 +402,6 @@ impl BasesView {
         self.rewrite(new, cx);
     }
 
-    fn add_view(&mut self, kind: &str, title: &str, cx: &mut Context<Self>) {
-        // Un kanban o un calendario nuevos ya salen con la propiedad más probable.
-        let keys = self.tools.as_ref().map_or(&[][..], |t| &t.keys);
-        let guess = match kind {
-            "kanban" => keys
-                .iter()
-                .find(|(k, _)| k.eq_ignore_ascii_case("estado"))
-                .or_else(|| keys.iter().find(|(_, kind)| *kind == Kind::Text))
-                .map(|(k, _)| ("groupBy", k.clone())),
-            "calendar" => keys
-                .iter()
-                .find(|(_, kind)| *kind == Kind::Date)
-                .map(|(k, _)| ("date", k.clone())),
-            _ => None,
-        };
-        let new = edit::add_view(&self.text, kind, title).and_then(|(text, name)| {
-            let text = match guess {
-                Some((key, value)) => edit::set_view(&text, Some(&name), key, Some(&json!(value)))?,
-                None => text,
-            };
-            Ok((text, name))
-        });
-        match new {
-            Ok((text, name)) => {
-                self.view = Some(name);
-                self.sort = None;
-                self.rewrite(Ok(text), cx);
-            }
-            Err(why) => self.rewrite(Err(why), cx),
-        }
-    }
-
     fn set_summary(
         &mut self,
         column: &str,
@@ -450,37 +479,6 @@ impl BasesView {
         cx.notify();
     }
 
-    /// Los botones de la barra.
-    pub(super) fn buttons(&self, t: &Theme, cx: &Context<Self>) -> Div {
-        let open = self.tools.as_ref().map(|t| &t.panel);
-        let one = |id: &'static str, icon, label: &'static str, panel: Panel| {
-            let on = match (&panel, open) {
-                (Panel::New { .. }, Some(Panel::New { .. })) => true,
-                (panel, Some(open)) => panel == open,
-                _ => false,
-            };
-            ui::icon_button(id, icon, label, None, t)
-                .when(on, |d| d.bg(t.active))
-                .on_click(cx.listener(move |v, _, w, cx| v.toggle(panel.clone(), w, cx)))
-        };
-        div()
-            .flex_none()
-            .flex()
-            .gap(px(2.))
-            .child(one("base-columns", "list", "Columnas", Panel::Columns))
-            .child(one("base-filters", "search", "Condiciones", Panel::Filters))
-            .child(one("base-views", "eye", "Vistas", Panel::View))
-            .child(one(
-                "base-new",
-                "note-plus",
-                "Hoja nueva",
-                Panel::New {
-                    group: None,
-                    day: None,
-                },
-            ))
-    }
-
     /// El panel abierto, bajo la barra.
     pub(super) fn panel(&self, t: &'static Theme, cx: &Context<Self>) -> Option<Div> {
         let tools = self.tools.as_ref()?;
@@ -535,7 +533,7 @@ impl BasesView {
                 let set = edit::filters(&self.text, self.view.as_deref());
                 let none = set.is_empty();
                 let set = set.into_iter().enumerate().map(|(i, text)| {
-                    chip(("base-filter", i), text.into(), true, t)
+                    chip(("base-filter", i), readable(&text).into(), true, t)
                         .child(ui::icon("close", 11., t.faint))
                         .on_click(cx.listener(move |v, _, _, cx| {
                             let new = edit::remove_filter(&v.text, v.view.as_deref(), i);
@@ -584,29 +582,22 @@ impl BasesView {
                 let end = asks
                     .then(|| field(&tools.value, 260.))
                     .into_iter()
-                    .chain([chip("base-filter-add", "Añadir".into(), false, t)
+                    .chain([chip("base-filter-add", "Añadir filtro".into(), true, t)
                         .on_click(cx.listener(|v, _, _, cx| v.add_filter(cx)))
                         .into_any_element()]);
                 let mut rows = Vec::new();
                 if !none {
-                    rows.push(line("Se cumplen", set, t));
+                    rows.push(line("Filtros", set, t));
                 }
-                rows.extend([line("Si", keys, t), line("", ops, t), line("Valor", end, t)]);
+                rows.extend([
+                    line("Solo hojas cuya", keys, t),
+                    line("", ops, t),
+                    line("Valor", end, t),
+                ]);
                 rows
             }
             Panel::View => {
-                let kinds = [
-                    ("table", "Tabla"),
-                    ("cards", "Tarjetas"),
-                    ("kanban", "Kanban"),
-                    ("calendar", "Calendario"),
-                ];
-                let new = kinds.into_iter().enumerate().map(|(i, (kind, label))| {
-                    chip(("base-view-new", i), label.into(), false, t)
-                        .on_click(cx.listener(move |v, _, _, cx| v.add_view(kind, label, cx)))
-                        .into_any_element()
-                });
-                let mut rows = vec![line("Vista nueva", new, t)];
+                let mut rows = Vec::new();
                 let by = |id: &'static str, key: &'static str, now: Option<&str>, date: bool| {
                     tools
                         .keys
@@ -665,7 +656,7 @@ impl BasesView {
                     (Some(g), _) if g.is_empty() => "sin valor en esa propiedad".to_owned(),
                     (Some(g), _) => format!("en «{g}»"),
                     (_, Some(day)) => format!("el {day}"),
-                    _ => "con lo que piden las condiciones".to_owned(),
+                    _ => "con lo que piden los filtros".to_owned(),
                 };
                 let items = [
                     field(&tools.name, 300.),
@@ -778,8 +769,33 @@ impl BasesView {
 
 #[cfg(test)]
 mod tests {
-    use super::{ABOUT, OPS, condition};
+    use super::{ABOUT, OPS, condition, readable};
     use crate::{bases::expr::Expr, properties::Kind};
+
+    #[test]
+    fn conditions_read_like_the_buttons() {
+        let read = |key, kind, op, typed| readable(&condition(key, kind, op, typed).unwrap());
+        assert_eq!(read("estado", Kind::Text, "==", "leer"), "estado es leer");
+        assert_eq!(
+            read("con espacio", Kind::Text, "!=", "x"),
+            "con espacio no es x"
+        );
+        assert_eq!(read("horas", Kind::Number, ">", "3,5"), "horas más que 3.5");
+        assert_eq!(
+            read("entrega", Kind::Date, "<", "2026-03-01"),
+            "entrega menos que 2026-03-01"
+        );
+        assert_eq!(read("hecho", Kind::Check, "==", "sí"), "hecho es sí");
+        assert_eq!(read("autor", Kind::Text, "filled", ""), "autor tiene valor");
+        assert_eq!(
+            read("file.inFolder", Kind::Text, "!=", "Libros"),
+            "Carpeta no es Libros"
+        );
+        assert_eq!(read("tags", Kind::List, "==", "a"), "tags contiene a");
+        for odd in ["a == 1 && b == 2", "if(a, 1, 2) > 3", "a == \"x\" || b"] {
+            assert_eq!(readable(odd), odd);
+        }
+    }
 
     /// Todo lo que se puede montar con los botones es una expresión que se entiende.
     #[test]

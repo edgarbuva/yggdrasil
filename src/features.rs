@@ -1336,6 +1336,90 @@ pub const ALL: &[Feature] = &[
             "Para usar siempre tu navegador, apágalo en Configuración › Escritura.",
         ]),
     },
+    Feature {
+        icon: "kanban",
+        title: "Kanban en una hoja",
+        about: "Un tablero de tarjetas y columnas dentro de cualquier hoja, sin crear una Base.",
+        since: "1.9.1",
+        control: Control::Tour(&[
+            "Escribe «/» en una línea vacía y elige Kanban.",
+            "Añade tarjetas al pie de cada columna y arrástralas a la siguiente.",
+            "En el menú de una tabla, «Ver como kanban» la convierte.",
+        ]),
+    },
+    Feature {
+        icon: "table",
+        title: "Vistas de una Base",
+        about: "Cada vista es una pestaña que se renombra, se duplica, se mueve o se elimina.",
+        since: "1.9.1",
+        control: Control::Tour(&[
+            "Abre una Base y pulsa «+ Vista» para verla como kanban, tarjetas o calendario.",
+            "La flecha de la pestaña elegida abre su menú, también para eliminarla.",
+            "Eliminar una vista no borra ninguna hoja.",
+        ]),
+    },
+    Feature {
+        icon: "mic",
+        title: "Oír audios en la hoja",
+        about: "Las grabaciones y los enlaces a un audio se ven como un reproductor, con su onda.",
+        since: "1.9.1",
+        control: Control::Tour(&[
+            "Graba con «/» › Grabación, o enlaza un audio en su propia línea.",
+            "Pulsa el botón redondo para oírlo.",
+            "Pulsa la onda, o arrastra por ella, para saltar a otro momento.",
+        ]),
+    },
+    Feature {
+        icon: "folder",
+        title: "Hojas por carpetas",
+        about: "La lista de la vista avanzada separa las carpetas de las hojas sueltas, y tiene buscador.",
+        since: "1.9.1",
+        control: Control::Tour(&[
+            "Pulsa una carpeta para desplegarla.",
+            "Escribe en «Buscar una hoja» para filtrar la lista.",
+            "El botón de al lado vuelve a la lista por fecha.",
+        ]),
+    },
+    Feature {
+        icon: "reveal",
+        title: "Encontrar la hoja abierta",
+        about: "El camino de arriba de cada hoja lleva a su sitio en la barra lateral.",
+        since: "1.9.1",
+        control: Control::Tour(&[
+            "Pulsa la rama, una carpeta o el nombre, arriba de la hoja.",
+            "La barra lateral va hasta ahí y lo resalta unos segundos.",
+        ]),
+    },
+    Feature {
+        icon: "folder-open",
+        title: "Mover y borrar carpetas",
+        about: "Las carpetas se arrastran dentro y fuera de otras, se renombran y se borran.",
+        since: "1.9.1",
+        control: Control::Tour(&[
+            "Arrastra una carpeta hasta otra, o sobre el nombre de la rama para sacarla.",
+            "El clic derecho tiene «Sacar a la carpeta de arriba», «Renombrar carpeta» y «Eliminar carpeta».",
+        ]),
+    },
+    Feature {
+        icon: "image",
+        title: "Pegar imágenes",
+        about: "Una imagen copiada, o una captura de pantalla, se pega directamente en la hoja.",
+        since: "1.9.1",
+        control: Control::Tour(&[
+            "Copia una imagen o haz una captura.",
+            "Pégala en la hoja: se guarda en la carpeta adjuntos.",
+        ]),
+    },
+    Feature {
+        icon: "book",
+        title: "Manual con buscador",
+        about: "Un índice que se despliega por apartados y una búsqueda en todo el manual.",
+        since: "1.9.1",
+        control: Control::Tour(&[
+            "Ábrelo desde la paleta con «Manual de usuario».",
+            "Escribe lo que buscas, como «kanban», y elige un resultado.",
+        ]),
+    },
 ];
 
 /// Qué enseñar al abrir la app.

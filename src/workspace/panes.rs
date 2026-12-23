@@ -316,14 +316,16 @@ impl Panes {
         self.active = destination;
     }
 
+    /// Cierra lo que enseñe `path`, o algo de dentro si es una carpeta.
     pub fn close_path(&mut self, path: &Path) {
         let targets: Vec<_> = self
             .items
             .iter()
             .flat_map(|(&id, p)| {
                 p.tabs.iter().enumerate().rev().filter_map(move |(i, t)| {
-                    (t.path() == Some(path) || t.board.as_ref().is_some_and(|b| b.path == path))
-                        .then_some((id, i))
+                    (t.path().is_some_and(|p| p.starts_with(path))
+                        || t.board.as_ref().is_some_and(|b| b.path.starts_with(path)))
+                    .then_some((id, i))
                 })
             })
             .collect();

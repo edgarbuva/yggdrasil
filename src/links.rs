@@ -456,6 +456,24 @@ impl Graph {
         }
     }
 
+    /// Olvida las notas de una carpeta.
+    pub fn forget_folder(&mut self, folder: &str) {
+        let inside: Vec<Id> = (self.notes.keys())
+            .filter(|id| inner(id, folder).is_some())
+            .cloned()
+            .collect();
+        for id in inside {
+            self.forget(&id);
+        }
+    }
+
+    /// Cuántas notas hay en una carpeta y sus subcarpetas.
+    pub fn count_in(&self, folder: &str) -> usize {
+        (self.notes.keys())
+            .filter(|id| inner(id, folder).is_some())
+            .count()
+    }
+
     /// Árbol de las etiquetas de la bóveda, con cuántas notas lleva cada rama.
     pub fn tag_tree(&self) -> Vec<crate::tags::Node> {
         crate::tags::tree(self.notes.values().map(|note| &*note.tags))
@@ -561,10 +579,39 @@ impl Graph {
 
 // ------------------------------------------------------------------ Cambios de nombre
 
+/// Lo que queda de `id` dentro de una carpeta.
+fn inner<'a>(id: &'a str, folder: &str) -> Option<&'a str> {
+    id.strip_prefix(folder)?.strip_prefix('/')
+}
+
+/// Una carpeta dentro del destino de un enlace: los espacios y paréntesis lo cortarían.
+fn escaped(part: &str) -> String {
+    let mut out = String::with_capacity(part.len());
+    for c in part.chars() {
+        match c {
+            ' ' => out.push_str("%20"),
+            '(' => out.push_str("%28"),
+            ')' => out.push_str("%29"),
+            '%' => out.push_str("%25"),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+fn swap(at: &str, from: &Id, to: &Id, folder: bool) -> Option<Id> {
+    match folder {
+        false => (*at == **from).then(|| to.clone()),
+        true => inner(at, from).map(|rest| format!("{to}/{rest}").into()),
+    }
+}
+
 /// Una nota que acaba de cambiar de nombre o de carpeta, y los nombres antes y después.
 pub struct Move {
     pub old: Id,
     pub new: Id,
+    /// `old` y `new` son carpetas: cambia de sitio todo lo que hay dentro.
+    folder: bool,
     pub before: Names,
     pub after: Arc<Names>,
 }
@@ -580,21 +627,56 @@ impl Move {
         Self {
             old,
             new,
+            folder: false,
             before,
             after,
         }
     }
 
+    /// Una carpeta entera. `after` ya contiene las rutas nuevas.
+    pub fn folder(old: Id, new: Id, after: Arc<Names>) -> Self {
+        let mut before = (*after).clone();
+        let inside: Vec<Id> = (after.all.values().flatten())
+            .filter(|id| inner(id, &new).is_some())
+            .cloned()
+            .collect();
+        for id in inside {
+            let (icon, title) = (before.icon(&id).cloned(), before.title(&id).cloned());
+            before.remove(&id);
+            if let Some(rest) = inner(&id, &new) {
+                before.insert(&format!("{old}/{rest}").into(), icon, title);
+            }
+        }
+        Self {
+            old,
+            new,
+            folder: true,
+            before,
+            after,
+        }
+    }
+
+    /// Dónde estaba antes una nota que ahora está en `at`.
+    fn was(&self, at: &str) -> Option<Id> {
+        swap(at, &self.new, &self.old, self.folder)
+    }
+
+    /// Dónde está ahora una nota que antes estaba en `at`.
+    fn now(&self, at: &str) -> Option<Id> {
+        swap(at, &self.old, &self.new, self.folder)
+    }
+
     /// Nombre nuevo para un enlace de la nota `at` que de otro modo llevaría a otro sitio.
     fn renamed<'a>(&self, target: &'a str, at: &str) -> Option<(&'a str, String)> {
-        let from = if *at == *self.new { &self.old } else { at };
+        let was = self.was(at);
+        let from = was.as_deref().unwrap_or(at);
         let goal = self.before.resolve(target, from)?;
-        let goal = if goal == self.old { &self.new } else { &goal };
-        if self.after.resolve(target, at).as_ref() == Some(goal) {
+        let goal = self.now(&goal).unwrap_or(goal);
+        if self.after.resolve(target, at).as_ref() == Some(&goal) {
             return None;
         }
         let (name, _) = self.before.split(target, from);
-        Some((name, self.after.shortest(goal, at)?))
+        Some((name, self.after.shortest(&goal, at)?))
     }
 
     /// Notas cerradas o abiertas en las que hay algo que cambiar.
@@ -602,13 +684,108 @@ impl Move {
         graph
             .notes
             .iter()
-            .filter(|(at, note)| note.links.iter().any(|t| self.renamed(t, at).is_some()))
+            .filter(|(at, note)| {
+                self.climbed(at).is_some()
+                    || note.links.iter().any(|t| self.renamed(t, at).is_some())
+            })
             .map(|(at, _)| at.clone())
             .collect()
     }
 
+    /// Si la nota `at` cambió de carpeta: la de antes y la de ahora. Sus imágenes y audios se
+    /// escriben contando desde la carpeta de la nota.
+    fn climbed(&self, at: &str) -> Option<(Id, String)> {
+        let was = self.was(at)?;
+        (folder(&was) != folder(at)).then(|| (was, folder(at).to_owned()))
+    }
+
+    /// La ruta relativa `dest` de la nota `at`, contada desde su carpeta nueva.
+    fn shifted(&self, dest: &str, at: &str) -> Option<String> {
+        let (was, now) = self.climbed(at)?;
+        if dest.is_empty() || dest.starts_with(['/', '\\', '#']) || dest.contains(':') {
+            return None;
+        }
+        let parts = |path: &str| -> Vec<String> {
+            (path.split('/').filter(|p| !p.is_empty()))
+                .map(escaped)
+                .collect()
+        };
+        let mut target = parts(folder(&was));
+        // Lo que no sale de la carpeta que se mueve viaja con ella y se queda como está.
+        let fixed = if self.folder {
+            parts(&self.old).len()
+        } else {
+            0
+        };
+        let mut lowest = if self.folder { target.len() } else { 0 };
+        for part in dest.split('/') {
+            match part {
+                "." | "" => {}
+                ".." => {
+                    target.pop()?;
+                    lowest = lowest.min(target.len());
+                }
+                part => target.push(part.to_owned()),
+            }
+        }
+        if self.folder && lowest >= fixed {
+            return None;
+        }
+        let now = parts(&now);
+        let common = now.iter().zip(&target).take_while(|(a, b)| a == b).count();
+        let mut path = "../".repeat(now.len() - common);
+        path.push_str(&target[common..].join("/"));
+        (path != dest).then_some(path)
+    }
+
     /// Texto de la nota `at` con sus enlaces al día, y cuántos cambiaron.
     pub fn rewrite(&self, text: &str, at: &str) -> Option<(String, usize)> {
+        let named = self.rewrite_names(text, at);
+        let moved = self.rewrite_paths(named.as_ref().map_or(text, |(text, _)| text), at);
+        match (named, moved) {
+            (Some((_, a)), Some((text, b))) => Some((text, a + b)),
+            (named, moved) => moved.or(named),
+        }
+    }
+
+    fn rewrite_paths(&self, text: &str, at: &str) -> Option<(String, usize)> {
+        self.climbed(at)?;
+        let (mut out, mut last, mut count) = (String::new(), 0, 0);
+        for (event, span) in Parser::new_ext(text, Options::ENABLE_TABLES).into_offset_iter() {
+            let Event::Start(
+                Tag::Link {
+                    link_type: LinkType::Inline,
+                    dest_url,
+                    ..
+                }
+                | Tag::Image {
+                    link_type: LinkType::Inline,
+                    dest_url,
+                    ..
+                },
+            ) = event
+            else {
+                continue;
+            };
+            let Some(path) = self.shifted(&dest_url, at) else {
+                continue;
+            };
+            // Con caracteres escapados no se encuentra tal cual, y entonces no se toca.
+            let found = text[span.clone()]
+                .rfind(&*dest_url)
+                .map(|i| span.start + i)
+                .filter(|start| *start >= last);
+            let Some(start) = found else { continue };
+            out.push_str(&text[last..start]);
+            out.push_str(&path);
+            last = start + dest_url.len();
+            count += 1;
+        }
+        out.push_str(&text[last..]);
+        (count > 0).then_some((out, count))
+    }
+
+    fn rewrite_names(&self, text: &str, at: &str) -> Option<(String, usize)> {
         let (mut out, mut last, mut count) = (String::new(), 0, 0);
         for link in find(text) {
             let start = link.target.start;
@@ -931,6 +1108,46 @@ mod tests {
         assert_eq!(
             change.rewrite("[[Plan]]", "b/Nota"),
             Some(("[[a/Plan]]".into(), 1))
+        );
+    }
+
+    #[test]
+    fn images_follow_a_note_to_another_folder() {
+        let change = moved(&["a b/Nota"], "Nota", "a b/Nota");
+        assert_eq!(
+            change.rewrite(
+                "![x](adjuntos/x.png) [w](https://a.b) [y](#z) `![](adjuntos/x.png)`",
+                "a b/Nota"
+            ),
+            Some((
+                "![x](../adjuntos/x.png) [w](https://a.b) [y](#z) `![](adjuntos/x.png)`".into(),
+                1
+            ))
+        );
+        let change = moved(&["Nota"], "a b/c/Nota", "Nota");
+        assert_eq!(
+            change.rewrite("![](../../adjuntos/x.png) ![](<../y z.png>)", "Nota"),
+            Some(("![](adjuntos/x.png) ![](<a%20b/y z.png>)".into(), 2))
+        );
+        // Renombrar sin cambiar de carpeta no las toca.
+        let change = moved(&["a/Otra"], "a/Nota", "a/Otra");
+        assert_eq!(change.rewrite("![](../x.png)", "a/Otra"), None);
+    }
+
+    #[test]
+    fn a_moved_folder_takes_its_notes_and_links() {
+        let ids = ["b/a/Plan", "b/a/sub/Y", "Plan", "Z"];
+        let change = Move::folder("a".into(), "b/a".into(), Arc::new(names(&ids)));
+        // Desde fuera hay que nombrar la carpeta igual que antes, y sigue valiendo.
+        assert_eq!(change.rewrite("[[a/Plan]] [[Plan]]", "Z"), None);
+        assert_eq!(
+            change.rewrite("[[/a/Plan]]", "Z").map(|(text, _)| text),
+            Some("[[a/Plan]]".into())
+        );
+        // Lo que no sale de la carpeta no cambia; lo de fuera se cuenta desde el sitio nuevo.
+        assert_eq!(
+            change.rewrite("![](../foto.png) ![](../../adjuntos/x.png)", "b/a/sub/Y"),
+            Some(("![](../foto.png) ![](../../../adjuntos/x.png)".into(), 1))
         );
     }
 

@@ -214,6 +214,20 @@ pub(crate) fn locked_vaults(file: &Path) -> io::Result<(fs::File, Vec<Vault>)> {
     Ok((lock, Registry::read(file)?.vaults))
 }
 
+/// Cambia las exclusiones de una rama. Quien llama tiene ya el candado de `locked_vaults`.
+pub(crate) fn write_rules(file: &Path, id: Uuid, rules: Vec<PathBuf>) -> io::Result<()> {
+    let mut data = Registry::read(file)?;
+    let entry = data
+        .vaults
+        .iter_mut()
+        .find(|v| v.id == id)
+        .ok_or_else(|| io::Error::other("Rama no disponible"))?;
+    entry.excluded = rules;
+    data.validate()?;
+    prepare(file, &data)?.persist(file)?;
+    Ok(())
+}
+
 pub(crate) fn set_excluded(
     file: &Path,
     id: Uuid,

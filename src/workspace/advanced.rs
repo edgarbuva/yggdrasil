@@ -4,6 +4,7 @@
 //! La lista sale de un índice ligero (ruta y fecha de cada nota, sin leer ninguna) que se hace
 //! en segundo plano y se suelta al volver a la vista simple.
 use super::sections::{Head, Section};
+use super::shelf::{self, Dir, Item};
 use super::*;
 use crate::links::Graph;
 use crate::status::Status;
@@ -15,7 +16,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 pub(super) const LIST: f32 = 300.;
 /// Más notas que estas no entran en el índice: la memoria queda acotada en bóvedas enormes.
 const MAX_NOTES: usize = 50_000;
-/// Alto de cada fila de la lista.
+/// Alto de cada hoja de la lista.
 const ROW: f32 = 78.;
 /// Principios de hoja que se guardan como mucho para la lista.
 const MAX_PREVIEWS: usize = 240;
@@ -44,6 +45,14 @@ pub(super) enum Kind {
     Note,
     Template,
     Canvas,
+    Base,
+}
+
+impl Kind {
+    /// Sale entre las hojas de la rama y de su carpeta.
+    pub(super) fn listed(self) -> bool {
+        matches!(self, Kind::Note | Kind::Base)
+    }
 }
 
 /// Lo que acota la lista además del sitio. Los dos filtros se suman: «activas con #viaje».
@@ -69,11 +78,20 @@ pub(super) struct Row {
     pub kind: Kind,
 }
 
+/// El estado de la lista, que empieza vacía.
+struct Listing(ListState);
+
+impl Default for Listing {
+    fn default() -> Self {
+        Self(ListState::new(0, ListAlignment::Top, px(400.)))
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Advanced {
     /// Las bóvedas registradas, con su nombre e icono.
     vaults: Option<Vec<Vault>>,
-    place: Place,
+    pub place: Place,
     filter: Filter,
     /// Versión del grafo con la que se filtró: si cambia, el estado de alguna nota pudo cambiar.
     seen: u64,
@@ -92,7 +110,22 @@ pub(super) struct Advanced {
     waking: bool,
     /// Cambia con la bóveda: lo que llegue de la anterior se tira.
     epoch: u64,
-    scroll: UniformListScrollHandle,
+    /// Las filas que se pintan: las de `shown`, repartidas por carpetas o seguidas.
+    items: Vec<Item>,
+    list: Listing,
+    /// La lista va por fecha en vez de por carpetas.
+    pub by_date: bool,
+    /// Las carpetas desplegadas en la lista.
+    unfolded: HashSet<PathBuf>,
+    /// El buscador de la lista, y lo escrito sin tildes ni mayúsculas.
+    pub search: Option<Entity<input::TextInput>>,
+    pub query: String,
+    /// Las carpetas de la rama, en el orden del árbol de la barra lateral.
+    pub dirs: Vec<Dir>,
+    /// Las que están desplegadas en ese árbol.
+    pub open_dirs: HashSet<PathBuf>,
+    /// El desplazamiento de la barra lateral.
+    pub nav: ScrollHandle,
     /// Cuántas veces cambió lo que enseña la lista: cada cambio estrena su animación de entrada.
     shifts: usize,
     /// Las secciones de la barra lateral que están plegadas.
@@ -106,6 +139,8 @@ pub(super) struct Advanced {
     /// Hojas cuyo trozo hay que leer en el próximo momento libre.
     missing: RefCell<Vec<Box<Path>>>,
     reading: bool,
+    /// Ya se va a pedir su lectura.
+    asked: bool,
     /// Lo que guarda la papelera de Drasil, mientras la vista avanzada está puesta.
     pub trash: Option<Vec<crate::trash::Item>>,
     /// La ventanita de la Papelera está abierta. Empieza cerrada.
@@ -129,8 +164,13 @@ pub(super) struct Look {
 
 /// Todas las notas Markdown de la bóveda y sus plantillas, de la más reciente a la más antigua.
 pub(super) fn survey(root: &Path) -> Vec<Row> {
+    survey_with(root, &mut Vec::new())
+}
+
+/// Lo mismo, apuntando en `dirs` las carpetas por las que pasa.
+fn survey_with(root: &Path, dirs: &mut Vec<PathBuf>) -> Vec<Row> {
     let mut rows = Vec::new();
-    let walk = |start: PathBuf, template: bool, rows: &mut Vec<Row>| {
+    let mut walk = |start: PathBuf, template: bool, rows: &mut Vec<Row>| {
         let stamp = |path: &Path| {
             fs::metadata(path)
                 .and_then(|m| m.modified())
@@ -145,12 +185,21 @@ pub(super) fn survey(root: &Path) -> Vec<Row> {
                     return;
                 }
                 if entry.folder {
+                    if !template {
+                        dirs.push(entry.path.clone());
+                    }
                     pending.push(entry.path);
                 } else if entry.path.extension().is_some_and(|x| x == "md") {
                     rows.push(Row {
                         modified: stamp(&entry.path),
                         path: entry.path.into_boxed_path(),
                         kind: if template { Kind::Template } else { Kind::Note },
+                    });
+                } else if !template && entry.path.extension().is_some_and(|x| x == "base") {
+                    rows.push(Row {
+                        modified: stamp(&entry.path),
+                        path: entry.path.into_boxed_path(),
+                        kind: Kind::Base,
                     });
                 } else if !template
                     && canvases::is_canvas(&entry.path)
@@ -231,10 +280,11 @@ fn select(
     rows.iter()
         .enumerate()
         .filter(|(_, row)| match place {
-            Place::All | Place::Everywhere => row.kind == Kind::Note,
+            Place::All => row.kind.listed(),
+            Place::Everywhere => row.kind == Kind::Note,
             Place::Templates => row.kind == Kind::Template,
             Place::Canvases => row.kind == Kind::Canvas,
-            Place::Folder(dir) => row.kind == Kind::Note && row.path.starts_with(dir),
+            Place::Folder(dir) => row.kind.listed() && row.path.starts_with(dir),
         })
         .filter(|(_, row)| fits(row))
         .map(|(i, _)| i as u32)
@@ -414,20 +464,145 @@ fn now() -> u64 {
 }
 
 impl Advanced {
+    /// La fila que corresponde a la posición `at` de `listed_rows`, que no cuenta los títulos.
+    fn item_of(&self, at: usize) -> Option<usize> {
+        self.items
+            .iter()
+            .enumerate()
+            .filter(|(_, item)| !matches!(item, Item::Loose(_)))
+            .nth(at)
+            .map(|(i, _)| i)
+    }
+
     /// Lleva la fila `at` de la lista a la vista, si no lo está.
     pub(super) fn reveal(&self, at: usize) {
-        self.scroll.scroll_to_item(at, ScrollStrategy::Nearest);
+        if let Some(item) = self.item_of(at) {
+            self.show_item(item);
+        }
+    }
+
+    fn show_item(&self, item: usize) {
+        let list = &self.list.0;
+        let view = list.viewport_bounds();
+        let shown = list
+            .bounds_for_item(item)
+            .is_some_and(|b| b.top() >= view.top() && b.bottom() <= view.bottom());
+        if !shown {
+            // Con un par de filas por encima, para ver de dónde sale.
+            list.scroll_to(ListOffset {
+                item_ix: item.saturating_sub(2),
+                offset_in_item: px(0.),
+            });
+        }
+    }
+
+    pub(super) fn to_top(&self) {
+        self.list.0.scroll_to(ListOffset::default());
     }
 
     /// Dónde abrir el menú de la fila `at` de la lista, en la ventana.
     pub(super) fn row_point(&self, at: usize) -> Point<Pixels> {
-        let state = self.scroll.0.borrow();
-        let bounds = state.base_handle.bounds();
-        let offset = state.base_handle.offset().y;
-        point(
-            bounds.left() + px(24.),
-            bounds.top() + offset + px((at as f32 + 1.) * ROW),
+        let list = &self.list.0;
+        let bounds = self.item_of(at).and_then(|item| list.bounds_for_item(item));
+        bounds.map_or_else(
+            || list.viewport_bounds().origin,
+            |b| point(b.left() + px(24.), b.bottom()),
         )
+    }
+
+    pub(super) fn unfolded(&self, dir: &Path) -> bool {
+        self.unfolded.contains(dir)
+    }
+
+    /// Pliega o despliega una carpeta de la lista.
+    pub(super) fn flip(&mut self, dir: &Path) {
+        if !self.unfolded.remove(dir) {
+            self.unfolded.insert(dir.to_owned());
+        }
+    }
+
+    /// Pliega o despliega una carpeta de la barra lateral.
+    pub(super) fn flip_dir(&mut self, dir: &Path) {
+        if !self.open_dirs.remove(dir) {
+            self.open_dirs.insert(dir.to_owned());
+        }
+    }
+
+    /// Despliega en la barra lateral las carpetas que llevan a `path`.
+    pub(super) fn open_to(&mut self, path: &Path, root: &Path) {
+        let ups = path.ancestors().skip(1).take_while(|up| *up != root);
+        self.open_dirs.extend(ups.map(Path::to_owned));
+    }
+
+    /// Dónde se ve una hoja: donde ya se está mirando, si ahí sale, o entre todas.
+    pub(super) fn place_for(&self, path: &Path, root: &Path) -> Place {
+        let kind = (self.rows.iter().flatten())
+            .find(|row| *row.path == *path)
+            .map_or(Kind::Note, |row| row.kind);
+        match (kind, &self.place) {
+            (Kind::Template, _) => Place::Templates,
+            (Kind::Canvas, _) => Place::Canvases,
+            (Kind::Note | Kind::Base, Place::Folder(dir))
+                if path.starts_with(dir) && dir != root =>
+            {
+                Place::Folder(dir.clone())
+            }
+            _ => Place::All,
+        }
+    }
+
+    /// Despliega en la lista las carpetas de `path` y lo lleva a la vista.
+    pub(super) fn reveal_path(&mut self, path: &Path, graph: Option<&Graph>, root: &Path) {
+        let base = self.base(root).to_owned();
+        let ups = path.ancestors().skip(1).take_while(|up| *up != base);
+        self.unfolded.extend(ups.map(Path::to_owned));
+        self.arrange(graph, root);
+        let rows = self.listed().unwrap_or_default();
+        let item = self.items.iter().position(
+            |item| matches!(item, Item::Note { at, .. } if *rows[*at as usize].path == *path),
+        );
+        if let Some(item) = item {
+            self.show_item(item);
+        }
+    }
+
+    /// La carpeta desde la que se cuentan los grupos de la lista.
+    fn base<'a>(&'a self, root: &'a Path) -> &'a Path {
+        match &self.place {
+            Place::Folder(dir) => dir,
+            _ => root,
+        }
+    }
+
+    /// La lista va por carpetas: al buscar, al filtrar o por fecha es una sola.
+    fn grouped(&self) -> bool {
+        !self.by_date
+            && self.query.is_empty()
+            && !self.filter.any()
+            && matches!(self.place, Place::All | Place::Folder(_))
+    }
+
+    /// Rehace las filas a partir de `shown`, sin mover la lista de donde está.
+    pub(super) fn arrange(&mut self, _graph: Option<&Graph>, root: &Path) {
+        let grouped = self.grouped();
+        self.items = match self.listed().filter(|_| grouped) {
+            Some(rows) => shelf::group(rows, &self.shown, self.base(root), &self.unfolded),
+            None => (self.shown.iter())
+                .map(|&at| Item::Note { at, depth: 0 })
+                .collect(),
+        };
+        let top = self.list.0.logical_scroll_top();
+        self.list.0.reset(self.items.len());
+        self.list.0.scroll_to(top);
+    }
+
+    /// Vuelve a contar las hojas de cada carpeta. `dirs` si cambiaron las carpetas.
+    fn recount(&mut self, dirs: Option<Vec<PathBuf>>, root: &Path) {
+        let dirs = dirs.unwrap_or_else(|| {
+            let old = std::mem::take(&mut self.dirs);
+            old.into_iter().map(|dir| dir.path).collect()
+        });
+        self.dirs = shelf::tree(dirs, self.rows.as_deref().unwrap_or_default(), root);
     }
 
     /// Vuelve a la vista simple: el índice y la lista de bóvedas salen de la memoria.
@@ -440,6 +615,11 @@ impl Advanced {
             self.previews = RefCell::default();
             self.missing = RefCell::default();
             self.shown = Vec::new();
+            self.items = Vec::new();
+            self.list.0.reset(0);
+            self.dirs = Vec::new();
+            self.search = None;
+            self.query = String::new();
             self.look = None;
             self.new_menu = None;
             self.epoch += 1;
@@ -467,6 +647,11 @@ impl Advanced {
         self.trash = None;
         self.previews = RefCell::default();
         self.shown = Vec::new();
+        self.items = Vec::new();
+        self.list.0.reset(0);
+        self.dirs = Vec::new();
+        self.open_dirs.clear();
+        self.unfolded.clear();
         // Quien mira todas las ramas sigue viéndolas al abrir una hoja de otra.
         if self.place != Place::Everywhere {
             self.place = Place::All;
@@ -496,12 +681,27 @@ impl Advanced {
             .max_by_key(|v| v.path.as_os_str().len())
     }
 
-    fn refilter(&mut self, graph: Option<&Graph>, root: &Path) {
+    pub(super) fn refilter(&mut self, graph: Option<&Graph>, root: &Path) {
         self.shifts = self.shifts.wrapping_add(1);
-        self.shown = self
+        let mut shown = self
             .listed()
             .map(|rows| select(rows, &self.place, &self.filter, graph, root))
             .unwrap_or_default();
+        if !self.query.is_empty() {
+            let rows = self.listed().unwrap_or_default();
+            shown.retain(|&at| {
+                let path = &rows[at as usize].path;
+                let title = graph.and_then(|graph| {
+                    let id = crate::links::id(root, path)?;
+                    graph.names.title(&id).cloned()
+                });
+                let place = path.strip_prefix(root).unwrap_or(path).with_extension("");
+                let text = format!("{} {}", place.display(), title.unwrap_or_default());
+                shelf::matches(&text, &self.query)
+            });
+        }
+        self.shown = shown;
+        self.arrange(graph, root);
     }
 
     /// El grafo cambió: con un filtro puesto, la lista se rehace por si una nota cambió de
@@ -528,6 +728,51 @@ impl Advanced {
         }
     }
 
+    /// Una hoja o una carpeta cambió de sitio, o se borró: la lista lo enseña ya, sin volver a
+    /// recorrer la rama.
+    pub(super) fn moved(
+        &mut self,
+        old: &Path,
+        new: Option<&Path>,
+        graph: Option<&Graph>,
+        root: &Path,
+    ) {
+        for rows in [&mut self.rows, &mut self.wide].into_iter().flatten() {
+            match new {
+                Some(new) => rows.iter_mut().for_each(|row| {
+                    if let Some(path) = folders::repath(&row.path, old, new) {
+                        row.path = path.into();
+                    }
+                }),
+                None => rows.retain(|row| !row.path.starts_with(old)),
+            }
+        }
+        let dirs = std::mem::take(&mut self.dirs).into_iter().map(|d| d.path);
+        let dirs = match new {
+            Some(new) => dirs
+                .map(|dir| folders::repath(&dir, old, new).unwrap_or(dir))
+                .collect(),
+            None => dirs.filter(|dir| !dir.starts_with(old)).collect(),
+        };
+        self.recount(Some(dirs), root);
+        for open in [&mut self.open_dirs, &mut self.unfolded] {
+            let inside: Vec<_> = open.extract_if(|dir| dir.starts_with(old)).collect();
+            open.extend((inside.iter()).filter_map(|dir| folders::repath(dir, old, new?)));
+        }
+        if let Place::Folder(dir) = &mut self.place
+            && dir.starts_with(old)
+        {
+            self.place = match new.and_then(|new| folders::repath(dir, old, new)) {
+                Some(dir) => Place::Folder(dir),
+                None => Place::All,
+            };
+        }
+        let shifts = self.shifts;
+        self.refilter(graph, root);
+        // Quitar una fila no es cambiar de sitio: la lista no vuelve a entrar animada.
+        self.shifts = shifts;
+    }
+
     /// Una nota se acaba de guardar: sube la primera sin volver a recorrer la bóveda.
     pub(super) fn touched(&mut self, root: &Path, path: &Path, graph: Option<&Graph>) {
         let Some(rows) = self.rows.as_mut() else {
@@ -536,7 +781,9 @@ impl Advanced {
         if path.extension().is_none_or(|x| x != "md") || !path.starts_with(root) {
             return;
         }
-        let row = match rows.iter().position(|r| &*r.path == path) {
+        let known = rows.iter().position(|r| &*r.path == path);
+        let fresh = known.is_none();
+        let row = match known {
             Some(i) => rows.remove(i),
             None => Row {
                 path: path.into(),
@@ -566,6 +813,9 @@ impl Advanced {
             );
         }
         rows.insert(0, row);
+        if fresh {
+            self.recount(None, root);
+        }
         self.refilter(graph, root);
     }
 }
@@ -582,6 +832,16 @@ impl Workspace {
             return;
         }
         state.scanning = true;
+        if state.search.is_none() {
+            let field = cx.new(|cx| {
+                let mut field = input::new(cx);
+                field.placeholder = "Buscar una hoja".into();
+                field.bare = true;
+                field
+            });
+            cx.observe(&field, |v, _, cx| v.search_list(cx)).detach();
+            state.search = Some(field);
+        }
         let epoch = state.epoch;
         let root = self.vault.path.clone();
         let everywhere = state.place == Place::Everywhere;
@@ -592,17 +852,33 @@ impl Workspace {
                 roots.extend(vaults.iter().flatten().map(|v| v.path.clone()));
                 survey_all(&roots)
             });
-            (survey(&root), wide, vaults)
+            let mut dirs = Vec::new();
+            let rows = survey_with(&root, &mut dirs);
+            let by_date = storage::setting(shelf::BY_DATE).and_then(|v| v.as_bool());
+            (rows, dirs, by_date, wide, vaults)
         });
         cx.spawn(async move |this, cx| {
-            let (rows, wide, vaults) = job.await;
+            let (rows, mut dirs, by_date, wide, vaults) = job.await;
             this.update(cx, |view, cx| {
                 let state = &mut view.advanced;
                 if state.epoch != epoch {
                     return;
                 }
                 state.scanning = false;
+                let gone = &view.explorer.leaving;
+                let stays = |row: &Row| !gone.iter().any(|p| row.path.starts_with(p));
+                dirs.retain(|dir| !gone.iter().any(|p| dir.starts_with(p)));
+                let (mut rows, mut wide) = (rows, wide);
+                rows.retain(stays);
+                if let Some(wide) = &mut wide {
+                    wide.retain(stays);
+                }
+                // La preferencia manda al empezar; después, lo que se pulse en la lista.
+                if state.rows.is_none() {
+                    state.by_date = by_date.unwrap_or(false);
+                }
                 state.rows = Some(rows);
+                state.recount(Some(dirs), &view.vault.path);
                 // Si entretanto se pidió o se dejó de ver todas las ramas, manda lo de ahora.
                 state.wide = wide.filter(|_| state.place == Place::Everywhere);
                 state.again |= state.place == Place::Everywhere && state.wide.is_none();
@@ -622,7 +898,7 @@ impl Workspace {
     }
 
     /// Mueve una hoja soltada desde la lista a una carpeta de la rama.
-    fn move_listed(
+    pub(super) fn move_listed(
         &mut self,
         path: &Path,
         folder: &Path,
@@ -632,7 +908,7 @@ impl Workspace {
         let Some(name) = path.file_name() else {
             return;
         };
-        if path.parent() == Some(folder)
+        if !note_drag::moves(path, folder)
             || !path.starts_with(&self.vault.path)
             || !folder.starts_with(&self.vault.path)
             || self.explorer.busy
@@ -648,21 +924,30 @@ impl Workspace {
         );
     }
 
-    /// Las hojas de la lista de la vista avanzada, en el orden en que se ven.
-    pub(super) fn listed_paths(&self) -> Vec<PathBuf> {
+    /// Las filas de la lista de la vista avanzada, en el orden en que se ven, y si cada una es
+    /// una carpeta.
+    pub(super) fn listed_rows(&self) -> Vec<(PathBuf, bool)> {
         let state = &self.advanced;
-        let Some(rows) = state.listed() else {
-            return Vec::new();
-        };
+        let rows = state.listed().unwrap_or_default();
         state
-            .shown
+            .items
             .iter()
-            .filter_map(|&i| rows.get(i as usize))
-            .map(|row| row.path.to_path_buf())
+            .filter_map(|item| match item {
+                Item::Head { dir, .. } => Some((dir.clone(), true)),
+                Item::Note { at, .. } => Some((rows.get(*at as usize)?.path.to_path_buf(), false)),
+                Item::Loose(_) => None,
+            })
             .collect()
     }
 
-    fn show_place(&mut self, place: Place, cx: &mut Context<Self>) {
+    /// Quita los filtros de estado y etiqueta sin repintar.
+    pub(super) fn show_filter(&mut self, filter: Filter) {
+        self.advanced.filter = filter;
+        let graph = self.links.graph().map(|g| &**g);
+        self.advanced.refilter(graph, &self.vault.path);
+    }
+
+    pub(super) fn show_place(&mut self, place: Place, cx: &mut Context<Self>) {
         let state = &mut self.advanced;
         if state.place != place {
             let everywhere = place == Place::Everywhere;
@@ -674,7 +959,7 @@ impl Workspace {
                 state.filter = Filter::default();
             }
             state.refilter(self.links.graph().map(|g| &**g), &self.vault.path);
-            state.scroll.scroll_to_item(0, ScrollStrategy::Top);
+            state.to_top();
             if everywhere {
                 self.survey_notes(cx);
             }
@@ -717,7 +1002,7 @@ impl Workspace {
             }
             state.filter = filter;
             state.refilter(self.links.graph().map(|g| &**g), &self.vault.path);
-            state.scroll.scroll_to_item(0, ScrollStrategy::Top);
+            state.to_top();
         }
         cx.notify();
     }
@@ -945,11 +1230,11 @@ impl Workspace {
     pub(super) fn advanced_nav(&self, cx: &Context<Self>) -> Stateful<Div> {
         let t = theme::of(cx);
         let state = &self.advanced;
-        let count_of = |kind: Kind| {
+        let count_of = |fits: fn(Kind) -> bool| {
             state
                 .rows
                 .as_deref()
-                .map(|rows| rows.iter().filter(|r| r.kind == kind).count())
+                .map(|rows| rows.iter().filter(|r| fits(r.kind)).count())
         };
         let count = |n: Option<usize>| n.map(|n| n.to_string()).unwrap_or_default();
         let vaults = state.vaults.as_deref().unwrap_or_default();
@@ -961,6 +1246,7 @@ impl Workspace {
         );
         div()
             .id("advanced-nav")
+            .track_scroll(&state.nav)
             .role(Role::Group)
             .aria_label("Ramas y carpetas")
             .overflow_y_scroll()
@@ -976,7 +1262,7 @@ impl Workspace {
                     "all-notes",
                     "note",
                     "Todas las hojas",
-                    count(count_of(Kind::Note)),
+                    count(count_of(Kind::listed)),
                     0.,
                     cx,
                 )
@@ -1008,7 +1294,7 @@ impl Workspace {
                     "templates",
                     "copy",
                     "Plantillas",
-                    count(count_of(Kind::Template)),
+                    count(count_of(|kind| kind == Kind::Template)),
                     0.,
                     cx,
                 )
@@ -1040,7 +1326,7 @@ impl Workspace {
             .children(self.plugin_sections(cx))
     }
 
-    /// Las ramas registradas y, bajo la abierta, sus carpetas de primer nivel.
+    /// Las ramas registradas y, bajo la abierta, sus carpetas.
     fn branch_rows(&self, cx: &Context<Self>) -> Vec<AnyElement> {
         let t = theme::of(cx);
         let state = &self.advanced;
@@ -1088,7 +1374,10 @@ impl Workspace {
                         .child(vault.name()),
                 );
             main = if active {
-                main.on_click(cx.listener(|v, _, _, cx| v.show_place(Place::All, cx)))
+                // Soltar aquí una carpeta la saca de la suya.
+                let root = self.vault.path.clone();
+                self.takes_drops(main, &root, cx)
+                    .on_click(cx.listener(|v, _, _, cx| v.show_place(Place::All, cx)))
             } else {
                 main.on_click(cx.listener(move |v, _, w, cx| v.switch(path.clone(), w, cx)))
             };
@@ -1122,26 +1411,8 @@ impl Workspace {
                     .into_any_element(),
             );
             if active {
-                // Las carpetas de primer nivel de la rama abierta, para acotar la lista.
-                for (j, entry) in self.entries.iter().filter(|e| e.folder).enumerate() {
-                    let dir = entry.path.clone();
-                    let on = state.place == Place::Folder(dir.clone());
-                    let target = dir.clone();
-                    rows.push(
-                        self.nav_item(("folder", j), "folder", label(&dir), String::new(), 18., cx)
-                            .when(on, |d| d.bg(t.accent_soft))
-                            .on_click(cx.listener(move |v, _, _, cx| {
-                                v.show_place(Place::Folder(dir.clone()), cx)
-                            }))
-                            .drag_over::<note_drag::ListDrag>(move |s, _, _, _| {
-                                s.bg(t.accent_soft).text_color(t.accent_text)
-                            })
-                            .on_drop(cx.listener(move |v, drag: &note_drag::ListDrag, w, cx| {
-                                v.move_listed(&drag.0, &target, w, cx)
-                            }))
-                            .into_any_element(),
-                    );
-                }
+                // Las carpetas de la rama abierta, con sus subcarpetas, para acotar la lista.
+                rows.extend(self.folder_rows(cx));
             }
         }
         rows
@@ -1385,6 +1656,7 @@ impl Workspace {
                 .text_color(t.muted)
                 .line_height(px(20.))
                 .child(match state.place {
+                    _ if !state.query.is_empty() => "Ninguna hoja con ese nombre aquí.",
                     _ if state.filter.any() => "Ninguna hoja cumple el filtro.",
                     Place::Canvases => "Aún no hay canvas. Crea uno con el + de la sección Canvas.",
                     Place::Templates => {
@@ -1395,19 +1667,25 @@ impl Workspace {
                 })
                 .into_any_element()
         } else {
-            uniform_list(
-                "note-list",
-                count,
-                cx.processor(move |view, range: std::ops::Range<usize>, _, cx| {
-                    let now = now();
-                    let rows = range
-                        .filter_map(|i| view.list_row(i, now, cx))
-                        .collect::<Vec<_>>();
-                    view.read_previews(cx);
-                    rows
+            gpui::list(
+                state.list.0.clone(),
+                cx.processor(|view, i: usize, _, cx| {
+                    let row = match view.advanced.items.get(i).cloned() {
+                        Some(Item::Head {
+                            dir,
+                            depth,
+                            count,
+                            open,
+                        }) => Some(view.group_head(i, &dir, depth, count, open, cx)),
+                        Some(Item::Loose(count)) => Some(view.loose_head(count, cx)),
+                        Some(Item::Note { at, depth }) => view.list_row(i, at, depth, now(), cx),
+                        None => None,
+                    };
+                    view.ask_previews(cx);
+                    row.unwrap_or_else(|| div().id(("none", i)))
+                        .into_any_element()
                 }),
             )
-            .track_scroll(&state.scroll)
             .size_full()
             .into_any_element()
         };
@@ -1428,6 +1706,7 @@ impl Workspace {
             .border_r_1()
             .border_color(t.line)
             .child(head)
+            .children(self.list_tools(cx))
             .children(chips)
             .child(body)
     }
@@ -1594,11 +1873,18 @@ impl Workspace {
         row
     }
 
-    fn list_row(&self, i: usize, now: u64, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+    fn list_row(
+        &self,
+        i: usize,
+        at: u32,
+        depth: usize,
+        now: u64,
+        cx: &mut Context<Self>,
+    ) -> Option<Stateful<Div>> {
         let t = theme::of(cx);
         let dark = theme::dark(cx);
         let state = &self.advanced;
-        let row = state.listed()?.get(*state.shown.get(i)? as usize)?;
+        let row = state.listed()?.get(at as usize)?;
         let path = row.path.to_path_buf();
         let active = self.panes.items[&self.panes.active].tab().shown() == Some(&*row.path);
         let here = self.listed_here(&row.path);
@@ -1608,6 +1894,9 @@ impl Workspace {
                 parts.insert(0, vault.name());
                 parts.join(" / ")
             })
+        } else if state.grouped() {
+            // Ya está debajo de la cabecera de su carpeta.
+            String::new()
         } else {
             crumbs(&self.vault.path, &row.path).join(" / ")
         };
@@ -1632,12 +1921,15 @@ impl Workspace {
                 all.iter().take(2).map(|t| format!("#{t}").into()).collect();
             (shown, all.len().saturating_sub(2))
         });
+        let table = row.kind == Kind::Base;
         let preview = if board {
             Some(SharedString::from("Canvas"))
+        } else if table {
+            Some(SharedString::from("Base"))
         } else {
             self.preview_of(row)
         };
-        let name = if board {
+        let name = if board || table {
             note_drag::name(&path)
         } else {
             self.shown_name(&path)
@@ -1657,6 +1949,9 @@ impl Workspace {
                         .bg(canvas_hue.opacity(0.14))
                         .child(ui::icon("canvas", 15., canvas_hue)),
                     (Some(emoji), _, _) => d.bg(t.hover).text_size(px(16.)).child(emoji.clone()),
+                    _ if table => d
+                        .bg(canvas_hue.opacity(0.14))
+                        .child(ui::icon("table", 15., canvas_hue)),
                     (None, Some(status), _) => d
                         .bg(status.color(dark).opacity(0.14))
                         .child(ui::icon(status.icon(), 15., status.color(dark))),
@@ -1704,7 +1999,7 @@ impl Workspace {
                 .relative()
                 .w_full()
                 .h(px(ROW))
-                .pl(px(12.))
+                .pl(px(12. + 14. * depth as f32))
                 .pr(px(12.))
                 .flex()
                 .items_center()
@@ -1741,6 +2036,7 @@ impl Workspace {
                             .bg(t.accent),
                     )
                 })
+                .children(self.flash(&row.path, None, cx))
                 .child(div().self_start().pt(px(11.)).child(badge))
                 .child(
                     div()
@@ -1811,7 +2107,11 @@ impl Workspace {
                 // ejemplo, que recibe su archivo.
                 .on_drag(note_drag::ListDrag(path.clone()), |drag, offset, _, cx| {
                     let name = note_drag::name(&drag.0);
-                    cx.new(|_| note_drag::Leaving::new(name, offset, canvases::is_canvas(&drag.0)))
+                    let icon = match canvases::is_canvas(&drag.0) {
+                        true => "canvas",
+                        false => "note",
+                    };
+                    cx.new(|_| note_drag::Leaving::new(name, offset, icon))
                 })
                 .external_drag_payload(|drag: &note_drag::ListDrag, _, _| {
                     note_drag::outbound(std::slice::from_ref(&drag.0))
@@ -1840,6 +2140,23 @@ impl Workspace {
                 old
             }
         }
+    }
+
+    /// Pide de una vez, al acabar el cuadro, los principios que falten.
+    fn ask_previews(&mut self, cx: &mut Context<Self>) {
+        let state = &mut self.advanced;
+        if state.reading || state.asked || state.missing.borrow().is_empty() {
+            return;
+        }
+        state.asked = true;
+        let view = cx.weak_entity();
+        cx.defer(move |cx| {
+            view.update(cx, |view, cx| {
+                view.advanced.asked = false;
+                view.read_previews(cx);
+            })
+            .ok();
+        });
     }
 
     /// Lee el principio de las hojas que la lista pidió y no tenía.
@@ -2153,6 +2470,7 @@ mod tests {
             (".yggdrasil/templates/Reunión.md", 50),
             (".obsidian/oculta.md", 400),
             ("foto.png", 500),
+            ("Proyectos/Tareas.base", 10),
         ] {
             let file = fs::File::create(root.join(name))?;
             file.set_modified(at(secs))?;
@@ -2162,13 +2480,22 @@ mod tests {
             .iter()
             .map(|r| r.path.file_name().unwrap().to_string_lossy().into_owned())
             .collect();
-        assert_eq!(names, ["Nueva.md", "Plan.md", "Vieja.md", "Reunión.md"]);
+        assert_eq!(
+            names,
+            [
+                "Nueva.md",
+                "Plan.md",
+                "Vieja.md",
+                "Reunión.md",
+                "Tareas.base"
+            ]
+        );
         assert_eq!(rows[0].modified, 300);
         let none = Filter::default();
         let pick = |place: &Place| select(&rows, place, &none, None, root);
-        assert_eq!(pick(&Place::All), [0, 1, 2]);
+        assert_eq!(pick(&Place::All), [0, 1, 2, 4]);
         assert_eq!(pick(&Place::Templates), [3]);
-        assert_eq!(pick(&Place::Folder(root.join("Proyectos"))), [0, 1]);
+        assert_eq!(pick(&Place::Folder(root.join("Proyectos"))), [0, 1, 4]);
         // Todas las ramas juntas: sin plantillas, y una rama dentro de otra no repite.
         let other = tempfile::tempdir()?;
         fs::File::create(other.path().join("Otra.md"))?.set_modified(at(250))?;

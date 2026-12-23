@@ -271,6 +271,14 @@ impl Workspace {
         cx.subscribe_in(
             editor,
             window,
+            |view, source, media: &input::PasteMedia, window, cx| {
+                view.paste_media(source.clone(), media, window, cx)
+            },
+        )
+        .detach();
+        cx.subscribe_in(
+            editor,
+            window,
             |view, _, link: &input::WebLink, window, cx| view.follow_web(&link.0, window, cx),
         )
         .detach();
@@ -392,12 +400,19 @@ impl Workspace {
     fn needs_flush(&self, action: &Navigation, cx: &App) -> Option<PathBuf> {
         let tab = match action {
             Navigation::Change(path, _, _) => {
-                return (self.editing.saving.contains(path)
-                    || self
-                        .panes
-                        .tabs()
-                        .any(|t| t.path() == Some(path) && t.dirty(cx)))
-                .then(|| path.clone());
+                // De una carpeta, primero se guarda todo lo que tenga dentro.
+                let inside = |p: &&PathBuf| p.starts_with(path);
+                return self
+                    .editing
+                    .saving
+                    .iter()
+                    .find(inside)
+                    .cloned()
+                    .or_else(|| {
+                        let mut tabs = self.panes.tabs().filter(|t| t.dirty(cx));
+                        tabs.find_map(|t| t.path().filter(|p| p.starts_with(path)))
+                            .map(Path::to_owned)
+                    });
             }
             Navigation::Batch(batch) => {
                 return batch
@@ -451,7 +466,10 @@ impl Workspace {
     }
 
     pub(super) fn allow_exit(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        if self.explorer.busy || self.draft.as_ref().is_some_and(|d| d.saving) {
+        if self.explorer.busy
+            || !self.explorer.leaving.is_empty()
+            || self.draft.as_ref().is_some_and(|d| d.saving)
+        {
             return false;
         }
         if self.editing.renaming
@@ -971,17 +989,11 @@ impl Workspace {
             .text_color(t.muted);
         let mut trail = div().flex_1().min_w_0().flex().items_center().gap(px(7.));
         // Una nota ya lleva su nombre en grande encima del texto, también para renombrarla:
-        // aquí solo van sus carpetas.
+        // aquí ese nombre solo lleva a la hoja en el listado.
         let big_title = tab.editor.is_some() && !tab.is_base() && !tab.is_sql();
-        let mut folders = 0;
-        for part in crumbs(&self.vault.path, path) {
-            if folders > 0 {
-                trail = trail.child(div().flex_none().text_color(t.faint).child("/"));
-            }
-            trail = trail.child(div().min_w_0().truncate().child(part));
-            folders += 1;
-        }
-        if folders > 0 && !big_title {
+        // Cada tramo se pulsa para verlo en el listado.
+        trail = trail.children(self.trail(id, path, big_title.then(|| title.clone()), cx));
+        if !big_title {
             trail = trail.child(div().flex_none().text_color(t.faint).child("/"));
         }
         trail = if big_title {
