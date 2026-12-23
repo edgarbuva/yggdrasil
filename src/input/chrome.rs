@@ -299,6 +299,52 @@ impl TextInput {
         }
     }
 
+    /// Si hay un menú abierto que se recorre con las flechas: el del bloque o el de la tabla.
+    pub(super) fn walkable(&self) -> bool {
+        self.body
+            .as_ref()
+            .is_some_and(|b| matches!(b.menu, Some(Menu::Block(_) | Menu::Table(_))))
+    }
+
+    /// Mayús+F10: el comentario donde está el cursor o, si no hay, el menú de su tabla o de su
+    /// bloque. Las flechas pasan por las opciones, Intro pulsa la elegida y Escape vuelve.
+    pub(super) fn open_here(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.comment_here().is_some() {
+            let walk = self.body.as_ref().unwrap().walk.clone();
+            ui::walk(&walk, true, window, cx);
+            cx.notify();
+            return;
+        }
+        let list = self.list();
+        let at = typing::home(&list, self.cursor_offset());
+        let Some(block) = list.get(at) else { return };
+        if block.meta {
+            return;
+        }
+        let menu = if table::is(block) {
+            Menu::Table(at)
+        } else {
+            Menu::Block(at)
+        };
+        self.body.as_mut().unwrap().menu = Some(menu);
+        cx.notify();
+    }
+
+    /// Escape dentro de un menú recorrido con las flechas: se cierra y se sigue escribiendo.
+    pub(super) fn menu_escape(
+        &mut self,
+        event: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if event.keystroke.key == "escape" {
+            self.close_menus(cx);
+            window.focus(&self.focus_handle, cx);
+            cx.stop_propagation();
+            window.prevent_default();
+        }
+    }
+
     /// Aplica una edición como un solo paso que se puede deshacer.
     pub(super) fn commit(&mut self, edit: Edit, window: &mut Window, cx: &mut Context<Self>) {
         if self.content.as_ref() != edit.text {
@@ -1024,15 +1070,18 @@ impl TextInput {
             .copied()
             .unwrap_or_default();
         let chart = crate::chart::above(&self.content, block.range.start).map(|(_, kind)| kind);
-        let mut menu = ui::menu(t)
-            .id("table-menu")
-            .role(Role::Menu)
-            .w(px(250.))
-            .on_mouse_down(MouseButton::Left, |_, window, cx| {
-                window.prevent_default();
-                cx.stop_propagation();
-            })
-            .on_mouse_down_out(cx.listener(|input, _, _, cx| input.close_menus(cx)));
+        let mut menu = ui::arrows(
+            ui::menu(t).id("table-menu"),
+            &self.body.as_ref().unwrap().walk,
+        )
+        .on_key_down(cx.listener(Self::menu_escape))
+        .role(Role::Menu)
+        .w(px(250.))
+        .on_mouse_down(MouseButton::Left, |_, window, cx| {
+            window.prevent_default();
+            cx.stop_propagation();
+        })
+        .on_mouse_down_out(cx.listener(|input, _, _, cx| input.close_menus(cx)));
         let mut first = true;
         for group in TABLE {
             let shown: Vec<_> = group
@@ -1252,15 +1301,18 @@ impl TextInput {
         cx: &mut Context<Self>,
     ) -> Deferred {
         let current = visual::kind(block);
-        let mut menu = ui::menu(t)
-            .id("block-menu")
-            .role(Role::Menu)
-            .w(px(236.))
-            .on_mouse_down(MouseButton::Left, |_, window, cx| {
-                window.prevent_default();
-                cx.stop_propagation();
-            })
-            .on_mouse_down_out(cx.listener(|input, _, _, cx| input.close_menus(cx)));
+        let mut menu = ui::arrows(
+            ui::menu(t).id("block-menu"),
+            &self.body.as_ref().unwrap().walk,
+        )
+        .on_key_down(cx.listener(Self::menu_escape))
+        .role(Role::Menu)
+        .w(px(236.))
+        .on_mouse_down(MouseButton::Left, |_, window, cx| {
+            window.prevent_default();
+            cx.stop_propagation();
+        })
+        .on_mouse_down_out(cx.listener(|input, _, _, cx| input.close_menus(cx)));
         let hint = |text: String| div().flex_none().text_xs().text_color(t.faint).child(text);
         if current != Kind::Other {
             menu = menu.child(ui::menu_label("Convertir en", t));

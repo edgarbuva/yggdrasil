@@ -718,7 +718,7 @@ mod tests {
     #[test]
     fn footnotes_are_word_footnotes() {
         let place = Place {
-            base: "/no/existe".into(),
+            note: "/no/existe/Nota.md".into(),
             root: "/no/existe".into(),
         };
         let note = "Dato[^1] y [web](https://a.b).\n\n[^1]: Fuente en [web](https://c.d).\n";
@@ -752,7 +752,7 @@ mod tests {
     #[test]
     fn the_zip_lists_every_part() {
         let place = Place {
-            base: "/no/existe".into(),
+            note: "/no/existe/Nota.md".into(),
             root: "/no/existe".into(),
         };
         let note = "# Uno\n\n1. a\n2. b\n\n3. c\n\n- [ ] t\n\n> cita [web](https://a.b)\n";

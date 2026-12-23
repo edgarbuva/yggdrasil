@@ -1,6 +1,7 @@
 //! Exporta una nota a HTML, Word o PDF. Todo ocurre en segundo plano y sin internet.
 mod doc;
 mod docx;
+mod embeds;
 mod html;
 mod pdf;
 
@@ -37,10 +38,9 @@ impl Format {
     }
 }
 
-/// Dónde buscar las imágenes de la nota.
+/// Dónde está la nota, para encontrar sus imágenes y lo que incrusta.
 pub struct Place {
-    /// Carpeta de la nota.
-    pub base: PathBuf,
+    pub note: PathBuf,
     /// Raíz de la bóveda, por si la nota cambió de carpeta.
     pub root: PathBuf,
 }
@@ -97,10 +97,15 @@ impl Kind {
 const MAX_PICTURE: u64 = 128 * 1024 * 1024;
 
 impl Place {
+    /// Carpeta de la nota: de ella parten las rutas de sus imágenes.
+    pub fn base(&self) -> &Path {
+        self.note.parent().unwrap_or(&self.root)
+    }
+
     /// Lee una imagen de la nota. Las de internet no se descargan.
     pub fn read(&self, src: &str) -> Option<Picture> {
         let root = self.root.canonicalize().ok()?;
-        let main = crate::input::local(&self.base, src);
+        let main = crate::input::local(self.base(), src);
         let spare = crate::input::local(&self.root, src.trim_start_matches("../"));
         // Solo se lee lo que, ya resuelto, queda dentro de la bóveda.
         let bytes = [main, spare]
@@ -158,8 +163,8 @@ pub fn write(
     dest: &Path,
 ) -> Result<(), String> {
     // Las consultas vivas salen como la lista que se veía al exportar.
-    let me = place.base.join(format!("{title}.md"));
-    let text = crate::bases::expand_queries(text, &place.root, &me);
+    let text = crate::bases::expand_queries(text, &place.root, &place.note);
+    let text = embeds::expand(&text, place);
     let document = doc::parse_with(title, &text, &crate::math::vault_macros(&place.root));
     let bytes = match format {
         Format::Html => Ok(html::write(&document, place).into_bytes()),
@@ -245,7 +250,7 @@ mod tests {
     fn every_format_writes_a_file() {
         let folder = tempfile::tempdir().unwrap();
         let place = Place {
-            base: folder.path().into(),
+            note: folder.path().join("Nota.md"),
             root: folder.path().into(),
         };
         let note =
@@ -278,10 +283,24 @@ mod tests {
         fs::write(root.join("sub/cerca.png"), PNG).unwrap();
         fs::write(dir.path().join("fuera/secreto.png"), PNG).unwrap();
         let place = Place {
-            base: root.join("sub"),
+            note: root.join("sub/Nota.md"),
             root,
         };
         (dir, place)
+    }
+
+    #[test]
+    fn a_note_with_its_own_title_is_not_in_its_exported_query() {
+        let (dir, place) = vault();
+        let text =
+            "---\ntitle: Otro nombre\n---\n#idea\n\n```consulta\nfile.hasTag(\"idea\")\n```\n";
+        fs::write(&place.note, text).unwrap();
+        fs::write(place.root.join("Vecina.md"), "#idea").unwrap();
+        let dest = dir.path().join("salida.html");
+        write(Format::Html, "Otro nombre", text, &place, &dest).unwrap();
+        let html = fs::read_to_string(dest).unwrap();
+        assert!(html.contains("<li>Vecina"), "{html}");
+        assert!(!html.contains("<li>Nota"), "{html}");
     }
 
     #[test]

@@ -47,6 +47,7 @@ pub(super) enum Command {
     Outline,
     Bookmark,
     Merge,
+    UndoMerge,
     Extract,
     BlockRef,
     Present,
@@ -60,7 +61,7 @@ pub(super) enum Command {
     Manual,
 }
 
-const COMMANDS: [(Command, &str, &str, &str); 50] = [
+const COMMANDS: [(Command, &str, &str, &str); 51] = [
     (Command::NewNote, "note-plus", "Nueva hoja", "N"),
     (Command::Today, "calendar", "Hoja de hoy", "Mayús+D"),
     (Command::Journal, "calendar", "Diario continuo", "Mayús+J"),
@@ -148,6 +149,12 @@ const COMMANDS: [(Command, &str, &str, &str); 50] = [
     (Command::Focus, "focus", "Modo foco", "Mayús+M"),
     (Command::Present, "monitor", "Presentar la hoja", ""),
     (Command::Merge, "note", "Fusionar con otra hoja…", ""),
+    (
+        Command::UndoMerge,
+        "clock",
+        "Deshacer la última fusión de hojas",
+        "",
+    ),
     (
         Command::Extract,
         "note-plus",
@@ -1006,6 +1013,7 @@ impl Workspace {
             Command::Outline => self.toggle_outline(cx),
             Command::Bookmark => self.bookmark_current(cx),
             Command::Merge => self.start_merge(window, cx),
+            Command::UndoMerge => self.undo_merge(window, cx),
             Command::Extract => self.start_extract(window, cx),
             Command::BlockRef => self.copy_block_ref(window, cx),
             Command::Present => self.start_slides(window, cx),

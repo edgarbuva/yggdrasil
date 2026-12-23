@@ -25,6 +25,11 @@ fn heading(line: &str) -> Option<(usize, &str)> {
 /// siguiente de su nivel; si no existe, desde el principio. Con `^id`, solo ese bloque, o
 /// nada si la nota no lo tiene.
 pub fn excerpt(text: &str, from: Option<&str>) -> String {
+    section(text, from, LINES, CHARS)
+}
+
+/// Como `excerpt`, con otros topes: hasta `most` líneas y `chars` bytes.
+pub fn section(text: &str, from: Option<&str>, most: usize, chars: usize) -> String {
     if let Some(id) = from.map(str::trim).filter(|f| f.starts_with('^')) {
         return crate::blocks::excerpt(text, id).unwrap_or_default();
     }
@@ -60,7 +65,11 @@ pub fn excerpt(text: &str, from: Option<&str>) -> String {
         {
             break;
         }
-        if taken == LINES || out.len() + line.len() > CHARS && taken > 0 {
+        if taken == most || out.len() + line.len() > chars && taken > 0 {
+            // Pegado a una tabla, el corte sería otra fila.
+            if out.trim_end().ends_with('|') {
+                out.push('\n');
+            }
             out.push('…');
             break;
         }

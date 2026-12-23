@@ -6,11 +6,16 @@
 //! pintaron en el último cuadro; las demás se sueltan (`sweep`). Cada lectura va en
 //! segundo plano y se queda en 256 KB. Al guardar el original, la workspace pasa su texto
 //! nuevo (`embed_changed`) y la tarjeta se rehace sin volver a leer el disco.
-use super::{NoteLink, TextInput, markdown::render_static};
-use crate::{links, theme::Theme, ui};
+use super::{NoteLink, TextInput, markdown::render_full};
+use crate::{
+    links,
+    pictures::{Look, Want},
+    theme::Theme,
+    ui,
+};
 use gpui::{
-    Context, FontWeight, InteractiveElement, MouseButton, ParentElement,
-    StatefulInteractiveElement, Styled, div, prelude::FluentBuilder, px,
+    Context, FontWeight, InteractiveElement, IntoElement, MouseButton, ParentElement, SharedString,
+    StatefulInteractiveElement, Styled, StyledImage, Window, div, prelude::FluentBuilder, px,
 };
 use std::{
     cell::RefCell,
@@ -25,12 +30,16 @@ const MOST: usize = 16;
 const READ: u64 = 256 * 1024;
 /// Bloques que se pintan de una incrustación.
 const LINES: usize = 40;
+/// Líneas y letras que se guardan de cada una.
+const KEPT: (usize, usize) = (60, 6000);
+/// Lo más ancha y alta que se ve una imagen dentro de la tarjeta.
+const PICTURE: (f32, f32) = (620., 320.);
 
 /// Lo que se enseña de `text` para `part` (lo que va tras `#`, si hay): el bloque, el
 /// apartado o el principio de la nota, o el motivo de que no haya nada.
 pub(crate) fn shown(text: &str, part: Option<&str>) -> Result<String, String> {
     let part = part.map(str::trim).filter(|p| !p.is_empty());
-    let out = crate::peek::excerpt(text, part);
+    let out = crate::peek::section(text, part, KEPT.0, KEPT.1);
     match part {
         Some(id) if id.starts_with('^') && out.is_empty() => {
             Err(format!("Esa hoja no tiene ningún bloque «{id}»."))
@@ -43,7 +52,7 @@ pub(crate) fn shown(text: &str, part: Option<&str>) -> Result<String, String> {
 enum State {
     Loading,
     Missing,
-    Ready(Result<Rc<str>, Rc<str>>),
+    Ready(Shown),
 }
 
 struct Embed {
@@ -57,6 +66,17 @@ struct Embed {
 pub(super) struct Embeds {
     cache: RefCell<HashMap<String, Embed>>,
     used: RefCell<HashSet<String>>,
+    /// Trozos de la propia nota (`![[#Título]]`, `![[#^id]]`): salen del texto que se está
+    /// editando, y valen mientras no cambie.
+    own: RefCell<Own>,
+}
+
+type Shown = Result<Rc<str>, Rc<str>>;
+
+#[derive(Default)]
+struct Own {
+    text: SharedString,
+    parts: HashMap<String, Shown>,
 }
 
 impl Embeds {
@@ -66,12 +86,18 @@ impl Embeds {
         self.cache
             .borrow_mut()
             .retain(|target, _| used.contains(target));
+        let mut own = self.own.borrow_mut();
+        own.parts.retain(|target, _| used.contains(target));
+        if own.parts.is_empty() {
+            *own = Own::default();
+        }
     }
 
     /// La nota ya no se ve: se suelta todo.
     pub(super) fn rest(&self) {
         self.cache.borrow_mut().clear();
         self.used.borrow_mut().clear();
+        *self.own.borrow_mut() = Own::default();
     }
 
     /// El archivo `path` cambió a `text`: se rehacen sus incrustaciones. Devuelve si había
@@ -156,13 +182,25 @@ impl TextInput {
     }
 
     /// Lo que hay de `target`; si aún no se tiene, se pide.
-    fn embed_state(
-        &self,
-        target: &str,
-        cx: &mut Context<Self>,
-    ) -> Option<Result<Rc<str>, Rc<str>>> {
+    fn embed_state(&self, target: &str, cx: &mut Context<Self>) -> Option<Shown> {
         let body = self.body.as_ref()?;
         body.embeds.used.borrow_mut().insert(target.to_owned());
+        if let Some(part) = target.strip_prefix('#') {
+            let mut own = body.embeds.own.borrow_mut();
+            // El mismo texto comparte puntero: comparar no lo recorre.
+            let same =
+                own.text.as_ptr() == self.content.as_ptr() && own.text.len() == self.content.len();
+            if !same {
+                own.parts.clear();
+                own.text = self.content.clone();
+            }
+            let text = &self.content;
+            let found = own
+                .parts
+                .entry(target.to_owned())
+                .or_insert_with(|| shown(text, Some(part)).map(Into::into).map_err(Into::into));
+            return Some(found.clone());
+        }
         if let Some(embed) = body.embeds.cache.borrow().get(target) {
             return match &embed.state {
                 State::Loading => None,
@@ -225,16 +263,20 @@ impl TextInput {
         target: &str,
         start: usize,
         t: &'static Theme,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> (gpui::Stateful<gpui::Div>, bool) {
         let state = self.embed_state(target, cx);
-        let settled = state.is_some();
+        let mut settled = state.is_some();
         let (name, part) = target.split_once('#').unwrap_or((target, ""));
-        let title = if part.is_empty() {
+        let title = if name.trim().is_empty() {
+            format!("En esta hoja › {}", part.trim())
+        } else if part.is_empty() {
             links::name(name.trim()).to_owned()
         } else {
             format!("{} › {}", links::name(name.trim()), part.trim())
         };
+        let known = settled;
         let open = target.to_owned();
         let head = div()
             .flex()
@@ -294,9 +336,100 @@ impl TextInput {
         card = match state {
             None => card.child(div().text_color(t.faint).child("Leyendo…")),
             Some(Err(why)) => card.child(div().text_color(t.faint).child(why.to_string())),
-            Some(Ok(text)) => card.children(render_static(&text, 15., LINES, t)),
+            Some(Ok(text)) => {
+                let base = self.embed_base(target);
+                let (scale, view) = (window.scale_factor(), cx.entity_id());
+                let picture = |dest: &str, alt: &str, cx: &mut gpui::App| {
+                    let (view, done) = self.embed_picture(&base, dest, alt, scale, view, t, cx);
+                    settled &= done;
+                    view
+                };
+                card.children(render_full(&text, 15., LINES, picture, cx))
+            }
         };
-        (card.when(!settled, |d| d.opacity(0.7)), settled)
+        (card.when(!known, |d| d.opacity(0.7)), settled)
+    }
+
+    /// La carpeta de la nota incrustada: de ella parten las rutas de sus imágenes.
+    fn embed_base(&self, target: &str) -> PathBuf {
+        let Some(body) = self.body.as_ref() else {
+            return PathBuf::new();
+        };
+        let cache = body.embeds.cache.borrow();
+        let other = cache.get(target).and_then(|e| e.path.as_ref()?.parent());
+        match other {
+            Some(folder) => folder.to_owned(),
+            None => body
+                .root
+                .join(links::folder(&body.around.from).trim_end_matches('/')),
+        }
+    }
+
+    /// Una imagen de la nota incrustada, al tamaño en que se ve y con el mismo almacén que las
+    /// de la nota: se suelta al dejar de verse. Devuelve si ya se sabe cuánto ocupa.
+    #[allow(clippy::too_many_arguments)]
+    fn embed_picture(
+        &self,
+        base: &Path,
+        dest: &str,
+        alt: &str,
+        scale: f32,
+        view: gpui::EntityId,
+        t: &'static Theme,
+        cx: &mut gpui::App,
+    ) -> (gpui::AnyElement, bool) {
+        let say = |text: String| {
+            div()
+                .text_color(t.faint)
+                .text_size(px(13.))
+                .child(text)
+                .into_any_element()
+        };
+        let Some((body, path)) = self.body.as_ref().zip(super::local(base, dest)) else {
+            return (say(format!("Imagen de fuera de este equipo: {dest}")), true);
+        };
+        let spare = super::local(&body.root, dest.trim_start_matches("../"));
+        let seen = |(width, height): (u32, u32)| {
+            let ratio = width.max(1) as f32 / height.max(1) as f32;
+            let width = (width as f32).min(ratio * PICTURE.1).min(PICTURE.0);
+            (width, ratio)
+        };
+        let mut look = |path: &Path| {
+            let fit = |extent| seen(extent).0 * scale;
+            body.pictures.look(path, Want::Load, fit, view, cx)
+        };
+        let found = match (look(&path), spare) {
+            (Look::Missing, Some(spare)) if spare != path => look(&spare),
+            (found, _) => found,
+        };
+        match found {
+            Look::Ready(extent, data) => {
+                let (width, ratio) = seen(extent);
+                let place = div()
+                    .relative()
+                    .w_full()
+                    .max_w(px(width))
+                    .aspect_ratio(ratio)
+                    .rounded(t.round(8.));
+                let place = match data {
+                    Some(data) => place.child(
+                        gpui::img(data)
+                            .absolute()
+                            .inset_0()
+                            .size_full()
+                            .object_fit(gpui::ObjectFit::Fill)
+                            .rounded(t.round(8.)),
+                    ),
+                    None => place.bg(t.hover),
+                };
+                (place.into_any_element(), true)
+            }
+            Look::Missing => {
+                let name = if alt.is_empty() { dest } else { alt };
+                (say(format!("Imagen no encontrada: {name}")), true)
+            }
+            Look::Waiting => (say("Cargando la imagen…".into()), false),
+        }
     }
 }
 

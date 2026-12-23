@@ -31,12 +31,12 @@ impl Workspace {
             });
         let title = note_drag::name(&path);
         let place = Place {
-            base: path.parent().map(Path::to_path_buf).unwrap_or_default(),
+            note: path.clone(),
             root: self.vault.path.clone(),
         };
         let folder = dirs::document_dir()
             .or_else(dirs::home_dir)
-            .unwrap_or_else(|| place.base.clone());
+            .unwrap_or_else(|| place.base().to_owned());
         let name = format!("{title}.{}", format.extension());
         let dialog = cx.prompt_for_new_path(&folder, Some(&name));
         cx.spawn(async move |this, cx| {
@@ -87,7 +87,7 @@ impl Workspace {
             .map(|path| {
                 let open = self.shown_text(&path, cx);
                 let place = Place {
-                    base: path.parent().map(Path::to_path_buf).unwrap_or_default(),
+                    note: path.clone(),
                     root: self.vault.path.clone(),
                 };
                 (note_drag::name(&path), path, open, place)

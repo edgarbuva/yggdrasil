@@ -188,6 +188,16 @@ impl Workspace {
             .flex_col()
             .mb(px(10.))
             .text_size(px(13.5));
+        // Las de la nota activa se recorren con las flechas (F6 llega a ellas).
+        let pane = &self.panes.items[&self.panes.active];
+        let mine = pane.tabs.get(pane.current).is_some_and(|t| t.id == tab);
+        if let Some(focus) = self.keys.props.as_ref().filter(|_| mine) {
+            list = list.track_focus(focus).tab_group();
+        }
+        let ring = move |d: Stateful<Div>| {
+            d.tab_index(0)
+                .focus_visible(move |s| s.bg(t.active).text_color(t.text))
+        };
         for prop in props {
             let key = prop.key.clone();
             let kind = prop.value.kind();
@@ -210,6 +220,7 @@ impl Workspace {
                         .items_center()
                         .justify_center()
                         .cursor_pointer()
+                        .map(ring)
                         .when(on, |d| d.child(ui::icon("check", 12., t.on_accent)))
                         .on_click(cx.listener(move |v, _, w, cx| {
                             if let Err(why) = v.put_prop(tab, &key, Some(&Value::Check(!on)), w, cx)
@@ -271,6 +282,7 @@ impl Workspace {
                         .py(px(2.))
                         .rounded(t.round(6.))
                         .cursor_text()
+                        .map(ring)
                         .child(motion::hover(t.hover, 6.))
                         .child(content)
                         .on_click(
@@ -363,6 +375,7 @@ impl Workspace {
                     .rounded(t.round(6.))
                     .cursor_text()
                     .text_color(t.faint)
+                    .map(ring)
                     .child(motion::hover(t.hover, 6.))
                     .child("Vacío")
                     .on_click(cx.listener(move |v, _, w, cx| {

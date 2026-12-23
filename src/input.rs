@@ -13,6 +13,7 @@ pub mod visual;
 use crate::theme;
 pub use chrome::fold;
 
+pub(crate) use markdown::embed;
 pub use markdown::{GUTTER, local, render_slide, render_static};
 use std::{ops::Range, time::Instant};
 

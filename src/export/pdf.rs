@@ -1629,7 +1629,7 @@ mod tests {
 
     fn place() -> Place {
         Place {
-            base: "/no/existe".into(),
+            note: "/no/existe/Nota.md".into(),
             root: "/no/existe".into(),
         }
     }
