@@ -407,8 +407,10 @@ impl TextInput {
                 let (width, ratio) = seen(extent);
                 let place = div()
                     .relative()
-                    .w_full()
-                    .max_w(px(width))
+                    // El ancho propio va primero: con `w_full` el alto se medía con el de la
+                    // tarjeta entera y quedaba un hueco debajo.
+                    .w(px(width))
+                    .max_w_full()
                     .aspect_ratio(ratio)
                     .rounded(t.round(8.));
                 let place = match data {

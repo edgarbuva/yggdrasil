@@ -384,6 +384,11 @@ pub(super) fn register(combo: &Combo) -> bool {
     held.is_some()
 }
 
+/// Si el atajo está puesto ahora mismo.
+pub(super) fn active() -> bool {
+    held().is_some()
+}
+
 pub(super) fn unregister() {
     if let Some(hotkey) = held().take() {
         system::unregister(hotkey);

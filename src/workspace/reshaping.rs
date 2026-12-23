@@ -314,9 +314,10 @@ impl Workspace {
                     label(&into)
                 ),
                 n => format!(
-                    "«{}» está ahora al final de «{}». Enlaces corregidos en {n} hojas.",
+                    "«{}» está ahora al final de «{}». Enlaces corregidos en {}.",
                     label(&gone),
-                    label(&into)
+                    label(&into),
+                    super::selection::count(n)
                 ),
             },
             cx,

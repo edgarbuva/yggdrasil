@@ -139,7 +139,7 @@ De la contraseña solo se guarda una huella lenta de calcular, no la contraseña
 
 ### Diapositivas
 
-Cualquier hoja se puede presentar. Separa las diapositivas con `---` en una línea sola (dentro de un bloque de código no cuenta) y elige **Presentar la hoja** en la paleta (⌘K). La ventana pasa a pantalla completa, sobre un fondo opaco, y las diapositivas enseñan tablas, imágenes, casillas, fórmulas y código como en la hoja.
+Cualquier hoja se puede presentar. Separa las diapositivas con `---` en una línea sola (dentro de un bloque de código no cuenta) y elige **Presentar la hoja** en la paleta (⌘K). La ventana pasa a pantalla completa, sobre un fondo opaco, y las diapositivas enseñan tablas, imágenes, casillas, fórmulas y código como en la hoja. Las incrustaciones y las consultas enseñan su contenido de ese momento.
 
 - → , ↓, la barra espaciadora, Intro o un clic en la mitad derecha: siguiente.
 - ←, ↑, Retroceso o un clic en la mitad izquierda: anterior. Inicio y Fin van a la primera y la última.

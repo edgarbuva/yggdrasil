@@ -14,7 +14,7 @@ Cada apartado encabeza la página de su versión en GitHub. El proyecto sigue el
 - `\binom` ya no se dibuja con la raya de una fracción.
 - **Subrayados de un PDF** a una hoja: cada cita con el enlace a su página y tu comentario; al repetirlo solo se añade lo nuevo. Por MCP, `read_highlights`.
 - **Preguntar a la rama** o resumirla con Claude Code: Drasil elige las hojas que tienen que ver, te enseña el texto exacto que saldría y solo lo envía si lo confirmas. La respuesta cita sus hojas y se puede guardar.
-- **Conectar Claude Code** funciona también cuando Drasil se abre desde el Finder o el escritorio, donde antes podía no encontrar el programa.
+- **Conectar Claude Code** funciona también cuando Drasil se abre desde el Finder o el escritorio, donde antes podía no encontrar el programa. Si no está en las carpetas habituales, mira el `PATH` de tu terminal.
 - **Grabar audio en la hoja**, con «/» › Grabación o desde la paleta: el sonido va directo a un archivo de `adjuntos` (`.m4a` en macOS, `.wav` en Windows y Linux) y la hoja guarda el enlace. Por MCP, `list_attachments` lista los adjuntos.
 - **Enlaces a archivos**: ⌘/Ctrl + clic abre un PDF, un audio o un documento de la rama con su programa.
 - **Importar** de Obsidian, Notion (Markdown & CSV), Bear y Evernote, o de una carpeta de Markdown: hojas, adjuntos, enlaces, etiquetas y tareas entran en una carpeta nueva, con un informe. Las tablas de Notion pasan a ser Bases. También por MCP, con `import`.
@@ -24,6 +24,12 @@ Cada apartado encabeza la página de su versión en GitHub. El proyecto sigue el
 - **Menús con el teclado**: los menús de rama, propiedades, comentarios y editor se recorren con las flechas. Mayús+F10 abre el del bloque, la tabla o el comentario donde está el cursor, y F6 pasa también por las propiedades.
 - Una etiqueta sola en su línea (`#persona`) se ve como etiqueta, no como título.
 - Una hoja con título propio ya no sale en su propia consulta al exportarla.
+- **Bloqueo con contraseña**: al arrancar, la lista de ramas tampoco se ve hasta que la escribes. Antes enseñaba sus nombres y carpetas y dejaba entrar en Configuración.
+- Presentaciones: las incrustaciones y las consultas vivas enseñan su contenido en lugar de su código.
+- El esquema ya no aplasta la hoja en un panel estrecho: se aparta mientras no quepan los dos.
+- Configuración avisa si otro programa ya usa el atajo de la captura rápida.
+- Un enlace a un apartado (`[[#Título]]`) ya no crea una etiqueta.
+- El resumen de cada sesión ya no apunta como acciones las consultas, como `git ls-files` o `gh pr view`.
 
 ## [1.8.0] - 2026-12-21
 

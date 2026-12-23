@@ -1311,6 +1311,8 @@ impl Workspace {
                         }
                     } else if palette.docs.is_none() {
                         "Leyendo las hojas…".to_owned()
+                    } else if query.trim().is_empty() {
+                        "Escribe un nombre.".to_owned()
                     } else {
                         format!("Nada coincide con «{query}».")
                     };

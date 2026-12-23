@@ -127,7 +127,7 @@ impl Workspace {
         cx.notify();
     }
 
-    fn send_question(&mut self, cx: &mut Context<Self>) {
+    fn send_question(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(asking) = self.asking.as_mut() else {
             return;
         };
@@ -147,6 +147,8 @@ impl Workspace {
         asking.turn += 1;
         asking.problem = None;
         asking.stage = Stage::Waiting { pieces, _run: run };
+        // El campo y el botón dejan de verse: sin esto, Escape no llegaría a cerrar el panel.
+        window.focus(&self.focus, cx);
         let turn = asking.turn;
         // Un hilo propio: puede tardar minutos y no debe ocupar uno de los de la app.
         let (send, answer) = tokio::sync::oneshot::channel();
@@ -332,7 +334,12 @@ impl Workspace {
                         true,
                         t,
                     )
-                    .on_click(cx.listener(|v, _, _, cx| v.choose(cx))),
+                    .on_click(cx.listener(|v, _, window, cx| {
+                        if let Some(asking) = &v.asking {
+                            window.focus(&asking.question.focus_handle(cx), cx);
+                        }
+                        v.choose(cx)
+                    })),
                 )
             }
             Stage::Choosing => {
@@ -357,7 +364,7 @@ impl Workspace {
                 foot.child(close()).child(
                     ui::button("ask-send", "Enviar", ui::Kind::Primary, n > 0, t)
                         .when(n > 0, |b| {
-                            b.on_click(cx.listener(|v, _, _, cx| v.send_question(cx)))
+                            b.on_click(cx.listener(|v, _, w, cx| v.send_question(w, cx)))
                         }),
                 )
             }
@@ -365,8 +372,8 @@ impl Workspace {
                 body = body.child(motion::pulse(
                     "ask-waiting",
                     hint(format!(
-                        "Claude está leyendo {} hojas. Al cerrar se cancela.",
-                        pieces.len()
+                        "Claude está leyendo {}. Al cerrar se cancela.",
+                        super::selection::count(pieces.len())
                     )),
                 ));
                 foot.child(close())

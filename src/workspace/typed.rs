@@ -91,8 +91,10 @@ impl Workspace {
                 Err(_) => failed += 1,
             }
         }
-        let mut message =
-            format!("El tipo «{from}» se llama ahora «{to}», y su etiqueta, en {done} hojas.");
+        let mut message = format!(
+            "El tipo «{from}» se llama ahora «{to}», y su etiqueta, en {}.",
+            super::selection::count(done)
+        );
         if failed > 0 {
             message.push_str(&format!(" {failed} no se pudieron cambiar."));
         }

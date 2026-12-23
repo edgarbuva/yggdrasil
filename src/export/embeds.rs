@@ -18,14 +18,16 @@ struct Work<'a> {
     /// Carpeta de la hoja que se exporta: a ella se refieren las imágenes al final.
     base: &'a Path,
     names: Names,
+    quoted: bool,
     /// Las hojas y apartados abiertos ahora mismo, para no dar vueltas.
     open: Vec<(PathBuf, String)>,
     written: usize,
     count: usize,
 }
 
-/// Cambia cada incrustación por lo que enseña. `text` es la hoja de `place`.
-pub fn expand(text: &str, place: &Place) -> String {
+/// Cambia cada incrustación por lo que enseña. `text` es la hoja de `place`. Con `quoted` sale
+/// como cita; sin él, suelto, para una diapositiva.
+pub fn expand(text: &str, place: &Place, quoted: bool) -> String {
     if !text.contains("![[") {
         return text.to_owned();
     }
@@ -34,6 +36,7 @@ pub fn expand(text: &str, place: &Place) -> String {
         root: &place.root,
         base: place.base(),
         names: Names::of_paths(&place.root, &paths),
+        quoted,
         open: Vec::new(),
         written: 0,
         count: 0,
@@ -50,8 +53,18 @@ impl Work<'_> {
                 continue;
             };
             out.push_str(&text[last..range.start]);
+            let mut fenced = false;
             for line in shown.lines() {
-                out.push_str(if line.is_empty() { ">" } else { "> " });
+                let start = line.trim();
+                if start.starts_with("```") || start.starts_with("~~~") {
+                    fenced = !fenced;
+                }
+                if self.quoted {
+                    out.push_str(if line.is_empty() { ">" } else { "> " });
+                } else if start == "---" && !fenced {
+                    // Partiría la diapositiva en dos.
+                    continue;
+                }
                 out.push_str(line);
                 out.push('\n');
             }
@@ -238,7 +251,7 @@ mod tests {
             root: dir.path().into(),
         };
         let text = fs::read_to_string(&place.note).unwrap();
-        expand(&text, &place)
+        expand(&text, &place, true)
     }
 
     #[test]
@@ -259,6 +272,23 @@ mod tests {
         assert!(out.contains("> **Otra**\n>\n> Bloque\n"), "{out}");
         assert!(out.contains("> Mía\n"), "{out}");
         assert!(!out.contains("![[") && !out.contains("a: b"), "{out}");
+    }
+
+    #[test]
+    fn a_slide_shows_the_embed_without_quotes_and_stays_whole() {
+        let dir = vault(&[
+            ("Yo.md", "Antes\n\n![[Otra]]\n\nDespués\n"),
+            ("Otra.md", "- Uno\n\n---\n\n```\n---\n```\n"),
+        ]);
+        let place = Place {
+            note: dir.path().join("Yo.md"),
+            root: dir.path().into(),
+        };
+        let text = fs::read_to_string(&place.note).unwrap();
+        let out = expand(&text, &place, false);
+        assert!(!out.contains('>') && out.contains("\n- Uno\n"), "{out}");
+        assert!(out.contains("```\n---\n```"), "{out}");
+        assert_eq!(crate::slides::split(&out).len(), 1, "{out}");
     }
 
     #[test]

@@ -1360,6 +1360,9 @@ impl Workspace {
                     .flex_1()
                     .min_h_0()
                     .flex()
+                    // En un panel estrecho no caben la hoja y su esquema: el esquema pasa a otra
+                    // fila, que no se ve, y la hoja conserva su ancho.
+                    .when(self.kit.outline, |d| d.flex_wrap().overflow_hidden())
                     .when_some(tab.schema.as_ref(), |d, (schema, _)| {
                         d.child(div().flex_1().min_w_0().h_full().child(schema.clone()))
                     })
@@ -1373,6 +1376,7 @@ impl Workspace {
                                 .relative()
                                 .flex()
                                 .flex_1()
+                                .when(self.kit.outline, |d| d.flex_basis(px(320.)))
                                 .min_w_0()
                                 .h_full()
                                 .child(self.note_column(tab, path, cx))

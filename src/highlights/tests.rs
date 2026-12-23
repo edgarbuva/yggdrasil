@@ -106,6 +106,23 @@ fn highlights_say_what_is_under_them_and_where() {
     assert_eq!(digest("hola"), 0xb2c6_5197);
 }
 
+/// Los PDF antiguos usan Helvetica o Times sin decir cuánto mide cada letra.
+#[test]
+fn standard_fonts_without_widths_are_measured() {
+    let page = "%PDF-1.4\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n\
+        2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n\
+        3 0 obj << /Type /Page /Parent 2 0 R /Contents 5 0 R /Annots [6 0 R] \
+        /Resources << /Font << /F1 4 0 R >> >> >> endobj\n\
+        4 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj\n\
+        6 0 obj << /Subtype /Highlight /Rect [163 697 209 709] >> endobj\n";
+    let mut pdf = page.as_bytes().to_vec();
+    let text = b"BT /F1 10 Tf 100 700 Td (Una milla fina de camino largo) Tj ET";
+    pdf.extend(stream(5, "", text));
+    pdf.extend(b"trailer << /Root 1 0 R >>");
+    let marks = parse(&pdf).unwrap();
+    assert_eq!(marks[0].text, "de camino");
+}
+
 #[test]
 fn a_broken_file_never_hangs_or_panics() {
     let good = sample();

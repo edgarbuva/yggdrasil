@@ -69,6 +69,11 @@ pub fn hotkey_on() -> bool {
             .unwrap_or(true)
 }
 
+/// El atajo está activado pero no se pudo poner: lo tiene otro programa.
+pub fn hotkey_taken() -> bool {
+    hotkey_on() && !hotkey::active()
+}
+
 /// El atajo elegido, o el de siempre.
 pub fn combo() -> Combo {
     storage::setting(HOTKEY_KEYS)

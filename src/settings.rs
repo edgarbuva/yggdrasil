@@ -384,8 +384,10 @@ impl Settings {
         });
         let second = (!removing).then(|| cx.new(|cx| Secret::new("Repítela", cx)));
         for field in std::iter::once(&first).chain(second.as_ref()) {
-            cx.subscribe(field, |view, _, _: &Submit, cx| view.finish_lock(cx))
-                .detach();
+            cx.subscribe_in(field, window, |view, _, _: &Submit, window, cx| {
+                view.finish_lock(window, cx)
+            })
+            .detach();
         }
         window.focus(&first.read(cx).handle(), cx);
         self.lock_form = Some(LockForm {
@@ -397,10 +399,12 @@ impl Settings {
         cx.notify();
     }
 
-    fn finish_lock(&mut self, cx: &mut Context<Self>) {
+    fn finish_lock(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(form) = self.lock_form.take() else {
             return;
         };
+        // Los campos desaparecen: sin esto, Escape ya no cerraría el panel.
+        window.focus(&self.focus, cx);
         let first = form.first.update(cx, |f, cx| f.take(cx));
         if form.removing {
             self.run(cx, move || {
@@ -470,12 +474,15 @@ impl Settings {
                             .gap(px(8.))
                             .child(
                                 ui::button("lock-ok", label, ui::Kind::Primary, !self.busy, t)
-                                    .on_click(cx.listener(|view, _, _, cx| view.finish_lock(cx))),
+                                    .on_click(cx.listener(|view, _, window, cx| {
+                                        view.finish_lock(window, cx)
+                                    })),
                             )
                             .child(
                                 ui::button("lock-cancel", "Cancelar", ui::Kind::Plain, true, t)
-                                    .on_click(cx.listener(|view, _, _, cx| {
+                                    .on_click(cx.listener(|view, _, window, cx| {
                                         view.lock_form = None;
+                                        window.focus(&view.focus, cx);
                                         cx.notify();
                                     })),
                             ),
@@ -871,11 +878,15 @@ impl Settings {
                 ];
                 if crate::capture::HOTKEY_SUPPORTED {
                     let on = crate::capture::hotkey_on();
-                    let about = format!(
-                        "{} abre la captura desde cualquier programa mientras Drasil está \
-                         abierto.",
-                        crate::capture::combo().label()
-                    );
+                    let keys = crate::capture::combo().label();
+                    let about = if crate::capture::hotkey_taken() {
+                        format!("Otro programa ya usa {keys}. Elige otras teclas aquí debajo.")
+                    } else {
+                        format!(
+                            "{keys} abre la captura desde cualquier programa mientras Drasil \
+                             está abierto."
+                        )
+                    };
                     rows.push(row("Atajo de todo el sistema", about, t).child(
                         switch("capture-hotkey", "Atajo de todo el sistema", on, t)
                             .on_click(move |_, _, cx| crate::capture::set_hotkey(!on, cx)),

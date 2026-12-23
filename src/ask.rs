@@ -200,7 +200,7 @@ pub fn message(pieces: &[Piece], question: &str) -> String {
 
 /// Dónde buscar programas. Una app abierta desde el Finder o el escritorio no hereda el PATH de
 /// la terminal, que es donde está casi siempre `claude`.
-pub fn search_path() -> OsString {
+fn search_path() -> OsString {
     let mut dirs: Vec<PathBuf> = std::env::var_os("PATH")
         .map(|path| std::env::split_paths(&path).collect())
         .unwrap_or_default();
@@ -213,21 +213,80 @@ pub fn search_path() -> OsString {
         home.join(".npm-global/bin"),
         home.join(".bun/bin"),
         home.join(".volta/bin"),
+        #[cfg(windows)]
+        home.join("AppData/Local/Microsoft/WinGet/Links"),
+        #[cfg(windows)]
+        home.join("AppData/Roaming/npm"),
     ];
     for dir in more {
-        if cfg!(unix) && dir.is_absolute() && !dirs.contains(&dir) {
+        if dir.is_absolute() && !dirs.contains(&dir) {
             dirs.push(dir);
         }
     }
     std::env::join_paths(dirs).unwrap_or_default()
 }
 
+/// El PATH que tendría una terminal nueva, que incluye las carpetas que cada cual añade en su
+/// configuración (nvm, asdf…). Arrancar el intérprete tarda, así que se pregunta solo si
+/// `claude` no aparece donde siempre, y como mucho tres segundos.
+#[cfg(unix)]
+fn terminal_path(shell: &std::ffi::OsStr) -> Option<OsString> {
+    use std::os::unix::{ffi::OsStringExt, process::CommandExt};
+    const MARK: &[u8] = b"drasil-path:";
+    let mut child = Command::new(shell)
+        .args(["-ilc", "printf '\\ndrasil-path:%s\\n' \"$PATH\""])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        // En su propio grupo: un intérprete interactivo no debe quedarse con la terminal.
+        .process_group(0)
+        .spawn()
+        .ok()?;
+    let output = child.stdout.take()?;
+    let (send, receive) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut said = Vec::new();
+        output.take(256 * 1024).read_to_end(&mut said).ok();
+        send.send(said).ok();
+    });
+    let said = receive.recv_timeout(std::time::Duration::from_secs(3));
+    child.kill().ok();
+    child.wait().ok();
+    // La configuración puede escribir sus propios saludos antes.
+    let said = said.ok()?;
+    said.split(|&b| b == b'\n')
+        .rev()
+        .find_map(|line| line.strip_prefix(MARK))
+        .filter(|path| !path.is_empty())
+        .map(|path| OsString::from_vec(path.to_vec()))
+}
+
 /// Prepara `claude` con sus argumentos, sin ventana en Windows.
 pub fn claude(name: &str) -> Command {
-    let path = search_path();
-    let found = std::env::split_paths(&path)
-        .map(|dir| dir.join(name))
-        .find(|file| cfg!(unix) && file.is_file());
+    #[cfg(unix)]
+    let (path, found) = {
+        static TERMINAL: std::sync::OnceLock<Option<OsString>> = std::sync::OnceLock::new();
+        let find = |path: &OsString| {
+            std::env::split_paths(path)
+                .map(|dir| dir.join(name))
+                .find(|file| file.is_file())
+        };
+        let path = search_path();
+        match find(&path) {
+            Some(file) => (path, Some(file)),
+            None => {
+                let shell = std::env::var_os("SHELL").unwrap_or_else(|| "/bin/sh".into());
+                let path = TERMINAL
+                    .get_or_init(|| terminal_path(&shell))
+                    .clone()
+                    .unwrap_or(path);
+                let found = find(&path);
+                (path, found)
+            }
+        }
+    };
+    #[cfg(not(unix))]
+    let (path, found) = (search_path(), None::<PathBuf>);
     let mut command = Command::new(found.unwrap_or_else(|| name.into()));
     command.env("PATH", path);
     #[cfg(windows)]
@@ -481,6 +540,24 @@ mod tests {
         assert!(text.starts_with("a\n") && text.contains("[[Gatos]]"));
         let path = save(dir.path(), "", "b", &[]).unwrap();
         assert!(path.ends_with("Resumen de la rama.md"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_terminal_path_is_read_past_greetings() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let shell = dir.path().join("shell");
+        // Un intérprete que saluda y añade una carpeta, como haría un `.zshrc`.
+        let script = "#!/bin/sh\necho Hola\nPATH=/mi/carpeta:$PATH\neval \"$2\"\n";
+        fs::write(&shell, script).unwrap();
+        fs::set_permissions(&shell, fs::Permissions::from_mode(0o755)).unwrap();
+        let path = terminal_path(shell.as_os_str()).unwrap();
+        assert_eq!(
+            std::env::split_paths(&path).next(),
+            Some(PathBuf::from("/mi/carpeta"))
+        );
+        assert!(terminal_path("/no/existe".as_ref()).is_none());
     }
 
     #[cfg(unix)]

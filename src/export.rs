@@ -154,6 +154,13 @@ fn svg_size(bytes: &[u8]) -> (u32, u32) {
     }
 }
 
+/// La hoja con lo que enseñan sus consultas vivas y sus incrustaciones en este momento. Con
+/// `quoted`, las incrustaciones van como citas.
+pub fn whole(text: &str, place: &Place, quoted: bool) -> String {
+    let text = crate::bases::expand_queries(text, &place.root, &place.note);
+    embeds::expand(&text, place, quoted)
+}
+
 /// Escribe la nota en `dest`. El archivo aparece entero o no aparece.
 pub fn write(
     format: Format,
@@ -162,9 +169,7 @@ pub fn write(
     place: &Place,
     dest: &Path,
 ) -> Result<(), String> {
-    // Las consultas vivas salen como la lista que se veía al exportar.
-    let text = crate::bases::expand_queries(text, &place.root, &place.note);
-    let text = embeds::expand(&text, place);
+    let text = whole(text, place, true);
     let document = doc::parse_with(title, &text, &crate::math::vault_macros(&place.root));
     let bytes = match format {
         Format::Html => Ok(html::write(&document, place).into_bytes()),

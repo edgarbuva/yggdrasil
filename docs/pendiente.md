@@ -2,51 +2,36 @@
 
 Revisado el 2026-12-23, en la rama `1.9.0`. Lo hecho se cuenta en el [CHANGELOG](../CHANGELOG.md).
 
-La 1.9.0 se hizo de noche y sin nadie delante. Todo pasa las pruebas automáticas, pero **no se ha abierto la app**: lo que pedía controlar el ordenador se saltó y está en «Probar por la mañana». Las decisiones que se tomaron sin preguntar están en «Decisiones de la 1.9.0», con las otras opciones, por si quieres cambiar alguna.
+La 1.9.0 está hecha y se ha recorrido en la app en Windows, en release y con datos de prueba. Lo que queda por probar necesita una cuenta, otro sistema u otro programa: está en «Falta probar». Las decisiones que se tomaron sin preguntar están en «Decisiones de la 1.9.0», con las otras opciones, por si quieres cambiar alguna.
 
-## Probar por la mañana
+## Falta probar
 
-### Antes que nada
+- [ ] **Entrar en Claude Code.** En este equipo su sesión ha caducado. Abre una terminal, escribe `claude` y entra. Sin eso, «Preguntar a la rama» solo dice que falta iniciar sesión.
+- [ ] **Preguntar a la rama** con la sesión iniciada: una pregunta, un resumen, cerrar a media respuesta y guardarla. En Windows están vistos la elección de hojas, la vista previa y el error sin sesión.
+- [ ] **Grabar audio en macOS y Linux**: el permiso del micrófono (y qué pasa si se niega), que el `.m4a` se oiga y salir de la app a media grabación. En Windows graba un `.wav` correcto.
+- [ ] **Subrayados** de PDF de Acrobat, Zotero, Edge y alguno antiguo. Se probó con PDF hechos para la prueba.
+- [ ] **Importar** exportaciones reales de Notion, Bear, Evernote y Obsidian, y parar a medias.
+- [ ] **Ecuaciones en Word**: verlas y editarlas en Word. En LibreOffice se ven bien.
+- [ ] **Tableros**: ir a la par con Obsidian abierto, abrir en Obsidian uno exportado, abrir desde el navegador en Linux y un invitado por red local.
+- [ ] **Enlaces a archivos** en macOS y Linux. En Windows, un `.cmd` solo se enseña en su carpeta.
+- [ ] **Buscar Claude Code con el PATH de la terminal** en macOS y Linux: tiene prueba automática, pero no se ha abierto la app ahí.
+- [ ] **Bases y plantillas, lo que no se llegó a pulsar**: el «+» de una columna y de un día, los meses del calendario, editar una celda de una hoja abierta sin guardar, borrar un tipo y una plantilla, y los menús de varias hojas y de división.
+- [ ] **Vista avanzada**: menús de estado y de «Nueva» con el ratón, el cambio de rama al abrir una hoja de otra, y los paneles translúcidos.
 
-- [ ] **Entrar en Claude Code.** En este equipo su sesión ha caducado («OAuth session expired»). Abre una terminal, escribe `claude` y entra. Sin eso, «Preguntar a la rama» solo dirá que falta iniciar sesión.
-- [ ] **RAM.** No se ha medido nada de la 1.9.0. Medir en release: reposo, una rama abierta, varias incrustaciones, una Base con portadas y «Hojas de todas las ramas».
+## RAM de la 1.9.0
 
-### Funciones grandes
+Medida en Windows, en release, vista avanzada y una rama de 54 hojas: memoria privada, tres ciclos de abrir y cerrar, 4 s después de cerrar.
 
-- [ ] **Grabar audio.** No se ha grabado nada de verdad. Ver el permiso del micrófono la primera vez (y qué pasa si se niega), el enlace en el cursor, el botón «Parar», que el `.m4a` se oiga y que al salir de la app a media grabación el archivo quede bien. En Windows y Linux el código compila por separado, pero no se ha ejecutado.
-- [ ] **Preguntar a la rama.** Con la sesión iniciada: una pregunta, un resumen, quitar hojas de la lista, cerrar a media respuesta y guardar la respuesta. Se probó con un programa simulado, nunca con una respuesta real.
-- [ ] **Subrayados de un PDF.** El lector acertó con un PDF creado y anotado con PDFKit, lo que usa Vista Previa. Falta el recorrido en la app y PDF de Acrobat, Zotero, Edge y alguno antiguo.
-- [ ] **Importar** exportaciones reales de Notion, Bear, Evernote y Obsidian; el aviso de por dónde va y parar a medias. Se probó con archivos hechos para la prueba.
-- [ ] **Ecuaciones en Word.** El archivo es XML válido y se abre con `textutil`, pero aquí no hay Word: comprobar que se ven bien, se editan y salen con su número.
-- [ ] **Enlaces a archivos**: ⌘ + clic en un PDF, un audio y un `.command` (este solo debe enseñarse en su carpeta).
+| Caso | Abierto | Tras cerrar |
+| --- | --- | --- |
+| Selector | 30 MB | |
+| Una rama abierta | 32 MB | |
+| Hoja con incrustaciones y fórmulas | 37–38 MB | 34–38 MB |
+| Una Base | 34 MB | 34 MB |
+| Hojas de todas las ramas (2 ramas) | 34 MB | 34 MB |
 
-### Mejoras
-
-- [ ] **Bases**: los paneles Columnas, Condiciones y Vistas; arrastrar y ordenar tarjetas; portadas; vista semanal; el «+» de una columna y de un día.
-- [ ] **Tipos**: un campo obligatorio en rojo y «Renombrar un tipo».
-- [ ] **Tableros**: arrastrar una hoja del explorador y dónde cae; el contenido de las tarjetas; ir a la par con Obsidian abierto; abrir desde el navegador en Linux.
-- [ ] **Captura rápida**: grabar otro atajo. El código de Windows compila, sin ejecutar.
-- [ ] **Hojas de todas las ramas**: la lista y el cambio de rama al abrir una.
-- [ ] **PDF**: mirar uno con notas al pie largas.
-- [ ] **Incrustaciones** con imágenes y tablas, y de la misma hoja.
-- [ ] **Deshacer la última fusión**.
-- [ ] **Teclado**: flechas en los menús de rama, propiedades, comentarios, bloque y tabla; F6 en las propiedades; Mayús+F10.
-
-### De versiones anteriores
-
-- [ ] Crear la rama de memoria, activar «Resumen de cada sesión» y ver una sesión real de Claude Code entrar y recuperarse.
-- [ ] Arreglos y piezas sueltas de la 1.6.0 (paneles translúcidos, desplazamiento a la par, diario, plantillas, marcadores, modo foco, esquema) y su RAM, también en notas al pie y etiquetas.
-- [ ] Diapositivas y bloqueo con contraseña.
-- [ ] Referencias de bloque: copiar referencia, ⌘ + clic, vista previa, incrustar y editar el original.
-- [ ] Bases: escribir en el YAML, editar una celda de una nota abierta sin guardar, «Nueva Base» y si una nota creada por fuera entra sola en la tabla.
-- [ ] Teclado en el menú de varias notas y en el de división; órdenes de plantillas.
-- [ ] Consultas vivas: insertar con «/», abrir una nota, notas que entran o salen, varias en una nota larga, y RAM.
-- [ ] Tipos: crear, rellenar campos, nota de un tipo, Base del tipo, borrar, y RAM.
-- [ ] Kanban entre columnas y meses del calendario.
-- [ ] JSON Canvas: abrir un `.canvas` de Obsidian y abrir en Obsidian uno exportado.
-- [ ] Tarjetas de tablero: añadir, abrir, invitado por red local.
-- [ ] Captura rápida en Windows.
-- [ ] Vista avanzada: menús de estado y de «Nueva» con el ratón, y la pista «N de N tareas».
+- [ ] El selector pasa en 5 MB del presupuesto (25 MB). Lo demás cumple, aunque al cerrar una hoja con fórmulas a veces tarda en bajar.
+- [ ] Falta medir una Base con muchas portadas y muchas ramas grandes a la vez.
 
 ## Decisiones de la 1.9.0
 
@@ -123,11 +108,6 @@ Lo elegido, qué más se podía hacer y por qué. Todo se puede cambiar.
 
 - **En Word van como ecuación solo si se puede decir todo**; con colores, cajas de color o rayas en una tabla va la imagen de siempre. Otra opción: aproximar, y que falte algo sin avisar.
 - **En HTML se sigue viendo el dibujo** y el MathML va escondido para los lectores de pantalla. Otra opción: enseñar el MathML, que cada navegador pinta distinto.
-
-## Límites conocidos
-
-- [ ] La lista de comandos del resumen de sesión toma por acción algunas consultas, como `git ls-files` (`acts` en `src/mcp/sessions.rs`).
-- [ ] «Conectar» busca Claude Code en las carpetas habituales. Si está en otra, no lo encuentra desde el Finder (`search_path` en `src/ask.rs`).
 
 ## Publicar
 
