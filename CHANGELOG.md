@@ -10,6 +10,8 @@ Cada apartado encabeza la página de su versión en GitHub. El proyecto sigue el
 - **Tableros**: las tarjetas enseñan el principio de la hoja o la imagen; las hojas se arrastran desde el explorador; desde el navegador (en Linux) también se abren; «Crear hoja con la selección» cita cada hoja y escribe las flechas; y un tablero puede ir a la par con su `.canvas` de Obsidian, en los dos sentidos.
 - **Captura rápida**: el atajo de todo el sistema se puede cambiar en Configuración › Escritura.
 - **Hojas de todas las ramas**: en la vista avanzada, una lista con las de todas las ramas a la vez, de la más reciente a la más antigua. Abrir una cambia a su rama.
+- **Grabar audio en la hoja**, con «/» › Grabación o desde la paleta: el sonido va directo a un archivo de `adjuntos` (`.m4a` en macOS, `.wav` en Windows y Linux) y la hoja guarda el enlace. Por MCP, `list_attachments` lista los adjuntos.
+- **Enlaces a archivos**: ⌘/Ctrl + clic abre un PDF, un audio o un documento de la rama con su programa.
 - **Importar** de Obsidian, Notion (Markdown & CSV), Bear y Evernote, o de una carpeta de Markdown: hojas, adjuntos, enlaces, etiquetas y tareas entran en una carpeta nueva, con un informe. Las tablas de Notion pasan a ser Bases. También por MCP, con `import`.
 - **PDF**: las notas al pie salen al pie de la página que las cita; una muy larga sigue en la siguiente.
 - **Deshacer una fusión**: la paleta tiene «Deshacer la última fusión de hojas», que devuelve las dos hojas y los enlaces a como estaban.

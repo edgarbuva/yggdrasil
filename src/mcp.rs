@@ -23,6 +23,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+mod attachments;
 mod bases;
 mod formulas;
 pub(crate) mod graph;
@@ -690,6 +691,7 @@ impl Session {
             "set_vault_look" => self.set_vault_look(args),
             "add_image" => self.add_image(args),
             "import" => self.import(args),
+            "list_attachments" => self.list_attachments(args),
             "undo_change" => self.undo(args),
             "list_changes" => self.list_changes(args),
             _ => fail("No existe esa herramienta."),

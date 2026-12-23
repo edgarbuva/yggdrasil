@@ -1992,6 +1992,19 @@ impl TextInput {
             })
     }
 
+    /// Destino del enlace que hay en `offset`, si es un archivo y no una dirección.
+    pub(super) fn file_at(&self, offset: usize) -> Option<String> {
+        Parser::new(&self.content)
+            .into_offset_iter()
+            .find_map(|(event, span)| match event {
+                Event::Start(Tag::Link { dest_url, .. }) if span.contains(&offset) => {
+                    (!dest_url.is_empty() && !dest_url.starts_with('#') && !dest_url.contains(':'))
+                        .then(|| dest_url.to_string())
+                }
+                _ => None,
+            })
+    }
+
     /// Marca de nota al pie que hay en `offset`, con sus corchetes.
     pub(super) fn footnote_at(&self, offset: usize) -> Option<Range<usize>> {
         if !self.content.contains("[^") {

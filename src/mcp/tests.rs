@@ -168,6 +168,58 @@ fn links_lead_nowhere() -> io::Result<()> {
 }
 
 #[test]
+fn attachments_are_listed_by_kind_note_and_page() {
+    let mut b = setup().unwrap();
+    fs::create_dir_all(b.root.join("adjuntos/.oculta")).unwrap();
+    fs::create_dir(b.root.join("Notas")).unwrap();
+    for (name, days) in [("foto uno.png", 3), ("Grabación.m4a", 1), ("a.pdf", 2)] {
+        let path = b.root.join("adjuntos").join(name);
+        fs::write(&path, "12345").unwrap();
+        let at = std::time::SystemTime::now() - std::time::Duration::from_secs(days * 86400);
+        fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(at)
+            .unwrap();
+    }
+    fs::write(b.root.join("adjuntos/.oculta/x.png"), "x").unwrap();
+    fs::write(
+        b.root.join("Notas/Hoja.md"),
+        "![f](<../adjuntos/foto uno.png>) y [pdf](../adjuntos/a.pdf#page=2) [f](../../fuera.md)",
+    )
+    .unwrap();
+    let mut ask = |args: Value| -> Value {
+        serde_json::from_str(&b.run("list_attachments", args).unwrap()).unwrap()
+    };
+    let names = |v: &Value| -> Vec<String> {
+        let all = v["attachments"].as_array().unwrap();
+        let name = |a: &Value| a["path"].as_str().unwrap().to_owned();
+        all.iter().map(name).collect()
+    };
+    let first = ask(json!({ "limit": 2 }));
+    assert_eq!(names(&first), ["adjuntos/Grabación.m4a", "adjuntos/a.pdf"]);
+    assert_eq!(
+        (first["total"].as_u64(), first["total_bytes"].as_u64()),
+        (Some(3), Some(15))
+    );
+    let rest = ask(json!({ "limit": 2, "cursor": first["cursor"] }));
+    assert_eq!(names(&rest), ["adjuntos/foto uno.png"]);
+    assert!(rest["cursor"].is_null());
+    assert_eq!(
+        names(&ask(json!({ "kind": "audio" }))),
+        ["adjuntos/Grabación.m4a"]
+    );
+    let used = ask(json!({ "note": "Notas/Hoja" }));
+    assert_eq!(names(&used), ["adjuntos/a.pdf", "adjuntos/foto uno.png"]);
+    assert!(b.run("list_attachments", json!({ "kind": "x" })).is_err());
+    assert!(
+        b.run("list_attachments", json!({ "note": "../fuera" }))
+            .is_err()
+    );
+}
+
+#[test]
 fn imports_only_what_another_app_exported() {
     let mut b = setup().unwrap();
     let vault = b.base.join("Obsidian");

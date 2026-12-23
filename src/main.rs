@@ -40,6 +40,7 @@ mod pictures;
 mod plugins;
 mod properties;
 mod raster;
+mod recorder;
 mod reshape;
 mod scene;
 mod scope;

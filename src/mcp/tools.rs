@@ -735,6 +735,20 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
         ],
     ),
     (
+        "list_attachments",
+        Read,
+        "Los adjuntos de una rama (imágenes, grabaciones, vídeos, PDF y otros archivos), los más \
+         nuevos primero, con su tipo, tamaño y fecha. No lee lo que contienen. Con note, solo \
+         los que esa hoja enlaza o enseña. Si hay más, devuelve cursor.",
+        &[
+            VAULT,
+            ("kind", "imagen, audio, video, pdf u otro", false),
+            ("note", "Ruta de una hoja: solo sus adjuntos", false),
+            ("limit", "Adjuntos por página, hasta 200", false),
+            ("cursor", "El cursor de la página anterior", false),
+        ],
+    ),
+    (
         "import",
         Add,
         "Trae a la rama las hojas y los adjuntos de otra aplicación: la carpeta de una bóveda de \

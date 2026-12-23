@@ -42,6 +42,7 @@ pub(super) enum Command {
     SyncCanvas,
     ImportFolder,
     ImportFile,
+    Record,
     Capture,
     NoteCard,
     FileCard,
@@ -65,7 +66,7 @@ pub(super) enum Command {
     Manual,
 }
 
-const COMMANDS: [(Command, &str, &str, &str); 55] = [
+const COMMANDS: [(Command, &str, &str, &str); 56] = [
     (Command::NewNote, "note-plus", "Nueva hoja", "N"),
     (Command::Today, "calendar", "Hoja de hoy", "Mayús+D"),
     (Command::Journal, "calendar", "Diario continuo", "Mayús+J"),
@@ -115,6 +116,12 @@ const COMMANDS: [(Command, &str, &str, &str); 55] = [
         Command::ImportFile,
         "restore",
         "Importar un archivo (.zip, .bear2bk, .enex), o parar",
+        "",
+    ),
+    (
+        Command::Record,
+        "mic",
+        "Grabar audio en la hoja, o parar",
         "",
     ),
     (Command::Capture, "pencil", "Captura rápida", ""),
@@ -1055,6 +1062,7 @@ impl Workspace {
             Command::SyncCanvas => self.sync_canvas(cx),
             Command::ImportFolder => self.import(true, window, cx),
             Command::ImportFile => self.import(false, window, cx),
+            Command::Record => self.toggle_recording(window, cx),
             Command::Capture => crate::capture::open(false, cx),
             Command::NoteCard => self.start_note_card(window, cx),
             Command::FileCard => self.start_file_card(cx),

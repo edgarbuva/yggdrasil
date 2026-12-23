@@ -12,7 +12,7 @@ const COVER: f32 = 188.;
 const IMAGES: &[&str] = &[
     "png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "tif", "tiff",
 ];
-const FOLDER: &str = "adjuntos";
+pub(crate) const FOLDER: &str = "adjuntos";
 
 const COLORS: &[(&str, &str, u32)] = &[
     ("color-ambar", "Ámbar", 0xd9962f),

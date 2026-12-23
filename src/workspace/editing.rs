@@ -277,6 +277,22 @@ impl Workspace {
         cx.subscribe_in(
             editor,
             window,
+            |view, source, link: &input::FileLink, window, cx| {
+                view.follow_file(source, &link.0, window, cx)
+            },
+        )
+        .detach();
+        cx.subscribe_in(
+            editor,
+            window,
+            |view, source, _: &input::RecordHere, window, cx| {
+                view.record_in(source.clone(), window, cx)
+            },
+        )
+        .detach();
+        cx.subscribe_in(
+            editor,
+            window,
             |view, _, tag: &input::TagClick, window, cx| {
                 view.open_palette_with(&format!("#{}", tag.0), window, cx);
             },

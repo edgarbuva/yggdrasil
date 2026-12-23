@@ -7172,6 +7172,7 @@ name = "yggdrasil"
 version = "1.9.0"
 dependencies = [
  "axum",
+ "block2 0.6.2",
  "dirs 6.0.0",
  "embed-resource",
  "flate2",

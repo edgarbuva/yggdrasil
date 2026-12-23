@@ -1212,6 +1212,27 @@ pub const ALL: &[Feature] = &[
         ]),
     },
     Feature {
+        icon: "mic",
+        title: "Grabar audio en la hoja",
+        about: "La grabación va directa a un archivo de adjuntos y deja su enlace donde estaba \
+                el cursor. No sale de tu equipo.",
+        since: "1.9.0",
+        control: Control::Tour(&[
+            "Escribe / y elige «Grabación», o busca «Grabar audio» en la paleta.",
+            "La primera vez, el sistema te pide permiso para usar el micrófono.",
+            "Pulsa «Parar» abajo a la derecha. Para oírla, ⌘ o Ctrl + clic en su enlace.",
+        ]),
+    },
+    Feature {
+        icon: "link",
+        title: "Abrir los archivos enlazados",
+        about: "Un enlace a un PDF, un audio o un documento de la rama se abre con su programa.",
+        since: "1.9.0",
+        control: Control::Tour(&[
+            "⌘ + clic (Ctrl + clic en Windows y Linux) en un enlace a un archivo.",
+        ]),
+    },
+    Feature {
         icon: "restore",
         title: "Importar de Obsidian, Notion, Bear y Evernote",
         about: "Trae tus hojas con sus adjuntos, enlaces, etiquetas y tareas a una carpeta \

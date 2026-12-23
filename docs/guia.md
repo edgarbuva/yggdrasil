@@ -291,6 +291,14 @@ Para apuntar algo sin dejar lo que estás haciendo: **⌃⌥Espacio** en macOS (
 - En Linux, o con Drasil cerrado, pon `yggdrasil --captura` en un atajo de tu escritorio: abre solo la ventanita, sin la rama, y se cierra al apuntar.
 - El atajo se quita o se cambia en Configuración › Escritura › Captura rápida: pulsa **Teclas del atajo** y luego las teclas nuevas, con Ctrl o la tecla de comando, o una tecla de función. Si otro programa ya las usa, Drasil lo dice y deja las que había. Allí también se elige dónde se apunta.
 
+## Grabar audio
+
+Escribe `/` y elige **Grabación**, o busca «Grabar audio en la hoja» en la paleta. La hoja recibe enseguida el enlace y abajo a la derecha aparece el tiempo, con **Parar**; puedes seguir escribiendo o cambiar de hoja mientras tanto. La primera vez el sistema pide permiso para usar el micrófono.
+
+El sonido va directo a un archivo de `adjuntos`, sin pasar por la memoria ni salir del equipo: un `.m4a` en macOS (medio mega por minuto) y un `.wav` en Windows y Linux (dos megas por minuto). En Linux hace falta `pw-record`, `parecord` o `arecord`, que suelen venir con el escritorio. Si la app se cierra de golpe, el `.wav` se conserva hasta ese momento; el `.m4a` puede quedar ilegible.
+
+⌘/Ctrl + clic en el enlace abre la grabación con el reproductor del sistema. Lo mismo vale para cualquier enlace a un PDF, un vídeo o un documento de la rama; los archivos que podrían ejecutarse solo se enseñan en su carpeta.
+
 ## Escribir con calma
 
 - **Modo foco** (⌘⇧M): esconde la barra lateral, las pestañas y los demás paneles, y deja el renglón que escribes en el centro. Esc lo deshace.

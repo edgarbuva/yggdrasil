@@ -1,7 +1,7 @@
 //! Lo que rodea al texto: asa de cada bloque, menús, barra de formato y arrastre.
 use super::{
-    AddLink, Duplicate, Edited, InlineCode, MoveDown, MoveUp, NoteLink, PickImage, Strike,
-    TextInput, fold as folding,
+    AddLink, Duplicate, Edited, InlineCode, MoveDown, MoveUp, NoteLink, PickImage, RecordHere,
+    Strike, TextInput, fold as folding,
     markdown::{Block, GUTTER, blocks},
     table::{self, Act, Align},
     typing,
@@ -53,6 +53,7 @@ enum Insert {
     Block(Kind),
     Table,
     Image,
+    Audio,
     Sketch,
     Footnote,
     Formula,
@@ -113,6 +114,12 @@ const CATALOG: &[(Insert, &str, &str, &str)] = &[
         "filas columnas cuadricula hoja",
     ),
     (Insert::Image, "image", "Imagen", "foto picture"),
+    (
+        Insert::Audio,
+        "mic",
+        "Grabación",
+        "audio grabar microfono voz sonido",
+    ),
     (
         Insert::Sketch,
         "pencil",
@@ -726,6 +733,11 @@ impl TextInput {
                 cx.emit(PickImage);
                 return;
             }
+            Insert::Audio => {
+                self.commit(Edit::new(text, at), window, cx);
+                cx.emit(RecordHere);
+                return;
+            }
             Insert::Sketch => {
                 self.insert_sketch(text, at, window, cx);
                 return;
@@ -970,6 +982,15 @@ impl TextInput {
 
     /// Pone una imagen en el cursor. `path` es relativa a la carpeta de la nota.
     pub fn insert_image(&mut self, path: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.insert_path(path, "!", window, cx);
+    }
+
+    /// Pone en el cursor un enlace a un archivo, contado desde la carpeta de la nota.
+    pub fn insert_file(&mut self, path: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.insert_path(path, "", window, cx);
+    }
+
+    fn insert_path(&mut self, path: &str, mark: &str, window: &mut Window, cx: &mut Context<Self>) {
         let alt = std::path::Path::new(path)
             .file_stem()
             .unwrap_or_default()
@@ -980,7 +1001,7 @@ impl TextInput {
         } else {
             path.to_owned()
         };
-        let raw = format!("![{alt}]({target})");
+        let raw = format!("{mark}[{alt}]({target})");
         let list = self.list();
         let at = self.cursor_offset();
         let edit = typing::place(&self.content, &list, at, Kind::Other, Some(&raw));

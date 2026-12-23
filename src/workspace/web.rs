@@ -1,7 +1,7 @@
 //! Páginas web en una pestaña. La vista web es la de los tableros (`embedded.rs`) y solo vive
 //! mientras su pestaña está a la vista: al cambiar a otra se suelta y al volver se carga de
 //! nuevo. En Linux los enlaces siguen abriéndose en el navegador.
-use super::*;
+use super::{panes::Tab, *};
 
 impl Workspace {
     /// Abre un enlace externo de una nota.
@@ -14,6 +14,91 @@ impl Workspace {
         }
         let _ = window;
         cx.open_url(url);
+    }
+
+    /// Abre un archivo de la rama enlazado en una hoja: otra hoja, en la app; un documento, con
+    /// su programa. Lo que podría ejecutarse solo se enseña en su carpeta.
+    pub(super) fn follow_file(
+        &mut self,
+        editor: &Entity<input::TextInput>,
+        dest: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let note = (self.panes.tabs())
+            .find(|tab| tab.editor.as_ref() == Some(editor))
+            .and_then(Tab::path)
+            .map(Path::to_owned);
+        let dest = dest.split('#').next().unwrap_or(dest);
+        let file = note
+            .and_then(|note| input::local(note.parent()?, dest))
+            .and_then(|path| inside(&self.vault.path, &path));
+        let Some(path) = file else {
+            return self.announce("Ese archivo ya no está en la rama.", cx);
+        };
+        if path.extension().is_some_and(|e| e == "md") {
+            return self.navigate(Navigation::Open(path), window, cx);
+        }
+        if document(&path) {
+            cx.open_with_system(&path);
+        } else if let Err(e) = storage::reveal_note(&path) {
+            self.explorer.error = Some(format!("No se pudo enseñar el archivo. {e}"));
+            cx.notify();
+        }
+    }
+}
+
+/// El archivo de verdad, si está dentro de la rama.
+fn inside(root: &Path, path: &Path) -> Option<PathBuf> {
+    let real = path.canonicalize().ok().filter(|p| p.is_file())?;
+    let local = real.strip_prefix(root.canonicalize().ok()?).ok()?;
+    Some(root.join(local))
+}
+
+/// Archivos que un programa abre para verlos u oírlos, nunca para ejecutarlos.
+fn document(path: &Path) -> bool {
+    const KINDS: &[&str] = &[
+        "pdf", "txt", "csv", "tsv", "rtf", "docx", "xlsx", "pptx", "odt", "ods", "odp", "epub",
+        "pages", "numbers", "key", "png", "jpg", "jpeg", "gif", "webp", "bmp", "tif", "tiff",
+        "heic", "m4a", "mp3", "wav", "aac", "ogg", "opus", "flac", "aiff", "caf", "mp4", "m4v",
+        "mov", "mkv", "webm", "avi",
+    ];
+    path.extension()
+        .is_some_and(|e| KINDS.contains(&e.to_string_lossy().to_lowercase().as_str()))
+}
+
+#[cfg(test)]
+mod file_tests {
+    use super::{document, inside};
+    use std::{fs, path::Path};
+
+    #[test]
+    fn only_documents_inside_the_vault_are_opened() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("Rama");
+        fs::create_dir_all(root.join("adjuntos")).unwrap();
+        fs::write(root.join("adjuntos/a.m4a"), "x").unwrap();
+        fs::write(dir.path().join("fuera.pdf"), "x").unwrap();
+        let found = inside(&root, &root.join("sub/../adjuntos/a.m4a"));
+        assert!(found.is_none() || found == Some(root.join("adjuntos/a.m4a")));
+        assert_eq!(
+            inside(&root, &root.join("adjuntos/a.m4a")),
+            Some(root.join("adjuntos/a.m4a"))
+        );
+        assert_eq!(inside(&root, &root.join("../fuera.pdf")), None);
+        assert_eq!(inside(&root, &root.join("adjuntos")), None);
+        assert!(document(Path::new("a.M4A")) && document(Path::new("b.pdf")));
+        for name in [
+            "a.command",
+            "a.app",
+            "a.exe",
+            "a.sh",
+            "a.docm",
+            "a.html",
+            "a",
+        ] {
+            assert!(!document(Path::new(name)), "{name}");
+        }
     }
 }
 
