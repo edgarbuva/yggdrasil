@@ -7,6 +7,9 @@
     "sonido": "node scripts/sonido.mjs",
     "prerender": "npm run -s sonido",
     "render": "remotion render src/index.ts Drasil out/drasil-30s.mp4 --codec=h264 --crf=16 --pixel-format=yuv420p --concurrency=4",
+    "musica:showcase": "node --no-warnings scripts/musica-showcase.mjs",
+    "prerender:showcase": "npm run -s musica:showcase",
+    "render:showcase": "remotion render src/index.ts Showcase out/drasil-showcase.mp4 --codec=h264 --crf=16 --pixel-format=yuv420p --color-space=bt709 --concurrency=8",
     "prerender:vertical": "npm run -s sonido",
     "render:vertical": "remotion render src/index.ts DrasilVertical out/drasil-30s-vertical.mp4 --codec=h264 --crf=16 --pixel-format=yuv420p --concurrency=4"
   },

@@ -38,6 +38,8 @@ flowchart TB
 | `src/workspace/` | Ventana de una bóveda: paneles, pestañas, explorador, paleta y memorias |
 | `src/canvas_server.rs`, `src/workspace/canvases.rs`, `canvas-web/` | Documentos de canvas, sesiones, panel de GPUI y editor de navegador |
 | `src/input/` | Editor. `visual.rs` y `typing.rs` son funciones puras sobre el texto |
+| `src/board.rs`, `src/input/boards.rs` | El kanban de una hoja: la tabla de Markdown y cómo se pinta |
+| `src/player.rs`, `src/input/sounds.rs` | Leer un audio, su onda y su salida en cada sistema, y el reproductor de la hoja |
 | `src/links.rs` | Enlaces entre notas: a cuál lleva cada `[[…]]`, quién enlaza con quién y cómo se reescriben |
 | `src/storage/` | Lectura y escritura de notas, registro de bóvedas y papelera |
 | `src/memory/` | Índice, consultas, mantenimiento, exclusiones y aislamiento |

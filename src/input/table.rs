@@ -185,7 +185,7 @@ fn blank(text: &str, cells: &[Range<usize>]) -> bool {
 }
 
 /// Texto que cabe en una celda: en una sola línea y con las barras escapadas.
-fn fit(new: &str) -> String {
+pub fn fit(new: &str) -> String {
     let mut out = String::with_capacity(new.len());
     let mut slash = false;
     for c in new.replace("\r\n", "\n").chars() {

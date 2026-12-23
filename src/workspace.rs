@@ -9,6 +9,8 @@ mod canvases;
 mod drag_out;
 #[cfg(any(windows, target_os = "macos"))]
 mod embedded;
+mod folders;
+mod shelf;
 use canvases::is_canvas;
 pub(crate) mod controls;
 mod editing;
@@ -89,12 +91,14 @@ fn list(dir: &Path) -> io::Result<Vec<Entry>> {
             });
         }
     }
-    entries.sort_by_cached_key(|entry| {
-        let name = entry.path.file_name().unwrap_or_default();
-        let name = alphabetical(&name.to_string_lossy());
-        (!entry.folder, name, entry.path.clone())
-    });
+    entries.sort_by_cached_key(|entry| rank(&entry.path, entry.folder));
     Ok(entries)
+}
+
+/// El sitio de un archivo entre los de su carpeta: primero las carpetas y luego por nombre.
+fn rank(path: &Path, folder: bool) -> (bool, Vec<(char, bool)>, PathBuf) {
+    let name = path.file_name().unwrap_or_default();
+    (!folder, alphabetical(&name.to_string_lossy()), path.into())
 }
 
 /// Notas y carpetas de una carpeta: ruta y si es carpeta.
@@ -477,6 +481,7 @@ impl Workspace {
             || self.explorer.maintenance.is_some()
             || self.explorer.privacy.dialog.is_some()
             || self.explorer.form.is_some()
+            || self.explorer.batch.is_some()
             || self.editing.canvas_warning.is_some()
             || self.editing.pending.is_some()
             || self.editing.leaving.is_some()
@@ -514,7 +519,10 @@ impl Workspace {
                     return;
                 }
                 let branch = match result {
-                    Ok(entries) => Branch::Open(entries),
+                    Ok(mut entries) => {
+                        entries.retain(|entry| !view.leaving(&entry.path));
+                        Branch::Open(entries)
+                    }
                     Err(e) => Branch::Failed(e.to_string()),
                 };
                 if matches!(branch, Branch::Open(_)) {
@@ -830,7 +838,17 @@ impl Render for Workspace {
                             .children(self.bookmark_section(cx))
                             .children(self.tag_section(cx))
                             .child(self.tree(&self.entries, cx))
-                            .children(self.plugin_sections(cx)),
+                            .children(self.plugin_sections(cx))
+                            // Soltar en el hueco de debajo saca de cualquier carpeta.
+                            .when(cx.has_active_drag(), |d| {
+                                let rest = div().id("tree-rest").h(px(160.));
+                                d.child(self.destination(
+                                    rest,
+                                    Path::new("resto"),
+                                    &self.vault.path,
+                                    cx,
+                                ))
+                            }),
                     )
                 })
                 .child(

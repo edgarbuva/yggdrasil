@@ -1,4 +1,5 @@
 // Adapted from GPUI 0.3.0 examples/input.rs (Zed Industries, Apache-2.0, see LICENSE-GPUI).
+mod boards;
 mod chrome;
 mod comment;
 mod effects;
@@ -7,6 +8,7 @@ mod fold;
 mod markdown;
 mod queries;
 mod sketching;
+mod sounds;
 mod table;
 mod typing;
 pub mod visual;
@@ -43,6 +45,13 @@ impl gpui::EventEmitter<NoteLink> for TextInput {}
 pub struct TagClick(pub String);
 impl gpui::EventEmitter<TagClick> for TextInput {}
 
+/// Se pegó algo que no es texto: quien conoce la hoja lo guarda en `adjuntos`.
+pub enum PasteMedia {
+    Image(gpui::Image),
+    Files(Vec<std::path::PathBuf>),
+}
+impl gpui::EventEmitter<PasteMedia> for TextInput {}
+
 /// Se siguió un enlace externo: quien tiene el editor decide dónde se abre.
 pub struct WebLink(pub String);
 impl gpui::EventEmitter<WebLink> for TextInput {}
@@ -52,11 +61,11 @@ pub struct Folded(pub Vec<String>);
 impl gpui::EventEmitter<Folded> for TextInput {}
 
 use gpui::{
-    App, Bounds, ClipboardItem, Context, CursorStyle, ElementId, ElementInputHandler, Entity,
-    EntityInputHandler, FocusHandle, Focusable, GlobalElementId, KeyBinding, LayoutId, MouseButton,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, PaintQuad, Pixels, Point, ShapedLine,
-    SharedString, Style, TextRun, UTF16Selection, UnderlineStyle, Window, actions, div, fill,
-    point, prelude::*, px, relative, size,
+    App, Bounds, ClipboardEntry, ClipboardItem, Context, CursorStyle, ElementId,
+    ElementInputHandler, Entity, EntityInputHandler, FocusHandle, Focusable, GlobalElementId,
+    KeyBinding, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PaintQuad,
+    Pixels, Point, ShapedLine, SharedString, Style, TextRun, UTF16Selection, UnderlineStyle,
+    Window, actions, div, fill, point, prelude::*, px, relative, size,
 };
 
 actions!(
@@ -120,6 +129,7 @@ pub struct TextInput {
     pub bare: bool,
     /// Toma el interlineado de donde está, para los títulos.
     pub large: bool,
+    claim: crate::native_focus::Claim,
 }
 
 type Revision = (SharedString, Range<usize>);
@@ -554,7 +564,27 @@ impl TextInput {
     }
 
     fn paste(&mut self, _: &Paste, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
+        let Some(item) = cx.read_from_clipboard() else {
+            return;
+        };
+        // Sin texto, lo copiado puede ser una captura, una imagen o archivos: los guarda quien
+        // sabe en qué carpeta está la hoja. Con texto manda el texto, como en una hoja de cálculo.
+        if self.body.is_some() && item.text().is_none_or(|text| text.trim().is_empty()) {
+            let mut files = Vec::new();
+            for entry in item.into_entries() {
+                match entry {
+                    ClipboardEntry::Image(image) if files.is_empty() => {
+                        cx.emit(PasteMedia::Image(image));
+                        return;
+                    }
+                    ClipboardEntry::ExternalPaths(paths) => files.extend(paths.paths().to_vec()),
+                    _ => {}
+                }
+            }
+            if !files.is_empty() {
+                cx.emit(PasteMedia::Files(files));
+            }
+        } else if let Some(text) = item.text() {
             let text = if self.body.is_some() {
                 return self.paste_blocks(text, window, cx);
             } else {
@@ -562,6 +592,20 @@ impl TextInput {
             };
             self.replace_text_in_range(None, &text, window, cx);
         }
+    }
+
+    /// Pone el espacio que le falta a una viñeta recién empezada («-») y devuelve dónde se
+    /// escribe entonces.
+    fn after_bullet(&mut self, range: Range<usize>, typed: &str) -> Range<usize> {
+        if self.body.is_none()
+            || self.marked_range.is_some()
+            || !range.is_empty()
+            || !typing::wants_space(&self.content, &self.list(), range.start, typed)
+        {
+            return range;
+        }
+        self.splice(&range, " ");
+        range.start + 1..range.start + 1
     }
 
     fn copy(&mut self, _: &Copy, _: &mut Window, cx: &mut Context<Self>) {
@@ -794,6 +838,7 @@ impl EntityInputHandler for TextInput {
         if self.marked_range.is_none() {
             self.snapshot(typing);
         }
+        let range = self.after_bullet(range, new_text);
         let end = if self.body.is_some() && self.marked_range.is_none() {
             self.write(&range, new_text)
         } else {
@@ -832,6 +877,7 @@ impl EntityInputHandler for TextInput {
         if self.marked_range.is_none() {
             self.snapshot(true);
         }
+        let range = self.after_bullet(range, new_text);
         let range = if self.body.is_some() && self.marked_range.is_none() {
             // Al empezar a componer se respeta la estructura; después solo cambia lo compuesto.
             let end = self.write(&range, new_text);
@@ -1113,6 +1159,7 @@ impl Element for TextElement {
 
 impl Render for TextInput {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.claim.follow(&self.focus_handle, _window, cx);
         let t = theme::of(cx);
         let field = div()
             .id("text-input")
@@ -1382,6 +1429,7 @@ pub fn with_name(cx: &mut Context<TextInput>, name: String) -> TextInput {
         typed: None,
         bare: false,
         large: false,
+        claim: Default::default(),
     }
 }
 

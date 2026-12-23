@@ -271,7 +271,7 @@ impl Workspace {
     }
 
     fn survey(&self) -> Option<Survey> {
-        if self.blocked() || self.explorer.drag.is_some() {
+        if self.blocked() || self.explorer.drag.is_some() || !self.explorer.leaving.is_empty() {
             return None;
         }
         let seen = &self.explorer.seen;

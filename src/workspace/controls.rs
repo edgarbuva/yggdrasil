@@ -199,6 +199,7 @@ impl Workspace {
                         tab.read_id += 1;
                         let id = tab.id;
                         view.install(id, path, Ok(text), true, window, cx);
+                        view.survey_notes(cx);
                     }
                     Err(error) => view.announce(format!("No se pudo crear la Base: {error}"), cx),
                 }
@@ -378,6 +379,7 @@ impl Workspace {
                             None => view.toggle(target, cx),
                         }
                         if folder {
+                            view.survey_notes(cx);
                             cx.notify();
                             return;
                         }
@@ -387,6 +389,7 @@ impl Workspace {
                             view.panes.add(pane);
                         }
                         if board {
+                            view.survey_notes(cx);
                             return view.open_canvas(path, window, cx);
                         }
                         view.learn(&path, &text, cx);

@@ -63,6 +63,7 @@ pub struct Secret {
     reveal: bool,
     /// Deja a la vista el cursor cuando lo escrito no cabe.
     scroll: ScrollHandle,
+    claim: crate::native_focus::Claim,
 }
 
 impl EventEmitter<Submit> for Secret {}
@@ -75,6 +76,7 @@ impl Secret {
             placeholder: placeholder.into(),
             reveal: false,
             scroll: ScrollHandle::new(),
+            claim: Default::default(),
         }
     }
 
@@ -129,6 +131,7 @@ impl Secret {
 
 impl Render for Secret {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.claim.follow(&self.focus, window, cx);
         let t = theme::of(cx);
         let focused = self.focus.is_focused(window);
         let reveal = self.reveal && window.is_window_active();

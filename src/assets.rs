@@ -143,6 +143,9 @@ const ICONS: &[(&str, &[u8])] = &[
     ("down", include_bytes!("../assets/icons/down.svg")),
     ("left", include_bytes!("../assets/icons/left.svg")),
     ("right", include_bytes!("../assets/icons/right.svg")),
+    ("kanban", include_bytes!("../assets/icons/kanban.svg")),
+    ("play", include_bytes!("../assets/icons/play.svg")),
+    ("pause", include_bytes!("../assets/icons/pause.svg")),
     ("table", include_bytes!("../assets/icons/table.svg")),
     (
         "align-left",

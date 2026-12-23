@@ -402,6 +402,18 @@ impl BasesView {
                 })
                 .collect();
             let count = members.len();
+            // Una columna sin tarjetas se puede quitar; con ellas, volvería a salir.
+            let empty = count == 0 && group.movable && !value.is_empty();
+            let gone = value.clone();
+            let drop = ui::icon_button(
+                ("base-column-drop", c),
+                "close",
+                "Quitar la columna",
+                None,
+                t,
+            )
+            .size(px(22.))
+            .on_click(cx.listener(move |v, _, _, cx| v.remove_column(&gone, cx)));
             let cards = members.iter().take(MOST).map(|&i| {
                 let path = table.rows[i].path.clone();
                 let name: SharedString = table.rows[i]
@@ -512,6 +524,7 @@ impl BasesView {
                                 .child(column_name(value)),
                         )
                         .child(div().text_color(t.faint).child(count.to_string()))
+                        .when(empty, |d| d.child(drop))
                         .when(group.movable, |d| d.child(add)),
                 )
                 .child(
@@ -544,7 +557,8 @@ impl BasesView {
                 .gap(px(12.))
                 .px(px(input::GUTTER - 10.))
                 .py(px(12.))
-                .children(columns),
+                .children(columns)
+                .when(group.movable, |d| d.child(self.new_column(t, cx))),
         )
     }
 

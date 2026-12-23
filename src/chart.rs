@@ -10,11 +10,13 @@ pub enum Kind {
     Lines,
     Areas,
     Pie,
+    /// No es un gráfico: la tabla se ve como un tablero de tarjetas (`crate::board`).
+    Board,
 }
 
 impl Kind {
     #[cfg(test)]
-    pub const ALL: [Kind; 4] = [Kind::Bars, Kind::Lines, Kind::Areas, Kind::Pie];
+    pub const ALL: [Kind; 5] = [Kind::Bars, Kind::Lines, Kind::Areas, Kind::Pie, Kind::Board];
 
     /// Como se escribe en el comentario.
     pub fn word(self) -> &'static str {
@@ -23,6 +25,7 @@ impl Kind {
             Kind::Lines => "líneas",
             Kind::Areas => "áreas",
             Kind::Pie => "circular",
+            Kind::Board => "kanban",
         }
     }
 }
@@ -49,6 +52,9 @@ pub fn kind(comment: &str) -> Option<Kind> {
         .strip_suffix("-->")?
         .trim();
     let inner = plain(inner);
+    if matches!(inner.as_str(), "kanban" | "tablero") {
+        return Some(Kind::Board);
+    }
     let rest = inner.strip_prefix("grafico")?.trim_start();
     let word = rest.strip_prefix(':').unwrap_or(rest).trim();
     match word {
@@ -61,7 +67,10 @@ pub fn kind(comment: &str) -> Option<Kind> {
 }
 
 pub fn comment(kind: Kind) -> String {
-    format!("<!-- gráfico: {} -->", kind.word())
+    match kind {
+        Kind::Board => format!("<!-- {} -->", kind.word()),
+        _ => format!("<!-- gráfico: {} -->", kind.word()),
+    }
 }
 
 /// La línea de encima de la tabla que empieza en `start`, si es un comentario de gráfico.
@@ -516,7 +525,7 @@ fn cartesian(scene: &mut Scene, kind: Kind, data: &Data) {
                 }
             }
         }
-        Kind::Pie => {}
+        Kind::Pie | Kind::Board => {}
     }
 }
 

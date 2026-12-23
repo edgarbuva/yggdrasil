@@ -134,14 +134,33 @@ impl Relink {
     /// Se llama con la nota ya en `new`.
     pub fn run(self, registry: Option<&Path>, old: &Path, new: &Path) -> Option<Relinked> {
         let (from, to) = (links::id(&self.root, old)?, links::id(&self.root, new)?);
+        self.rewrite(registry, old, new, |names| Move::new(from, to, names))
+    }
+
+    /// Lo mismo con una carpeta entera, ya en `new`.
+    pub fn run_folder(self, registry: Option<&Path>, old: &Path, new: &Path) -> Option<Relinked> {
+        let (from, to) = (
+            folders::folder_id(&self.root, old)?,
+            folders::folder_id(&self.root, new)?,
+        );
+        self.rewrite(registry, old, new, |names| Move::folder(from, to, names))
+    }
+
+    fn rewrite(
+        self,
+        registry: Option<&Path>,
+        old: &Path,
+        new: &Path,
+        change: impl FnOnce(Arc<links::Names>) -> Move,
+    ) -> Option<Relinked> {
         let mut graph = Graph::scan(&self.root, self.old.as_deref());
-        let change = Move::new(from, to, graph.names.clone());
+        let change = change(graph.names.clone());
         let (mut links, mut notes, mut failed) = (0, 0, 0);
         for id in change.affected(&graph) {
             let path = links::path(&self.root, &id);
-            let shown = if path == new { old } else { &path };
+            let shown = folders::repath(&path, new, old).unwrap_or_else(|| path.clone());
             // Las abiertas se corrigen en su editor, donde puede haber cambios sin guardar.
-            if self.open.iter().any(|open| open == shown) {
+            if self.open.contains(&shown) {
                 continue;
             }
             let saved = outside::read(&path).and_then(|text| {
@@ -392,6 +411,18 @@ impl Workspace {
         let Some(id) = self.id(path) else { return };
         if let Some(graph) = &mut self.links.graph {
             Arc::make_mut(graph).forget(&id);
+            self.links.rev += 1;
+            self.relate(cx);
+        }
+    }
+
+    /// Olvida las notas de una carpeta borrada.
+    pub(super) fn forget_folder(&mut self, folder: &Path, cx: &mut Context<Self>) {
+        let Some(id) = folders::folder_id(&self.vault.path, folder) else {
+            return;
+        };
+        if let Some(graph) = &mut self.links.graph {
+            Arc::make_mut(graph).forget_folder(&id);
             self.links.rev += 1;
             self.relate(cx);
         }

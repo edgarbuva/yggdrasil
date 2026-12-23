@@ -258,6 +258,77 @@ pub fn add_view(text: &str, kind: &str, title: &str) -> Result<(String, String),
     Ok((new, name))
 }
 
+/// Cambia la lista de vistas entera.
+fn change_views(
+    text: &str,
+    change: impl FnOnce(&mut Vec<J>) -> Result<(), String>,
+) -> Result<String, String> {
+    let mut doc = load(text)?;
+    let mut views = match at(&mut doc, &[Step::Key("views")]).map(|v| json_of(v)) {
+        Some(J::Array(views)) => views,
+        _ => return Err("La Base no tiene vistas.".into()),
+    };
+    change(&mut views)?;
+    set(text, &[], "views", Some(&J::Array(views)))
+}
+
+/// Quita una vista. La última se queda: una Base sin vistas no enseña nada.
+pub fn remove_view(text: &str, view: &str) -> Result<String, String> {
+    let i = index(text, Some(view))?;
+    change_views(text, |views| {
+        if views.len() < 2 {
+            return Err("Es la única vista de la Base: añade otra antes de eliminarla.".into());
+        }
+        views.remove(i);
+        Ok(())
+    })
+}
+
+/// Cambia el nombre de una vista por otro que no tenga ninguna.
+pub fn rename_view(text: &str, view: &str, title: &str) -> Result<String, String> {
+    let title = title.trim();
+    if title.is_empty() {
+        return Err("Escribe un nombre para la vista.".into());
+    }
+    if title == view {
+        return Ok(text.to_owned());
+    }
+    if index(text, Some(title)).is_ok() {
+        return Err(format!("Ya hay una vista «{title}»."));
+    }
+    set_view(text, Some(view), "name", Some(&json!(title)))
+}
+
+/// Copia una vista justo detrás de ella, y dice cómo se llama la copia.
+pub fn copy_view(text: &str, view: &str) -> Result<(String, String), String> {
+    let i = index(text, Some(view))?;
+    let title = (1..)
+        .map(|n| match n {
+            1 => format!("{view} (copia)"),
+            n => format!("{view} (copia {n})"),
+        })
+        .find(|title| index(text, Some(title)).is_err())
+        .unwrap_or_default();
+    let new = change_views(text, |views| {
+        let mut copy = views[i].clone();
+        copy["name"] = json!(title);
+        views.insert(i + 1, copy);
+        Ok(())
+    })?;
+    Ok((new, title))
+}
+
+/// Mueve una vista `by` puestos.
+pub fn move_view(text: &str, view: &str, by: isize) -> Result<String, String> {
+    let i = index(text, Some(view))?;
+    change_views(text, |views| {
+        let to = i.saturating_add_signed(by).min(views.len() - 1);
+        let moved = views.remove(i);
+        views.insert(to, moved);
+        Ok(())
+    })
+}
+
 /// Las condiciones propias de una vista, para enseñarlas como botones: el texto de cada
 /// una, en el orden de `remove_filter`.
 pub fn filters(text: &str, view: Option<&str>) -> Vec<String> {
@@ -454,6 +525,31 @@ mod tests {
         // De la nada.
         let (out, _) = add_view("", "table", "Tabla").unwrap();
         assert_eq!(Base::parse(&out).unwrap().views[0].name, "Tabla");
+    }
+
+    #[test]
+    fn views_are_copied_renamed_moved_and_removed() {
+        let names = |text: &str| -> Vec<String> {
+            let base = Base::parse(text).unwrap();
+            base.views.into_iter().map(|v| v.name).collect()
+        };
+        let (out, name) = copy_view(TEXT, "Una").unwrap();
+        assert_eq!(name, "Una (copia)");
+        assert_eq!(names(&out), ["Una", "Una (copia)", "Dos"]);
+        assert_eq!(Base::parse(&out).unwrap().views[1].sort.len(), 1);
+        let (out, name) = copy_view(&out, "Una").unwrap();
+        assert_eq!(name, "Una (copia 2)");
+        let out = remove_view(&out, "Una (copia)").unwrap();
+        let out = rename_view(&out, "Una (copia 2)", " Tres ").unwrap();
+        assert_eq!(names(&out), ["Una", "Tres", "Dos"]);
+        let out = move_view(&out, "Dos", -2).unwrap();
+        assert_eq!(names(&out), ["Dos", "Una", "Tres"]);
+        assert!(out.contains("# Mi base") && out.contains("file.inFolder"));
+        assert!(rename_view(&out, "Dos", "Una").is_err());
+        assert!(rename_view(&out, "Dos", " ").is_err());
+        let one = remove_view(&remove_view(&out, "Dos").unwrap(), "Una").unwrap();
+        assert_eq!(names(&one), ["Tres"]);
+        assert!(remove_view(&one, "Tres").is_err());
     }
 
     /// Con el YAML escrito en una línea, o con guiones sin sangría, dice lo mismo.

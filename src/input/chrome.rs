@@ -59,6 +59,7 @@ enum Insert {
     Formula,
     InlineFormula,
     Query,
+    Board,
 }
 
 const CATALOG: &[(Insert, &str, &str, &str)] = &[
@@ -112,6 +113,12 @@ const CATALOG: &[(Insert, &str, &str, &str)] = &[
         "table",
         "Tabla",
         "filas columnas cuadricula hoja",
+    ),
+    (
+        Insert::Board,
+        "kanban",
+        "Kanban",
+        "tablero columnas tarjetas tareas estado arrastrar trello board",
     ),
     (Insert::Image, "image", "Imagen", "foto picture"),
     (
@@ -184,7 +191,8 @@ const TABLE: &[&[(Act, &str, &str)]] = &[
         (Act::Chart(Some(Chart::Lines)), "chart", "Gráfico de líneas"),
         (Act::Chart(Some(Chart::Areas)), "chart", "Gráfico de áreas"),
         (Act::Chart(Some(Chart::Pie)), "chart", "Gráfico circular"),
-        (Act::Chart(None), "close", "Quitar el gráfico"),
+        (Act::Chart(Some(Chart::Board)), "kanban", "Ver como kanban"),
+        (Act::Chart(None), "close", "Dejar solo la tabla"),
     ],
     &[
         (Act::DropRow, "trash", "Eliminar fila"),
@@ -725,6 +733,14 @@ impl TextInput {
                 let grid = vec![vec![String::new(); 3]; 3];
                 let raw = table::write(&grid, &[], visual::eol(&text));
                 let edit = typing::place(&text, &blocks(&text), at, Kind::Other, Some(&raw));
+                self.commit(edit, window, cx);
+                return;
+            }
+            Insert::Board => {
+                // Tres columnas vacías; se sigue escribiendo debajo.
+                let raw = super::boards::fresh(visual::eol(&text));
+                let edit = typing::place(&text, &blocks(&text), at, Kind::Other, Some(&raw));
+                let edit = self.below(edit);
                 self.commit(edit, window, cx);
                 return;
             }
