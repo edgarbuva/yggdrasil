@@ -27,6 +27,8 @@ const PICTURES: &[(&str, &[u8])] = &[
     ),
 ];
 
+const DOCS: &str = "https://github.com/edgarbuva/yggdrasil/blob/main/docs/";
+
 actions!(yggdrasil, [OpenManual]);
 
 /// Un capítulo es un título `##` con todo lo que hay hasta el siguiente.
@@ -192,14 +194,14 @@ pub enum Span {
 /// La guía escribe los atajos como en macOS; en los demás sistemas se leen con sus teclas:
 /// «⌘⇧N» es «Ctrl+Mayús+N».
 fn keys(text: &str, mac: bool) -> Cow<'_, str> {
-    if mac || !text.contains(['⌘', '⇧', '⌥']) {
+    if mac || !text.contains(['⌘', '⇧', '⌥', '⌃']) {
         return text.into();
     }
     let mut out = String::with_capacity(text.len() + 16);
     let mut chars = text.chars().peekable();
     while let Some(c) = chars.next() {
         out.push_str(match c {
-            '⌘' => "Ctrl",
+            '⌘' | '⌃' => "Ctrl",
             '⇧' => "Mayús",
             '⌥' => "Alt",
             _ => {
@@ -207,7 +209,7 @@ fn keys(text: &str, mac: bool) -> Cow<'_, str> {
                 continue;
             }
         });
-        if (chars.peek()).is_some_and(|n| n.is_alphanumeric() || "⌘⇧⌥←→↑↓,".contains(*n))
+        if (chars.peek()).is_some_and(|n| n.is_alphanumeric() || "⌘⇧⌥⌃←→↑↓,".contains(*n))
         {
             out.push('+');
         }
@@ -217,19 +219,51 @@ fn keys(text: &str, mac: bool) -> Cow<'_, str> {
 
 /// Quita las marcas de `**negrita**`, `` `código` `` y `[texto](enlace)` y dice dónde iban.
 pub fn inline(text: &str) -> (String, Vec<(Range<usize>, Span)>) {
+    let (text, spans, _) = marked(text);
+    (text, spans)
+}
+
+/// El texto limpio, sus marcas y a dónde lleva cada enlace.
+type Marked = (
+    String,
+    Vec<(Range<usize>, Span)>,
+    Vec<(Range<usize>, String)>,
+);
+
+/// Lo que hay entre un grupo de acentos graves y otro igual de largo, y lo que sigue. Con
+/// varios acentos, el texto puede llevar otros dentro.
+fn code(text: &str) -> Option<(&str, &str)> {
+    let ticks = |s: &str| s.len() - s.trim_start_matches('`').len();
+    let open = ticks(text);
+    let body = &text[open..];
+    let mut at = 0;
+    while open > 0
+        && let Some(found) = body[at..].find('`')
+    {
+        let (start, run) = (at + found, ticks(&body[at + found..]));
+        at = start + run;
+        if run == open {
+            let inside = &body[..start];
+            let bare = (inside.strip_prefix(' ')).and_then(|s| s.strip_suffix(' '));
+            return Some((bare.unwrap_or(inside), &body[at..]));
+        }
+    }
+    None
+}
+
+fn marked(text: &str) -> Marked {
     let text = &*keys(text, cfg!(target_os = "macos"));
     let mut out = String::with_capacity(text.len());
     let mut spans = Vec::new();
+    let mut links = Vec::new();
     let mut bold: Option<usize> = None;
     let mut rest = text;
     while let Some(c) = rest.chars().next() {
-        if let Some(after) = rest.strip_prefix('`')
-            && let Some(end) = after.find('`')
-        {
+        if let Some((inside, after)) = code(rest) {
             let start = out.len();
-            out.push_str(&after[..end]);
+            out.push_str(inside);
             spans.push((start..out.len(), Span::Code));
-            rest = &after[end + 1..];
+            rest = after;
         } else if let Some(after) = rest.strip_prefix("**") {
             match bold.take() {
                 Some(start) => spans.push((start..out.len(), Span::Bold)),
@@ -247,6 +281,8 @@ pub fn inline(text: &str) -> (String, Vec<(Range<usize>, Span)>) {
             let start = out.len();
             out.push_str(&after[..close]);
             spans.push((start..out.len(), Span::Link));
+            let to = &after[close + 2..close + 2 + end];
+            links.push((start..out.len(), to.to_owned()));
             rest = &after[close + 2 + end + 1..];
         } else {
             out.push(c);
@@ -254,7 +290,40 @@ pub fn inline(text: &str) -> (String, Vec<(Range<usize>, Span)>) {
         }
     }
     spans.sort_by_key(|(range, _)| range.start);
-    (out, spans)
+    (out, spans, links)
+}
+
+/// A dónde lleva un enlace de la guía.
+#[derive(Clone, Debug, PartialEq)]
+enum Goal {
+    /// Un capítulo, o uno de sus apartados.
+    Here(usize, Option<usize>),
+    Web(String),
+}
+
+fn goal(chapters: &[Chapter], to: &str) -> Option<Goal> {
+    if to.starts_with("https://") {
+        return Some(Goal::Web(to.to_owned()));
+    }
+    if let Some(name) = to.strip_prefix('#') {
+        let slug = |title: &str| -> String {
+            (title.to_lowercase().chars())
+                .filter(|c| c.is_alphanumeric() || matches!(c, ' ' | '-'))
+                .map(|c| if c == ' ' { '-' } else { c })
+                .collect()
+        };
+        if let Some(at) = chapters.iter().position(|c| slug(c.title) == name) {
+            return Some(Goal::Here(at, None));
+        }
+        return chapters.iter().enumerate().find_map(|(c, chapter)| {
+            let mut blocks = chapter.blocks.iter();
+            let at = blocks.position(|b| matches!(b, Block::Heading(t) if slug(t) == name))?;
+            Some(Goal::Here(c, Some(at)))
+        });
+    }
+    // Los demás documentos no van dentro de la app: se leen en el repositorio.
+    let file = to.split('#').next()?;
+    (file.ends_with(".md") && !file.contains('/')).then(|| Goal::Web(format!("{DOCS}{to}")))
 }
 
 fn styled(text: &str, t: &Theme) -> StyledText {
@@ -276,6 +345,11 @@ fn styled(text: &str, t: &Theme) -> StyledText {
                 },
                 Span::Link => HighlightStyle {
                     color: Some(t.accent_text),
+                    underline: Some(UnderlineStyle {
+                        thickness: px(1.),
+                        color: Some(t.accent_text.opacity(0.5)),
+                        wavy: false,
+                    }),
                     ..Default::default()
                 },
             };
@@ -518,6 +592,13 @@ pub fn open(cx: &mut App) {
     );
 }
 
+/// Lo que ocupa una captura: su tamaño, o menos si no cabe a lo ancho. Nunca se agranda.
+fn fitted(wide: i32, tall: i32, room: f32) -> (f32, f32) {
+    let (wide, tall) = (wide.max(1) as f32, tall.max(1) as f32);
+    let scale = (room / wide).clamp(0.05, 1.);
+    (wide * scale, tall * scale)
+}
+
 /// Una captura lista para pintar.
 fn picture(file: &str) -> Option<Arc<RenderImage>> {
     let (_, bytes) = PICTURES.iter().find(|(name, _)| *name == file)?;
@@ -591,7 +672,14 @@ impl Manual {
         self.go(chapter, cx);
         self.open[self.at] = true;
         self.mark = block;
-        let Some(anchor) = block.and_then(|i| self.anchors.get(i)).cloned() else {
+        // Se sube hasta el título del apartado, si está justo encima; lo primero del capítulo
+        // ya se ve sin mover nada.
+        let blocks = &self.chapters[self.at].blocks;
+        let top = block.filter(|i| *i > 0).map(|i| match blocks.get(i - 1) {
+            Some(Block::Heading(_)) => i - 1,
+            _ => i,
+        });
+        let Some(anchor) = top.and_then(|i| self.anchors.get(i)).cloned() else {
             return;
         };
         // El capítulo tiene que haberse dibujado una vez para saber dónde está el bloque.
@@ -798,6 +886,7 @@ impl Manual {
                             .line_height(px(17.))
                             .text_color(t.muted)
                             .line_clamp(2)
+                            .text_ellipsis()
                             .child(hit.text.clone()),
                     )
                     .on_click(cx.listener(move |view, _, window, cx| view.open_hit(i, window, cx)))
@@ -806,7 +895,32 @@ impl Manual {
             .collect()
     }
 
-    fn page(&self, t: &'static Theme) -> Div {
+    /// Un texto con sus enlaces, que se pulsan.
+    fn rich(&self, id: usize, text: &str, t: &'static Theme, cx: &Context<Self>) -> AnyElement {
+        let mut links = marked(text).2;
+        links.retain(|(_, to)| goal(&self.chapters, to).is_some());
+        if links.is_empty() {
+            return styled(text, t).into_any_element();
+        }
+        let (ranges, goals): (Vec<_>, Vec<_>) = links
+            .into_iter()
+            .filter_map(|(range, to)| Some((range, goal(&self.chapters, &to)?)))
+            .unzip();
+        let view = cx.weak_entity();
+        InteractiveText::new(("manual-text", id), styled(text, t))
+            .on_click(ranges, move |i, window, cx| match &goals[i] {
+                Goal::Web(url) => cx.open_url(url),
+                Goal::Here(chapter, block) => {
+                    let (chapter, block) = (*chapter, *block);
+                    view.update(cx, |view, cx| view.jump(chapter, block, window, cx))
+                        .ok();
+                }
+            })
+            .into_any_element()
+    }
+
+    /// El capítulo abierto; `room` es el ancho que tiene.
+    fn page(&self, room: f32, t: &'static Theme, cx: &Context<Self>) -> Div {
         let Some(chapter) = self.chapters.get(self.at) else {
             return div();
         };
@@ -834,7 +948,7 @@ impl Manual {
                     .text_color(t.text)
                     .child(*title)
                     .into_any_element(),
-                Block::Paragraph(text) => div().child(styled(text, t)).into_any_element(),
+                Block::Paragraph(text) => div().child(self.rich(i, text, t, cx)).into_any_element(),
                 Block::Item(mark, text) => div()
                     .flex()
                     .gap(px(10.))
@@ -850,7 +964,7 @@ impl Manual {
                                 None => "•".to_owned(),
                             }),
                     )
-                    .child(div().flex_1().min_w_0().child(styled(text, t)))
+                    .child(div().flex_1().min_w_0().child(self.rich(i, text, t, cx)))
                     .into_any_element(),
                 Block::Code(code) => div()
                     .px(px(14.))
@@ -866,20 +980,23 @@ impl Manual {
                 Block::Image(file, alt) => match self.pictures.get(file) {
                     Some(picture) => {
                         let size = picture.size(0);
-                        let wide = size.width.0 as f32;
+                        let (wide, tall) = fitted(size.width.0, size.height.0, room - 2.);
                         div()
                             .id(("manual-picture", i))
                             .role(Role::Image)
                             .aria_label(SharedString::new_static(alt))
-                            .w_full()
+                            .flex_none()
+                            .w(px(wide + 2.))
+                            .h(px(tall + 2.))
                             .rounded(t.round(10.))
                             .border_1()
                             .border_color(t.line)
                             .overflow_hidden()
                             .child(
                                 img(picture.clone())
-                                    .w_full()
-                                    .aspect_ratio(wide / (size.height.0 as f32).max(1.)),
+                                    .w(px(wide))
+                                    .h(px(tall))
+                                    .rounded(t.round(9.)),
                             )
                             .into_any_element()
                     }
@@ -940,6 +1057,9 @@ impl Render for Manual {
             ui::fit(f32::from(view.height), 680.),
         );
         let narrow = width < 640.;
+        let (index, edge) = if narrow { (56., 22.) } else { (268., 40.) };
+        // El borde de la tarjeta se queda con un punto a cada lado.
+        let room = width - 2. - index - 2. * edge;
         let at = self.at;
         let total = self.chapters.len();
         let searching = self.searching(cx) && !narrow;
@@ -950,7 +1070,7 @@ impl Render for Manual {
         let nav = div()
             .id("manual-nav")
             .flex_none()
-            .w(px(if narrow { 56. } else { 268. }))
+            .w(px(index))
             .h_full()
             .flex()
             .flex_col()
@@ -1084,9 +1204,14 @@ impl Render for Manual {
                     .min_h_0()
                     .overflow_y_scroll()
                     .track_scroll(&self.scroll)
-                    .px(px(if narrow { 22. } else { 40. }))
+                    .px(px(edge))
                     .pt(px(32.))
-                    .child(motion::rise(("manual-at", at), 200, 6., self.page(t))),
+                    .child(motion::rise(
+                        ("manual-at", at),
+                        200,
+                        6.,
+                        self.page(room, t, cx),
+                    )),
             )
             .child(foot);
         ui::float_card(t)
@@ -1112,7 +1237,8 @@ impl Render for Manual {
 #[cfg(test)]
 mod tests {
     use super::{
-        Block, PICTURES, Span, TEXT, chapter_icon, chapters, inline, keys, picture, search,
+        Block, Goal, PICTURES, Span, TEXT, chapter_icon, chapters, fitted, goal, inline, keys,
+        marked, picture, search,
     };
 
     #[test]
@@ -1173,6 +1299,11 @@ mod tests {
         assert_eq!(inline("2 ** 3 y `suelto").0, "2 ** 3 y `suelto");
         assert_eq!(inline("[[Hoja]] y [a](b)").0, "[[Hoja]] y a");
         assert_eq!(inline("").0, "");
+        // Con varios acentos, los de dentro son texto.
+        let (text, spans) = inline("Un ```` ```mermaid ````, y `otro`");
+        assert_eq!(text, "Un ```mermaid, y otro");
+        let got: Vec<_> = spans.iter().map(|(r, _)| &text[r.clone()]).collect();
+        assert_eq!(got, ["```mermaid", "otro"]);
     }
 
     #[test]
@@ -1215,6 +1346,56 @@ mod tests {
         }
         assert!(search(&all, "   ").is_empty());
         assert!(search(&all, "zzzyx").is_empty());
+    }
+
+    #[test]
+    fn the_guide_has_no_loose_marks_nor_dead_links() {
+        let all = chapters(TEXT);
+        let mut texts: Vec<&str> = Vec::new();
+        for block in all.iter().flat_map(|c| &c.blocks) {
+            match block {
+                Block::Paragraph(text) | Block::Item(_, text) => texts.push(text),
+                Block::Table(rows) => {
+                    let cells = rows.iter().flatten();
+                    texts.extend(cells.map(|cell| {
+                        assert!(marked(cell).2.is_empty(), "enlace en una tabla: {cell}");
+                        cell.as_str()
+                    }));
+                }
+                _ => {}
+            }
+        }
+        for source in texts {
+            let (text, spans, links) = marked(source);
+            for (_, to) in links {
+                assert!(goal(&all, &to).is_some(), "{to} no lleva a ningún sitio");
+            }
+            let mut rest = text.clone();
+            for (range, span) in spans.iter().rev() {
+                if *span == Span::Code {
+                    rest.replace_range(range.clone(), "");
+                }
+            }
+            for mark in ["`", "**", "](", " *", "Windows y Linux)"] {
+                assert!(!rest.contains(mark), "«{mark}» suelto en: {text}");
+            }
+        }
+        for name in ["memoria.md", "tipos.md", "bases.md"] {
+            let docs = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("docs");
+            assert!(docs.join(name).exists());
+        }
+        assert_eq!(goal(&all, "#no-existe"), None);
+        assert!(matches!(
+            goal(&all, "#las-vistas"),
+            Some(Goal::Here(_, Some(_)))
+        ));
+    }
+
+    #[test]
+    fn a_picture_keeps_its_shape_and_is_never_enlarged() {
+        assert_eq!(fitted(300, 600, 628.), (300., 600.));
+        assert_eq!(fitted(1000, 250, 500.), (500., 125.));
+        assert_eq!(fitted(0, 0, 500.), (1., 1.));
     }
 
     #[test]

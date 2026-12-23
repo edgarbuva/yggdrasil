@@ -124,7 +124,7 @@ Escribe sin ver los símbolos de Markdown. Con `+` o `/` añades títulos, lista
 
 ### Imágenes
 
-Para pegar una imagen, cópiala o haz una captura de pantalla y pulsa ⌘V en la hoja (Ctrl+V en Windows y Linux). Se guarda en la carpeta `adjuntos` de la rama y la hoja la enseña en su sitio. También puedes arrastrar un archivo hasta la hoja o elegir **Imagen** en el menú `/`.
+Para pegar una imagen, cópiala o haz una captura de pantalla y pulsa ⌘V en la hoja. Se guarda en la carpeta `adjuntos` de la rama y la hoja la enseña en su sitio. También puedes arrastrar un archivo hasta la hoja o elegir **Imagen** en el menú `/`.
 
 ### Propiedades
 
@@ -174,7 +174,7 @@ Cualquier hoja se puede presentar. Separa las diapositivas con `---` en una lín
 
 Si te arrepientes, **Deshacer la última fusión de hojas** en la paleta devuelve las dos hojas y los enlaces a como estaban. Lo que hayas escrito después se conserva; si toca las mismas líneas, no se cambia nada y Drasil lo dice. Se puede hacer durante 90 días.
 
-**Dividir:** selecciona un trozo y pulsa **⌘⇧E** (Ctrl+Mayús+E en Windows y Linux), o elige **Extraer la selección a otra hoja** en la paleta. Escribe un nombre nuevo y la hoja nace en la misma carpeta con ese trozo; o elige una de las hojas que ya existen y el trozo se añade al final de ella. En su lugar queda un `[[enlace]]`. Los enlaces que había en el trozo siguen llevando a las mismas hojas.
+**Dividir:** selecciona un trozo y pulsa **⌘⇧E**, o elige **Extraer la selección a otra hoja** en la paleta. Escribe un nombre nuevo y la hoja nace en la misma carpeta con ese trozo; o elige una de las hojas que ya existen y el trozo se añade al final de ella. En su lugar queda un `[[enlace]]`. Los enlaces que había en el trozo siguen llevando a las mismas hojas.
 
 ### Vista previa de enlaces
 
@@ -356,13 +356,13 @@ La página solo está viva mientras la ves: al cambiar de pestaña se suelta de 
 
 ### Diario continuo
 
-**⌘⇧J** (Ctrl+Mayús+J en Windows y Linux), o **Diario continuo** en la paleta, abre una pestaña con todos los días del diario uno tras otro, del más reciente al más antiguo. Pulsa la fecha de un día para abrirlo y editarlo en otra pestaña; lo que cambies se ve enseguida en el diario. Si hoy aún no tiene hoja, **Escribir hoy** la crea.
+**⌘⇧J**, o **Diario continuo** en la paleta, abre una pestaña con todos los días del diario uno tras otro, del más reciente al más antiguo. Pulsa la fecha de un día para abrirlo y editarlo en otra pestaña; lo que cambies se ve enseguida en el diario. Si hoy aún no tiene hoja, **Escribir hoy** la crea.
 
 Cuentan las hojas de la carpeta del diario cuyo nombre sigue el formato de Configuración › Escritura. Solo se leen los días que están cerca de la vista: los que se alejan se sueltan de la memoria.
 
 ### Captura rápida
 
-Para apuntar algo sin dejar lo que estás haciendo: **⌃⌥Espacio** en macOS (Ctrl+Alt+Espacio en Windows) abre una ventanita desde cualquier programa mientras Drasil está abierto. También está **Captura rápida** en la paleta. Escribe y pulsa **Intro**: se añade como viñeta con la hora (`- 09:05 Llamar a Ana`) a la hoja del día o a «Bandeja de entrada», en la raíz de la rama; los botones de arriba eligen cuál, y la elección se recuerda. Esc cierra sin apuntar.
+Para apuntar algo sin dejar lo que estás haciendo: **⌃⌥Espacio** abre una ventanita desde cualquier programa mientras Drasil está abierto. También está **Captura rápida** en la paleta. Escribe y pulsa **Intro**: se añade como viñeta con la hora (`- 09:05 Llamar a Ana`) a la hoja del día o a «Bandeja de entrada», en la raíz de la rama; los botones de arriba eligen cuál, y la elección se recuerda. Esc cierra sin apuntar.
 
 - Va a la rama de la ventana en la que estabas. Si tienes varias, pulsa su nombre para pasar a la siguiente.
 - Si la hoja del día no existe, nace con su plantilla. Si esa hoja está abierta, lo apuntado aparece en ella.
