@@ -377,6 +377,10 @@ Cuando Drasil manda una hoja a la papelera (desde el árbol, desde una selecció
 - La **✕** que aparece al pasar el ratón olvida la copia.
 - Las copias duran **30 días**. Solo están las hojas Markdown que borró Drasil, no lo que borraste con otro programa. Lo demás sigue en la papelera del sistema.
 
+## Resumen de cada sesión
+
+En Configuración › Inteligencia artificial, con la rama de memoria creada, activa **Resumen de cada sesión**. Al terminar cada sesión de Claude Code, Drasil guarda en `Sesiones/<proyecto>` de la rama de memoria lo que pediste, los archivos que cambió Claude, los comandos que ejecutó y cómo terminó la sesión. Al empezar la siguiente, Claude recibe el índice de la memoria y las últimas sesiones del proyecto. Todo se hace en tu equipo, sin gastar tokens. Al apagarlo, los resúmenes ya guardados se quedan en la rama.
+
 ## Cambios de la IA
 
 Cuando un asistente de IA cambia tus hojas a través del servidor MCP, Drasil apunta cada cambio. En la sección **Agentes** de la vista avanzada, el botón **Ver cambios** abre **Cambios de la IA en detalle**, aunque ahora no haya ningún agente conectado.

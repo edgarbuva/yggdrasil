@@ -22,7 +22,7 @@ cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
 ```
 
-Publicar una versión: [docs/publicar.md](docs/publicar.md). Escribir plugins: [docs/plugins.md](docs/plugins.md), con el ejemplo en `examples/plugin-tablas`. Estado del trabajo y fases: [docs/continuar.md](docs/continuar.md).
+Publicar una versión: [docs/publicar.md](docs/publicar.md). Escribir plugins: [docs/plugins.md](docs/plugins.md), con el ejemplo en `examples/plugin-tablas`. Lo que falta: [docs/pendiente.md](docs/pendiente.md).
 
 ## Learned rules
 

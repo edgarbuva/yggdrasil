@@ -3,7 +3,7 @@ title: Léeme
 ---
 # Cómo usar esta bóveda
 
-Cada nota de esta bóveda sirve para probar un punto de los niveles 3 y 4 de `docs/continua_1.6.0.md`. Abre las notas en el orden de abajo. El tema y el script de carga están junto a esta carpeta, en `examples/`.
+Cada nota de esta bóveda sirve para probar un punto de los niveles 3 y 4 del plan de la 1.6.0 (lo que falta, en `docs/pendiente.md`). Abre las notas en el orden de abajo. El tema y el script de carga están junto a esta carpeta, en `examples/`.
 
 ## Nivel 3
 

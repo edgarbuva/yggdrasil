@@ -1,0 +1,24 @@
+{
+  "name": "drasil-video",
+  "private": true,
+  "scripts": {
+    "prestudio": "npm run -s sonido",
+    "studio": "remotion studio src/index.ts",
+    "sonido": "node scripts/sonido.mjs",
+    "prerender": "npm run -s sonido",
+    "render": "remotion render src/index.ts Drasil out/drasil-30s.mp4 --codec=h264 --crf=16 --pixel-format=yuv420p --concurrency=4",
+    "prerender:vertical": "npm run -s sonido",
+    "render:vertical": "remotion render src/index.ts DrasilVertical out/drasil-30s-vertical.mp4 --codec=h264 --crf=16 --pixel-format=yuv420p --concurrency=4"
+  },
+  "dependencies": {
+    "@remotion/cli": "4.0.551",
+    "@remotion/google-fonts": "4.0.551",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "remotion": "4.0.551"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.4",
+    "typescript": "^5.9.3"
+  }
+}
