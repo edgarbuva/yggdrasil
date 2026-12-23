@@ -40,6 +40,44 @@ pub struct Similar {
     pub tags: Vec<String>,
 }
 
+/// Una palabra tan corriente que no dice de qué trata una hoja.
+pub(crate) fn common(word: &str) -> bool {
+    STOP.contains(&word)
+        || matches!(
+            word,
+            "que"
+                | "los"
+                | "las"
+                | "del"
+                | "una"
+                | "uno"
+                | "con"
+                | "por"
+                | "son"
+                | "mis"
+                | "sus"
+                | "hay"
+                | "cual"
+                | "cuales"
+                | "quien"
+                | "dime"
+                | "cuanto"
+                | "cuantos"
+                | "fue"
+                | "era"
+                | "the"
+                | "and"
+                | "are"
+                | "was"
+                | "how"
+                | "who"
+                | "why"
+                | "for"
+                | "you"
+                | "does"
+        )
+}
+
 /// Las palabras de una nota, plegadas, con cuántas veces salen, y cómo se escribió cada una.
 fn terms(text: &str) -> (HashMap<String, u32>, HashMap<String, String>) {
     let stop: HashSet<&str> = STOP.iter().copied().collect();

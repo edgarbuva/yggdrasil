@@ -2,7 +2,7 @@
 //! ordenar y cortar. De cada nota solo se guarda la ruta y el texto de sus celdas.
 use super::{
     Base, Filter,
-    expr::{Expr, Follow, Linked, Note, Val, compare, targets},
+    expr::{Computed, Expr, Follow, Linked, Note, Val, compare, shown, targets},
 };
 use crate::{
     links::{self, Id, Names},
@@ -71,6 +71,116 @@ pub struct Table {
     pub scope: PathBuf,
     /// Si sigue relaciones: entonces cualquier nota de la bóveda puede cambiarla.
     pub follows: bool,
+    /// El resumen de cada columna, si alguna lo tiene; si no, vacío.
+    pub sums: Vec<Option<Sum>>,
+    /// Calendario: una semana en vez de un mes.
+    pub week: bool,
+    /// La propiedad de fecha del calendario, para crear una nota en un día.
+    pub date: Option<String>,
+    /// Lo que lleva una nota nueva para cumplir los filtros.
+    pub demands: Vec<(String, Value)>,
+}
+
+/// El resumen de una columna.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Sum {
+    /// Su nombre en el YAML: `Sum`, `Average`…
+    pub key: String,
+    pub value: String,
+}
+
+/// Los resúmenes que hay de serie, con el nombre de Obsidian y el que se enseña.
+pub const SUMMARIES: [(&str, &str); 14] = [
+    ("Sum", "Suma"),
+    ("Average", "Media"),
+    ("Median", "Mediana"),
+    ("Min", "Mínimo"),
+    ("Max", "Máximo"),
+    ("Range", "Rango"),
+    ("Stddev", "Desviación"),
+    ("Earliest", "La primera"),
+    ("Latest", "La última"),
+    ("Checked", "Marcadas"),
+    ("Unchecked", "Sin marcar"),
+    ("Filled", "Con valor"),
+    ("Empty", "Vacías"),
+    ("Unique", "Distintas"),
+];
+
+/// El resumen `name` de los valores de una columna; `None` si no existe.
+fn summarize(name: &str, values: &[Val], own: &super::expr::Formulas) -> Option<String> {
+    use super::expr::number;
+    let empty = |v: &&Val| match v {
+        Val::Null => true,
+        Val::Text(t) => t.trim().is_empty(),
+        Val::List(l) => l.is_empty(),
+        _ => false,
+    };
+    let ask = |source: &str| {
+        let list = Val::List(values.to_vec());
+        let note = Note {
+            values: Some(&list),
+            ..Note::default()
+        };
+        Expr::parse(source).and_then(|e| e.eval(&note)).ok()
+    };
+    let count = |n: usize| Some(n.to_string());
+    let spread = || {
+        let n: Vec<f64> = values
+            .iter()
+            .filter_map(|v| match v {
+                Val::Num(n) => Some(*n),
+                _ => None,
+            })
+            .collect();
+        let mean = n.iter().sum::<f64>() / n.len() as f64;
+        (n.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / n.len() as f64).sqrt()
+    };
+    if let Some(expr) = own.get(name) {
+        let list = Val::List(values.to_vec());
+        let note = Note {
+            values: Some(&list),
+            ..Note::default()
+        };
+        return Some(match expr.as_ref().map(|e| e.eval(&note)) {
+            Ok(Ok(value)) => shown(&value),
+            _ => "?".to_owned(),
+        });
+    }
+    let found = match name {
+        "Sum" => ask("values.sum()"),
+        "Average" => ask("values.mean().round(2)"),
+        "Median" => ask("values.median()"),
+        "Min" | "Earliest" => ask("values.min()"),
+        "Max" | "Latest" => ask("values.max()"),
+        "Range" => ask("(values.max() - values.min()).round(2)"),
+        "Stddev" => {
+            let s = spread();
+            return Some(if s.is_finite() {
+                number((s * 100.).round() / 100.)
+            } else {
+                String::new()
+            });
+        }
+        "Checked" => return count(values.iter().filter(|v| **v == Val::Bool(true)).count()),
+        "Unchecked" => return count(values.iter().filter(|v| **v != Val::Bool(true)).count()),
+        "Filled" => return count(values.iter().filter(|v| !empty(v)).count()),
+        "Empty" => return count(values.iter().filter(empty).count()),
+        "Unique" => {
+            let mut seen = std::collections::HashSet::new();
+            for v in values.iter().filter(|v| !empty(v)) {
+                match v {
+                    Val::List(items) => seen.extend(items.iter().map(|i| shown(i).to_lowercase())),
+                    v => {
+                        seen.insert(shown(v).to_lowercase());
+                    }
+                }
+            }
+            return count(seen.len());
+        }
+        _ => return None,
+    };
+    Some(found.map(|v| shown(&v)).unwrap_or_default())
 }
 
 /// Lo más que se lee de una nota cuando hacen falta sus etiquetas o enlaces.
@@ -118,6 +228,8 @@ struct Hit {
     cells: Vec<String>,
     targets: Vec<Option<PathBuf>>,
     keys: Vec<Val>,
+    /// Los valores de las columnas con resumen.
+    sums: Vec<Val>,
     /// El tipo de la propiedad de cada celda, si la nota la tiene.
     kinds: Vec<Option<Kind>>,
     /// Todas sus propiedades, solo si la vista no dice qué columnas quiere.
@@ -161,20 +273,11 @@ fn cell(key: &str, expr: Option<&Expr>, note: &Note) -> String {
     if let Some(prop) = note.props.iter().find(|p| p.key == key) {
         return prop.value.plain();
     }
+    // Una fecha del archivo siempre lleva su hora; las demás, solo si la tienen.
     match expr.and_then(|e| e.eval(note).ok()) {
-        Some(Val::Date(d)) => d.strftime("%Y-%m-%d %H:%M").to_string(),
-        Some(Val::Num(n)) => n.to_string(),
-        Some(Val::Text(t)) => t,
-        Some(Val::List(items)) => items
-            .iter()
-            .map(|v| match v {
-                Val::Text(t) => t.clone(),
-                other => format!("{other:?}"),
-            })
-            .collect::<Vec<_>>()
-            .join(", "),
-        Some(Val::Bool(b)) => if b { "sí" } else { "no" }.to_owned(),
-        _ => String::new(),
+        Some(Val::Date(d)) if key.starts_with("file.") => d.strftime("%Y-%m-%d %H:%M").to_string(),
+        Some(value) => shown(&value),
+        None => String::new(),
     }
 }
 
@@ -182,13 +285,19 @@ fn cell(key: &str, expr: Option<&Expr>, note: &Note) -> String {
 fn column_expr(key: &str) -> Option<Expr> {
     // `proyecto.estado` o `proyecto.asFile().properties.estado`: una relación.
     if !key.starts_with("file.")
+        && !key.starts_with("formula")
         && key.contains('.')
         && let Ok(e) = Expr::parse(key)
         && e.relation().is_some()
     {
         return Some(e);
     }
-    let source = if key.starts_with("file.") {
+    let source = if key.starts_with("formula[") {
+        key.to_owned()
+    } else if let Some(name) = key.strip_prefix("formula.") {
+        let name = name.replace('\\', "\\\\").replace('"', "\\\"");
+        format!("formula[\"{name}\"]")
+    } else if key.starts_with("file.") {
         key.to_owned()
     } else {
         format!(
@@ -240,19 +349,41 @@ fn broken(filter: &Filter) -> Option<String> {
     }
 }
 
-fn follows(filter: &Filter) -> bool {
+/// Si alguna expresión del filtro cumple `test`.
+fn any_expr(filter: &Filter, test: &dyn Fn(&Expr) -> bool) -> bool {
     match filter {
-        Filter::And(l) | Filter::Or(l) | Filter::Not(l) => l.iter().any(follows),
-        Filter::Expr(e) => e.follows(),
+        Filter::And(l) | Filter::Or(l) | Filter::Not(l) => l.iter().any(|f| any_expr(f, test)),
+        Filter::Expr(e) => test(e),
         Filter::Bad { .. } => false,
     }
 }
 
-fn needs_body(filter: &Filter) -> bool {
+/// Lo que piden las condiciones que se tienen que cumplir todas.
+fn demands(filter: &Filter, out: &mut Vec<(String, Value)>) {
     match filter {
-        Filter::And(l) | Filter::Or(l) | Filter::Not(l) => l.iter().any(needs_body),
-        Filter::Expr(e) => e.needs_body(),
-        Filter::Bad { .. } => false,
+        Filter::And(list) => list.iter().for_each(|f| demands(f, out)),
+        Filter::Expr(e) => {
+            for (key, value) in e.demands() {
+                let value = match value {
+                    Val::Text(t) if key == "tags" => {
+                        Value::List(vec![t.trim_start_matches('#').to_owned()])
+                    }
+                    Val::Null => continue,
+                    Val::Bool(b) => Value::Check(b),
+                    v => properties::infer(&shown(&v)),
+                };
+                match out.iter_mut().find(|(k, _)| *k == key) {
+                    Some((_, Value::List(all))) => {
+                        if let Value::List(more) = value {
+                            all.extend(more);
+                        }
+                    }
+                    Some(_) => {}
+                    None => out.push((key, value)),
+                }
+            }
+        }
+        _ => {}
     }
 }
 
@@ -318,7 +449,6 @@ pub fn query(root: &Path, base: &Base, view: Option<&str>) -> Result<Table, Stri
     if let Some(error) = broken(&filter) {
         return Err(error);
     }
-    let whole = needs_body(&filter);
     let start = match walk_root(Some(&filter)) {
         None => root.to_owned(),
         Some(folder) => {
@@ -346,11 +476,18 @@ pub fn query(root: &Path, base: &Base, view: Option<&str>) -> Result<Table, Stri
         .iter()
         .map(|e| e.as_ref().and_then(Expr::relation))
         .collect();
-    let any_relation = follows(&filter)
-        || relations.iter().any(Option::is_some)
-        || sort_exprs
-            .iter()
-            .any(|(e, _)| e.as_ref().is_some_and(Expr::follows));
+    // Lo que se va a evaluar decide qué hay que leer: con una fórmula, lo de todas.
+    let any = |test: &dyn Fn(&Expr) -> bool| {
+        any_expr(&filter, test)
+            || column_exprs.iter().flatten().any(test)
+            || sort_exprs.iter().any(|(e, _)| e.as_ref().is_some_and(test))
+    };
+    let formulas = any(&Expr::uses_formulas);
+    let any = |test: &dyn Fn(&Expr) -> bool| {
+        any(test) || formulas && base.formulas.values().flatten().any(test)
+    };
+    let whole = any(&Expr::needs_body);
+    let any_relation = any(&Expr::follows);
     let follower = any_relation.then(|| Follower::new(root));
     let follow_fn = |target: &str, from: &str| follower.as_ref()?.follow(target, from);
     let follow: Option<Follow> = any_relation.then_some(&follow_fn);
@@ -362,6 +499,14 @@ pub fn query(root: &Path, base: &Base, view: Option<&str>) -> Result<Table, Stri
     };
     let group_expr = group_key.as_deref().and_then(column_expr);
     let cards = chosen.kind == "cards";
+    let summed: Vec<(usize, &str)> = chosen
+        .summaries
+        .iter()
+        .filter_map(|(k, name)| {
+            let column = chosen_order.iter().position(|c| c == k)?;
+            Some((column, name.as_str()))
+        })
+        .collect();
     let image = chosen.image.clone().unwrap_or_else(|| "cover".to_owned());
     let mut hits = Vec::new();
     let paths = if start.is_dir() {
@@ -386,6 +531,7 @@ pub fn query(root: &Path, base: &Base, view: Option<&str>) -> Result<Table, Stri
             (Vec::new(), Vec::new())
         };
         let meta = std::fs::metadata(&path).ok();
+        let computed = Computed::new(&base.formulas);
         let note = Note {
             path: &rel,
             props: &props,
@@ -396,6 +542,8 @@ pub fn query(root: &Path, base: &Base, view: Option<&str>) -> Result<Table, Stri
             mtime: meta.as_ref().and_then(|m| local(m.modified())),
             ctime: meta.as_ref().and_then(|m| local(m.created())),
             follow,
+            formulas: Some(&computed),
+            values: None,
         };
         if !check(&filter, &note)? {
             continue;
@@ -425,6 +573,15 @@ pub fn query(root: &Path, base: &Base, view: Option<&str>) -> Result<Table, Stri
             .iter()
             .map(|(e, _)| {
                 e.as_ref()
+                    .and_then(|e| e.eval(&note).ok())
+                    .unwrap_or(Val::Null)
+            })
+            .collect();
+        let sums = summed
+            .iter()
+            .map(|(i, _)| {
+                column_exprs[*i]
+                    .as_ref()
                     .and_then(|e| e.eval(&note).ok())
                     .unwrap_or(Val::Null)
             })
@@ -472,6 +629,7 @@ pub fn query(root: &Path, base: &Base, view: Option<&str>) -> Result<Table, Stri
             icon,
             cover,
             keys,
+            sums,
             kinds,
             props: all,
         });
@@ -496,6 +654,20 @@ pub fn query(root: &Path, base: &Base, view: Option<&str>) -> Result<Table, Stri
         }
         Ordering::Equal
     });
+    // El orden dejado a mano va antes que el de la vista; lo que no está en él, detrás.
+    if !chosen.cards.is_empty() && matches!(chosen.kind.as_str(), "kanban" | "cards") {
+        let places: HashMap<&str, usize> = chosen
+            .cards
+            .iter()
+            .enumerate()
+            .map(|(i, id)| (id.as_str(), i))
+            .collect();
+        hits.sort_by_cached_key(|h| {
+            let id = links::id(root, &h.path);
+            id.and_then(|id| places.get(&*id.to_string()).copied())
+                .unwrap_or(usize::MAX)
+        });
+    }
     let total = hits.len();
     if let Some(limit) = chosen.limit {
         hits.truncate(limit);
@@ -528,6 +700,24 @@ pub fn query(root: &Path, base: &Base, view: Option<&str>) -> Result<Table, Stri
         }
         _ => None,
     };
+    let mut sums: Vec<Option<Sum>> = Vec::new();
+    let mut unknown = Vec::new();
+    for (n, (column, name)) in summed.iter().enumerate() {
+        let values: Vec<Val> = hits
+            .iter_mut()
+            .map(|h| std::mem::replace(&mut h.sums[n], Val::Null))
+            .collect();
+        match summarize(name, &values, &base.summaries) {
+            Some(value) => {
+                sums.resize(chosen_order.len(), None);
+                sums[*column] = Some(Sum {
+                    key: (*name).to_owned(),
+                    value,
+                });
+            }
+            None => unknown.push(format!("No hay un resumen «{name}».")),
+        }
+    }
     // Sin `order`: el nombre y las propiedades en el orden en que aparecen.
     let keys: Vec<String> = if chosen_order.is_empty() {
         let mut keys = vec!["file.name".to_owned()];
@@ -565,6 +755,9 @@ pub fn query(root: &Path, base: &Base, view: Option<&str>) -> Result<Table, Stri
             Column {
                 key: key.clone(),
                 title: base.names.get(key).cloned().unwrap_or_else(|| {
+                    if let Some(name) = key.strip_prefix("formula.") {
+                        return name.to_owned();
+                    }
                     key.strip_prefix("file.").map_or_else(
                         || key.clone(),
                         |f| {
@@ -619,11 +812,14 @@ pub fn query(root: &Path, base: &Base, view: Option<&str>) -> Result<Table, Stri
         .collect();
     let mut warnings = base.warnings.clone();
     warnings.extend(chosen.warnings.iter().cloned());
+    warnings.extend(unknown);
+    let mut date = group_key.clone().filter(|_| chosen.kind == "calendar");
     // Calendario sin `date`: la primera columna de fecha.
     let mut rows: Vec<Row> = rows;
     if chosen.kind == "calendar" && group_key.is_none() {
         match columns.iter().position(|c| c.kind == Kind::Date) {
             Some(i) => {
+                date = columns[i].editable.then(|| columns[i].key.clone());
                 for row in &mut rows {
                     row.group = row.cells.get(i).and_then(|c| day_of(c));
                 }
@@ -634,7 +830,13 @@ pub fn query(root: &Path, base: &Base, view: Option<&str>) -> Result<Table, Stri
             )),
         }
     }
+    let mut wanted = Vec::new();
+    demands(&filter, &mut wanted);
     Ok(Table {
+        sums,
+        week: chosen.span.as_deref() == Some("week"),
+        date: date.filter(|d| !d.starts_with("file.") && !d.starts_with("formula")),
+        demands: wanted,
         view: chosen.name.clone(),
         kind: chosen.kind.clone(),
         group,
@@ -670,7 +872,7 @@ pub fn sort_rows(rows: &mut [Row], column: usize, descending: bool) {
     rows.sort_by(|a, b| order(&val(a), &val(b), main, descending));
 }
 
-fn yaml_of(value: &serde_json::Value) -> Yaml<'static> {
+pub(super) fn yaml_of(value: &serde_json::Value) -> Yaml<'static> {
     use serde_json::Value as J;
     match value {
         J::Null => Yaml::Value(Scalar::Null),
@@ -697,13 +899,18 @@ pub fn to_yaml(definition: &serde_json::Value) -> Result<String, String> {
     if !definition.is_object() {
         return Err("La definición es un objeto con filters, properties y views.".into());
     }
-    let mut out = String::new();
-    saphyr::YamlEmitter::new(&mut out)
-        .dump(&yaml_of(definition))
-        .map_err(|e| format!("No se pudo escribir el YAML: {e}"))?;
-    let out = out.strip_prefix("---\n").unwrap_or(&out).to_owned() + "\n";
+    let out = dump(&yaml_of(definition))?;
     Base::parse(&out)?;
     Ok(out)
+}
+
+/// Un árbol de YAML como texto, sin la raya de arriba.
+pub(super) fn dump(doc: &Yaml) -> Result<String, String> {
+    let mut out = String::new();
+    saphyr::YamlEmitter::new(&mut out)
+        .dump(doc)
+        .map_err(|e| format!("No se pudo escribir el YAML: {e}"))?;
+    Ok(out.strip_prefix("---\n").unwrap_or(&out).to_owned() + "\n")
 }
 
 /// Cuántos archivos de una tabla se vigilan como mucho para notar cambios de fuera.
@@ -1221,5 +1428,70 @@ mod tests {
         assert_eq!(base.views[0].order, ["file.name"]);
         assert_eq!(base.views[0].limit, Some(5));
         assert!(to_yaml(&serde_json::json!("texto")).is_err());
+    }
+
+    #[test]
+    fn formulas_and_summaries_in_a_table() {
+        let dir = vault();
+        let yaml = "filters:\n  and:\n    - file.inFolder(\"Libros\")\n    - estado != \"x\" || formula.doble == null\nformulas:\n  doble: paginas * 2\n  etiquetas: file.tags.length\n  mala: paginas *\nsummaries:\n  propio: values.sum() + 1\nviews:\n  - type: table\n    order: [file.name, paginas, formula.doble, formula.etiquetas]\n    sort:\n      - property: formula.doble\n        direction: DESC\n    summaries:\n      formula.doble: Sum\n      paginas: propio\n      file.name: Filled\n      formula.etiquetas: Nada\n";
+        let base = Base::parse(yaml).unwrap();
+        let table = query(dir.path(), &base, None).unwrap();
+        assert_eq!(names(&table), ["Año ñandú", "B", "C", "D"]);
+        assert_eq!(table.rows[0].cells[2], "640");
+        assert_eq!(table.rows[2].cells[2], "", "un texto no se multiplica");
+        assert_eq!(table.rows[3].cells[3], "1", "la fórmula lee las etiquetas");
+        assert_eq!(table.columns[2].title, "doble");
+        assert!(!table.columns[2].editable && table.columns[2].kind == Kind::Number);
+        let sums: Vec<_> = table
+            .sums
+            .iter()
+            .map(|s| s.as_ref().map(|s| s.value.as_str()))
+            .collect();
+        assert_eq!(sums, [Some("4"), Some("441"), Some("880"), None]);
+        let warnings = table.warnings.join(" ");
+        assert!(
+            warnings.contains("«mala»") && warnings.contains("«Nada»"),
+            "{warnings}"
+        );
+    }
+
+    #[test]
+    fn every_summary_has_a_value() {
+        let nums = [Val::Num(2.), Val::Num(4.), Val::Null, Val::Bool(true)];
+        let own = Default::default();
+        for (name, _) in SUMMARIES {
+            assert!(summarize(name, &nums, &own).is_some(), "{name}");
+            assert!(summarize(name, &[], &own).is_some(), "{name}");
+        }
+        let of = |name| summarize(name, &nums, &own).unwrap();
+        assert_eq!((of("Sum"), of("Average")), ("6".into(), "3".into()));
+        assert_eq!((of("Stddev"), of("Range")), ("1".into(), "2".into()));
+        assert_eq!((of("Empty"), of("Checked")), ("1".into(), "1".into()));
+        assert_eq!(summarize("Otro", &nums, &own), None);
+    }
+
+    #[test]
+    fn cards_keep_the_order_left_by_hand() {
+        let dir = vault();
+        let yaml = "filters: file.inFolder(\"Libros\")\nviews:\n  - type: cards\n    cardOrder: [Libros/C, Libros/Nada, Libros/Año ñandú]\n    sort:\n      - property: file.name\n        direction: DESC\n";
+        let table = query(dir.path(), &Base::parse(yaml).unwrap(), None).unwrap();
+        assert_eq!(names(&table), ["C", "Año ñandú", "D", "B"]);
+    }
+
+    #[test]
+    fn a_new_note_takes_what_the_filters_ask() {
+        let dir = vault();
+        let yaml = "filters:\n  and:\n    - file.hasTag(\"novela\")\n    - paginas == 3\n    - or: [a == 1, b == 2]\nviews:\n  - type: calendar\n    date: visto\n    span: week\n    filters: leido == true\n";
+        let table = query(dir.path(), &Base::parse(yaml).unwrap(), None).unwrap();
+        assert!(table.week);
+        assert_eq!(table.date.as_deref(), Some("visto"));
+        assert_eq!(
+            table.demands,
+            [
+                ("tags".to_owned(), Value::List(vec!["novela".into()])),
+                ("paginas".to_owned(), Value::Number("3".into())),
+                ("leido".to_owned(), Value::Check(true)),
+            ]
+        );
     }
 }

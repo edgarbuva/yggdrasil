@@ -4,6 +4,7 @@
 use saphyr::{LoadableYamlNode, Yaml};
 use std::{collections::BTreeMap, path::Path};
 
+pub mod edit;
 pub mod expr;
 pub mod query;
 
@@ -198,6 +199,10 @@ pub fn is_base(path: &Path) -> bool {
 pub struct Base {
     pub filters: Option<Filter>,
     pub names: BTreeMap<String, String>,
+    /// Las columnas calculadas, `formula.x`.
+    pub formulas: expr::Formulas,
+    /// Los resúmenes propios: una expresión sobre `values`.
+    pub summaries: expr::Formulas,
     pub views: Vec<View>,
     pub warnings: Vec<String>,
 }
@@ -220,6 +225,12 @@ pub struct View {
     pub date: Option<String>,
     /// Tarjetas: la propiedad con la portada (`image`); por defecto `cover`.
     pub image: Option<String>,
+    /// Calendario: `week` enseña una semana; si no, un mes (`span`).
+    pub span: Option<String>,
+    /// Resumen de cada columna al pie: la clave y su nombre (`Sum`, `Average`…).
+    pub summaries: Vec<(String, String)>,
+    /// Kanban y tarjetas: las rutas en el orden en que se dejaron a mano (`cardOrder`).
+    pub cards: Vec<String>,
     pub warnings: Vec<String>,
 }
 
@@ -276,9 +287,24 @@ impl Base {
                         base.views.push(view(node));
                     }
                 }
-                "formulas" | "summaries" => base
-                    .warnings
-                    .push(format!("«{name}» se conserva pero aún no se calcula.")),
+                "formulas" | "summaries" => {
+                    let known = if name == "formulas" {
+                        &mut base.formulas
+                    } else {
+                        &mut base.summaries
+                    };
+                    for (name, source) in value.as_mapping().into_iter().flatten() {
+                        let (Some(name), Some(source)) = (text(name), text(source)) else {
+                            continue;
+                        };
+                        let expr = expr::Expr::parse(&source);
+                        if let Err(why) = &expr {
+                            base.warnings
+                                .push(format!("La fórmula «{name}» no se entiende. {why}"));
+                        }
+                        known.insert(name, expr);
+                    }
+                }
                 other => base
                     .warnings
                     .push(format!("«{other}» no se entiende y se deja como está.")),
@@ -403,6 +429,23 @@ fn view(node: &Yaml) -> View {
                     .collect()
             }
             "date" => view.date = text(value).map(|k| key(&k)),
+            "span" => view.span = text(value),
+            "summaries" => {
+                view.summaries = value
+                    .as_mapping()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|(k, v)| Some((key(&text(k)?), text(v)?)))
+                    .collect()
+            }
+            "cardOrder" => {
+                view.cards = value
+                    .as_vec()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(text)
+                    .collect()
+            }
             "image" => view.image = text(value).map(|k| key(&k)),
             other => view
                 .warnings
@@ -514,7 +557,7 @@ views:
         let base = Base::parse(&yaml).unwrap();
         let all = base.warnings.join(" ");
         assert!(
-            all.contains("formulas") && all.contains("summaries"),
+            all.is_empty() && base.formulas.contains_key("x") && base.summaries.contains_key("y"),
             "{all}"
         );
         // groupBy ya se entiende (para un kanban); columnSize todavía no.

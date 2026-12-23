@@ -45,6 +45,62 @@ impl Workspace {
         .detach();
     }
 
+    /// Cambia el nombre de un tipo y su etiqueta en todas las hojas que la llevan.
+    pub(super) fn rename_type(
+        &mut self,
+        from: String,
+        to: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(ty) = self.types.iter().find(|t| t.name == from).cloned() else {
+            return;
+        };
+        let base = types::base_path(&ty);
+        let open = self
+            .panes
+            .tabs()
+            .any(|t| t.path().is_some_and(|p| p == ty.path || p == base));
+        if open {
+            return self.announce(
+                format!("Cierra antes la pestaña del tipo «{from}» y la de su Base."),
+                cx,
+            );
+        }
+        let Some(graph) = self.links.graph().cloned() else {
+            return self.announce("Aún se está leyendo la rama: prueba en un momento.", cx);
+        };
+        let root = self.vault.path.clone();
+        let to = match types::rename(&root, &ty, &to) {
+            Ok(to) => to,
+            Err(e) => return self.announce(format!("No se pudo renombrar «{from}». {e}"), cx),
+        };
+        self.survey_types(cx);
+        let (mut done, mut failed) = (0, 0);
+        for id in graph.tagged(&from) {
+            let path = crate::links::path(&root, &id);
+            let Ok(text) = self.note_text(&path, cx) else {
+                failed += 1;
+                continue;
+            };
+            let Some(new) = crate::tags::rename(&text, &from, &to) else {
+                continue;
+            };
+            match self.put_text(&path, &text, new, window, cx) {
+                Ok(()) => done += 1,
+                Err(_) => failed += 1,
+            }
+        }
+        let mut message = format!(
+            "El tipo «{from}» se llama ahora «{to}», y su etiqueta, en {}.",
+            super::selection::count(done)
+        );
+        if failed > 0 {
+            message.push_str(&format!(" {failed} no se pudieron cambiar."));
+        }
+        self.announce(message, cx);
+    }
+
     /// La Base de un tipo: se crea junto a él la primera vez y se abre.
     pub(super) fn open_type_base(
         &mut self,

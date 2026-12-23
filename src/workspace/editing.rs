@@ -277,6 +277,22 @@ impl Workspace {
         cx.subscribe_in(
             editor,
             window,
+            |view, source, link: &input::FileLink, window, cx| {
+                view.follow_file(source, &link.0, window, cx)
+            },
+        )
+        .detach();
+        cx.subscribe_in(
+            editor,
+            window,
+            |view, source, _: &input::RecordHere, window, cx| {
+                view.record_in(source.clone(), window, cx)
+            },
+        )
+        .detach();
+        cx.subscribe_in(
+            editor,
+            window,
             |view, _, tag: &input::TagClick, window, cx| {
                 view.open_palette_with(&format!("#{}", tag.0), window, cx);
             },
@@ -529,6 +545,11 @@ impl Workspace {
             Navigation::Switch(root, entries) => {
                 self.replace_session(*root, entries, window, cx);
                 self.trim_soon(window, cx);
+                // La hoja de otra rama por la que se cambió.
+                let after = self.advanced.after.take();
+                if let Some(path) = after.filter(|p| p.starts_with(&self.vault.path)) {
+                    self.select(path, window, cx);
+                }
             }
             Navigation::Change(path, new, consent) => {
                 self.change_note(path, new, consent, window, cx)
@@ -1183,15 +1204,26 @@ impl Workspace {
         }
         let (root, text) = (self.vault.path.clone(), editor.read(cx).content.clone());
         let view = cx.new(|cx| bases_view::BasesView::new(root, text, cx));
-        let events = cx.subscribe_in(&view, window, |view, base, event, window, cx| match event {
-            bases_view::BaseEvent::Open(path) => view.open_in_tab(path.clone(), window, cx),
-            bases_view::BaseEvent::Edit { path, key, value } => {
-                let result = view
-                    .set_note_property(path, key, value.as_ref(), window, cx)
-                    .map(|()| value.clone());
-                base.update(cx, |base, cx| base.edited(path, key, result, window, cx));
-            }
-        });
+        let events = cx.subscribe_in(
+            &view,
+            window,
+            move |view, base, event, window, cx| match event {
+                bases_view::BaseEvent::Open(path) => view.open_in_tab(path.clone(), window, cx),
+                bases_view::BaseEvent::Edit { path, key, value } => {
+                    let result = view
+                        .set_note_property(path, key, value.as_ref(), window, cx)
+                        .map(|()| value.clone());
+                    base.update(cx, |base, cx| base.edited(path, key, result, window, cx));
+                }
+                bases_view::BaseEvent::Rewrite(text) => {
+                    editor.update(cx, |field, cx| field.replace_all(text.clone(), window, cx));
+                }
+                bases_view::BaseEvent::New { dir, name, props } => {
+                    let result = view.new_note_with(dir, name, props, cx);
+                    base.update(cx, |base, cx| base.created(result, cx));
+                }
+            },
+        );
         let focus = view.read(cx).focus_handle().clone();
         let Some(tab) = self.panes.tabs_mut().find(|tab| tab.id == id) else {
             return;
@@ -1328,6 +1360,9 @@ impl Workspace {
                     .flex_1()
                     .min_h_0()
                     .flex()
+                    // En un panel estrecho no caben la hoja y su esquema: el esquema pasa a otra
+                    // fila, que no se ve, y la hoja conserva su ancho.
+                    .when(self.kit.outline, |d| d.flex_wrap().overflow_hidden())
                     .when_some(tab.schema.as_ref(), |d, (schema, _)| {
                         d.child(div().flex_1().min_w_0().h_full().child(schema.clone()))
                     })
@@ -1341,6 +1376,7 @@ impl Workspace {
                                 .relative()
                                 .flex()
                                 .flex_1()
+                                .when(self.kit.outline, |d| d.flex_basis(px(320.)))
                                 .min_w_0()
                                 .h_full()
                                 .child(self.note_column(tab, path, cx))

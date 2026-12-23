@@ -2,6 +2,7 @@
 //! texto lo hace `crate::reshape` y los enlaces `links::Relocate`, igual que el servidor MCP.
 use super::*;
 use crate::{
+    history,
     links::{self, Relocate},
     reshape,
 };
@@ -21,6 +22,8 @@ pub(super) enum Pick {
     Properties(std::rc::Rc<Vec<crate::properties::Key>>),
     /// El nombre nuevo de esta propiedad en todas las notas.
     RenameProperty(String),
+    /// El nombre nuevo de este tipo, y de su etiqueta en todas las hojas.
+    RenameType(String),
     /// Los espacios de trabajo guardados: a cuál cambiar o (con `true`) cuál borrar.
     Spaces(std::rc::Rc<Vec<crate::spaces::Space>>, bool),
     /// El nombre con el que guardar la disposición de ahora.
@@ -154,6 +157,7 @@ impl Workspace {
             Pick::Extract(..) => "Nombre de la hoja nueva, o una que ya exista".to_owned(),
             Pick::Properties(_) => "Propiedades de la rama: elige una para renombrarla".to_owned(),
             Pick::RenameProperty(key) => format!("Nombre nuevo de «{key}» en todas las hojas"),
+            Pick::RenameType(name) => format!("Nombre nuevo del tipo y de #{name} en las hojas"),
             Pick::Spaces(_, false) => "Cambiar al espacio de trabajo…".to_owned(),
             Pick::Spaces(_, true) => "Borrar el espacio de trabajo…".to_owned(),
             Pick::SaveSpace => "Nombre del espacio (paneles y pestañas de ahora)".to_owned(),
@@ -254,20 +258,51 @@ impl Workspace {
             .rewrite(&into_text, &into_id, &into_id)
             .map_or(into_text.clone(), |(t, _)| t);
         let merged = reshape::merged(&kept, &moved, links::name(&gone_id));
-        if let Err(e) = self.put_text(&into, &into_text, merged, window, cx) {
-            return fail(self, format!("No se pudo fusionar. {e}"), cx);
-        }
-        let mut fixed = 0;
+        let mut others = Vec::new();
         for id in change.affected(&graph) {
             let path = links::path(&root, &id);
             let Ok(text) = self.note_text(&path, cx) else {
                 continue;
             };
-            if let Some((next, _)) = change.rewrite(&text, &id, &id)
-                && self.put_text(&path, &text, next, window, cx).is_ok()
-            {
-                fixed += 1;
+            if let Some((next, _)) = change.rewrite(&text, &id, &id) {
+                others.push((id, path, text, next));
             }
+        }
+        // Se apunta cómo estaba todo antes de tocarlo, para poder deshacerlo de una vez.
+        let edit = |id: &str, before: &str, after: &str| {
+            let mut c =
+                history::Change::new(&root, &format!("{id}.md"), history::Action::Edit, "Tú");
+            (c.before, c.after) = (Some(before.to_owned()), Some(after.to_owned()));
+            c
+        };
+        let mut changes = vec![edit(&into_id, &into_text, &merged)];
+        changes.extend(
+            others
+                .iter()
+                .map(|(id, _, text, next)| edit(id, text, next)),
+        );
+        let mut delete = history::Change::new(
+            &root,
+            &format!("{gone_id}.md"),
+            history::Action::Delete,
+            "Tú",
+        );
+        delete.before = Some(gone_text);
+        changes.push(delete);
+        let noted = storage::data().and_then(|d| history::record(&history::own(&d), changes));
+        if let Err(e) = noted {
+            return fail(
+                self,
+                format!("No se pudo apuntar cómo estaban las hojas, así que no se fusionan. {e}"),
+                cx,
+            );
+        }
+        if let Err(e) = self.put_text(&into, &into_text, merged, window, cx) {
+            return fail(self, format!("No se pudo fusionar. {e}"), cx);
+        }
+        let mut fixed = 0;
+        for (_, path, text, next) in others {
+            fixed += usize::from(self.put_text(&path, &text, next, window, cx).is_ok());
         }
         self.navigate(Navigation::Change(gone.clone(), None, false), window, cx);
         self.navigate(Navigation::Open(into.clone()), window, cx);
@@ -279,13 +314,55 @@ impl Workspace {
                     label(&into)
                 ),
                 n => format!(
-                    "«{}» está ahora al final de «{}». Enlaces corregidos en {n} hojas.",
+                    "«{}» está ahora al final de «{}». Enlaces corregidos en {}.",
                     label(&gone),
-                    label(&into)
+                    label(&into),
+                    super::selection::count(n)
                 ),
             },
             cx,
         );
+    }
+
+    /// Deshace la última fusión hecha en esta rama: las hojas vuelven a ser dos y sus enlaces,
+    /// los de antes. Lo escrito después se conserva; si toca lo mismo, no se cambia nada.
+    pub(super) fn undo_merge(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let root = self.vault.path.clone();
+        let done = storage::data().and_then(|data| {
+            let data = history::own(&data);
+            let group = history::last_group(&data, &root);
+            if group.is_empty() {
+                return Err(io::Error::other("No hay ninguna fusión que deshacer."));
+            }
+            let plan = history::plan(&group, |path| self.note_text(path, cx))?;
+            let mut back = None;
+            for (path, now, text) in plan {
+                match now {
+                    Some(now) => self.put_text(&path, &now, text, window, cx)?,
+                    None => {
+                        outside::restore(&root, &path, &text)?;
+                        self.learn(&path, &text, cx);
+                        back = Some(path);
+                    }
+                }
+            }
+            history::close(&data, group)?;
+            Ok(back)
+        });
+        match done {
+            Ok(back) => {
+                self.survey_links(cx);
+                if let Some(path) = back {
+                    let name = label(&path);
+                    self.navigate(Navigation::Open(path), window, cx);
+                    self.announce(format!("Fusión deshecha: «{name}» vuelve a su sitio."), cx);
+                }
+            }
+            Err(e) => {
+                self.explorer.error = Some(format!("No se pudo deshacer la fusión. {e}"));
+                cx.notify();
+            }
+        }
     }
 
     /// Saca `range` de `source` al final de la nota `into`, que ya existe, y deja un enlace.

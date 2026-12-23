@@ -28,7 +28,13 @@ impl Workspace {
             self.announce("Abre antes la hoja que quieres presentar.", cx);
             return;
         };
-        let pages = crate::slides::split(&editor.read(cx).content);
+        // Como al exportar: una consulta o una incrustación enseñan su contenido.
+        let place = crate::export::Place {
+            note: path.to_owned(),
+            root: self.vault.path.clone(),
+        };
+        let text = crate::export::whole(&editor.read(cx).content, &place, false);
+        let pages = crate::slides::split(&text);
         if pages.is_empty() {
             self.announce("La hoja está vacía: no hay nada que presentar.", cx);
             return;

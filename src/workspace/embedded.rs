@@ -97,6 +97,24 @@ impl Surface {
         }
     }
 
+    /// Pone estas tarjetas en el tablero que se ve, en el punto de la ventana `at`.
+    fn drop_at(&self, cards: &[serde_json::Value], at: Point<Pixels>) -> bool {
+        let (view, bounds) = (self.view.borrow(), self.bounds.get());
+        let (Some(view), Some(bounds)) = (view.as_ref(), bounds) else {
+            return false;
+        };
+        let at = at - bounds.origin;
+        let Ok(cards) = serde_json::to_string(cards) else {
+            return false;
+        };
+        view.evaluate_script(&format!(
+            "window.appDrop?.({cards},{},{})",
+            f32::from(at.x),
+            f32::from(at.y)
+        ))
+        .is_ok()
+    }
+
     pub(super) fn step(&self, step: Step) {
         if let Some(view) = self.view.borrow().as_ref() {
             let _ = match step {
@@ -384,7 +402,21 @@ impl Workspace {
         }
         tab.surface.dark.set(Some(theme::dark(cx)));
         let url = themed(&board.server.local_url(), theme::dark(cx));
-        self.native_page(tab, url, Content::Canvas, cx)
+        // La vista web tapa lo de debajo, pero el arrastre sigue siendo de la ventana: al
+        // soltar una hoja, el tablero la pone donde estaba el puntero.
+        let server = board.server.clone();
+        div()
+            .id("canvas-drop")
+            .flex()
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .on_drop(cx.listener(move |v, drag: &note_drag::DragNote, w, cx| {
+                let at = w.mouse_position();
+                v.drop_cards(drag, &server, |cards| surface.drop_at(cards, at), cx);
+            }))
+            .child(self.native_page(tab, url, Content::Canvas, cx))
+            .into_any_element()
     }
 
     /// El hueco donde va la vista web de la pestaña.

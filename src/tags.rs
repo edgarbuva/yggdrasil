@@ -65,6 +65,10 @@ pub fn find(text: &str) -> Vec<Found> {
         if before.is_some_and(|c| c.is_alphanumeric() || matches!(c, '#' | '&' | '/' | '_')) {
             continue;
         }
+        // `[[#Título]]` lleva a una parte de la misma hoja.
+        if text[..at].ends_with("[[") {
+            continue;
+        }
         let len = text[at + 1..]
             .find(|c: char| !allowed(c))
             .unwrap_or(text.len() - at - 1);
@@ -334,6 +338,7 @@ mod tests {
             names("[x](https://a.b/#ancla) y [[Nota#Sección]]"),
             Vec::<&str>::new()
         );
+        assert_eq!(names("![[#Fórmulas]] y [[#Uno|dos]] [#sí]"), ["sí"]);
         assert_eq!(names("```\n#no\n```\n#sí"), ["sí"]);
         assert_eq!(names("Fin con #barra/."), ["barra"]);
         assert_eq!(names("---\ntitle: #no\n---\n#ñandú"), ["ñandú"]);

@@ -28,6 +28,8 @@ pub(super) enum Place {
     /// Todas las de la bóveda.
     #[default]
     All,
+    /// Las de todas las ramas registradas, juntas.
+    Everywhere,
     /// Las de una carpeta y sus subcarpetas.
     Folder(PathBuf),
     /// Las plantillas de la bóveda.
@@ -78,6 +80,10 @@ pub(super) struct Advanced {
     /// Cuántas notas hay en cada estado, por versión del grafo, para no contarlas en cada cuadro.
     counts: Cell<Option<(u64, [usize; 4])>>,
     rows: Option<Vec<Row>>,
+    /// Las hojas de todas las ramas, solo mientras se ven juntas.
+    wide: Option<Vec<Row>>,
+    /// La hoja de otra rama que hay que abrir en cuanto se cambie a ella.
+    pub after: Option<PathBuf>,
     /// Las filas de `rows` que caben en `place`, en orden.
     shown: Vec<u32>,
     scanning: bool,
@@ -175,6 +181,27 @@ pub(super) fn survey(root: &Path) -> Vec<Row> {
     rows
 }
 
+/// Las hojas de todas las ramas, de la más reciente a la más antigua. Una rama dentro de
+/// otra no repite las suyas.
+fn survey_all(roots: &[PathBuf]) -> Vec<Row> {
+    let mut rows = Vec::new();
+    let mut seen = HashSet::new();
+    for root in roots {
+        for row in survey(root) {
+            if rows.len() < MAX_NOTES && row.kind == Kind::Note && seen.insert(row.path.clone()) {
+                rows.push(row);
+            }
+        }
+    }
+    rows.sort_by(|a, b| {
+        b.modified
+            .cmp(&a.modified)
+            .then_with(|| a.path.cmp(&b.path))
+    });
+    rows.shrink_to_fit();
+    rows
+}
+
 /// Las filas que caben en un sitio y en el filtro, por su posición en `rows`. El estado y las
 /// etiquetas salen del grafo; sin él, ninguna nota pasa un filtro.
 fn select(
@@ -204,7 +231,7 @@ fn select(
     rows.iter()
         .enumerate()
         .filter(|(_, row)| match place {
-            Place::All => row.kind == Kind::Note,
+            Place::All | Place::Everywhere => row.kind == Kind::Note,
             Place::Templates => row.kind == Kind::Template,
             Place::Canvases => row.kind == Kind::Canvas,
             Place::Folder(dir) => row.kind == Kind::Note && row.path.starts_with(dir),
@@ -407,6 +434,7 @@ impl Advanced {
     pub(super) fn rest(&mut self) {
         if self.rows.is_some() || self.vaults.is_some() {
             self.rows = None;
+            self.wide = None;
             self.vaults = None;
             self.trash = None;
             self.previews = RefCell::default();
@@ -439,7 +467,10 @@ impl Advanced {
         self.trash = None;
         self.previews = RefCell::default();
         self.shown = Vec::new();
-        self.place = Place::All;
+        // Quien mira todas las ramas sigue viéndolas al abrir una hoja de otra.
+        if self.place != Place::Everywhere {
+            self.place = Place::All;
+        }
         self.filter = Filter::default();
         self.counts.set(None);
         self.new_menu = None;
@@ -448,11 +479,27 @@ impl Advanced {
         self.scanning = false;
     }
 
+    /// Lo que se está enseñando: el índice de la rama o el de todas.
+    fn listed(&self) -> Option<&[Row]> {
+        match self.place {
+            Place::Everywhere => self.wide.as_deref(),
+            _ => self.rows.as_deref(),
+        }
+    }
+
+    /// La rama de una hoja: la registrada más profunda que la contiene.
+    fn vault_of(&self, path: &Path) -> Option<&Vault> {
+        self.vaults
+            .as_deref()?
+            .iter()
+            .filter(|v| path.starts_with(&v.path))
+            .max_by_key(|v| v.path.as_os_str().len())
+    }
+
     fn refilter(&mut self, graph: Option<&Graph>, root: &Path) {
         self.shifts = self.shifts.wrapping_add(1);
         self.shown = self
-            .rows
-            .as_deref()
+            .listed()
             .map(|rows| select(rows, &self.place, &self.filter, graph, root))
             .unwrap_or_default();
     }
@@ -504,13 +551,21 @@ impl Advanced {
                 },
             },
         };
-        rows.insert(
-            0,
-            Row {
-                modified: now(),
-                ..row
-            },
-        );
+        let row = Row {
+            modified: now(),
+            ..row
+        };
+        if let Some(wide) = self.wide.as_mut().filter(|_| row.kind == Kind::Note) {
+            wide.retain(|r| *r.path != *path);
+            wide.insert(
+                0,
+                Row {
+                    path: path.into(),
+                    ..row
+                },
+            );
+        }
+        rows.insert(0, row);
         self.refilter(graph, root);
     }
 }
@@ -529,12 +584,18 @@ impl Workspace {
         state.scanning = true;
         let epoch = state.epoch;
         let root = self.vault.path.clone();
+        let everywhere = state.place == Place::Everywhere;
         let job = cx.background_executor().spawn(async move {
             let vaults = storage::registry().and_then(|file| storage::load(&file));
-            (survey(&root), vaults)
+            let wide = everywhere.then(|| {
+                let mut roots = vec![root.clone()];
+                roots.extend(vaults.iter().flatten().map(|v| v.path.clone()));
+                survey_all(&roots)
+            });
+            (survey(&root), wide, vaults)
         });
         cx.spawn(async move |this, cx| {
-            let (rows, vaults) = job.await;
+            let (rows, wide, vaults) = job.await;
             this.update(cx, |view, cx| {
                 let state = &mut view.advanced;
                 if state.epoch != epoch {
@@ -542,6 +603,9 @@ impl Workspace {
                 }
                 state.scanning = false;
                 state.rows = Some(rows);
+                // Si entretanto se pidió o se dejó de ver todas las ramas, manda lo de ahora.
+                state.wide = wide.filter(|_| state.place == Place::Everywhere);
+                state.again |= state.place == Place::Everywhere && state.wide.is_none();
                 if let Ok(vaults) = vaults {
                     state.vaults = Some(vaults);
                 }
@@ -569,6 +633,7 @@ impl Workspace {
             return;
         };
         if path.parent() == Some(folder)
+            || !path.starts_with(&self.vault.path)
             || !folder.starts_with(&self.vault.path)
             || self.explorer.busy
         {
@@ -586,7 +651,7 @@ impl Workspace {
     /// Las hojas de la lista de la vista avanzada, en el orden en que se ven.
     pub(super) fn listed_paths(&self) -> Vec<PathBuf> {
         let state = &self.advanced;
-        let Some(rows) = state.rows.as_deref() else {
+        let Some(rows) = state.listed() else {
             return Vec::new();
         };
         state
@@ -600,17 +665,56 @@ impl Workspace {
     fn show_place(&mut self, place: Place, cx: &mut Context<Self>) {
         let state = &mut self.advanced;
         if state.place != place {
+            let everywhere = place == Place::Everywhere;
             state.place = place;
+            // El índice de todas las ramas solo ocupa memoria mientras se mira. Los estados
+            // y las etiquetas solo se conocen de la rama abierta.
+            state.wide = None;
+            if everywhere {
+                state.filter = Filter::default();
+            }
             state.refilter(self.links.graph().map(|g| &**g), &self.vault.path);
             state.scroll.scroll_to_item(0, ScrollStrategy::Top);
+            if everywhere {
+                self.survey_notes(cx);
+            }
         }
         cx.notify();
+    }
+
+    /// Abre una hoja de la lista. Si es de otra rama, cambia a ella primero.
+    pub(super) fn open_listed(&mut self, path: PathBuf, w: &mut Window, cx: &mut Context<Self>) {
+        let other = (!path.starts_with(&self.vault.path)
+            || self.advanced.place == Place::Everywhere)
+            .then(|| self.advanced.vault_of(&path))
+            .flatten()
+            .filter(|v| v.path != self.vault.path)
+            .map(|v| v.path.clone());
+        match other {
+            Some(root) => {
+                self.switch(root, w, cx);
+                // Si no se puede cambiar ahora, `switch` ya dijo por qué.
+                if self.explorer.busy {
+                    self.advanced.after = Some(path);
+                }
+            }
+            None => self.navigate(Navigation::Open(path), w, cx),
+        }
+    }
+
+    /// Si esta hoja de la lista es de la rama abierta: solo esas se mueven o se borran.
+    pub(super) fn listed_here(&self, path: &Path) -> bool {
+        path.starts_with(&self.vault.path)
     }
 
     /// Cambia el filtro de la lista. Pulsar el que ya está puesto lo quita.
     fn filter_notes(&mut self, filter: Filter, cx: &mut Context<Self>) {
         let state = &mut self.advanced;
         if state.filter != filter {
+            if state.place == Place::Everywhere && filter.any() {
+                state.place = Place::All;
+                state.wide = None;
+            }
             state.filter = filter;
             state.refilter(self.links.graph().map(|g| &**g), &self.vault.path);
             state.scroll.scroll_to_item(0, ScrollStrategy::Top);
@@ -887,6 +991,18 @@ impl Workspace {
                     v.move_listed(&drag.0, &root, w, cx)
                 })),
             )
+            .children((branches > 1).then(|| {
+                self.nav_item(
+                    "every-note",
+                    "vault",
+                    "Hojas de todas las ramas",
+                    count(state.wide.as_deref().map(<[Row]>::len)),
+                    0.,
+                    cx,
+                )
+                .when(state.place == Place::Everywhere, |d| d.bg(t.accent_soft))
+                .on_click(cx.listener(|v, _, _, cx| v.show_place(Place::Everywhere, cx)))
+            }))
             .child(
                 self.nav_item(
                     "templates",
@@ -1172,6 +1288,7 @@ impl Workspace {
         let state = &self.advanced;
         let title: SharedString = match &state.place {
             Place::All => "Todas las hojas".into(),
+            Place::Everywhere => "Todas las ramas".into(),
             Place::Templates => "Plantillas".into(),
             Place::Canvases => "Canvas".into(),
             Place::Folder(dir) => label(dir).into(),
@@ -1236,7 +1353,7 @@ impl Workspace {
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(title),
             )
-            .when(state.rows.is_some(), |d| {
+            .when(state.listed().is_some(), |d| {
                 d.child(
                     div()
                         .text_size(px(12.))
@@ -1251,7 +1368,7 @@ impl Workspace {
             .any()
             .then(|| motion::enter(("chips", state.shifts), self.filter_chips(cx)));
         let count = state.shown.len();
-        let body = if state.rows.is_none() {
+        let body = if state.listed().is_none() {
             div()
                 .flex_1()
                 .p(px(16.))
@@ -1481,10 +1598,19 @@ impl Workspace {
         let t = theme::of(cx);
         let dark = theme::dark(cx);
         let state = &self.advanced;
-        let row = state.rows.as_deref()?.get(*state.shown.get(i)? as usize)?;
+        let row = state.listed()?.get(*state.shown.get(i)? as usize)?;
         let path = row.path.to_path_buf();
         let active = self.panes.items[&self.panes.active].tab().shown() == Some(&*row.path);
-        let folder = crumbs(&self.vault.path, &row.path).join(" / ");
+        let here = self.listed_here(&row.path);
+        let folder = if state.place == Place::Everywhere {
+            state.vault_of(&row.path).map_or_else(String::new, |vault| {
+                let mut parts = crumbs(&vault.path, &row.path);
+                parts.insert(0, vault.name());
+                parts.join(" / ")
+            })
+        } else {
+            crumbs(&self.vault.path, &row.path).join(" / ")
+        };
         let menu_path = path.clone();
         let open = path.clone();
         let board = row.kind == Kind::Canvas;
@@ -1680,11 +1806,7 @@ impl Workspace {
                         ),
                 )
                 .on_mouse_down(MouseButton::Left, |_, w, _| w.prevent_default())
-                .on_click(
-                    cx.listener(move |v, _, w, cx| {
-                        v.navigate(Navigation::Open(open.clone()), w, cx)
-                    }),
-                )
+                .on_click(cx.listener(move |v, _, w, cx| v.open_listed(open.clone(), w, cx)))
                 // Arrastrada fuera de la ventana, la hoja llega a otra app: a un agente, por
                 // ejemplo, que recibe su archivo.
                 .on_drag(note_drag::ListDrag(path.clone()), |drag, offset, _, cx| {
@@ -1697,7 +1819,9 @@ impl Workspace {
                 .on_mouse_down(
                     MouseButton::Right,
                     cx.listener(move |v, e: &MouseDownEvent, w, cx| {
-                        v.show_context(menu_path.clone(), false, e.position, w, cx);
+                        if here {
+                            v.show_context(menu_path.clone(), false, e.position, w, cx);
+                        }
                         cx.stop_propagation();
                     }),
                 ),
@@ -1731,8 +1855,7 @@ impl Workspace {
         state.reading = true;
         let epoch = state.epoch;
         let modified: HashMap<Box<Path>, u64> = state
-            .rows
-            .as_deref()
+            .listed()
             .unwrap_or_default()
             .iter()
             .filter(|r| wanted.contains(&r.path))
@@ -1994,6 +2117,7 @@ impl Workspace {
 mod tests {
     use super::{
         Advanced, Filter, Graph, Path, Place, Row, Status, UNIX_EPOCH, ago, fs, io, select, survey,
+        survey_all,
     };
 
     #[test]
@@ -2045,6 +2169,20 @@ mod tests {
         assert_eq!(pick(&Place::All), [0, 1, 2]);
         assert_eq!(pick(&Place::Templates), [3]);
         assert_eq!(pick(&Place::Folder(root.join("Proyectos"))), [0, 1]);
+        // Todas las ramas juntas: sin plantillas, y una rama dentro de otra no repite.
+        let other = tempfile::tempdir()?;
+        fs::File::create(other.path().join("Otra.md"))?.set_modified(at(250))?;
+        let all = survey_all(&[
+            root.to_owned(),
+            root.join("Proyectos"),
+            other.path().to_owned(),
+            root.join("No existe"),
+        ]);
+        let names: Vec<_> = all
+            .iter()
+            .map(|r| r.path.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(names, ["Nueva.md", "Otra.md", "Plan.md", "Vieja.md"]);
         Ok(())
     }
 

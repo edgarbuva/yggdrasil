@@ -140,7 +140,7 @@ impl Home {
             }))
     }
 
-    fn options(&self, menu: &Menu, cx: &Context<Self>) -> Div {
+    fn options(&self, menu: &Menu, cx: &Context<Self>) -> Stateful<Div> {
         let t = theme::of(cx);
         let item =
             |icon,
@@ -156,8 +156,7 @@ impl Home {
                     },
                 ))
             };
-        ui::menu(t)
-            .track_focus(&menu.focus)
+        ui::arrows(ui::menu(t).id("vault-options-menu"), &menu.focus)
             .w(px(290.))
             .on_mouse_down_out(cx.listener(|home, _, _, cx| {
                 home.menu = None;

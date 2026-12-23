@@ -36,8 +36,15 @@ pub(super) enum Command {
     FromType,
     EditType,
     TypeBase,
+    RenameType,
     DeleteType,
     ExportCanvas,
+    SyncCanvas,
+    ImportFolder,
+    ImportFile,
+    Record,
+    Highlights,
+    Ask,
     Capture,
     NoteCard,
     FileCard,
@@ -47,6 +54,7 @@ pub(super) enum Command {
     Outline,
     Bookmark,
     Merge,
+    UndoMerge,
     Extract,
     BlockRef,
     Present,
@@ -60,7 +68,7 @@ pub(super) enum Command {
     Manual,
 }
 
-const COMMANDS: [(Command, &str, &str, &str); 50] = [
+const COMMANDS: [(Command, &str, &str, &str); 58] = [
     (Command::NewNote, "note-plus", "Nueva hoja", "N"),
     (Command::Today, "calendar", "Hoja de hoy", "Mayús+D"),
     (Command::Journal, "calendar", "Diario continuo", "Mayús+J"),
@@ -86,6 +94,7 @@ const COMMANDS: [(Command, &str, &str, &str); 50] = [
     (Command::NewType, "hash", "Nuevo tipo", ""),
     (Command::EditType, "pencil", "Editar un tipo", ""),
     (Command::TypeBase, "table", "Abrir la Base de un tipo", ""),
+    (Command::RenameType, "pencil", "Renombrar un tipo", ""),
     (Command::DeleteType, "trash", "Borrar un tipo", ""),
     (
         Command::ExportCanvas,
@@ -93,6 +102,37 @@ const COMMANDS: [(Command, &str, &str, &str); 50] = [
         "Exportar tablero a JSON Canvas (Obsidian)",
         "",
     ),
+    (
+        Command::SyncCanvas,
+        "restart",
+        "Sincronizar tablero con Obsidian (.canvas), o dejar de hacerlo",
+        "",
+    ),
+    (
+        Command::ImportFolder,
+        "folder",
+        "Importar una carpeta (Obsidian, Bear, Notion, Markdown), o parar",
+        "",
+    ),
+    (
+        Command::ImportFile,
+        "restore",
+        "Importar un archivo (.zip, .bear2bk, .enex), o parar",
+        "",
+    ),
+    (
+        Command::Record,
+        "mic",
+        "Grabar audio en la hoja, o parar",
+        "",
+    ),
+    (
+        Command::Highlights,
+        "pencil",
+        "Pasar los subrayados de un PDF a una hoja",
+        "",
+    ),
+    (Command::Ask, "spark", "Preguntar a la rama o resumirla", ""),
     (Command::Capture, "pencil", "Captura rápida", ""),
     (Command::NoteCard, "note", "Añadir hoja al tablero", ""),
     (
@@ -148,6 +188,12 @@ const COMMANDS: [(Command, &str, &str, &str); 50] = [
     (Command::Focus, "focus", "Modo foco", "Mayús+M"),
     (Command::Present, "monitor", "Presentar la hoja", ""),
     (Command::Merge, "note", "Fusionar con otra hoja…", ""),
+    (
+        Command::UndoMerge,
+        "clock",
+        "Deshacer la última fusión de hojas",
+        "",
+    ),
     (
         Command::Extract,
         "note-plus",
@@ -253,6 +299,8 @@ pub(super) enum TemplateUse {
     TypeEdit,
     /// Abrir la Base de un tipo.
     TypeBase,
+    /// Cambiar el nombre de un tipo.
+    TypeRename,
     /// Enviar un tipo a la papelera.
     TypeDelete,
 }
@@ -262,7 +310,11 @@ impl TemplateUse {
     fn types(&self) -> bool {
         matches!(
             self,
-            Self::TypeNote(_) | Self::TypeEdit | Self::TypeBase | Self::TypeDelete
+            Self::TypeNote(_)
+                | Self::TypeEdit
+                | Self::TypeBase
+                | Self::TypeRename
+                | Self::TypeDelete
         )
     }
 }
@@ -577,6 +629,7 @@ impl Workspace {
                 TemplateUse::TypeNote(_) => "Elige el tipo de la hoja",
                 TemplateUse::TypeEdit => "Tipo que abrir para cambiarlo",
                 TemplateUse::TypeBase => "Tipo cuya Base abrir",
+                TemplateUse::TypeRename => "Tipo al que cambiar el nombre",
                 TemplateUse::TypeDelete => "Tipo que enviar a la papelera",
             }
             .into();
@@ -721,6 +774,13 @@ impl Workspace {
                         .into_iter()
                         .collect();
                 }
+                Some(super::reshaping::Pick::RenameType(old)) => {
+                    let name = query.trim().trim_start_matches('#');
+                    palette.hits = (!name.is_empty() && name != old)
+                        .then(|| Hit::Rename(name.to_owned()))
+                        .into_iter()
+                        .collect();
+                }
                 Some(super::reshaping::Pick::Card(board)) => {
                     let docs = palette.docs.as_deref().unwrap_or_default();
                     palette.hits.retain(
@@ -853,6 +913,7 @@ impl Workspace {
                     return;
                 };
                 let (purpose, template) = (purpose.clone(), templates[*i].path.clone());
+                let name = templates[*i].name.clone();
                 self.close_palette(window, cx);
                 match purpose {
                     TemplateUse::Create(dir) => self.create_from(dir, template, window, cx),
@@ -863,6 +924,9 @@ impl Workspace {
                     TemplateUse::TypeNote(dir) => self.create_from(dir, template, window, cx),
                     TemplateUse::TypeEdit => self.open_in_tab(template, window, cx),
                     TemplateUse::TypeBase => self.open_type_base(template, window, cx),
+                    TemplateUse::TypeRename => {
+                        self.open_pick(super::reshaping::Pick::RenameType(name), window, cx)
+                    }
                 }
             }
             Some(Hit::NewType(name)) => {
@@ -919,6 +983,12 @@ impl Workspace {
                 self.save_space(name, cx);
             }
             Some(Hit::Rename(to)) => {
+                if let Some(super::reshaping::Pick::RenameType(from)) = &palette.pick {
+                    let (from, to) = (from.clone(), to.clone());
+                    self.close_palette(window, cx);
+                    self.rename_type(from, to, window, cx);
+                    return;
+                }
                 if let Some(super::reshaping::Pick::RenameProperty(from)) = &palette.pick {
                     let (from, to) = (from.clone(), to.clone());
                     self.close_palette(window, cx);
@@ -995,8 +1065,15 @@ impl Workspace {
             Command::FromType => self.pick_template(TemplateUse::TypeNote(root), window, cx),
             Command::EditType => self.pick_template(TemplateUse::TypeEdit, window, cx),
             Command::TypeBase => self.pick_template(TemplateUse::TypeBase, window, cx),
+            Command::RenameType => self.pick_template(TemplateUse::TypeRename, window, cx),
             Command::DeleteType => self.pick_template(TemplateUse::TypeDelete, window, cx),
             Command::ExportCanvas => self.export_canvas(cx),
+            Command::SyncCanvas => self.sync_canvas(cx),
+            Command::ImportFolder => self.import(true, window, cx),
+            Command::ImportFile => self.import(false, window, cx),
+            Command::Record => self.toggle_recording(window, cx),
+            Command::Highlights => self.gather_highlights(window, cx),
+            Command::Ask => self.open_ask(window, cx),
             Command::Capture => crate::capture::open(false, cx),
             Command::NoteCard => self.start_note_card(window, cx),
             Command::FileCard => self.start_file_card(cx),
@@ -1006,6 +1083,7 @@ impl Workspace {
             Command::Outline => self.toggle_outline(cx),
             Command::Bookmark => self.bookmark_current(cx),
             Command::Merge => self.start_merge(window, cx),
+            Command::UndoMerge => self.undo_merge(window, cx),
             Command::Extract => self.start_extract(window, cx),
             Command::BlockRef => self.copy_block_ref(window, cx),
             Command::Present => self.start_slides(window, cx),
@@ -1233,6 +1311,8 @@ impl Workspace {
                         }
                     } else if palette.docs.is_none() {
                         "Leyendo las hojas…".to_owned()
+                    } else if query.trim().is_empty() {
+                        "Escribe un nombre.".to_owned()
                     } else {
                         format!("Nada coincide con «{query}».")
                     };

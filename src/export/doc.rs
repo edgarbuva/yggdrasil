@@ -37,6 +37,8 @@ pub enum Block {
 pub struct Formula {
     pub latex: String,
     pub display: bool,
+    /// Con las macros y los números de la nota, para traducirla a otra notación.
+    pub applied: String,
     pub made: crate::math::Formula,
 }
 
@@ -60,10 +62,12 @@ fn formula(latex: &str, display: bool) -> Option<Rc<Formula>> {
         });
         Some(notation.apply(latex, at.flatten()).into_owned())
     });
-    let made = crate::math::compose(applied.as_deref().unwrap_or(latex), display, INK).ok()?;
+    let applied = applied.unwrap_or_else(|| latex.to_owned());
+    let made = crate::math::compose(&applied, display, INK).ok()?;
     Some(Rc::new(Formula {
         latex: latex.trim().to_owned(),
         display,
+        applied,
         made,
     }))
 }

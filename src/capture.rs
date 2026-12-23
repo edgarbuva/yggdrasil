@@ -15,10 +15,12 @@ use std::{
 };
 
 mod hotkey;
-pub use hotkey::{LABEL as HOTKEY_LABEL, SUPPORTED as HOTKEY_SUPPORTED};
+pub use hotkey::{Combo, SUPPORTED as HOTKEY_SUPPORTED};
 
 /// Si el atajo de todo el sistema está puesto.
 const HOTKEY: &str = "capture_hotkey";
+/// Cuál es, si no es el de siempre.
+const HOTKEY_KEYS: &str = "capture_hotkey_keys";
 /// Dónde va lo apuntado: «diario» o «bandeja».
 const TARGET: &str = "capture_target";
 /// La nota de la bandeja de entrada, en la raíz de la bóveda.
@@ -67,10 +69,38 @@ pub fn hotkey_on() -> bool {
             .unwrap_or(true)
 }
 
+/// El atajo está activado pero no se pudo poner: lo tiene otro programa.
+pub fn hotkey_taken() -> bool {
+    hotkey_on() && !hotkey::active()
+}
+
+/// El atajo elegido, o el de siempre.
+pub fn combo() -> Combo {
+    storage::setting(HOTKEY_KEYS)
+        .and_then(|v| Combo::load(&v))
+        .unwrap_or_default()
+}
+
+/// Cambia el atajo. Si otro programa tiene el nuevo, se queda el que había.
+pub fn set_combo(new: &Combo, cx: &mut App) -> Result<(), String> {
+    let old = combo();
+    hotkey::unregister();
+    if !hotkey::register(new) {
+        if hotkey_on() {
+            hotkey::register(&old);
+        }
+        return Err(format!("Otro programa ya usa {}.", new.label()));
+    }
+    storage::remember(cx, HOTKEY_KEYS, new.save());
+    storage::remember(cx, HOTKEY, true.into());
+    cx.refresh_windows();
+    Ok(())
+}
+
 pub fn set_hotkey(on: bool, cx: &mut App) {
     storage::remember(cx, HOTKEY, on.into());
     if on {
-        hotkey::register();
+        hotkey::register(&combo());
     } else {
         hotkey::unregister();
     }
@@ -81,7 +111,7 @@ pub fn set_hotkey(on: bool, cx: &mut App) {
 pub fn init(cx: &mut App) {
     let presses = hotkey::listen();
     if hotkey_on() {
-        hotkey::register();
+        hotkey::register(&combo());
     }
     let Some(mut presses) = presses else { return };
     cx.spawn(async move |cx| {

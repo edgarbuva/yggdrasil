@@ -168,6 +168,132 @@ fn links_lead_nowhere() -> io::Result<()> {
 }
 
 #[test]
+fn a_base_answers_with_formulas_and_summaries() {
+    let mut b = setup().unwrap();
+    for (name, pages) in [("Uno", 100), ("Dos", 250)] {
+        let text = format!("---\npaginas: {pages}\n---\n");
+        fs::write(b.root.join(format!("{name}.md")), text).unwrap();
+    }
+    let definition = "filters: paginas > 0\nformulas:\n  doble: paginas * 2\nviews:\n  - type: table\n    \
+                      order: [file.name, paginas, formula.doble]\n    summaries:\n      paginas: Sum\n";
+    let reply = b
+        .run(
+            "query_base",
+            json!({ "definition": definition, "limit": 1 }),
+        )
+        .unwrap();
+    let reply: Value = serde_json::from_str(&reply).unwrap();
+    assert_eq!(reply["rows"].as_array().unwrap().len(), 1);
+    // De las dos hojas, aunque la página solo traiga una.
+    let sum = &reply["summaries"]["paginas"];
+    assert_eq!(sum["value"].to_string().trim_matches('"'), "350", "{reply}");
+    let twice = reply["rows"][0]["values"]["formula.doble"].to_string();
+    assert!(["200", "500"].contains(&twice.trim_matches('"')), "{reply}");
+}
+
+#[test]
+fn highlights_are_read_only_from_a_pdf_in_the_vault() {
+    let mut b = setup().unwrap();
+    fs::write(b.root.join("a.pdf"), crate::highlights::tests::sample()).unwrap();
+    fs::write(b.root.join("b.txt"), "x").unwrap();
+    let mut ask = |args: Value| b.run("read_highlights", args);
+    let first: Value =
+        serde_json::from_str(&ask(json!({ "path": "a.pdf", "limit": 3 })).unwrap()).unwrap();
+    assert_eq!(first["total"], 4);
+    assert_eq!(first["highlights"][0]["text"], "ñandú corre");
+    assert_eq!(first["highlights"][2]["kind"], "nota");
+    let rest = ask(json!({ "path": "a.pdf", "cursor": first["cursor"] })).unwrap();
+    let rest: Value = serde_json::from_str(&rest).unwrap();
+    assert_eq!(rest["highlights"].as_array().unwrap().len(), 1);
+    assert!(rest["cursor"].is_null());
+    for path in ["b.txt", "no.pdf", "../a.pdf", ""] {
+        assert!(ask(json!({ "path": path })).is_err(), "{path}");
+    }
+}
+
+#[test]
+fn attachments_are_listed_by_kind_note_and_page() {
+    let mut b = setup().unwrap();
+    fs::create_dir_all(b.root.join("adjuntos/.oculta")).unwrap();
+    fs::create_dir(b.root.join("Notas")).unwrap();
+    for (name, days) in [("foto uno.png", 3), ("Grabación.m4a", 1), ("a.pdf", 2)] {
+        let path = b.root.join("adjuntos").join(name);
+        fs::write(&path, "12345").unwrap();
+        let at = std::time::SystemTime::now() - std::time::Duration::from_secs(days * 86400);
+        fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(at)
+            .unwrap();
+    }
+    fs::write(b.root.join("adjuntos/.oculta/x.png"), "x").unwrap();
+    fs::write(
+        b.root.join("Notas/Hoja.md"),
+        "![f](<../adjuntos/foto uno.png>) y [pdf](../adjuntos/a.pdf#page=2) [f](../../fuera.md)",
+    )
+    .unwrap();
+    let mut ask = |args: Value| -> Value {
+        serde_json::from_str(&b.run("list_attachments", args).unwrap()).unwrap()
+    };
+    let names = |v: &Value| -> Vec<String> {
+        let all = v["attachments"].as_array().unwrap();
+        let name = |a: &Value| a["path"].as_str().unwrap().to_owned();
+        all.iter().map(name).collect()
+    };
+    let first = ask(json!({ "limit": 2 }));
+    assert_eq!(names(&first), ["adjuntos/Grabación.m4a", "adjuntos/a.pdf"]);
+    assert_eq!(
+        (first["total"].as_u64(), first["total_bytes"].as_u64()),
+        (Some(3), Some(15))
+    );
+    let rest = ask(json!({ "limit": 2, "cursor": first["cursor"] }));
+    assert_eq!(names(&rest), ["adjuntos/foto uno.png"]);
+    assert!(rest["cursor"].is_null());
+    assert_eq!(
+        names(&ask(json!({ "kind": "audio" }))),
+        ["adjuntos/Grabación.m4a"]
+    );
+    let used = ask(json!({ "note": "Notas/Hoja" }));
+    assert_eq!(names(&used), ["adjuntos/a.pdf", "adjuntos/foto uno.png"]);
+    assert!(b.run("list_attachments", json!({ "kind": "x" })).is_err());
+    assert!(
+        b.run("list_attachments", json!({ "note": "../fuera" }))
+            .is_err()
+    );
+}
+
+#[test]
+fn imports_only_what_another_app_exported() {
+    let mut b = setup().unwrap();
+    let vault = b.base.join("Obsidian");
+    fs::create_dir_all(vault.join(".obsidian")).unwrap();
+    fs::write(vault.join("Idea.md"), "[[Otra]]\n").unwrap();
+    let out = b.run("import", json!({ "source": vault })).unwrap();
+    let out: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(out["folder"], "Importado de Obsidian");
+    assert_eq!(
+        (out["notes"].as_u64(), out["failed"].as_u64()),
+        (Some(1), Some(0))
+    );
+    let report = json!({ "path": out["report"] });
+    assert!(b.run("read_note", report).unwrap().contains("«Otra»"));
+    let changes = b.run("list_changes", json!({})).unwrap();
+    assert!(changes.contains("Importado de Obsidian"), "{changes}");
+    // Una carpeta cualquiera, una rama sin permiso, lo que la contiene y los datos de la app.
+    let loose = b.base.join("Suelta");
+    fs::create_dir(&loose).unwrap();
+    fs::write(loose.join("a.md"), "x").unwrap();
+    let secret = b.base.join("Privada");
+    fs::create_dir(secret.join(".obsidian")).unwrap();
+    for source in [loose, secret, b.base.clone(), b.session.data.clone()] {
+        assert!(b.run("import", json!({ "source": source })).is_err());
+    }
+    assert!(b.run("import", json!({ "source": "Obsidian" })).is_err());
+    assert_eq!(fs::read_dir(&b.root).unwrap().count(), 1);
+}
+
+#[test]
 fn builds_and_dresses_a_vault() -> io::Result<()> {
     let mut b = setup()?;
     let path = "Proyectos/Web/Plan.md";
@@ -1359,6 +1485,19 @@ fn types_are_listed_and_notes_are_created_with_their_fields() -> io::Result<()> 
         .unwrap_err();
     assert!(error.contains("cumpleaños"), "{error}");
     assert!(!b.root.join("Luis.md").exists());
+    // Un campo obligatorio se pide antes de crear nada.
+    fs::write(
+        b.root.join(".yggdrasil/types/cliente.md"),
+        "---\nempresa: texto obligatorio\n---\n",
+    )?;
+    let listed: Value = serde_json::from_str(&b.run("list_types", json!({})).unwrap())?;
+    assert_eq!(listed["types"][0]["fields"][0]["required"], true);
+    let ask = |props: Value| json!({ "path": "Zeta.md", "type": "cliente", "properties": props });
+    let error = b.run("create_note", ask(json!({}))).unwrap_err();
+    assert!(error.contains("empresa"), "{error}");
+    assert!(!b.root.join("Zeta.md").exists());
+    b.run("create_note", ask(json!({ "empresa": "Zeta" })))
+        .unwrap();
     let error = b
         .run(
             "create_note",

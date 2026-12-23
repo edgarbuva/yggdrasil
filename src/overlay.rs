@@ -35,6 +35,10 @@ pub fn open(
 ) {
     // Puede llegar a mitad de una actualización de la ventana activa.
     cx.defer(move |cx| {
+        // Bloqueada no se vería, y se llevaría lo que se escribe como contraseña.
+        if crate::lockscreen::is_locked(cx) {
+            return;
+        }
         let Some(handle) = cx
             .active_window()
             .or_else(|| cx.windows().into_iter().next())

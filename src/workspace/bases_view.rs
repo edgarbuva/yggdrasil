@@ -7,6 +7,7 @@ use crate::bases::{
     query::{Table, fingerprint, query, sort_rows, watched},
 };
 use crate::{
+    pictures::{Look, Pictures, Want},
     properties::{self, Kind, Value},
     theme::Theme,
 };
@@ -14,6 +15,8 @@ use gpui::{UniformListScrollHandle, uniform_list};
 use std::sync::Arc;
 
 mod board;
+mod tools;
+use tools::{Panel, Tools};
 
 /// Pausa tras teclear en el YAML o guardar una nota antes de repetir la consulta.
 const PAUSE: Duration = Duration::from_millis(300);
@@ -31,6 +34,14 @@ pub(super) enum BaseEvent {
         path: PathBuf,
         key: String,
         value: Option<Value>,
+    },
+    /// El YAML de la Base, cambiado desde sus botones.
+    Rewrite(String),
+    /// Una hoja nueva con sus propiedades. El resultado vuelve con `created`.
+    New {
+        dir: PathBuf,
+        name: String,
+        props: Vec<(String, Value)>,
     },
 }
 
@@ -74,8 +85,12 @@ pub(super) struct BasesView {
     editing: Option<CellEdit>,
     /// Por qué no se guardó la última celda.
     problem: Option<String>,
-    /// Calendario: el primer día del mes que se ve; `None` es el de hoy.
+    /// Calendario: un día del mes o de la semana que se ve; `None` es hoy.
     month: Option<jiff::civil::Date>,
+    /// El panel de botones abierto.
+    tools: Option<Tools>,
+    /// Las portadas de las tarjetas que se ven.
+    covers: Pictures,
     /// Las notas de las filas y de sus relaciones, con la huella de cuando se consultaron:
     /// si otro programa cambia una, la tabla se repite.
     watch: Arc<[PathBuf]>,
@@ -100,6 +115,8 @@ impl BasesView {
             editing: None,
             problem: None,
             month: None,
+            tools: None,
+            covers: Pictures::default(),
             watch: Arc::from([]),
             print: 0,
             _looking: Self::look(cx),
@@ -110,6 +127,11 @@ impl BasesView {
 
     pub(super) fn focus_handle(&self) -> &FocusHandle {
         &self.focus
+    }
+
+    /// La pestaña dejó de verse: suelta los píxeles de las portadas.
+    pub(super) fn rest(&self) {
+        self.covers.rest();
     }
 
     /// El YAML cambió: se relee tras una pausa, por si se sigue escribiendo.
@@ -441,7 +463,8 @@ impl BasesView {
 }
 
 impl Render for BasesView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let covers = self.look_covers(window, cx);
         let t = theme::of(cx);
         let busy = self.query.is_some();
         let summary = match (&self.table, &self.error) {
@@ -522,6 +545,7 @@ impl Render for BasesView {
                     .text_color(t.danger)
                     .child(p)
             }))
+            .child(self.buttons(t, cx))
             .children(warnings.map(|w| {
                 div()
                     .flex_1()
@@ -540,7 +564,7 @@ impl Render for BasesView {
                 self.kanban(table, t, cx).into_any_element()
             }
             (Some(table), None) if table.kind == "cards" => {
-                self.cards(table, t, cx).into_any_element()
+                self.cards(table, covers, t, cx).into_any_element()
             }
             (Some(table), None) if table.kind == "calendar" => {
                 self.calendar(table, t, cx).into_any_element()
@@ -598,6 +622,7 @@ impl Render for BasesView {
                         .flex_1()
                         .px(px(input::GUTTER - 10.)),
                     )
+                    .child(self.sums(table, t, cx))
                     .into_any_element()
             }
             (None, None) => div().into_any_element(),
@@ -609,6 +634,7 @@ impl Render for BasesView {
             .flex_col()
             .bg(t.canvas)
             .child(bar)
+            .children(self.panel(t, cx))
             .child(body)
     }
 }

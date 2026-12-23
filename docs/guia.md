@@ -41,18 +41,20 @@ Con una hoja o con varias, «Mover a otra rama…» lista las demás ramas. Las 
 ## Canvas colaborativo
 
 1. Pulsa el lápiz **Nuevo canvas** en el explorador o haz clic derecho en una carpeta y elige **Nuevo canvas aquí**. Escribe el nombre. La rama guarda un archivo independiente con extensión `.ycanvas`. Los canvas y sus adjuntos quedan fuera de Memorias.
-2. En Windows y macOS dibuja directamente en la pestaña del canvas. En Linux, o si el motor integrado no está disponible, pulsa **Abrir editor en el navegador**. Mantén la pestaña de Drasil abierta. Puedes trabajar sin internet y sin compartir.
+2. En Windows y macOS dibuja directamente en la pestaña del canvas. En Linux, o si el motor integrado no está disponible, pulsa **Abrir editor en el navegador**: desde él también se abren las hojas de las tarjetas, en Drasil. Mantén la pestaña de Drasil abierta. Puedes trabajar sin internet y sin compartir.
 3. Dibuja con **Pluma** o toca la pluma inferior para elegir un instrumento. El color y el grosor permanecen visibles abajo. Para mover el lienzo usa **Mano**. Con **Seleccionar** y **Editar** puedes modificar objetos. En **Menú** puedes guardar el encuadre como escena, activar la cuadrícula o elegir **Solo lápiz**.
 
 ### Tarjetas de hojas, PDFs y webs
 
 Una tarjeta lleva a algo: una hoja de la rama, un archivo (un PDF o una imagen) o una página web. Se ve como una ficha con un icono (📝 hoja, 📕 PDF, 🖼️ imagen, 🔗 web) y su nombre, y se mueve, se une con flechas y se colorea como cualquier forma.
 
-- **Hoja:** con el tablero abierto, elige **Añadir hoja al tablero** en la paleta y luego la hoja.
+- **Hoja:** arrástrala desde el explorador hasta el tablero (vale con varias elegidas), o con el tablero abierto elige **Añadir hoja al tablero** en la paleta y luego la hoja.
 - **PDF o imagen:** **Añadir PDF o imagen al tablero** abre el selector de archivos. Si el archivo está fuera de la rama, se copia a `adjuntos`.
 - **Web:** en el tablero, **Herramientas → Enlace** y escribe la dirección.
 
 Las tarjetas nuevas aparecen a la derecha de lo que ya hay. **Doble clic** abre la tarjeta: la hoja en una pestaña nueva junto al tablero, el PDF con la app del sistema y la web en el visor. Con **Alt + doble clic** se cambia el texto que enseña. **Editar selección → Abrir en Drasil** (o **Abrir web**) hace lo mismo que el doble clic.
+
+Si la tarjeta tiene sitio (unos 110 puntos de alto), debajo del nombre enseña el principio de la hoja o la imagen, siempre al día. Estírala o encógela para ver más o solo el nombre.
 
 El tablero guarda solo la ruta o la dirección, no el contenido: quien entra por la red local ve la tarjeta pero no puede abrir hojas de tu rama, solo las webs.
 
@@ -60,11 +62,13 @@ El tablero guarda solo la ruta o la dirección, no el contenido: quien entra por
 
 Selecciona varias tarjetas o textos y elige **Editar selección → Crear hoja con la selección**. Junto al tablero nace «Resumen de <tablero>.md» (o «… 2», «… 3» si ya existe; nunca pisa una hoja) con una viñeta por tarjeta, en orden de lectura, de arriba abajo y de izquierda a derecha:
 
-- una tarjeta de hoja es un `[[enlace]]` a ella;
+- una tarjeta de hoja es un `[[enlace]]` a ella, con su principio citado debajo;
 - una imagen se ve dentro de la hoja, y un PDF o una web son un enlace;
 - un texto o una hoja adhesiva es su texto.
 
-La hoja nueva aparece en el tablero como tarjeta, a la derecha de lo elegido, y se abre en una pestaña para que escribas el resumen. Solo se puede desde Drasil, no desde el navegador de un invitado.
+Las flechas entre lo elegido salen al final, en **Relaciones**: `[[Causa]] → [[Efecto]]: lo que ponga la flecha`.
+
+La hoja nueva aparece en el tablero como tarjeta, a la derecha de lo elegido, y se abre en una pestaña para que escribas el resumen. Se puede desde Drasil o desde el navegador de tu equipo, no desde el de un invitado.
 
 ### Invitar desde una tablet o un teléfono
 
@@ -87,6 +91,8 @@ El archivo completo admite hasta 32 MiB, incluidos los adjuntos codificados. Si 
 Los tableros de Obsidian son archivos `.canvas`, en el formato abierto [JSON Canvas](https://jsoncanvas.org), y salen en el explorador junto a los demás. Al abrir uno, Drasil lo **importa** a un `.ycanvas` con el mismo nombre, en la misma carpeta, y abre ese; el `.canvas` no se toca. Si ese `.ycanvas` ya existe, se abre el que hay, sin pisarlo: para importar de nuevo, bórralo o cámbiale el nombre.
 
 Para llevar un tablero a Obsidian, ábrelo y elige **Exportar tablero a JSON Canvas (Obsidian)** en la paleta: se escribe `Nombre.canvas` a su lado. Si ya había uno, el anterior va a la papelera.
+
+Para trabajar a la vez en los dos, elige **Sincronizar tablero con Obsidian (.canvas)** en la paleta. Desde ahí, cada cambio del tablero se escribe en `Nombre.canvas` al momento, y lo que cambies en Obsidian aparece en Drasil en un segundo; con el tablero cerrado, al volver a abrirlo. Drasil respeta lo que Obsidian guarda y él no entiende. Al empezar se juntan los dos: si una tarjeta está en ambos y es distinta, vale la del archivo más nuevo, y el `.canvas` que hubiera va a la papelera. Elige lo mismo otra vez para dejar de hacerlo, o borra el `.canvas`. Un tablero sincronizado no se abre en versiones de Drasil anteriores a la 1.9.0.
 
 Qué pasa de un formato a otro:
 
@@ -133,7 +139,7 @@ De la contraseña solo se guarda una huella lenta de calcular, no la contraseña
 
 ### Diapositivas
 
-Cualquier hoja se puede presentar. Separa las diapositivas con `---` en una línea sola (dentro de un bloque de código no cuenta) y elige **Presentar la hoja** en la paleta (⌘K). La ventana pasa a pantalla completa, sobre un fondo opaco, y las diapositivas enseñan tablas, imágenes, casillas, fórmulas y código como en la hoja.
+Cualquier hoja se puede presentar. Separa las diapositivas con `---` en una línea sola (dentro de un bloque de código no cuenta) y elige **Presentar la hoja** en la paleta (⌘K). La ventana pasa a pantalla completa, sobre un fondo opaco, y las diapositivas enseñan tablas, imágenes, casillas, fórmulas y código como en la hoja. Las incrustaciones y las consultas enseñan su contenido de ese momento.
 
 - → , ↓, la barra espaciadora, Intro o un clic en la mitad derecha: siguiente.
 - ←, ↑, Retroceso o un clic en la mitad izquierda: anterior. Inicio y Fin van a la primera y la última.
@@ -143,6 +149,8 @@ Cualquier hoja se puede presentar. Separa las diapositivas con `---` en una lín
 ### Fusionar y dividir hojas
 
 **Fusionar:** con una hoja abierta, elige **Fusionar con otra hoja…** en la paleta (⌘K) y luego la hoja que la recibirá. Su texto pasa al final de esa otra, bajo un título con su nombre si no empezaba por uno, y sus etiquetas se suman. La hoja absorbida va a la papelera, y los enlaces que llevaban a ella, en toda la rama, pasan a llevar a la que la recibió.
+
+Si te arrepientes, **Deshacer la última fusión de hojas** en la paleta devuelve las dos hojas y los enlaces a como estaban. Lo que hayas escrito después se conserva; si toca las mismas líneas, no se cambia nada y Drasil lo dice. Se puede hacer durante 90 días.
 
 **Dividir:** selecciona un trozo y pulsa **⌘⇧E** (Ctrl+Mayús+E en Windows y Linux), o elige **Extraer la selección a otra hoja** en la paleta. Escribe un nombre nuevo y la hoja nace en la misma carpeta con ese trozo; o elige una de las hojas que ya existen y el trozo se añade al final de ella. En su lugar queda un `[[enlace]]`. Los enlaces que había en el trozo siguen llevando a las mismas hojas.
 
@@ -160,7 +168,7 @@ En el menú ⠿ de una viñeta, **Entrar en la viñeta** deja a la vista solo el
 
 ### Etiquetas
 
-Escribe `#idea` o `#proyecto/casa` en cualquier parte del texto, o ponlas en la propiedad `tags` del principio (`tags: [idea, proyecto/casa]`). Una etiqueta lleva al menos una letra (`#1` no lo es) y no cuenta dentro de código ni de enlaces. Mayúsculas y minúsculas dan igual.
+Escribe `#idea` o `#proyecto/casa` en cualquier parte del texto, o ponlas en la propiedad `tags` del principio (`tags: [idea, proyecto/casa]`). Una etiqueta lleva al menos una letra (`#1` no lo es) y no cuenta dentro de código ni de enlaces. Mayúsculas y minúsculas dan igual. Una línea que solo lleva etiquetas (`#persona`, `#libro #leído`) son etiquetas; para un título, deja un espacio tras la almohadilla.
 
 - En el editor se ven como píldoras. Al pulsar una, la paleta busca las hojas que la llevan; también puedes escribir `#etiqueta` en la paleta (⌘K). `#proyecto` incluye `#proyecto/casa`.
 - **Etiquetas** en la barra lateral: el árbol de todas, con cuántas hojas lleva cada una. Pulsa el triángulo para ver las subetiquetas y el nombre para buscarlas.
@@ -214,7 +222,7 @@ Cuando renombras o mueves una hoja desde Drasil, los enlaces que llevan a ella s
 
 Un párrafo o una viñeta pueden llevar un nombre al final, como `Una idea clave ^idea`. Abre el menú ⠿ del bloque y elige **Copiar referencia** (o «Copiar referencia del bloque» en la paleta, con el cursor en él): si no tiene nombre, se le pone uno y se copia `[[Nota#^idea]]`. Pégalo en otra hoja y ⌘ + clic lleva justo a ese bloque; al pasar el ratón se ve solo ese texto. En un título, se copia `[[Nota#Título]]`.
 
-Con `!` delante y en su propia línea, el bloque se **incrusta**: `![[Nota#^idea]]` se ve como una tarjeta con su texto, de solo lectura. Funciona igual con `![[Nota#Título]]` (ese apartado) y con `![[Nota]]` (el principio de la hoja). Pulsa la tarjeta para editar el enlace, o **Ir al original** para cambiar el texto; al guardar el original, la tarjeta se actualiza. Los nombres de bloque son letras, cifras y guiones, como en Obsidian.
+Con `!` delante y en su propia línea, el bloque se **incrusta**: `![[Nota#^idea]]` se ve como una tarjeta con su texto, de solo lectura. Funciona igual con `![[Nota#Título]]` (ese apartado) y con `![[Nota]]` (el principio de la hoja). Pulsa la tarjeta para editar el enlace, o **Ir al original** para cambiar el texto; al guardar el original, la tarjeta se actualiza. Las tarjetas enseñan también imágenes y tablas, y `![[#Título]]` o `![[#^idea]]` incrustan una parte de la misma hoja. Al exportar, sale el texto incrustado como cita. Los nombres de bloque son letras, cifras y guiones, como en Obsidian.
 
 ### Bases
 
@@ -225,6 +233,8 @@ En la tabla, pulsa el nombre para abrir la hoja y una celda para cambiar esa pro
 Una propiedad que enlaza con otra hoja, como `proyecto: "[[Alfa]]"`, deja leer las propiedades de esa hoja: añade `proyecto.estado` a `order` para ver el estado del proyecto de cada tarea, o filtra con `proyecto.estado == "activo"`. Esa columna no se edita: pulsarla abre el proyecto.
 
 Una Base también se ve como **kanban**, **tarjetas** o **calendario**: añade una vista con `type: kanban` y `groupBy: estado` y arrastra las tarjetas entre columnas para cambiar el estado de cada hoja; `type: cards` enseña fichas con la portada y el icono; `type: calendar` con `date: fecha` pone cada hoja en su día del mes. Arriba se elige la vista.
+
+Los botones de arriba cambian la Base sin escribir YAML: **Columnas** (con fórmulas como `precio * cantidad`), **Condiciones**, **Vistas** y **Hoja nueva**; al pie de cada columna, **Resumir** pone la suma, la media o cuántas hojas lo tienen. En un kanban o en las tarjetas, arrastra una sobre otra para ordenarlas, y el «+» de una columna o de un día del calendario crea la hoja ya en su sitio. El calendario se ve por mes o por semana.
 
 El archivo sigue el formato de las Bases de Obsidian. Lo que Drasil entiende está en [Bases](bases.md); lo demás se conserva.
 
@@ -281,7 +291,31 @@ Para apuntar algo sin dejar lo que estás haciendo: **⌃⌥Espacio** en macOS (
 - Va a la rama de la ventana en la que estabas. Si tienes varias, pulsa su nombre para pasar a la siguiente.
 - Si la hoja del día no existe, nace con su plantilla. Si esa hoja está abierta, lo apuntado aparece en ella.
 - En Linux, o con Drasil cerrado, pon `yggdrasil --captura` en un atajo de tu escritorio: abre solo la ventanita, sin la rama, y se cierra al apuntar.
-- El atajo se quita en Configuración › Escritura › Captura rápida, donde también se elige dónde se apunta.
+- El atajo se quita o se cambia en Configuración › Escritura › Captura rápida: pulsa **Teclas del atajo** y luego las teclas nuevas, con Ctrl o la tecla de comando, o una tecla de función. Si otro programa ya las usa, Drasil lo dice y deja las que había. Allí también se elige dónde se apunta.
+
+## Grabar audio
+
+Escribe `/` y elige **Grabación**, o busca «Grabar audio en la hoja» en la paleta. La hoja recibe enseguida el enlace y abajo a la derecha aparece el tiempo, con **Parar**; puedes seguir escribiendo o cambiar de hoja mientras tanto. La primera vez el sistema pide permiso para usar el micrófono.
+
+El sonido va directo a un archivo de `adjuntos`, sin pasar por la memoria ni salir del equipo: un `.m4a` en macOS (medio mega por minuto) y un `.wav` en Windows y Linux (dos megas por minuto). En Linux hace falta `pw-record`, `parecord` o `arecord`, que suelen venir con el escritorio. Si la app se cierra de golpe, el `.wav` se conserva hasta ese momento; el `.m4a` puede quedar ilegible.
+
+⌘/Ctrl + clic en el enlace abre la grabación con el reproductor del sistema. Lo mismo vale para cualquier enlace a un PDF, un vídeo o un documento de la rama; los archivos que podrían ejecutarse solo se enseñan en su carpeta.
+
+## Subrayados de un PDF
+
+Subraya en el programa que uses (Vista Previa, Acrobat, Zotero, el navegador…), guarda el PDF y busca **Pasar los subrayados de un PDF a una hoja** en la paleta. Drasil copia el PDF a `adjuntos` si no estaba en la rama y abre la hoja «Subrayados de…», por orden de página:
+
+```markdown
+## Página 12
+
+> El texto que marcaste. [p. 12](<adjuntos/Libro.pdf#page=12>) ^pdf-1a2b3c4d
+
+El comentario que le pusiste.
+```
+
+Entran los resaltados, los subrayados, los tachados y las notas adhesivas. Cada cita tiene su nombre (`^pdf-…`), así que puedes enlazarla o incrustarla en otra hoja. Si después marcas más cosas, repítelo: lo nuevo se añade al final y lo que hayas escrito no se toca. Drasil reconoce cada cita por ese nombre: si lo borras, volverá a añadirla.
+
+⌘/Ctrl + clic en el enlace abre el PDF con el programa del sistema y dice a qué página ir. En un PDF escaneado no hay texto que copiar, así que solo se guardan la página y los comentarios. Los protegidos con contraseña o permisos no se pueden leer, y el máximo son 300 MB. El PDF nunca se modifica.
 
 ## Escribir con calma
 
@@ -313,7 +347,7 @@ Entiende el modo matemático de LaTeX y AMS: fracciones, raíces, sumas e integr
 
 Dentro de una frase, una fórmula va entre dos `$`: «la energía `$E=mc^2$` se conserva». Se ve compuesta en su renglón, sentada en la misma línea que las letras, y al llevar el cursor encima vuelve a ser LaTeX. Para que los precios no se lean como fórmulas, tras el `$` que abre y antes del que cierra no puede haber un espacio, y el que cierra no puede ir seguido de una cifra: «cuesta 5 $ o 10 $» se queda como texto. Un dólar suelto se escribe `\$`.
 
-Al exportar, las fórmulas salen compuestas igual que en el editor. En PDF van en trazos, nítidas a cualquier tamaño; en HTML, como dibujos que toman el color del texto, también con el tema oscuro, y que se leen en voz alta por su LaTeX; en Word, como imágenes a la medida de la letra. Word todavía no las recibe como ecuaciones que se puedan editar. Una fórmula que no se compone sale tal como está escrita.
+Al exportar, las fórmulas salen compuestas igual que en el editor. En PDF van en trazos, nítidas a cualquier tamaño; en HTML, como dibujos que toman el color del texto, también con el tema oscuro, y que se leen en voz alta por su LaTeX; llevan además el MathML, que leen los lectores de pantalla y copian otros programas. En Word son ecuaciones que se pueden editar con su propio editor, con sus números. Si una fórmula usa algo sin equivalente fiel en Word (colores, cajas de color, rayas dentro de una tabla), va como imagen a la medida de la letra. Una fórmula que no se compone sale tal como está escrita.
 
 En el modo de Markdown puro se ve el LaTeX, y la vista previa de al lado las muestra compuestas.
 
@@ -354,6 +388,8 @@ Cada rama tiene sus espacios, hasta 20, y se guardan en la carpeta de datos, no 
 
 En **Configuración › Apariencia** puedes cambiar la barra lateral por la vista avanzada: a la izquierda, secciones; a la derecha, la lista de hojas con lo que eliges en ellas.
 
+Si tienes más de una rama, **Hojas de todas las ramas** las junta en una sola lista, de la más reciente a la más antigua, con el nombre de su rama. Al abrir una de otra rama, Drasil cambia a ella y sigues viendo la lista completa. Para moverla, renombrarla o borrarla, ábrela antes; y al elegir un estado o una etiqueta vuelves a la rama abierta, que es la que Drasil conoce por dentro.
+
 ### Secciones
 
 Cada sección va en su propia tarjeta, separada de las demás: **Ramas**, **Estados**, **Marcadores**, **Etiquetas**, **Canvas** y **Agentes**. Pulsa la cabecera para plegarla o desplegarla; la flecha de la derecha gira para indicarlo, y lo plegado se recuerda mientras la app está abierta. El número de la cabecera dice cuántas cosas hay dentro.
@@ -393,6 +429,19 @@ Cuando un asistente de IA cambia tus hojas a través del servidor MCP, Drasil ap
 
 Con ⌘K, la paleta busca por nombre o contenido, ejecuta órdenes y crea hojas.
 
+## Importar
+
+Desde la paleta, **Importar una carpeta** o **Importar un archivo**. Todo entra en una carpeta nueva de la rama abierta («Importado de Notion»), así que no pisa nada, y lo de origen solo se lee. Va archivo a archivo; mientras tanto el aviso de abajo cuenta por dónde va, y la misma orden lo para. Al terminar se abre un informe con lo que entró, lo que no y por qué, y los enlaces que no llevan a ninguna hoja.
+
+| De | Qué elegir | Qué trae |
+| --- | --- | --- |
+| Obsidian | La carpeta de la bóveda | Todo menos sus ajustes y su papelera. Los enlaces e imágenes `![[foto.png]]` se escriben como los de Drasil, y los `.canvas` y `.base` siguen encontrando sus hojas |
+| Notion | El ZIP de «Markdown & CSV» | Las páginas sin el identificador en el nombre, sus campos como propiedades y cada base de datos como una Base, con su CSV al lado |
+| Bear | La copia `.bear2bk` o un `.textpack` | Las notas, sus adjuntos y las etiquetas con espacios (`#fin de semana#`), que pasan a llevar guiones |
+| Evernote | Un `.enex`, o una carpeta con varios | Las notas pasadas a Markdown, con tablas, casillas, tareas, código, etiquetas, fecha y página de origen. El texto cifrado no: solo Evernote puede abrirlo |
+
+Una carpeta de Markdown de cualquier otro sitio también vale.
+
 ## Exportar
 
 Desde la paleta («Exportar la hoja a…») o con clic derecho sobre la hoja, elige PDF, Word o HTML y dónde guardarla. Se exporta lo que ves, aunque aún no se haya guardado.
@@ -401,7 +450,7 @@ Desde la paleta («Exportar la hoja a…») o con clic derecho sobre la hoja, el
 - **Word**: un `.docx` con títulos, listas, tablas e imágenes como los de Word, que también abren Pages y LibreOffice.
 - **HTML**: un solo archivo con los estilos y las imágenes dentro. No carga nada de internet al abrirlo.
 
-Las notas al pie salen numeradas por orden de aparición: en Word como notas al pie de Word, al pie de cada página; en HTML como enlaces que van a la nota y vuelven; en PDF con el número volado y las notas en una lista al final.
+Las notas al pie salen numeradas por orden de aparición: en Word como notas al pie de Word, al pie de cada página; en HTML como enlaces que van a la nota y vuelven; en PDF al pie de la página que las cita, con una muy larga siguiendo en la siguiente.
 
 Los enlaces a otras hojas quedan como texto. Las imágenes de internet no se descargan: en su lugar aparece su descripción.
 
@@ -470,5 +519,6 @@ En Linux y Windows usa Ctrl en lugar de ⌘.
 - **Árbol de hojas** (F6 o ⌘0): ↑ ↓ eligen una fila (Inicio, Fin y Av Pág / Re Pág también); → abre una carpeta o entra en ella y ← la cierra o sube a la de arriba. Intro abre la hoja y pasa a ella, Espacio la abre sin dejar el árbol y ⌘ + Intro la abre en otra pestaña. Escribe las primeras letras de un nombre para saltar a él. F2 renombra, Supr manda a la papelera y ⇧F10 abre el menú de la fila. Escape vuelve a la hoja.
 - **Lista de hojas** (F6 o ⌘0 en la vista avanzada): igual que el árbol, sin carpetas que abrir: ↑ ↓ eligen, Intro abre, Espacio la abre sin dejar la lista, ⌘ + Intro en otra pestaña, F2 renombra, Supr la manda a la papelera y ⇧F10 abre su menú.
 - **Pestañas** (F6 desde el árbol): ← → cambian de una a otra, Inicio y Fin van a la primera y la última, Supr cierra la pestaña e Intro o ↓ vuelven a la hoja.
-- **Menús**: ↑ ↓ recorren las opciones, Intro elige y Escape cierra.
+- **Menús**: ↑ ↓ recorren las opciones, Intro elige y Escape cierra. Vale también para los de rama, propiedades, comentarios, bloques y tablas. En la hoja, ⇧F10 abre el del comentario, la tabla o el bloque donde está el cursor.
+- **Propiedades** (F6 desde las pestañas): las flechas pasan de una a otra y Escape vuelve a la hoja.
 - **Botones**: fuera de la hoja y de los campos de texto, Tab y ⇧Tab pasan de un botón a otro; Intro o Espacio lo pulsan.

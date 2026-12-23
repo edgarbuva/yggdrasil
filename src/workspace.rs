@@ -1,6 +1,7 @@
 mod advanced;
 mod agent_review;
 mod agents_panel;
+mod asking;
 mod backlinks;
 mod bases_view;
 mod canvases;
@@ -14,6 +15,8 @@ mod editing;
 pub(crate) mod explorer;
 mod exporting;
 pub(crate) mod header;
+mod highlighting;
+mod importing;
 mod journal_view;
 mod keyboard;
 pub(crate) mod kit;
@@ -30,6 +33,7 @@ mod plugin_ui;
 mod presenting;
 mod privacy;
 mod props_view;
+mod recording;
 mod reshaping;
 mod schema_map;
 mod sections;
@@ -412,6 +416,10 @@ pub(super) struct Workspace {
     /// La vista avanzada: lista de bóvedas e índice de notas, solo mientras está puesta.
     advanced: advanced::Advanced,
     agents: agents_panel::Agents,
+    /// La grabación en marcha, si hay una.
+    recording: Option<recording::Live>,
+    /// La pregunta a la rama, mientras su ventanita está abierta.
+    asking: Option<asking::Asking>,
 }
 
 impl Workspace {
@@ -453,6 +461,8 @@ impl Workspace {
             types: std::sync::Arc::new([]),
             advanced: Default::default(),
             agents: Default::default(),
+            recording: None,
+            asking: None,
         }
     }
     /// Hay un diálogo u operación que debe terminar antes de empezar otra cosa.
@@ -472,6 +482,7 @@ impl Workspace {
             || self.editing.leaving.is_some()
             || self.editing.renaming
             || self.advanced.look.is_some()
+            || self.asking.is_some()
     }
 
     pub(super) fn exit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -711,6 +722,11 @@ impl Render for Workspace {
                 {
                     editor.read(cx).rest();
                 }
+                if i != pane.current
+                    && let Some((base, _)) = &tab.base
+                {
+                    base.read(cx).rest();
+                }
             }
         }
         let advanced = theme::advanced(cx);
@@ -909,6 +925,9 @@ impl Render for Workspace {
                 d.child(self.review_dialog(review, cx))
             })
             .children(self.trash_dialog(cx))
+            .when_some(self.asking.as_ref(), |d, asking| {
+                d.child(self.ask_dialog(asking, cx))
+            })
             .when_some(self.prompt.as_ref(), |d, p| {
                 d.child(ui::layer(self.scope_dialog(p, cx)))
             })
@@ -919,6 +938,7 @@ impl Render for Workspace {
                 d.child(self.confirmation(&pending.0, cx))
             })
             .children(self.toast(cx))
+            .children(self.recording_pill(cx))
             .children(ui::update_notice(cx))
             .when_some(self.editing.canvas_warning.as_ref(), |d, (names, _)| {
                 d.child(self.canvas_warning(names, cx))

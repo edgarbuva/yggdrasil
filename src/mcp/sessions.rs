@@ -319,8 +319,24 @@ fn acts(command: &str) -> bool {
         "Set-", "New-", "Remove-", "Move-", "Copy-", "Rename-", "Add-", "Clear-", "Start-",
         "Stop-", "Install-", "Out-File",
     ];
-    const GIT_READ: [&str; 9] = [
-        "status", "log", "diff", "show", "branch", "fetch", "remote", "config", "grep",
+    // Lo que solo mira en programas que casi siempre actúan: `gh pr list`, `docker ps`.
+    const LOOK: [&str; 16] = [
+        "list",
+        "ls",
+        "view",
+        "status",
+        "checks",
+        "diff",
+        "ps",
+        "images",
+        "logs",
+        "inspect",
+        "get",
+        "describe",
+        "search",
+        "outdated",
+        "version",
+        "--version",
     ];
     let first = command.lines().next().unwrap_or_default();
     // Lo que va entre comillas o entre llaves es texto o una expresión: no separa órdenes.
@@ -369,17 +385,78 @@ fn acts(command: &str) -> bool {
         match words.next() {
             None => false,
             Some("cargo") => words.next().is_some_and(|w| w != "tree" && w != "metadata"),
-            Some("git") => words
-                .find(|w| !w.starts_with('-'))
-                .is_some_and(|w| !GIT_READ.contains(&w)),
+            Some("git") => git_acts(words),
             Some("sed") => words.any(|w| w.starts_with("-i")),
             // Un guion propio: `./x.sh`, `.\x.ps1`.
             Some(program) if program.starts_with("./") || program.starts_with(".\\") => true,
             Some(program) => {
-                ACT.contains(&program) || PS.iter().any(|verb| program.starts_with(verb))
+                // En estos dos el verbo va detrás de lo que se mira: `gh run view`.
+                let verbs = if matches!(program, "gh" | "docker") {
+                    2
+                } else {
+                    1
+                };
+                (ACT.contains(&program) && !words.take(verbs).any(|w| LOOK.contains(&w)))
+                    || PS.iter().any(|verb| program.starts_with(verb))
             }
         }
     })
+}
+
+/// Lo mismo para `git`, con lo que va detrás de `git`.
+fn git_acts<'a>(mut words: impl Iterator<Item = &'a str>) -> bool {
+    const READ: [&str; 29] = [
+        "status",
+        "log",
+        "diff",
+        "show",
+        "branch",
+        "fetch",
+        "remote",
+        "config",
+        "grep",
+        "ls-files",
+        "ls-tree",
+        "ls-remote",
+        "rev-parse",
+        "rev-list",
+        "blame",
+        "shortlog",
+        "describe",
+        "cat-file",
+        "show-ref",
+        "for-each-ref",
+        "merge-base",
+        "reflog",
+        "cherry",
+        "range-diff",
+        "check-ignore",
+        "count-objects",
+        "diff-tree",
+        "version",
+        "help",
+    ];
+    let command = loop {
+        match words.next() {
+            // Estas dos llevan un valor detrás: `git -C carpeta log`.
+            Some("-C" | "-c") => drop(words.next()),
+            Some(option) if option.starts_with('-') => {}
+            Some(command) => break command,
+            None => return false,
+        }
+    };
+    let next = words.next();
+    match command {
+        "stash" => !matches!(next, Some("list" | "show")),
+        "worktree" | "notes" => next != Some("list"),
+        "submodule" => !matches!(next, None | Some("status")),
+        "tag" => next.is_some_and(|w| {
+            !["-l", "--list", "-n", "--sort", "--contains", "--points-at"]
+                .iter()
+                .any(|option| w.starts_with(option))
+        }),
+        _ => !READ.contains(&command),
+    }
 }
 
 /// Un pedido de la persona, o nada si es un aviso del sistema, una orden o una imagen.
@@ -550,7 +627,7 @@ fn note_text(id: &str, project: &str, digest: &Digest) -> io::Result<String> {
 }
 
 /// `redact` línea a línea, para conservar los saltos del texto largo.
-fn redact_lines(text: &str) -> String {
+pub(crate) fn redact_lines(text: &str) -> String {
     text.lines().map(redact).collect::<Vec<_>>().join("\n")
 }
 
@@ -895,6 +972,11 @@ mod tests {
             "cd /e/obra && grep -n x src | head",
             "git log --oneline -3; git status",
             "sed -n 1,80p src/mcp.rs",
+            "git ls-files | wc -l",
+            "git -C /e/obra -c core.pager=cat rev-parse HEAD",
+            "git stash list; git tag --sort=-creatordate; git worktree list",
+            "gh pr list --state open && gh run view 12",
+            "docker compose ps; npm ls; node --version",
             "ls -d ~/.claude 2>&1; cd /e/obra && ls docs",
             "f=$(ls -t *.jsonl | head -1); python -c \"print(1)\"",
             "grep -n \"fn \\|//!\" src/similar.rs | head -20",
@@ -908,6 +990,12 @@ mod tests {
         for command in [
             "cargo test --locked",
             "git commit -m x",
+            "git -C /e/obra push",
+            "git stash; git status",
+            "git tag v1.9.0",
+            "gh pr create --title x",
+            "docker compose up -d",
+            "npm run list",
             "cd /e && rm -rf target",
         ] {
             assert!(acts(command), "{command}");

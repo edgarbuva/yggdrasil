@@ -1,5 +1,5 @@
 //! Moverse por la app solo con el teclado. F6 (y Mayús+F6) pasa entre el árbol de notas, las
-//! pestañas y la nota, y ⌘/Ctrl+0 va directo al árbol. En el árbol, las flechas eligen, abren
+//! pestañas, las propiedades y la nota, y ⌘/Ctrl+0 va directo al árbol. En el árbol, las flechas eligen, abren
 //! y pliegan; en las pestañas, cambian de una a otra. Tab recorre los botones y Mayús+F10 abre
 //! el menú de la fila elegida, que se recorre con las flechas. En la vista avanzada, el árbol
 //! no se ve: el mismo F6 y ⌘/Ctrl+0 llevan a la lista de hojas, que se recorre igual.
@@ -33,6 +33,8 @@ pub(super) struct Keys {
     /// El punto de entrada de los menús que se recorren con las flechas. Hay uno solo
     /// abierto a la vez; se crea en el primer cuadro.
     pub menu: Option<FocusHandle>,
+    /// El de las propiedades de la nota activa: F6 llega a ellas entre las pestañas y la nota.
+    pub props: Option<FocusHandle>,
     /// Letras escritas seguidas para saltar a una fila por su nombre, y cuándo llegó la última.
     typed: (String, Option<Instant>),
 }
@@ -111,6 +113,7 @@ impl Workspace {
     pub(super) fn light_region(&mut self, window: &Window, cx: &mut Context<Self>) {
         if self.keys.menu.is_none() {
             self.keys.menu = Some(cx.focus_handle());
+            self.keys.props = Some(cx.focus_handle());
         }
         self.keys.lit = if self.focus.is_focused(window) {
             self.keys.region
@@ -196,15 +199,21 @@ impl Workspace {
             name if !command && step(name, at, paths.len()).is_some() => {
                 go(self, step(name, at, paths.len()).unwrap_or(at));
             }
-            "enter" if command => self.open_in_tab(path, window, cx),
+            // Las de otra rama solo se abren: lo demás se hace desde la suya.
+            "f2" | "delete" | "backspace" | "f10" | "menu" | "contextmenu" | "apps"
+                if !self.listed_here(&path) =>
+            {
+                self.announce("Esa hoja es de otra rama: ábrela antes.", cx);
+            }
+            "enter" if command && self.listed_here(&path) => self.open_in_tab(path, window, cx),
             "enter" | "right" => {
                 self.keys.region = Region::None;
-                self.navigate(Navigation::Open(path), window, cx);
+                self.open_listed(path, window, cx);
                 self.focus_editor(window, cx);
             }
             // Espacio abre la hoja sin dejar la lista, para ir mirando.
             "space" => {
-                self.navigate(Navigation::Open(path), window, cx);
+                self.open_listed(path, window, cx);
                 window.focus(&self.focus, cx);
             }
             "f2" => self.rename_entry(path, false, window, cx),
@@ -266,8 +275,41 @@ impl Workspace {
         cx.notify();
     }
 
-    /// F6 hacia delante y Mayús+F6 hacia atrás: árbol, pestañas y nota.
+    /// Lleva el teclado a las propiedades de la nota: ahí las flechas pasan de una a otra e
+    /// Intro la edita. Devuelve si había alguna.
+    fn focus_props(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(props) = self.keys.props.clone() else {
+            return false;
+        };
+        self.keys.region = Region::None;
+        window.focus(&props, cx);
+        window.focus_next(cx);
+        cx.notify();
+        props.contains_focused(window, cx) && !props.is_focused(window)
+    }
+
+    /// F6 hacia delante y Mayús+F6 hacia atrás: árbol, pestañas, propiedades y nota.
     fn cycle_region(&mut self, back: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let props = self.keys.props.as_ref();
+        let in_props = props.is_some_and(|p| p.contains_focused(window, cx));
+        let tabs = self.focus.is_focused(window) && self.keys.region == Region::Tabs;
+        let note = !in_props && !self.focus.is_focused(window);
+        // Una nota sin propiedades a la vista se salta esta parada.
+        if (tabs && !back || note && back) && self.focus_props(window, cx) {
+            return;
+        }
+        if in_props && back {
+            self.focus_tabs(window, cx);
+            return;
+        }
+        if in_props || tabs && !back {
+            self.leave_region(window, cx);
+            return;
+        }
+        if note && back {
+            self.focus_tabs(window, cx);
+            return;
+        }
         let here = if self.focus.is_focused(window) {
             self.keys.region
         } else {
@@ -304,19 +346,28 @@ impl Workspace {
             self.focus_tree(window, cx);
             return true;
         }
+        // En las propiedades, las flechas pasan de una a otra; Escape vuelve a la nota.
+        if self.editing.prop.is_none()
+            && let Some(props) = self.keys.props.clone()
+            && props.contains_focused(window, cx)
+        {
+            match key.key.as_str() {
+                "down" | "up" => ui::walk(&props, key.key == "down", window, cx),
+                "escape" => self.leave_region(window, cx),
+                _ => return false,
+            }
+            return true;
+        }
         // Con un menú abierto, las flechas pasan por sus opciones; Intro pulsa la elegida.
-        if (self.explorer.context.is_some() || self.menu.is_some() || self.tab_menu.is_some())
+        if (self.explorer.context.is_some()
+            || self.explorer.vaults.is_some()
+            || self.menu.is_some()
+            || self.tab_menu.is_some())
             && matches!(key.key.as_str(), "down" | "up")
         {
             // Desde fuera del menú, la primera flecha entra en su primera opción.
-            let menu = self.keys.menu.clone();
-            if let Some(menu) = menu.filter(|menu| !menu.contains_focused(window, cx)) {
-                window.focus(&menu, cx);
-                window.focus_next(cx);
-            } else if key.key == "down" {
-                window.focus_next(cx);
-            } else {
-                window.focus_prev(cx);
+            if let Some(menu) = self.keys.menu.clone() {
+                ui::walk(&menu, key.key == "down", window, cx);
             }
             return true;
         }

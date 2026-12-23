@@ -1,4 +1,4 @@
-﻿use super::{
+use super::{
     chrome::{BlockDrag, Find, Menu},
     effects, fold,
     table::{self, Align},
@@ -91,6 +91,8 @@ pub(super) struct Body {
     keys: Rc<Vec<u64>>,
     heights: Rc<RefCell<Heights>>,
     pub(super) menu: Option<Menu>,
+    /// Punto de entrada del menú abierto (bloque, tabla o comentario) para las flechas.
+    pub(super) walk: gpui::FocusHandle,
     /// Destino de un arrastre: delante de ese bloque o, si es `None`, al final.
     pub(super) drop: Option<Option<usize>>,
     /// Formatos para lo siguiente que se escriba.
@@ -667,7 +669,44 @@ pub fn render_slide(
     size: f32,
     base: &Path,
     root: &Path,
-    cx: &gpui::App,
+    cx: &mut gpui::App,
+) -> Vec<gpui::AnyElement> {
+    let t = crate::theme::of(cx);
+    let picture = |dest: &str, alt: &str, _: &mut gpui::App| {
+        let found = local(base, dest)
+            .filter(|p| p.is_file())
+            .or_else(|| local(root, dest.trim_start_matches("../")).filter(|p| p.is_file()));
+        match found {
+            Some(path) => div()
+                .w_full()
+                .flex()
+                .justify_center()
+                .child(
+                    gpui::img(path)
+                        .max_w_full()
+                        .max_h(px(size * 16.))
+                        .object_fit(gpui::ObjectFit::Contain)
+                        .rounded(t.round(10.)),
+                )
+                .into_any_element(),
+            None => div()
+                .text_size(px(size * 0.7))
+                .text_color(t.faint)
+                .child(format!("Imagen no encontrada: {alt}"))
+                .into_any_element(),
+        }
+    };
+    render_full(text, size, usize::MAX, picture, cx)
+}
+
+/// Los `most` primeros bloques de `text`, enteros. Quien llama decide cómo se cargan las
+/// imágenes, que es lo que ocupa memoria: recibe su destino y su texto alternativo.
+pub(super) fn render_full(
+    text: &str,
+    size: f32,
+    most: usize,
+    mut picture: impl FnMut(&str, &str, &mut gpui::App) -> gpui::AnyElement,
+    cx: &mut gpui::App,
 ) -> Vec<gpui::AnyElement> {
     let t = crate::theme::of(cx);
     let styled = |raw: &str| {
@@ -678,6 +717,7 @@ pub fn render_slide(
     for block in parse(text, false)
         .iter()
         .filter(|b| !b.gap && !b.meta && !b.blank)
+        .take(most)
     {
         let element = if !block.rows.is_empty() {
             let aligns = table::aligns(text, block);
@@ -740,28 +780,7 @@ pub fn render_slide(
                 .bg(t.line_strong)
                 .into_any_element()
         } else if let Some((dest, alt)) = &block.image {
-            let found = local(base, dest)
-                .filter(|p| p.is_file())
-                .or_else(|| local(root, dest.trim_start_matches("../")).filter(|p| p.is_file()));
-            match found {
-                Some(path) => div()
-                    .w_full()
-                    .flex()
-                    .justify_center()
-                    .child(
-                        gpui::img(path)
-                            .max_w_full()
-                            .max_h(px(size * 16.))
-                            .object_fit(gpui::ObjectFit::Contain)
-                            .rounded(t.round(10.)),
-                    )
-                    .into_any_element(),
-                None => div()
-                    .text_size(px(size * 0.7))
-                    .text_color(t.faint)
-                    .child(format!("Imagen no encontrada: {alt}"))
-                    .into_any_element(),
-            }
+            picture(dest, alt, cx)
         } else if let Some(math) = &block.math {
             match crate::formula::view(&text[math.clone()], true, size, cx) {
                 Ok(formula) => div()
@@ -1113,7 +1132,15 @@ pub(super) struct Block {
 
 // Accept compact ATX headings in ordinary paragraphs only. Keep the original
 // byte ranges so editing, copying and saving never insert a synthetic space.
+// Una línea que solo lleva etiquetas (`#persona`, `#a #b/c`) es texto, como en Obsidian:
+// `#Título de varias palabras` y `##Título` siguen siendo títulos.
 fn compact_level(line: &str) -> Option<usize> {
+    let mut words = line.split_whitespace().peekable();
+    if words.peek().is_some()
+        && words.all(|word| word.strip_prefix('#').is_some_and(crate::tags::valid))
+    {
+        return None;
+    }
     let level = line.bytes().take_while(|&b| b == b'#').count();
     ((1..=6).contains(&level) && line[level..].starts_with(|c: char| !c.is_whitespace()))
         .then_some(level)
@@ -1636,7 +1663,7 @@ fn code_inside(text: &str, span: Range<usize>) -> Option<Range<usize>> {
 /// Imagen que ocupa todo el párrafo.
 /// Lo que nombra un párrafo que es solo `![[…]]` de una nota (no de una imagen ni de otro
 /// archivo).
-fn embed(raw: &str) -> Option<String> {
+pub(crate) fn embed(raw: &str) -> Option<String> {
     let raw = raw.trim();
     let (target, _) = links::parts(raw).filter(|_| raw.starts_with("![["))?;
     let target = raw[target].trim();
@@ -1761,6 +1788,7 @@ impl TextInput {
             keys: Rc::default(),
             heights: Rc::default(),
             menu: None,
+            walk: cx.focus_handle(),
             drop: None,
             pending: vec![],
             carry: None,
@@ -1958,6 +1986,19 @@ impl TextInput {
                     ["https://", "http://", "mailto:"]
                         .iter()
                         .any(|scheme| dest_url.starts_with(scheme))
+                        .then(|| dest_url.to_string())
+                }
+                _ => None,
+            })
+    }
+
+    /// Destino del enlace que hay en `offset`, si es un archivo y no una dirección.
+    pub(super) fn file_at(&self, offset: usize) -> Option<String> {
+        Parser::new(&self.content)
+            .into_offset_iter()
+            .find_map(|(event, span)| match event {
+                Event::Start(Tag::Link { dest_url, .. }) if span.contains(&offset) => {
+                    (!dest_url.is_empty() && !dest_url.starts_with('#') && !dest_url.contains(':'))
                         .then(|| dest_url.to_string())
                 }
                 _ => None,
@@ -2595,6 +2636,13 @@ impl TextInput {
             }
             "enter" => self.new_line(held.shift, window, cx),
             "tab" => self.indent(held.shift, window, cx),
+            // Con el menú del bloque o de la tabla abierto, las flechas entran en él.
+            "up" | "down" if self.walkable() => {
+                let walk = self.body.as_ref().unwrap().walk.clone();
+                ui::walk(&walk, true, window, cx);
+            }
+            "f10" if held.shift => self.open_here(window, cx),
+            "menu" | "contextmenu" | "apps" => self.open_here(window, cx),
             "up" | "down" => {
                 let up = key.key == "up";
                 let body = self.body.as_ref().unwrap();
@@ -2850,7 +2898,9 @@ impl TextInput {
 
     pub(super) fn render_body(&mut self, window: &mut Window, cx: &mut Context<Self>) -> gpui::Div {
         let t = theme::of(cx);
-        let focused = self.focus_handle.is_focused(window);
+        // Con el foco en un menú suyo sigue siendo la nota en la que se escribe.
+        let walk = &self.body.as_ref().unwrap().walk;
+        let focused = self.focus_handle.is_focused(window) || walk.contains_focused(window, cx);
         let cursor = self.cursor_offset();
         let mut pieces = Vec::new();
         let mut body = div()
@@ -3182,7 +3232,7 @@ impl TextInput {
                 row = row.child(card);
             } else if let Some(target) = block.embed.as_ref().filter(|_| !active) {
                 let card;
-                (card, settled) = self.embed_view(target, start, t, cx);
+                (card, settled) = self.embed_view(target, start, t, window, cx);
                 row = row.child(card);
             } else if !source
                 && !active
@@ -4916,7 +4966,7 @@ mod tests {
 
     #[test]
     fn compact_headings_preserve_editor_offsets() {
-        let text = "antes\r\n##Hola\r\n#Árbol\r\ndespués\n";
+        let text = "antes\r\n##Hola\r\n#Árbol alto\r\ndespués\n";
         let parts = blocks(text);
         assert_eq!(
             parts.iter().map(|b| b.heading).collect::<Vec<_>>(),
@@ -4924,8 +4974,19 @@ mod tests {
         );
         assert_eq!(&text[parts[1].display_range(text, false)], "Hola");
         assert_eq!(&text[parts[1].display_range(text, true)], "Hola");
-        assert_eq!(&text[parts[2].display_range(text, false)], "Árbol");
+        assert_eq!(&text[parts[2].display_range(text, false)], "Árbol alto");
         assert_eq!(&text[parts[3].range.clone()], "después");
+    }
+
+    #[test]
+    fn a_line_of_only_tags_is_not_a_heading() {
+        let levels = |text: &str| blocks(text).iter().map(|b| b.heading).collect::<Vec<_>>();
+        assert_eq!(levels("#persona"), [0]);
+        assert_eq!(levels("#persona #trabajo/casa  "), [0]);
+        assert_eq!(levels("Ana\n#persona\nmás"), [0]);
+        assert_eq!(levels("#Título largo"), [1]);
+        assert_eq!(levels("##persona"), [2]);
+        assert_eq!(levels("#2026"), [1]);
     }
 
     #[test]

@@ -286,6 +286,39 @@ pub fn keyboard_menu(id: &'static str, focus: Option<&FocusHandle>, t: &Theme) -
     }
 }
 
+/// Pasa a la opción siguiente o a la anterior de lo que hay bajo `focus`, sin salir: tras la
+/// última vuelve a la primera. Desde fuera, entra en la primera.
+pub fn walk(focus: &FocusHandle, down: bool, window: &mut Window, cx: &mut App) {
+    if focus.contains_focused(window, cx) {
+        if down {
+            window.focus_next(cx);
+        } else {
+            window.focus_prev(cx);
+        }
+        if focus.contains_focused(window, cx) && !focus.is_focused(window) {
+            return;
+        }
+    }
+    window.focus(focus, cx);
+    window.focus_next(cx);
+}
+
+/// Un menú que atiende él mismo a las flechas. Lo demás (Escape, Intro) sigue su camino.
+pub fn arrows(menu: Stateful<Div>, focus: &FocusHandle) -> Stateful<Div> {
+    let own = focus.clone();
+    menu.track_focus(focus)
+        .tab_group()
+        .on_key_down(move |event, window, cx| {
+            let key = &event.keystroke;
+            if key.modifiers.modified() || !matches!(key.key.as_str(), "up" | "down") {
+                return;
+            }
+            walk(&own, key.key == "down", window, cx);
+            cx.stop_propagation();
+            window.prevent_default();
+        })
+}
+
 /// Título de un grupo dentro de un menú: separa por tema sin gastar una línea de más.
 pub fn menu_label(text: impl Into<SharedString>, t: &Theme) -> Div {
     div()

@@ -10,7 +10,9 @@
 use std::cell::RefCell;
 use std::ops::Range;
 
+mod markup;
 mod notation;
+pub use markup::{mathml, omml};
 pub use notation::{Notation, VAULT_MACROS, displays, formulas, vault_macros};
 
 /// Fuente matemática incluida (GUST Font License, en `assets/fonts`). Va dentro del
@@ -39,20 +41,26 @@ thread_local! {
     static READ: RefCell<Option<latex_rust::MathFont>> = const { RefCell::new(None) };
 }
 
+/// El LaTeX con sus macros puestas, y el primer número de sus ecuaciones.
+fn prepared(latex: &str) -> Result<(usize, String), String> {
+    let (start, latex) = numbered(latex);
+    let expanded = if notation::has_definitions(latex) || notation::uses_builtins(latex) {
+        Notation::default().expand(latex)?
+    } else {
+        latex.to_owned()
+    };
+    Ok((start, expanded.trim().to_owned()))
+}
+
 /// Compone `latex`. `display` es el estilo de bloque: límites encima y debajo, fracciones
 /// a tamaño completo. `color` es el de la tinta, en `0xRRGGBB`. Las macros que define la
 /// propia fórmula valen para ella; las de la nota y la bóveda las pone antes
 /// `Notation::apply`, que también dice desde qué número se cuentan sus ecuaciones.
 pub fn compose(latex: &str, display: bool, color: u32) -> Result<Formula, String> {
     use latex_rust::{Color, Dim, MathStyle, NumberingConfig, NumberingState, SvgOptions};
-    let (start, latex) = numbered(latex);
-    let defines = notation::has_definitions(latex);
-    let expanded = if defines || notation::uses_builtins(latex) {
-        Notation::default().expand(latex)?
-    } else {
-        latex.to_owned()
-    };
-    let latex = expanded.trim();
+    let defines = notation::has_definitions(numbered(latex).1);
+    let (start, latex) = prepared(latex)?;
+    let latex = latex.as_str();
     if latex.is_empty() {
         // Una fórmula que solo define macros no se ve.
         if defines {

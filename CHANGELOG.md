@@ -2,6 +2,35 @@
 
 Cada apartado encabeza la página de su versión en GitHub. El proyecto sigue el [versionado semántico](https://semver.org/lang/es/).
 
+## [1.9.0] - 2026-12-23
+
+- **Bases con cuentas**: columnas calculadas (`formulas`) con aritmética, `if()`, fechas y funciones, y resúmenes al pie de cada columna (suma, media, cuántas tienen valor…). Leen el formato de Obsidian y también las ve la IA con `query_base`.
+- **Bases con botones**: Columnas, Condiciones, Vistas y Hoja nueva cambian la Base sin escribir YAML y sin tocar sus comentarios. En un kanban o en las tarjetas se arrastra una sobre otra para ordenarlas; el «+» de una columna o de un día crea la hoja ya en su sitio; el calendario se ve por semana, y las tarjetas enseñan la imagen de portada.
+- **Tipos**: un campo puede ser obligatorio (`empresa: texto obligatorio`), que se ve en rojo mientras falte, y **Renombrar un tipo** cambia también su etiqueta en todas las hojas.
+- **Tableros**: las tarjetas enseñan el principio de la hoja o la imagen; las hojas se arrastran desde el explorador; desde el navegador (en Linux) también se abren; «Crear hoja con la selección» cita cada hoja y escribe las flechas; y un tablero puede ir a la par con su `.canvas` de Obsidian, en los dos sentidos.
+- **Captura rápida**: el atajo de todo el sistema se puede cambiar en Configuración › Escritura.
+- **Hojas de todas las ramas**: en la vista avanzada, una lista con las de todas las ramas a la vez, de la más reciente a la más antigua. Abrir una cambia a su rama.
+- **Ecuaciones editables en Word**: las fórmulas se exportan como ecuaciones de Word, y en HTML llevan además su MathML. Lo que Word no puede decir igual sigue yendo como imagen.
+- `\binom` ya no se dibuja con la raya de una fracción.
+- **Subrayados de un PDF** a una hoja: cada cita con el enlace a su página y tu comentario; al repetirlo solo se añade lo nuevo. Por MCP, `read_highlights`.
+- **Preguntar a la rama** o resumirla con Claude Code: Drasil elige las hojas que tienen que ver, te enseña el texto exacto que saldría y solo lo envía si lo confirmas. La respuesta cita sus hojas y se puede guardar.
+- **Conectar Claude Code** funciona también cuando Drasil se abre desde el Finder o el escritorio, donde antes podía no encontrar el programa. Si no está en las carpetas habituales, mira el `PATH` de tu terminal.
+- **Grabar audio en la hoja**, con «/» › Grabación o desde la paleta: el sonido va directo a un archivo de `adjuntos` (`.m4a` en macOS, `.wav` en Windows y Linux) y la hoja guarda el enlace. Por MCP, `list_attachments` lista los adjuntos.
+- **Enlaces a archivos**: ⌘/Ctrl + clic abre un PDF, un audio o un documento de la rama con su programa.
+- **Importar** de Obsidian, Notion (Markdown & CSV), Bear y Evernote, o de una carpeta de Markdown: hojas, adjuntos, enlaces, etiquetas y tareas entran en una carpeta nueva, con un informe. Las tablas de Notion pasan a ser Bases. También por MCP, con `import`.
+- **PDF**: las notas al pie salen al pie de la página que las cita; una muy larga sigue en la siguiente.
+- **Deshacer una fusión**: la paleta tiene «Deshacer la última fusión de hojas», que devuelve las dos hojas y los enlaces a como estaban.
+- **Incrustaciones completas**: las tarjetas de una hoja incrustada enseñan imágenes y tablas, se puede incrustar una parte de la misma hoja (`![[#Título]]`), y al exportar sale su contenido.
+- **Menús con el teclado**: los menús de rama, propiedades, comentarios y editor se recorren con las flechas. Mayús+F10 abre el del bloque, la tabla o el comentario donde está el cursor, y F6 pasa también por las propiedades.
+- Una etiqueta sola en su línea (`#persona`) se ve como etiqueta, no como título.
+- Una hoja con título propio ya no sale en su propia consulta al exportarla.
+- **Bloqueo con contraseña**: al arrancar, la lista de ramas tampoco se ve hasta que la escribes. Antes enseñaba sus nombres y carpetas y dejaba entrar en Configuración.
+- Presentaciones: las incrustaciones y las consultas vivas enseñan su contenido en lugar de su código.
+- El esquema ya no aplasta la hoja en un panel estrecho: se aparta mientras no quepan los dos.
+- Configuración avisa si otro programa ya usa el atajo de la captura rápida.
+- Un enlace a un apartado (`[[#Título]]`) ya no crea una etiqueta.
+- El resumen de cada sesión ya no apunta como acciones las consultas, como `git ls-files` o `gh pr view`.
+
 ## [1.8.0] - 2026-12-21
 
 - **Resumen de cada sesión**: con la rama de memoria creada, un interruptor de Configuración › Inteligencia artificial añade cuatro hooks a Claude Code, que la app pone al día al abrirse. Al acabar cada respuesta, al compactar y al terminar una sesión, Drasil guarda en `Sesiones/<proyecto>` lo que se pidió, los avances, los archivos cambiados, los comandos y la última respuesta. Al empezar la siguiente, Claude recibe el índice de la memoria y las cinco últimas sesiones del proyecto. Se hace en tu equipo, sin llamar a ningún modelo; lo que parece una clave se guarda como ‹oculto›, y con contraseña puesta no hace nada mientras la app está bloqueada.
