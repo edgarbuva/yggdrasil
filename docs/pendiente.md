@@ -1,8 +1,8 @@
 # Pendiente
 
-Revisado el 2026-12-23, en la rama `1.9.0`. Lo hecho se cuenta en el [CHANGELOG](../CHANGELOG.md).
+Revisado el 2026-12-23, con la 1.9.0 ya publicada. Lo hecho se cuenta en el [CHANGELOG](../CHANGELOG.md).
 
-La 1.9.0 está hecha y se ha recorrido en la app en Windows, en release y con datos de prueba. Lo que queda por probar necesita una cuenta, otro sistema u otro programa: está en «Falta probar». Las decisiones que se tomaron sin preguntar están en «Decisiones de la 1.9.0», con las otras opciones, por si quieres cambiar alguna.
+La 1.9.0 se publicó tras recorrerla en la app en Windows, en release y con datos de prueba. Lo que salió sin probar está en «Falta probar»: casi todo necesita una cuenta, otro sistema u otro programa. Las decisiones que se tomaron sin preguntar están en «Decisiones de la 1.9.0», con las otras opciones, por si quieres cambiar alguna.
 
 ## Falta probar
 
@@ -111,7 +111,7 @@ Lo elegido, qué más se podía hacer y por qué. Todo se puede cambiar.
 
 ## Publicar
 
-- [ ] La 1.9.0 ([publicar.md](publicar.md)): la última etiqueta es `v1.8.0`, publicada el 2026-12-23.
+Nada pendiente: la última etiqueta es `v1.9.0`, publicada el 2026-12-23. Los pasos para la siguiente están en [publicar.md](publicar.md).
 
 ## Funciones grandes sin empezar
 
