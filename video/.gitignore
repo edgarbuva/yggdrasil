@@ -1,0 +1,4 @@
+node_modules/
+out/
+# Lo genera scripts/sonido.mjs
+public/sonido.wav

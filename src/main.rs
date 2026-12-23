@@ -804,6 +804,15 @@ fn main() {
         }
         return;
     }
+    // Lo llama Claude Code al empezar y al terminar una sesión, para la memoria de sesiones.
+    // Un fallo se cuenta, pero nunca detiene a Claude Code.
+    if std::env::args().nth(1).as_deref() == Some("--hook") {
+        let event = std::env::args().nth(2).unwrap_or_default();
+        if let Err(error) = mcp::sessions::run(&event) {
+            eprintln!("Drasil: {error}");
+        }
+        return;
+    }
     // Solo la ventanita de la captura rápida, para un atajo del sistema (Linux).
     if std::env::args().nth(1).as_deref() == Some("--captura") {
         gpui_platform::application()
@@ -815,6 +824,10 @@ fn main() {
                 capture::open(true, cx);
             });
         return;
+    }
+    // Antes de leer nada: los datos que seguían en AppData pasan a su carpeta de ahora.
+    if let Err(e) = storage::move_old_data() {
+        eprintln!("No se pudieron mover los datos de antes: {e}");
     }
     yggdrasil::memory::start_local();
     gpui_platform::application()
@@ -829,6 +842,23 @@ fn main() {
                 .spawn(async {
                     if let Ok(data) = storage::data() {
                         snapshots::prune(&data);
+                        // Los hooks de las sesiones apuntan a esta copia y traen los eventos
+                        // de esta versión. Solo se escribe si algo cambió.
+                        if access::Access::load(&data).sessions
+                            && let (Ok(file), Ok(exe)) =
+                                (mcp::sessions::claude_settings(), std::env::current_exe())
+                            && let Some(exe) = exe.to_str()
+                            && let Err(e) = mcp::sessions::configure(&file, Some(exe))
+                        {
+                            eprintln!("No se pudieron poner al día los hooks de Claude Code: {e}");
+                        }
+                        // Una memoria de una versión anterior se pone al día sin perder nada.
+                        if let Some(memory) = access::Access::load(&data).memory
+                            && memory.is_dir()
+                            && let Err(e) = access::upgrade_memory(&memory)
+                        {
+                            eprintln!("No se pudo poner al día la memoria: {e}");
+                        }
                     }
                 })
                 .detach();

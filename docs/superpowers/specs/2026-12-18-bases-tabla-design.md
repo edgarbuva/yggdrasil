@@ -1,6 +1,6 @@
 # Bases: tabla (nivel 4, punto 3)
 
-Fecha: 2026-12-18. Rama `version-1.6.0`. Plan: [continua_1.6.0.md](../../continua_1.6.0.md), nivel 4, punto 3.
+Fecha: 2026-12-18. Rama `version-1.6.0`. Plan: el de la 1.6.0, nivel 4, punto 3.
 
 ## Intención
 

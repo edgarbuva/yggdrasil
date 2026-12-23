@@ -73,12 +73,97 @@ fn leaves(path: &Path, link: impl Fn(&Path) -> io::Result<Option<PathBuf>>) -> b
 }
 
 /// Carpeta de datos de la aplicación. `YGGDRASIL_DATA` la cambia, para probar sin tocar lo real.
+///
+/// En Windows vive en la carpeta personal (`.drasil`) y no en AppData: una app empaquetada,
+/// como la de escritorio de Claude, desvía lo que sus programas escriben en AppData a una copia
+/// privada. El servidor MCP y los hooks que arranca verían entonces otros permisos, otras ramas
+/// y otro historial que los de la app.
 pub fn data() -> io::Result<PathBuf> {
     std::env::var_os("YGGDRASIL_DATA")
         .map(PathBuf::from)
-        .or_else(|| dirs::data_local_dir().map(|p| p.join("yggdrasil")))
+        .or_else(default_data)
         .ok_or_else(|| io::Error::other("Directorio de datos no disponible"))
 }
+
+fn default_data() -> Option<PathBuf> {
+    if cfg!(windows) {
+        dirs::home_dir().map(|home| home.join(".drasil"))
+    } else {
+        old_data()
+    }
+}
+
+/// Donde estaban los datos hasta la 1.7 (y siguen estando fuera de Windows).
+fn old_data() -> Option<PathBuf> {
+    dirs::data_local_dir().map(|p| p.join("yggdrasil"))
+}
+
+/// Lleva a la carpeta de datos de ahora lo que había en la de antes. Solo lo llama la app al
+/// arrancar, nunca el servidor MCP ni los hooks: dentro de la app de Claude verían la copia
+/// privada de AppData y moverían esa en lugar de la de verdad.
+pub fn move_old_data() -> io::Result<()> {
+    if !cfg!(windows) || std::env::var_os("YGGDRASIL_DATA").is_some() {
+        return Ok(());
+    }
+    let (Some(old), Some(new)) = (old_data(), default_data()) else {
+        return Ok(());
+    };
+    move_data(&old, &new)?;
+    hide(&new);
+    Ok(())
+}
+
+/// Mueve todo de `old` a `new`, juntando las carpetas que estén en los dos. Un archivo que ya
+/// esté en `new` lo creó un programa que arrancó sin los datos de antes, así que gana el de
+/// `old`. Lo que no se pueda mover (abierto por otro Drasil, por ejemplo) se queda y se
+/// reintenta en el próximo arranque; `old` se borra cuando queda vacía.
+fn move_data(old: &Path, new: &Path) -> io::Result<()> {
+    if !old.is_dir() {
+        return Ok(());
+    }
+    fs::create_dir_all(new)?;
+    for entry in fs::read_dir(old)?.flatten() {
+        let (from, to) = (entry.path(), new.join(entry.file_name()));
+        let Ok(kind) = entry.file_type() else {
+            continue;
+        };
+        if kind.is_dir() && to.is_dir() {
+            move_data(&from, &to).ok();
+            continue;
+        }
+        if kind.is_dir() && to.symlink_metadata().is_ok() {
+            continue;
+        }
+        if fs::rename(&from, &to).is_err() && kind.is_file() {
+            // En otro disco no se puede renombrar: se copia y se borra el original.
+            if fs::copy(&from, &to).is_ok() {
+                fs::remove_file(&from).ok();
+            }
+        }
+    }
+    fs::remove_dir(old).ok();
+    Ok(())
+}
+
+/// Oculta la carpeta en el Explorador, como las que empiezan por punto en otros sistemas.
+#[cfg(windows)]
+fn hide(path: &Path) {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::{
+        FILE_ATTRIBUTE_HIDDEN, GetFileAttributesW, INVALID_FILE_ATTRIBUTES, SetFileAttributesW,
+    };
+    let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+    // SAFETY: `wide` es una ruta terminada en cero que vive durante las dos llamadas.
+    unsafe {
+        let now = GetFileAttributesW(wide.as_ptr());
+        if now != INVALID_FILE_ATTRIBUTES && now & FILE_ATTRIBUTE_HIDDEN == 0 {
+            SetFileAttributesW(wide.as_ptr(), now | FILE_ATTRIBUTE_HIDDEN);
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn hide(_: &Path) {}
 
 pub fn registry_in(data: &Path) -> PathBuf {
     data.join("vaults.json")
@@ -405,6 +490,34 @@ pub use recycle_bin::recycle;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// La mudanza de AppData: junta carpetas, los datos de antes ganan y no queda nada atrás.
+    #[test]
+    fn old_data_moves_over_without_losing_anything() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let (old, new) = (dir.path().join("antes"), dir.path().join("ahora"));
+        fs::create_dir_all(old.join("historial"))?;
+        fs::write(old.join("settings.json"), "mío")?;
+        fs::write(old.join("historial").join("1.json"), "uno")?;
+        // Lo que un servidor MCP dejó antes de la mudanza, sin conocer los datos de verdad.
+        fs::create_dir_all(new.join("historial"))?;
+        fs::write(new.join("settings.json"), "vacío")?;
+        fs::write(new.join("historial").join("2.json"), "dos")?;
+        move_data(&old, &new)?;
+        assert!(!old.exists());
+        assert_eq!(fs::read_to_string(new.join("settings.json"))?, "mío");
+        assert_eq!(
+            fs::read_to_string(new.join("historial").join("1.json"))?,
+            "uno"
+        );
+        assert_eq!(
+            fs::read_to_string(new.join("historial").join("2.json"))?,
+            "dos"
+        );
+        // Sin nada que mover, no pasa nada.
+        move_data(&old, &new)?;
+        Ok(())
+    }
     #[cfg(windows)]
     #[test]
     fn links_to_other_computers_are_never_crossed() {
