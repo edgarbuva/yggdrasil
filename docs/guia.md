@@ -150,7 +150,7 @@ Cualquier hoja se puede presentar. Separa las diapositivas con `---` en una lín
 
 **Fusionar:** con una hoja abierta, elige **Fusionar con otra hoja…** en la paleta (⌘K) y luego la hoja que la recibirá. Su texto pasa al final de esa otra, bajo un título con su nombre si no empezaba por uno, y sus etiquetas se suman. La hoja absorbida va a la papelera, y los enlaces que llevaban a ella, en toda la rama, pasan a llevar a la que la recibió.
 
-Si te arrepientes, **Deshacer la última fusión de hojas** en la paleta devuelve las dos hojas y los enlaces a como estaban. Solo cambia lo que siga igual que lo dejó la fusión, y se puede hacer durante 90 días.
+Si te arrepientes, **Deshacer la última fusión de hojas** en la paleta devuelve las dos hojas y los enlaces a como estaban. Lo que hayas escrito después se conserva; si toca las mismas líneas, no se cambia nada y Drasil lo dice. Se puede hacer durante 90 días.
 
 **Dividir:** selecciona un trozo y pulsa **⌘⇧E** (Ctrl+Mayús+E en Windows y Linux), o elige **Extraer la selección a otra hoja** en la paleta. Escribe un nombre nuevo y la hoja nace en la misma carpeta con ese trozo; o elige una de las hojas que ya existen y el trozo se añade al final de ella. En su lugar queda un `[[enlace]]`. Los enlaces que había en el trozo siguen llevando a las mismas hojas.
 
