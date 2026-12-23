@@ -1,7 +1,7 @@
 import React from 'react';
-import {Img, staticFile, useCurrentFrame} from 'remotion';
+import {Img, staticFile} from 'remotion';
 import {C, T} from './config';
-import {Camara, E, Entra, Icono, Titular, deriva, mix, p, useAlto} from './kit';
+import {Camara, E, Entra, Icono, Titular, deriva, mix, p, useAlto, useF} from './kit';
 
 const FICHAS: [string, string][] = [['calendar', 'Diario'], ['pencil', 'Captura rápida'], ['sigma', 'Fórmulas'], ['chart', 'Diagramas'], ['lang-sql', 'Archivos SQL'], ['export', 'PDF y Word'], ['undo-time', 'Historial'], ['graph', 'Mapa de hojas'], ['search', 'Búsqueda']];
 const ORDEN = [5, 1, 6, 2, 0, 3, 7, 4, 8];
@@ -10,7 +10,7 @@ const rejilla = (alto: boolean) => alto ? {W: 194, H: 164, X0: 175, Y0: 53} : {W
 const centro = (i: number, alto: boolean): [number, number] => {const {W, H, X0, Y0} = rejilla(alto); return [X0 + (i % 3) * (W + G) + W / 2, Y0 + Math.floor(i / 3) * (H + G) + H / 2];};
 
 export const DeSerie: React.FC = () => {
-  const f = useCurrentFrame();
+  const f = useF();
   const alto = useAlto();
   const {W, H} = rejilla(alto);
   return (
@@ -22,7 +22,7 @@ export const DeSerie: React.FC = () => {
           const q = p(f, 76 + ORDEN[i] * 0.6, 9, E.sale);
           const [cx, cy] = centro(i, alto);
           return (
-            <div key={n} style={{position: 'absolute', left: cx - W / 2, top: cy - H / 2 + deriva(f, 0.8, 100, i), width: W, height: H, borderRadius: 14, background: '#fff', boxShadow: `0 0 0 1px ${C.linea}`, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: alto ? 16 : 10, fontSize: alto ? 22 : 18, lineHeight: '24px', fontWeight: 600,
+            <div key={n} style={{position: 'absolute', left: cx - W / 2, top: cy - H / 2 + deriva(0.8, 100, i), width: W, height: H, borderRadius: 14, background: '#fff', boxShadow: `0 0 0 1px ${C.linea}`, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: alto ? 16 : 10, fontSize: alto ? 22 : 18, lineHeight: '24px', fontWeight: 600,
               opacity: p(f, en, 8) * (1 - p(f, 82 + ORDEN[i] * 0.5, 4)), transform: `translate(${(480 - cx) * (1 - a) * 0.6}px, ${(306 - cy) * (1 - a) * 0.6}px) scale(${mix(0.5, 1, a) * (1 - q * 0.8)})`}}>
               <Icono n={ic} s={alto ? 50 : 32} c={C.verde} /><span>{n}</span>
             </div>
@@ -42,7 +42,7 @@ const PIEZAS = [
   '80,572 162,466 278,427 230,522', '560,572 478,466 362,427 410,522', '320,443 357,498 320,560 283,498',
 ];
 export const Cierre: React.FC = () => {
-  const f = useCurrentFrame();
+  const f = useF();
   const alto = useAlto();
   const L = alto ? {x: 380, y: -150, s: 200} : {x: 290, y: 66, s: 124};
   const zl = alto ? 1.2 : 1, zb = alto ? 1.25 : 1;
@@ -78,7 +78,7 @@ export const Cierre: React.FC = () => {
         ))}
       </div>
       <Entra en={48} dur={26} style={{position: 'absolute', zoom: zb, left: 0, width: 960 / zb, top: alto ? 466 / zb : 408, display: 'flex', justifyContent: 'center'}}>
-        <div style={{padding: '12px 24px', borderRadius: 12, background: C.ambar, color: C.sobreAmbar, fontSize: 19, lineHeight: '26px', fontWeight: 600, transform: `scale(${1 + deriva(f, 0.006, 90)})`}}>{T.boton}</div>
+        <div style={{padding: '12px 24px', borderRadius: 12, background: C.ambar, color: C.sobreAmbar, fontSize: 19, lineHeight: '26px', fontWeight: 600, transform: `scale(${1 + deriva(0.006, 90)})`}}>{T.boton}</div>
       </Entra>
       <Entra en={54} dur={24} style={{position: 'absolute', left: 0, width: 960, top: alto ? 554 : 468, textAlign: 'center', fontSize: alto ? 23 : 16, lineHeight: alto ? '30px' : '22px', color: C.suave}}>{T.enlace}</Entra>
     </Camara>

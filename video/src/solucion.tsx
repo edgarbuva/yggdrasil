@@ -1,13 +1,13 @@
 import React from 'react';
 import {Easing, interpolateColors, useCurrentFrame} from 'remotion';
 import {C, T} from './config';
-import {Barra, Camara, Casilla, Cursor, E, Entra, Grupo, Icono, MONO, NOTA, Tarea, Titular, UI, V, VALTA, Ventana, caja, deriva, mix, p, pulsa, teclea, useAlto} from './kit';
+import {Barra, Camara, Casilla, Cursor, E, Entra, Grupo, Icono, MONO, NOTA, Tarea, Titular, UI, V, VALTA, Ventana, caja, deriva, mix, p, pulsa, teclea, useAlto, useF} from './kit';
 import {DentroIzq, Mitad} from './problema';
 
 const GOLPE = 30;
 const RAYOS = [[480, 146, 480, 118], [456, 148, 440, 126], [504, 148, 520, 126], [480, 480, 480, 508], [456, 478, 440, 500], [504, 478, 520, 500]];
 export const Union: React.FC = () => {
-  const f = useCurrentFrame();
+  const f = useF();
   const alto = useAlto();
   const ir = p(f, 0, GOLPE, Easing.bezier(0.45, 0, 0.85, 0.55));
   const choque = f < GOLPE ? 0 : Math.exp(-(f - GOLPE) / 7) * Math.cos((f - GOLPE) / 2.6);
@@ -40,7 +40,7 @@ const Fila: React.FC<{i: string; n: string; on?: number}> = ({i, n, on = 0}) => 
   <div style={{display: 'flex', alignItems: 'center', gap: 8, height: 30, padding: '0 8px', borderRadius: 7, fontSize: 13, whiteSpace: 'nowrap', fontWeight: on > 0.5 ? 600 : 400, background: `rgba(229,163,61,${on * 0.3})`}}><Icono n={i} s={15} /><span>{n}</span></div>
 );
 export const Bloques: React.FC = () => {
-  const f = useCurrentFrame();
+  const f = useF();
   const alto = useAlto();
   const t = p(f, 0, 24, E.suave);
   const r = caja({x: 280, y: 158, w: 400, h: 310}, alto ? VALTA : V, t);
@@ -94,7 +94,7 @@ const Tarjeta: React.FC<{t: string; e: string; x: number; y: number; h?: number;
 const TARJ: [string, string, number, number][] = [['Reservar el coche', '#transporte', 0, 0], ['Seguro de viaje', '#papeles', 1, 0], ['Billetes de avión', '#transporte', 2, 0], ['Ruta por el sur', '#ruta', 1, 1], ['Mapas sin conexión', '#ruta', 2, 1]];
 const F1 = 268;
 export const Bases: React.FC = () => {
-  const f = useCurrentFrame();
+  const f = useF();
   const q = p(f, 108, 11, E.sale);
   const alto = useAlto();
   const ALTA = alto ? 84 : 66, F2 = alto ? 362 : 343;
@@ -150,7 +150,7 @@ const Ficha: React.FC<{en: number; x: number; y: number; w: number; i: string; t
   </Entra>
 );
 const Trazo: React.FC<{d: string; en: number; dur: number; c?: string; w?: number}> = ({d, en, dur, c = C.tinta, w = 2.5}) => {
-  const f = useCurrentFrame();
+  const f = useF();
   return f < en ? null : <path d={d} pathLength={1} stroke={c} strokeWidth={w} strokeDasharray="1 1" strokeDashoffset={1 - p(f, en, dur)} />;
 };
 const FLECHAS: [string, string, number][] = [
@@ -160,7 +160,7 @@ const FLECHAS_ALTO: [string, string, number][] = [
   ['M410 160C450 136 492 138 530 164', 'M520 150L531 165L513 169', 18], ['M646 240C654 262 652 276 644 296', 'M637 280L643 297L658 285', 34],
   ['M566 238C548 276 490 276 420 304', 'M434 288L419 304L440 309', 48], ['M612 426C608 446 598 456 586 474', 'M584 456L585 475L602 466', 52]];
 export const Tableros: React.FC = () => {
-  const f = useCurrentFrame();
+  const f = useF();
   const alto = useAlto();
   const c = (a: [number, number, number, number], b: [number, number, number, number]) => {const [x, y, w, h] = alto ? b : a; return {x, y, w, h};};
   const z = alto ? 1.3 : 1;
@@ -170,9 +170,9 @@ export const Tableros: React.FC = () => {
       <Camara k={[[0, 1, 480, 300], [24, 1.06, 300, 300], [76, 1.06, 660, 300], [112, 1, 480, 300]]}>
         <Ventana><div style={{zoom: z}}><Barra l="Ruta por Islandia" r="Guardado" o={p(f, 0, 10) * (1 - q)} /></div></Ventana>
         <div style={{position: 'absolute', inset: 0, opacity: 1 - q, transform: alto ? 'translateY(8px)' : undefined}}>
-          <Nota en={8} {...c([212, 214, 126, 80], [206, 108, 198, 112])} bg="#f7d999" t="Reikiavik" r={-2 + deriva(f, 0.4)} />
-          <Nota en={24} {...c([424, 212, 130, 86], [540, 114, 206, 118])} bg="#cfe3d8" t="Þingvellir" r={1 + deriva(f, 0.4, 130, 1)} />
-          <Nota en={40} {...c([626, 220, 106, 74], [550, 310, 176, 104])} bg="#f3cdc6" t="Playa negra" r={deriva(f, 0.4, 140, 2)} />
+          <Nota en={8} {...c([212, 214, 126, 80], [206, 108, 198, 112])} bg="#f7d999" t="Reikiavik" r={-2 + deriva(0.4)} />
+          <Nota en={24} {...c([424, 212, 130, 86], [540, 114, 206, 118])} bg="#cfe3d8" t="Þingvellir" r={1 + deriva(0.4, 130, 1)} />
+          <Nota en={40} {...c([626, 220, 106, 74], [550, 310, 176, 104])} bg="#f3cdc6" t="Playa negra" r={deriva(0.4, 140, 2)} />
           <Ficha en={56} {...c([212, 372, 212, 0], [200, 310, 262, 0])} z={z} i="note" t="Viaje a Islandia" k="Hoja" c={C.ambarTexto} />
           <Ficha en={60} {...c([560, 368, 190, 0], [478, 480, 236, 0])} z={z} i="export" t="Billetes.pdf" k="PDF" c={C.suave} />
           <svg width={960} height={540} fill="none" strokeLinecap="round" strokeLinejoin="round" style={{position: 'absolute', left: 0, top: 0}}>
@@ -188,7 +188,7 @@ export const Tableros: React.FC = () => {
 };
 
 const Linea: React.FC<{sg: string; t: string; en: number; mas: boolean; vuelve: number}> = ({sg, t, en, mas, vuelve}) => {
-  const f = useCurrentFrame();
+  const f = useF();
   const a = p(f, en, 22, E.salta);
   return (
     <div style={{height: mas ? 34 * (1 - vuelve) : 34, marginBottom: mas ? 9 * (1 - vuelve) : 9, opacity: p(f, en, 8) * (mas ? Math.max(0, 1 - vuelve * 3) : 1), transform: `translateX(${(1 - a) * 26}px)`}}>
@@ -199,9 +199,10 @@ const Linea: React.FC<{sg: string; t: string; en: number; mas: boolean; vuelve: 
   );
 };
 export const IA: React.FC = () => {
-  const f = useCurrentFrame();
+  const f = useF();
   const alto = useAlto();
   const z = alto ? 1.25 : 1;
+  const vivo = useCurrentFrame();
   const CLIC = 88;
   const vuelve = p(f, CLIC + 4, 14);
   const q = p(f, 112, 8, E.sale);
@@ -216,7 +217,7 @@ export const IA: React.FC = () => {
               : {width: 218, height: 360, borderRight: `1px solid ${C.linea}`, transform: `translateX(${(p(f, 0, 18, E.llega) - 1) * 218}px)`})}}>
               <div>
               <div style={{display: 'flex', alignItems: 'center', gap: 8, fontSize: 15, lineHeight: '20px', fontWeight: 600}}><Icono n="spark" s={18} /><span>Agentes</span></div>
-              <Entra en={8} dur={22} style={{marginTop: 12, padding: '10px 12px', borderRadius: 9, background: '#fff', border: `1px solid ${C.linea}`, display: 'flex', alignItems: 'center', gap: 9, fontSize: 14, lineHeight: '18px'}}><span style={{width: 9, height: 9, borderRadius: 9, background: C.verde, boxShadow: `0 0 0 ${3 + 2 * Math.sin(f / 7)}px rgba(29,122,85,.2)`}} /><span>Tu asistente</span></Entra>
+              <Entra en={8} dur={22} style={{marginTop: 12, padding: '10px 12px', borderRadius: 9, background: '#fff', border: `1px solid ${C.linea}`, display: 'flex', alignItems: 'center', gap: 9, fontSize: 14, lineHeight: '18px'}}><span style={{width: 9, height: 9, borderRadius: 9, background: C.verde, boxShadow: `0 0 0 ${3 + 2 * Math.sin(vivo / 7)}px rgba(29,122,85,.2)`}} /><span>Tu asistente</span></Entra>
               </div>
               <div>
               <div style={{margin: alto ? '0 0 4px' : '22px 0 4px', fontSize: 15, lineHeight: '20px', fontWeight: 600}}>Ramas</div>

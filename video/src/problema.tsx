@@ -1,7 +1,7 @@
 import React from 'react';
 import {interpolateColors, useCurrentFrame} from 'remotion';
 import {C, T} from './config';
-import {Camara, E, Entra, Grupo, Icono, MONO, NOTA, Tarea, Titular, caja, deriva, enCaja, mix, p, useAlto} from './kit';
+import {Camara, E, Entra, Grupo, Icono, MONO, NOTA, Tarea, Titular, caja, deriva, enCaja, mix, p, useAlto, useF} from './kit';
 
 const SOMBRA = '0 24px 50px rgba(0,0,0,.35)';
 const S: React.FC<{children: React.ReactNode; c?: string}> = ({children, c = C.ambarTexto}) => <span style={{color: c, fontWeight: 600}}>{children}</span>;
@@ -33,19 +33,20 @@ export const Mitad: React.FC<{lado: 'I' | 'D'; x: number; y?: number; r?: number
 );
 
 export const Gancho: React.FC = () => {
-  const f = useCurrentFrame();
+  const f = useF();
   const alto = useAlto();
   const rot = (l: number, x: number): React.CSSProperties => ({position: 'absolute', left: alto ? x : l, top: alto ? 532 : 288, width: alto ? 260 : 190, fontSize: alto ? 48 : 36, lineHeight: alto ? '58px' : '44px', fontWeight: 600});
+  const vivo = useCurrentFrame();
   const a = p(f, 0, 26, E.salta);
   const rasga = p(f, 30, 24, E.salta);
-  const tira = rasga * (1 + 0.12 * Math.sin((f - 54) / 7) * p(f, 54, 20));
+  const tira = rasga * (1 + 0.12 * Math.sin((vivo - 54) / 7) * p(f, 54, 20) * (1 - p(f, 100, 18)));
   const fuera = p(f, 104, 16, E.sale);
   return (
     <>
       <Camara k={[[0, 1, 480, 300], [120, 1.05, 480, 300]]}>
         <Entra en={38} x={alto ? 0 : 40} y={alto ? -40 : 0} sale={104} dur={24} style={{...rot(32, 188), textAlign: alto ? 'center' : 'right'}}>{T.izquierda}</Entra>
         <Entra en={44} x={alto ? 0 : -40} y={alto ? -40 : 0} sale={102} dur={24} style={{...rot(738, 512), textAlign: alto ? 'center' : 'left'}}>{T.derecha}</Entra>
-        <Grupo s={alto ? NOTA : 1}><div style={{position: 'absolute', inset: 0, opacity: p(f, 0, 8), transform: `translateY(${(1 - a) * 70 + deriva(f, 1.5)}px)`}}>
+        <Grupo s={alto ? NOTA : 1}><div style={{position: 'absolute', inset: 0, opacity: p(f, 0, 8), transform: `translateY(${(1 - a) * 70 + deriva(1.5)}px)`}}>
           <Mitad lado="D" x={480 + tira * 24 + fuera * 560} r={tira * 4 + fuera * 10} />
           <Mitad lado="I" x={280 - tira * 24} r={-tira * 4 * (1 - fuera)} sombra={f > 30} />
         </div></Grupo>
@@ -58,11 +59,12 @@ export const Gancho: React.FC = () => {
 const BLOQUES = ['Viaje a Islandia', 'Diez días por la carretera de circunvalación', 'Reservar el coche con tracción', 'Descargar los mapas sin conexión', 'Comprar gas para el hornillo'];
 const ANCHOS = [230, 380, 300, 420, 240];
 export const Nube: React.FC = () => {
-  const f = useCurrentFrame();
+  const f = useF();
   const alto = useAlto();
   const t = p(f, 0, 26, E.suave);
   const q = p(f, 106, 14, E.sale);
   const za = alto ? 1.3 : 1;
+  const vivo = useCurrentFrame();
   const cae = (i: number) => p(f, 44 + i * 3, 10);
   const r = caja({x: 256, y: 158, w: 200, h: 310}, alto ? {x: 170, y: 78, w: 620, h: 470} : {x: 210, y: 150, w: 540, h: 336}, t);
   const dentro = p(f, 10, 14);
@@ -78,7 +80,7 @@ export const Nube: React.FC = () => {
               {BLOQUES.map((b, i) => (
                 <div key={i} style={{position: 'relative', height: i ? 24 : 34, whiteSpace: 'nowrap'}}>
                   <div style={{opacity: 1 - cae(i), fontSize: i ? 17 : 28, lineHeight: i ? '24px' : '34px', fontWeight: i ? 400 : 700}}>{i > 1 ? <Tarea t={b} on={i < 4 ? 1 : 0} size={17} /> : b}</div>
-                  <div style={{position: 'absolute', left: 0, top: i ? 6 : 8, width: ANCHOS[i], maxWidth: '100%', height: i ? 12 : 18, borderRadius: 9, background: '#e0e4e1', opacity: cae(i) * (0.8 + 0.2 * Math.sin(f / 9 - i))}} />
+                  <div style={{position: 'absolute', left: 0, top: i ? 6 : 8, width: ANCHOS[i], maxWidth: '100%', height: i ? 12 : 18, borderRadius: 9, background: '#e0e4e1', opacity: cae(i) * (0.8 + 0.2 * Math.sin(vivo / 9 - i))}} />
                 </div>
               ))}
             </div>
@@ -111,7 +113,7 @@ const trozos = (l: string) => {
   return out;
 };
 export const AMano: React.FC = () => {
-  const f = useCurrentFrame();
+  const f = useF();
   const alto = useAlto();
   const t = p(f, 0, 26, E.suave);
   const q = p(f, 104, 15, E.sale);

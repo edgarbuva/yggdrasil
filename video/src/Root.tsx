@@ -1,24 +1,29 @@
 import React from 'react';
-import {AbsoluteFill, Audio, Composition, Freeze, Sequence, staticFile} from 'remotion';
+import {AbsoluteFill, Audio, Composition, Freeze, Sequence, staticFile, useCurrentFrame} from 'remotion';
 import {C, ESCENAS, FPS, TOTAL} from './config';
-import {Alto, UI} from './kit';
+import {Alto, Escena, UI} from './kit';
 import {AMano, Gancho, Nube} from './problema';
 import {Bases, Bloques, IA, Tableros, Union} from './solucion';
 import {Cierre, DeSerie} from './cierre';
 
-const PLAN: [keyof typeof ESCENAS, React.FC, string, string][] = [
+const PLAN: [string, React.FC, string, string][] = [
   ['gancho', Gancho, C.noche, C.texto], ['nube', Nube, C.noche, C.texto], ['aMano', AMano, C.noche, C.texto], ['union', Union, C.noche, C.texto],
   ['bloques', Bloques, C.lado, C.tinta], ['bases', Bases, C.lado, C.tinta], ['tableros', Tableros, C.lado, C.tinta], ['ia', IA, C.lado, C.tinta],
   ['deSerie', DeSerie, C.lado, C.tinta], ['cierre', Cierre, C.lado, C.tinta],
 ];
+/** Empuje de cámara muy leve que nunca se para; vuelve a cero en los cortes para que casen. */
+const Lienzo: React.FC<{z: number; dur: number; children: React.ReactNode}> = ({z, dur, children}) => {
+  const vaiven = Math.sin((Math.PI * useCurrentFrame()) / dur) ** 2 * 0.012;
+  return <div style={{position: 'absolute', left: '50%', top: '50%', width: 960, height: 540, transform: `translate(-50%, -50%) scale(${z * (1 + vaiven)})`}}>{children}</div>;
+};
 /** Se dibuja en 960 × 540, centrado y al doble (1,6 en vertical, donde se ve más alto y menos ancho). */
 const Video: React.FC<{alto?: boolean}> = ({alto = false}) => (
   <Alto.Provider value={alto}><AbsoluteFill style={{background: C.lado, fontFamily: UI}}>
     <Audio src={staticFile('sonido.wav')} />
-    {PLAN.map(([n, Escena, bg, c]) => (
+    {PLAN.map(([n, Dibujo, bg, c]) => (
       <Sequence key={n} name={n} from={ESCENAS[n][0]} durationInFrames={ESCENAS[n][1] - ESCENAS[n][0]}>
         <AbsoluteFill style={{background: bg, color: c, overflow: 'hidden'}}>
-          <div style={{position: 'absolute', left: '50%', top: '50%', width: 960, height: 540, transform: `translate(-50%, -50%) scale(${alto ? 1.6 : 2})`}}><Escena /></div>
+          <Lienzo z={alto ? 1.6 : 2} dur={ESCENAS[n][1] - ESCENAS[n][0]}><Escena.Provider value={n}><Dibujo /></Escena.Provider></Lienzo>
         </AbsoluteFill>
       </Sequence>
     ))}

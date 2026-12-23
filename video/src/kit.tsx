@@ -4,6 +4,7 @@ import {loadFont as sans} from '@remotion/google-fonts/InstrumentSans';
 import {loadFont as mono} from '@remotion/google-fonts/JetBrainsMono';
 import {C, PARTE} from './config';
 import {ICONOS} from './iconos';
+import {aBase} from './tiempos.mjs';
 
 // Las dos fuentes bloquean el primer fotograma hasta estar cargadas.
 export const UI = sans('normal', {weights: ['400', '500', '600', '700'], subsets: ['latin', 'latin-ext']}).fontFamily;
@@ -12,6 +13,14 @@ export const MONO = mono('normal', {weights: ['400', '600'], subsets: ['latin', 
 /** Verdadero en la versión vertical (1080 × 1920). Se dibuja en las mismas coordenadas: de 143 a 817 a lo ancho y de −330 a 870 a lo alto. */
 export const Alto = createContext(false);
 export const useAlto = () => useContext(Alto);
+
+/** Escena en curso: con ella, `useF` da el fotograma base, que se detiene en las pausas de lectura. */
+export const Escena = createContext('');
+export const useF = () => {
+  const r = useCurrentFrame();
+  const n = useContext(Escena);
+  return n ? aBase(n, r) : r;
+};
 
 export const E = {
   salta: Easing.bezier(0.34, 1.56, 0.64, 1),
@@ -23,8 +32,8 @@ export const E = {
 export const p = (f: number, ini: number, dur: number, e: (n: number) => number = E.suave) =>
   interpolate(f, [ini, ini + dur], [0, 1], {easing: e, extrapolateLeft: 'clamp', extrapolateRight: 'clamp'});
 export const mix = (a: number, b: number, t: number) => a + (b - a) * t;
-/** Deriva lenta: nada se queda quieto del todo. */
-export const deriva = (f: number, amp = 2, periodo = 150, fase = 0) => Math.sin((f / periodo) * Math.PI * 2 + fase) * amp;
+/** Deriva lenta, con el fotograma real: sigue viva también en las pausas. Lee el fotograma, así que solo vale al dibujar. */
+export const deriva = (amp = 2, periodo = 150, fase = 0) => Math.sin((useCurrentFrame() / periodo) * Math.PI * 2 + fase) * amp;
 
 type Caja = {x: number; y: number; w: number; h: number};
 export const caja = (a: Caja, b: Caja, t: number): Caja => ({x: mix(a.x, b.x, t), y: mix(a.y, b.y, t), w: mix(a.w, b.w, t), h: mix(a.h, b.h, t)});
@@ -38,7 +47,7 @@ export const Icono: React.FC<{n: string; s?: number; c?: string; w?: number}> = 
 /** Entrada con rebote; salida más corta (60 %). */
 export const Entra: React.FC<{en: number; dur?: number; sale?: number; y?: number; x?: number; s?: number; r?: number; style?: React.CSSProperties; children?: React.ReactNode}> =
   ({en, dur = 28, sale, y = 16, x = 0, s = 0.94, r = 0, style, children}) => {
-    const f = useCurrentFrame();
+    const f = useF();
     const a = p(f, en, dur, E.salta);
     const o = p(f, en, dur * 0.4, E.llega);
     const q = sale === undefined ? 0 : p(f, sale, Math.round(dur * 0.55), E.sale);
@@ -51,13 +60,13 @@ export const Entra: React.FC<{en: number; dur?: number; sale?: number; y?: numbe
 
 /** Titular, palabra a palabra. */
 export const Titular: React.FC<{t: string; en?: number; sale?: number; top?: number; c?: string; size?: number}> = ({t, en = 4, sale, top = 44, c = C.tinta, size = 46}) => {
-  const f = useCurrentFrame();
+  const f = useF();
   const alto = useAlto();
   const q = sale === undefined ? 0 : p(f, sale, 11, E.sale);
   const palabras = t.split(' ');
   const corte = alto ? PARTE[t] : undefined;
   return (
-    <div style={{position: 'absolute', left: 60, top: alto ? (corte ? -122 : -84) : top, width: 840, textAlign: 'center', fontSize: alto ? 62 : size, lineHeight: alto ? '68px' : '54px', fontWeight: 700, letterSpacing: alto ? -1.8 : -1.2, color: c, opacity: 1 - q, transform: `translateY(${-q * 14 + deriva(f, 0.8, 200)}px)`}}>
+    <div style={{position: 'absolute', left: 60, top: alto ? (corte ? -122 : -84) : top, width: 840, textAlign: 'center', fontSize: alto ? 62 : size, lineHeight: alto ? '68px' : '54px', fontWeight: 700, letterSpacing: alto ? -1.8 : -1.2, color: c, opacity: 1 - q, transform: `translateY(${-q * 14 + deriva(0.8, 200)}px)`}}>
       {palabras.map((w, i) => {
         const a = p(f, en + i * 3, 26, E.salta);
         const fin = i === palabras.length - 1 || i + 1 === corte;
@@ -69,7 +78,7 @@ export const Titular: React.FC<{t: string; en?: number; sale?: number; top?: num
 
 /** Una cámara por escena. `k` son [fotograma, zoom, x, y]; x,y es el punto al que mira. */
 export const Camara: React.FC<{k: [number, number, number, number][]; children: React.ReactNode}> = ({k, children}) => {
-  const f = useCurrentFrame();
+  const f = useF();
   const fs = k.map((q) => q[0]);
   const v = (i: number) => interpolate(f, fs, k.map((q) => q[i]), {easing: E.suave, extrapolateLeft: 'clamp', extrapolateRight: 'clamp'});
   // En vertical la ventana ya llena el ancho: el zoom se queda en un tercio para no cortarla.
@@ -82,7 +91,7 @@ export const Camara: React.FC<{k: [number, number, number, number][]; children: 
 
 /** Cursor en arco, con asentamiento y pulsación. */
 export const Cursor: React.FC<{de: [number, number]; a: [number, number]; en: number; dur?: number; clic?: number; sale?: number; x?: number; y?: number}> = ({de, a, en, dur = 26, clic, sale, x, y}) => {
-  const f = useCurrentFrame();
+  const f = useF();
   const g = useAlto() ? 1.35 : 1;
   const t = p(f, en, dur, Easing.bezier(0.5, 0, 0.2, 1.12));
   const dx = a[0] - de[0];
@@ -92,7 +101,7 @@ export const Cursor: React.FC<{de: [number, number]; a: [number, number]; en: nu
   const q = (m: number, c: number, n: number) => (1 - t) ** 2 * m + 2 * (1 - t) * t * c + t * t * n;
   const o = p(f, en, 6) * (1 - (sale === undefined ? 0 : p(f, sale, 9)));
   return (
-    <svg width={26 * g} height={30 * g} viewBox="0 0 26 30" style={{position: 'absolute', left: (x ?? q(de[0], cx, a[0])) + deriva(f, 0.6, 90), top: (y ?? q(de[1], cy, a[1])) + deriva(f, 0.6, 110, 1), opacity: o, transformOrigin: '3px 3px', transform: `scale(${1 - pulsa(f, clic) * 4})`, zIndex: 20}}>
+    <svg width={26 * g} height={30 * g} viewBox="0 0 26 30" style={{position: 'absolute', left: (x ?? q(de[0], cx, a[0])) + deriva(0.6, 90), top: (y ?? q(de[1], cy, a[1])) + deriva(0.6, 110, 1), opacity: o, transformOrigin: '3px 3px', transform: `scale(${1 - pulsa(f, clic) * 4})`, zIndex: 20}}>
       <path d="M3 2v20l5-4.600 3.400 8 3.700-1.600-3.400-7.800H19z" fill="#111" stroke="#fff" strokeWidth={1.8} strokeLinejoin="round" />
     </svg>
   );

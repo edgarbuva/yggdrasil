@@ -1,10 +1,6 @@
-// Textos, colores y tiempos en un solo sitio: una corrección es cambiar una línea.
+// Textos y colores en un solo sitio: una corrección es cambiar una línea. Los tiempos, en tiempos.mjs.
 export const FPS = 60;
-export const ESCENAS = {
-  gancho: [0, 120], nube: [120, 240], aMano: [240, 360], union: [360, 450], bloques: [450, 570],
-  bases: [570, 690], tableros: [690, 810], ia: [810, 930], deSerie: [930, 1020], cierre: [1020, 1200],
-} as const;
-export const TOTAL = 1200;
+export {ESCENAS, TOTAL} from './tiempos.mjs';
 export const C = {
   noche: '#161817', texto: '#e8ebe9', tinta: '#1d211f', suave: '#535b56', linea: '#dcdfdd', lado: '#f2f4f2',
   ambar: '#e5a33d', sobreAmbar: '#231703', ambarTexto: '#875000', bosque: '#2f5d4a', verde: '#1d7a55', brote: '#2fae83',
