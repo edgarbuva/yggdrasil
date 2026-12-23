@@ -1,10 +1,16 @@
 //! Expresiones de filtro de las Bases, el subconjunto de Obsidian descrito en
-//! `docs/bases.md`: literales, propiedades de la nota, campos `file.*`, comparaciones,
-//! `!`, `&&`, `||` y unas pocas funciones. Lo demás es un error con su posición: nunca
-//! se filtra a medias.
+//! `docs/bases.md`: literales, propiedades de la nota, campos `file.*`, aritmética,
+//! comparaciones, `!`, `&&`, `||`, `if()`, `formula.x` y unas pocas funciones. Lo demás es
+//! un error con su posición: nunca se filtra a medias.
 use crate::properties::{Prop, Value};
 use jiff::civil::DateTime;
-use std::{cmp::Ordering, path::PathBuf, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    cmp::Ordering,
+    collections::{BTreeMap, HashMap},
+    path::PathBuf,
+    rc::Rc,
+};
 
 /// Un valor al evaluar.
 #[derive(Debug, Clone, PartialEq)]
@@ -27,7 +33,59 @@ pub struct Linked {
 /// Sigue un enlace: el destino tal como se escribió y la ruta de la nota que enlaza.
 pub type Follow<'a> = &'a dyn Fn(&str, &str) -> Option<Rc<Linked>>;
 
+/// Las fórmulas de una Base, por su nombre; una que no se entiende guarda por qué.
+pub type Formulas = BTreeMap<String, Result<Expr, String>>;
+
+/// Fórmulas que se llaman unas a otras como mucho: más agotaría la pila.
+const MAX_CHAIN: usize = 24;
+/// Lo más largo que puede salir un texto de sumar otros: sin tope, unas pocas fórmulas que
+/// se doblan una a otra llenarían la memoria.
+const MAX_TEXT: usize = 10_000;
+
+/// Las fórmulas al evaluar una nota: cada una se calcula una vez, aunque salga en varias
+/// columnas, filtros u otras fórmulas.
+pub struct Computed<'a> {
+    formulas: &'a Formulas,
+    /// `None` mientras se está calculando: si se vuelve a pedir, se llama a sí misma.
+    done: RefCell<HashMap<&'a str, Option<Result<Val, String>>>>,
+    depth: Cell<usize>,
+}
+
+impl<'a> Computed<'a> {
+    pub fn new(formulas: &'a Formulas) -> Self {
+        Self {
+            formulas,
+            done: RefCell::default(),
+            depth: Cell::new(0),
+        }
+    }
+
+    fn get(&self, name: &str, note: &Note) -> Result<Val, String> {
+        let Some((name, expr)) = self.formulas.get_key_value(name) else {
+            return Err(format!("La Base no tiene la fórmula «{name}»."));
+        };
+        if let Some(done) = self.done.borrow().get(name.as_str()) {
+            return done
+                .clone()
+                .unwrap_or_else(|| Err(format!("La fórmula «{name}» se llama a sí misma.")));
+        }
+        let expr = expr
+            .as_ref()
+            .map_err(|e| format!("La fórmula «{name}» no se entiende. {e}"))?;
+        if self.depth.get() == MAX_CHAIN {
+            return Err(format!("La fórmula «{name}» depende de demasiadas otras."));
+        }
+        self.done.borrow_mut().insert(name, None);
+        self.depth.set(self.depth.get() + 1);
+        let value = expr.eval(note);
+        self.depth.set(self.depth.get() - 1);
+        self.done.borrow_mut().insert(name, Some(value.clone()));
+        value
+    }
+}
+
 /// Lo que una expresión puede preguntar de una nota.
+#[derive(Default)]
 pub struct Note<'a> {
     /// Ruta dentro de la bóveda, con `/` y extensión.
     pub path: &'a str,
@@ -43,6 +101,10 @@ pub struct Note<'a> {
     pub ctime: Option<DateTime>,
     /// Para seguir las relaciones (`proyecto.estado`); sin él valen vacío.
     pub follow: Option<Follow<'a>>,
+    /// Las fórmulas de la Base, para `formula.x`.
+    pub formulas: Option<&'a Computed<'a>>,
+    /// Los valores de una columna, para un resumen propio (`values.mean()`).
+    pub values: Option<&'a Val>,
 }
 
 /// Campos de `file.` que se pueden leer.
@@ -59,6 +121,8 @@ enum Node {
     File(&'static str),
     FileFn(&'static str, Vec<Node>),
     Method(Box<Node>, &'static str, Vec<Node>),
+    Formula(String),
+    Arith(char, Box<Node>, Box<Node>),
     Global(&'static str, Vec<Node>),
     Not(Box<Node>),
     And(Box<Node>, Box<Node>),
@@ -75,14 +139,62 @@ enum Partial {
     Value(Node),
     File,
     NoteObj,
+    FormulaObj,
     /// `proyecto.asFile()`
     Linked(String),
     /// `proyecto.asFile().properties`
     LinkedProps(String),
 }
 
+/// Métodos de un valor y cuántos argumentos admiten.
+const METHODS: [(&str, usize, usize); 26] = [
+    ("contains", 1, 1),
+    ("isEmpty", 0, 0),
+    ("startsWith", 1, 1),
+    ("endsWith", 1, 1),
+    ("lower", 0, 0),
+    ("upper", 0, 0),
+    ("title", 0, 0),
+    ("trim", 0, 0),
+    ("replace", 2, 2),
+    ("round", 0, 1),
+    ("floor", 0, 0),
+    ("ceil", 0, 0),
+    ("abs", 0, 0),
+    ("toFixed", 1, 1),
+    ("toString", 0, 0),
+    ("join", 1, 1),
+    ("unique", 0, 0),
+    ("sum", 0, 0),
+    ("mean", 0, 0),
+    ("average", 0, 0),
+    ("median", 0, 0),
+    ("min", 0, 0),
+    ("max", 0, 0),
+    ("format", 1, 1),
+    ("date", 0, 0),
+    ("length", 0, 0),
+];
+
+/// Campos que se leen sin paréntesis de un valor: lo largo de un texto o una lista y las
+/// partes de una fecha. `days` deja tal cual una diferencia de fechas, que ya son días.
+const FIELDS: [&str; 7] = ["length", "year", "month", "day", "hour", "minute", "days"];
+
+/// Funciones sueltas y cuántos argumentos admiten.
+const GLOBALS: [(&str, usize, usize); 7] = [
+    ("date", 1, 1),
+    ("today", 0, 0),
+    ("now", 0, 0),
+    ("if", 2, 3),
+    ("min", 1, 32),
+    ("max", 1, 32),
+    ("number", 1, 1),
+];
+
 /// Cuántos paréntesis o «!» seguidos se admiten: más agotaría la pila.
 const MAX_DEPTH: usize = 64;
+/// Condiciones seguidas con «&&» o «||»: cada una también es un nivel del árbol.
+const MAX_LINKED: usize = 200;
 
 struct Parser<'a> {
     chars: Vec<char>,
@@ -142,7 +254,12 @@ impl Parser<'_> {
 
     fn or_inner(&mut self) -> Result<Node, String> {
         let mut left = self.and()?;
+        let mut count = 0;
         while self.eat("||") {
+            count += 1;
+            if count > MAX_LINKED {
+                return self.error("Demasiadas condiciones seguidas", self.at);
+            }
             left = Node::Or(Box::new(left), Box::new(self.and()?));
         }
         Ok(left)
@@ -150,7 +267,12 @@ impl Parser<'_> {
 
     fn and(&mut self) -> Result<Node, String> {
         let mut left = self.unary()?;
+        let mut count = 0;
         while self.eat("&&") {
+            count += 1;
+            if count > MAX_LINKED {
+                return self.error("Demasiadas condiciones seguidas", self.at);
+            }
             left = Node::And(Box::new(left), Box::new(self.unary()?));
         }
         Ok(left)
@@ -169,14 +291,57 @@ impl Parser<'_> {
     }
 
     fn comparison(&mut self) -> Result<Node, String> {
-        let left = self.postfix()?;
+        let left = self.sum()?;
         for op in ["==", "!=", ">=", "<=", ">", "<"] {
             if self.eat(op) {
-                let right = self.postfix()?;
+                let right = self.sum()?;
                 return Ok(Node::Cmp(op, Box::new(left), Box::new(right)));
             }
         }
         Ok(left)
+    }
+
+    /// Una cadena de operaciones del mismo nivel. Cada una mete el árbol un nivel más, y
+    /// al recorrerlo gasta pila: cuentan para el mismo tope que los paréntesis.
+    fn chain(
+        &mut self,
+        ops: [char; 3],
+        part: fn(&mut Self) -> Result<Node, String>,
+    ) -> Result<Node, String> {
+        let mut left = part(self)?;
+        let mut count = 0;
+        while let Some(op) = self.peek().filter(|c| ops.contains(c)) {
+            count += 1;
+            if count > MAX_DEPTH {
+                return self.error("Demasiadas operaciones seguidas", self.at);
+            }
+            self.at += 1;
+            left = Node::Arith(op, Box::new(left), Box::new(part(self)?));
+        }
+        Ok(left)
+    }
+
+    fn sum(&mut self) -> Result<Node, String> {
+        self.chain(['+', '-', '-'], Self::product)
+    }
+
+    fn product(&mut self) -> Result<Node, String> {
+        self.chain(['*', '/', '%'], Self::signed)
+    }
+
+    /// `-3` o `-horas`: se lee como `0 - x`.
+    fn signed(&mut self) -> Result<Node, String> {
+        if self.peek() != Some('-') {
+            return self.postfix();
+        }
+        self.at += 1;
+        self.deeper()?;
+        let inner = self.signed();
+        self.depth -= 1;
+        Ok(match inner? {
+            Node::Lit(Val::Num(n)) => Node::Lit(Val::Num(-n)),
+            inner => Node::Arith('-', Box::new(Node::Lit(Val::Num(0.))), Box::new(inner)),
+        })
     }
 
     fn ident(&mut self) -> Option<String> {
@@ -249,11 +414,15 @@ impl Parser<'_> {
             return Ok(Partial::Value(inner));
         }
         if c.is_ascii_digit() {
-            while self
-                .chars
-                .get(self.at)
-                .is_some_and(|c| c.is_ascii_digit() || *c == '.')
-            {
+            // El punto solo es del número si detrás va otra cifra: `3.round()` no.
+            while self.chars.get(self.at).is_some_and(|c| {
+                c.is_ascii_digit()
+                    || *c == '.'
+                        && self
+                            .chars
+                            .get(self.at + 1)
+                            .is_some_and(char::is_ascii_digit)
+            }) {
                 self.at += 1;
             }
             let text: String = self.chars[start..self.at].iter().collect();
@@ -262,26 +431,20 @@ impl Parser<'_> {
                 Err(_) => self.error("Número mal escrito", start),
             };
         }
-        if matches!(c, '+' | '-' | '*' | '/' | '%') {
-            return self.error("La aritmética aún no se admite", start);
-        }
         let Some(name) = self.ident() else {
             return self.error(&format!("No se espera «{c}»"), start);
         };
         if self.eat("(") {
-            let global = match name.as_str() {
-                "date" => "date",
-                "today" => "today",
-                "now" => "now",
-                _ => return self.error(&format!("La función «{name}» no se admite"), start),
+            let Some((global, least, most)) = GLOBALS.into_iter().find(|(g, ..)| *g == name) else {
+                return self.error(&format!("La función «{name}» no se admite"), start);
             };
             let args = self.args()?;
-            let want = usize::from(global == "date");
-            if args.len() != want {
-                return self.error(&format!("«{name}» lleva {want} valores"), start);
+            if !(least..=most).contains(&args.len()) {
+                return self.error(&format!("«{name}» lleva otros valores"), start);
             }
             // Una fecha escrita a mano que no se lee es un error al escribirla.
-            if let [Node::Lit(Val::Text(text))] = args.as_slice()
+            if global == "date"
+                && let [Node::Lit(Val::Text(text))] = args.as_slice()
                 && date(text).is_none()
             {
                 return self.error(&format!("«{text}» no es una fecha AAAA-MM-DD"), start);
@@ -294,7 +457,8 @@ impl Parser<'_> {
             "null" => Partial::Value(Node::Lit(Val::Null)),
             "file" => Partial::File,
             "note" => Partial::NoteObj,
-            "this" | "formula" => {
+            "formula" => Partial::FormulaObj,
+            "this" => {
                 return self.error(&format!("«{name}» aún no se admite"), start);
             }
             _ => Partial::Value(Node::Prop(name)),
@@ -304,9 +468,14 @@ impl Parser<'_> {
     fn postfix(&mut self) -> Result<Node, String> {
         let start = self.at;
         let mut partial = self.primary()?;
+        let mut count = 0;
         loop {
             let at = self.at;
             if self.eat(".") {
+                count += 1;
+                if count > MAX_DEPTH {
+                    return self.error("Demasiadas funciones seguidas", at);
+                }
                 let Some(name) = self.ident() else {
                     return self.error("Falta un nombre tras «.»", at);
                 };
@@ -332,6 +501,7 @@ impl Parser<'_> {
                         Partial::Value(Node::File(field))
                     }
                     (Partial::NoteObj, false) => Partial::Value(Node::Prop(name)),
+                    (Partial::FormulaObj, false) => Partial::Value(Node::Formula(name)),
                     (Partial::Value(Node::Prop(link)), true) if name == "asFile" => {
                         if !self.eat(")") {
                             return self.error("«.asFile()» no lleva valores", at);
@@ -351,16 +521,21 @@ impl Parser<'_> {
                         );
                     }
                     (Partial::LinkedProps(link), false) => Partial::Value(Node::Rel(link, name)),
+                    (Partial::Value(node), false)
+                        if let Some(field) = FIELDS.into_iter().find(|f| *f == name) =>
+                    {
+                        Partial::Value(Node::Method(Box::new(node), field, Vec::new()))
+                    }
                     (Partial::Value(Node::Rel(..)), false) => {
                         return self.error("Solo se sigue un nivel de relación", at);
                     }
                     (Partial::Value(node), true) => {
-                        let Some(m) = ["contains", "isEmpty"].into_iter().find(|m| *m == name)
+                        let Some((m, least, most)) = METHODS.into_iter().find(|(m, ..)| *m == name)
                         else {
                             return self.error(&format!("«.{name}()» no se admite"), at);
                         };
                         let args = self.args()?;
-                        if args.len() != usize::from(m == "contains") {
+                        if !(least..=most).contains(&args.len()) {
                             return self.error(&format!("«.{m}()» lleva otros valores"), at);
                         }
                         Partial::Value(Node::Method(Box::new(node), m, args))
@@ -369,7 +544,11 @@ impl Parser<'_> {
                 };
                 continue;
             }
-            if matches!(partial, Partial::NoteObj | Partial::LinkedProps(_)) && self.eat("[") {
+            if matches!(
+                partial,
+                Partial::NoteObj | Partial::FormulaObj | Partial::LinkedProps(_)
+            ) && self.eat("[")
+            {
                 let q = self.peek();
                 let Some(quote) = q.filter(|c| *c == '"' || *c == '\'') else {
                     return self.error("Falta el nombre entre comillas", self.at);
@@ -381,6 +560,7 @@ impl Parser<'_> {
                 }
                 partial = Partial::Value(match partial {
                     Partial::LinkedProps(link) => Node::Rel(link, name),
+                    Partial::FormulaObj => Node::Formula(name),
                     _ => Node::Prop(name),
                 });
                 continue;
@@ -411,6 +591,272 @@ fn fold(s: &str) -> String {
     s.to_lowercase()
 }
 
+/// Un número como se lee: sin los decimales de más que deja sumar 0,1 y 0,2.
+pub fn number(n: f64) -> String {
+    let near = (n * 1e10).round() / 1e10;
+    if near.is_finite() { near + 0. } else { n }.to_string()
+}
+
+/// Un número, o vacío si la cuenta no tiene resultado (dividir entre cero).
+fn finite(n: f64) -> Val {
+    if n.is_finite() {
+        Val::Num(n)
+    } else {
+        Val::Null
+    }
+}
+
+/// Un texto que no pasa de `MAX_TEXT` letras.
+fn capped(mut text: String) -> Val {
+    if let Some((cut, _)) = text.char_indices().nth(MAX_TEXT) {
+        text.truncate(cut);
+    }
+    Val::Text(text)
+}
+
+/// Una duración como las de Obsidian: `1d`, `-2 weeks`, `1 mes`, `3h`.
+fn duration(text: &str) -> Option<jiff::Span> {
+    let text = text.trim();
+    let split = text.find(|c: char| !(c.is_ascii_digit() || c == '-' || c == '+'))?;
+    let (count, unit) = text.split_at(split);
+    let count: i64 = count.parse().ok()?;
+    let span = jiff::Span::new();
+    match unit.trim() {
+        "M" => return span.try_months(count).ok(),
+        "m" => return span.try_minutes(count).ok(),
+        _ => {}
+    }
+    match unit.trim().to_lowercase().as_str() {
+        "y" | "year" | "years" | "año" | "años" => span.try_years(count),
+        "month" | "months" | "mes" | "meses" => span.try_months(count),
+        "w" | "week" | "weeks" | "semana" | "semanas" => span.try_weeks(count),
+        "d" | "day" | "days" | "día" | "días" => span.try_days(count),
+        "h" | "hour" | "hours" | "hora" | "horas" => span.try_hours(count),
+        "minute" | "minutes" | "minuto" | "minutos" => span.try_minutes(count),
+        "s" | "second" | "seconds" | "segundo" | "segundos" => span.try_seconds(count),
+        _ => return None,
+    }
+    .ok()
+}
+
+/// Suma o resta. Con fechas: una duración escrita (`"1d"`) o un número, que son días, y
+/// la resta de dos fechas son los días que hay entre ellas.
+fn arith(op: char, a: Val, b: Val) -> Val {
+    let moved = |d: DateTime, span: Option<jiff::Span>, back: bool| {
+        let span = span?;
+        if back {
+            d.checked_sub(span)
+        } else {
+            d.checked_add(span)
+        }
+        .ok()
+    };
+    let days = |n: f64| {
+        jiff::Span::new()
+            .try_minutes((n * 1440.).round() as i64)
+            .ok()
+    };
+    match (op, a, b) {
+        (_, Val::Num(a), Val::Num(b)) => finite(match op {
+            '+' => a + b,
+            '-' => a - b,
+            '*' => a * b,
+            '/' => a / b,
+            _ => a % b,
+        }),
+        ('-', Val::Date(a), Val::Date(b)) => finite(a.duration_since(b).as_secs_f64() / 86_400.),
+        ('+' | '-', Val::Date(d), Val::Num(n)) => {
+            moved(d, days(n), op == '-').map_or(Val::Null, Val::Date)
+        }
+        ('+', Val::Num(n), Val::Date(d)) => moved(d, days(n), false).map_or(Val::Null, Val::Date),
+        // «+ 1d»: con una cifra delante es una duración, y si no se entiende, nada.
+        ('+' | '-', Val::Date(d), Val::Text(t))
+            if t.trim()
+                .starts_with(|c: char| c.is_ascii_digit() || c == '-' || c == '+') =>
+        {
+            moved(d, duration(&t), op == '-').map_or(Val::Null, Val::Date)
+        }
+        ('+', a, b) if matches!(a, Val::Text(_)) || matches!(b, Val::Text(_)) => {
+            capped(shown(&a) + &shown(&b))
+        }
+        _ => Val::Null,
+    }
+}
+
+/// Los números de una lista; los que se escribieron como texto también cuentan.
+fn numbers(v: &Val) -> Vec<f64> {
+    let one = |v: &Val| match v {
+        Val::Num(n) => Some(*n),
+        Val::Text(t) => t.trim().replace(',', ".").parse().ok(),
+        _ => None,
+    };
+    match v {
+        Val::List(items) => items.iter().filter_map(one).collect::<Vec<f64>>(),
+        v => one(v).into_iter().collect(),
+    }
+    .into_iter()
+    .filter(|n: &f64| n.is_finite())
+    .collect()
+}
+
+/// El menor o el mayor, de números, fechas o textos que se puedan comparar con el primero.
+fn extreme(items: &[Val], want: Ordering) -> Val {
+    let mut found: Option<&Val> = None;
+    for item in items.iter().filter(|v| !matches!(v, Val::Null)) {
+        if found.is_none_or(|f| compare(item, f) == Some(want)) {
+            found = Some(item);
+        }
+    }
+    found.cloned().unwrap_or(Val::Null)
+}
+
+fn rounded(n: f64, digits: i32) -> f64 {
+    let by = 10f64.powi(digits.clamp(0, 10));
+    (n * by).round() / by
+}
+
+/// Una fecha con las letras de Obsidian: YYYY, YY, MM, DD, HH, mm y ss. Lo demás, igual.
+fn formatted(d: DateTime, pattern: &str) -> String {
+    let mut out = String::new();
+    let mut rest = pattern;
+    'next: while let Some(c) = rest.chars().next() {
+        for (token, value) in [
+            ("YYYY", format!("{:04}", d.year())),
+            ("YY", format!("{:02}", d.year().rem_euclid(100))),
+            ("MM", format!("{:02}", d.month())),
+            ("DD", format!("{:02}", d.day())),
+            ("HH", format!("{:02}", d.hour())),
+            ("mm", format!("{:02}", d.minute())),
+            ("ss", format!("{:02}", d.second())),
+        ] {
+            if let Some(after) = rest.strip_prefix(token) {
+                out.push_str(&value);
+                rest = after;
+                continue 'next;
+            }
+        }
+        out.push(c);
+        rest = &rest[c.len_utf8()..];
+    }
+    out
+}
+
+/// Un método o un campo de un valor. Lo que no tiene sentido para su tipo es vacío.
+fn method(value: Val, m: &str, args: &[Val]) -> Val {
+    let digits = || match args.first() {
+        Some(Val::Num(n)) => *n as i32,
+        _ => 0,
+    };
+    let text = |i: usize| args.get(i).map(plain).unwrap_or_default();
+    match (m, value) {
+        ("isEmpty", v) => Val::Bool(!truthy(&v) && !matches!(v, Val::Num(_) | Val::Bool(_))),
+        ("contains", Val::List(items)) => Val::Bool(
+            items
+                .iter()
+                .any(|i| compare(i, &args[0]) == Some(Ordering::Equal)),
+        ),
+        ("contains" | "startsWith" | "endsWith", Val::Null) => Val::Bool(false),
+        ("contains", v) => Val::Bool(fold(&plain(&v)).contains(&fold(&text(0)))),
+        ("startsWith", v) => Val::Bool(fold(&plain(&v)).starts_with(&fold(&text(0)))),
+        ("endsWith", v) => Val::Bool(fold(&plain(&v)).ends_with(&fold(&text(0)))),
+        ("toString", v) => capped(shown(&v)),
+        ("lower", Val::Text(t)) => capped(t.to_lowercase()),
+        ("upper", Val::Text(t)) => capped(t.to_uppercase()),
+        ("trim", Val::Text(t)) => Val::Text(t.trim().to_owned()),
+        ("title", Val::Text(t)) => {
+            let mut start = true;
+            let mut out = String::new();
+            for c in t.chars() {
+                if start {
+                    out.extend(c.to_uppercase());
+                } else {
+                    out.push(c);
+                }
+                start = c.is_whitespace();
+            }
+            capped(out)
+        }
+        ("replace", Val::Text(t)) => {
+            let from = text(0);
+            if from.is_empty() {
+                return Val::Text(t);
+            }
+            // Se corta antes de juntar: cambiar una letra por un texto largo lo multiplica.
+            let mut out = String::new();
+            for (i, part) in t.split(from.as_str()).enumerate() {
+                if out.len() > MAX_TEXT * 4 {
+                    break;
+                }
+                if i > 0 {
+                    out.push_str(&text(1));
+                }
+                out.push_str(part);
+            }
+            capped(out)
+        }
+        ("round", Val::Num(n)) => finite(rounded(n, digits())),
+        ("floor", Val::Num(n)) => finite(n.floor()),
+        ("ceil", Val::Num(n)) => finite(n.ceil()),
+        ("abs", Val::Num(n)) => finite(n.abs()),
+        ("toFixed", Val::Num(n)) => {
+            let digits = digits().clamp(0, 10);
+            Val::Text(format!("{:.*}", digits as usize, rounded(n, digits)))
+        }
+        ("length", Val::Text(t)) => Val::Num(t.chars().count() as f64),
+        ("length", Val::List(items)) => Val::Num(items.len() as f64),
+        ("join", Val::List(items)) => {
+            let parts: Vec<String> = items.iter().map(shown).collect();
+            capped(parts.join(&text(0)))
+        }
+        ("unique", Val::List(items)) => {
+            let mut seen = std::collections::HashSet::new();
+            Val::List(
+                items
+                    .into_iter()
+                    .filter(|v| seen.insert(fold(&plain(v))))
+                    .collect(),
+            )
+        }
+        ("sum", v @ Val::List(_)) => finite(numbers(&v).iter().sum()),
+        ("mean" | "average", v @ Val::List(_)) => {
+            let n = numbers(&v);
+            finite(n.iter().sum::<f64>() / n.len() as f64)
+        }
+        ("median", v @ Val::List(_)) => {
+            let mut n = numbers(&v);
+            n.sort_by(f64::total_cmp);
+            match n.len() {
+                0 => Val::Null,
+                len if len % 2 == 1 => Val::Num(n[len / 2]),
+                len => finite((n[len / 2 - 1] + n[len / 2]) / 2.),
+            }
+        }
+        ("min", Val::List(items)) => extreme(&items, Ordering::Less),
+        ("max", Val::List(items)) => extreme(&items, Ordering::Greater),
+        ("format", Val::Date(d)) => capped(formatted(d, &text(0))),
+        ("date", Val::Date(d)) => Val::Date(d.date().to_datetime(jiff::civil::Time::midnight())),
+        ("year", Val::Date(d)) => Val::Num(d.year().into()),
+        ("month", Val::Date(d)) => Val::Num(d.month().into()),
+        ("day", Val::Date(d)) => Val::Num(d.day().into()),
+        ("hour", Val::Date(d)) => Val::Num(d.hour().into()),
+        ("minute", Val::Date(d)) => Val::Num(d.minute().into()),
+        ("days", Val::Num(n)) => Val::Num(n),
+        _ => Val::Null,
+    }
+}
+
+/// Un valor como se enseña en una celda.
+pub fn shown(v: &Val) -> String {
+    match v {
+        Val::Num(n) => number(*n),
+        Val::Bool(b) => if *b { "sí" } else { "no" }.to_owned(),
+        Val::Date(d) if d.time() == jiff::civil::Time::midnight() => d.date().to_string(),
+        Val::Date(d) => d.strftime("%Y-%m-%d %H:%M").to_string(),
+        Val::List(items) => items.iter().map(shown).collect::<Vec<_>>().join(", "),
+        other => plain(other),
+    }
+}
+
 fn plain(v: &Val) -> String {
     match v {
         Val::Null => String::new(),
@@ -438,19 +884,40 @@ fn eval(node: &Node, note: &Note) -> Result<Val, String> {
     let (folder, name) = path.rsplit_once('/').unwrap_or(("", path));
     Ok(match node {
         Node::Lit(v) => v.clone(),
+        Node::Prop(key) if key == "values" && note.values.is_some() => {
+            note.values.cloned().unwrap_or(Val::Null)
+        }
+        Node::Formula(name) => match note.formulas {
+            Some(formulas) => formulas.get(name, note)?,
+            None => return Err(format!("Aquí no hay fórmulas («formula.{name}»).")),
+        },
+        Node::Arith(op, a, b) => arith(*op, eval(a, note)?, eval(b, note)?),
         Node::Prop(key) => note
             .props
             .iter()
             .find(|p| p.key == *key)
             .map_or(Val::Null, |p| value_of(&p.value)),
         Node::Rel(link, field) => {
-            let (Some(follow), Some(prop)) =
-                (note.follow, note.props.iter().find(|p| p.key == *link))
-            else {
+            let own = |value: Val| match FIELDS.into_iter().find(|f| f == field) {
+                Some(f) => method(value, f, &[]),
+                None => Val::Null,
+            };
+            let Some(prop) = note.props.iter().find(|p| p.key == *link) else {
+                return Ok(match note.values.filter(|_| link == "values") {
+                    Some(values) => own(values.clone()),
+                    None => Val::Null,
+                });
+            };
+            // `fecha.year` o `autores.length`: sin enlaces que seguir, es un campo del valor.
+            let links = targets(&prop.value);
+            if links.is_empty() {
+                return Ok(own(value_of(&prop.value)));
+            }
+            let Some(follow) = note.follow else {
                 return Ok(Val::Null);
             };
             let mut found = Vec::new();
-            for target in targets(&prop.value) {
+            for target in links {
                 let Some(linked) = follow(&target, path) else {
                     continue;
                 };
@@ -522,21 +989,11 @@ fn eval(node: &Node, note: &Note) -> Result<Val, String> {
         }
         Node::Method(target, m, args) => {
             let value = eval(target, note)?;
-            match *m {
-                "isEmpty" => {
-                    Val::Bool(!truthy(&value) && !matches!(value, Val::Num(_) | Val::Bool(_)))
-                }
-                _ => {
-                    let arg = eval(&args[0], note)?;
-                    Val::Bool(match &value {
-                        Val::List(items) => items
-                            .iter()
-                            .any(|i| compare(i, &arg) == Some(Ordering::Equal)),
-                        Val::Null => false,
-                        other => fold(&plain(other)).contains(&fold(&plain(&arg))),
-                    })
-                }
-            }
+            let args = args
+                .iter()
+                .map(|a| eval(a, note))
+                .collect::<Result<Vec<_>, _>>()?;
+            method(value, m, &args)
         }
         Node::Global(g, args) => match *g {
             "today" => Val::Date(
@@ -545,6 +1002,29 @@ fn eval(node: &Node, note: &Note) -> Result<Val, String> {
                     .to_datetime(jiff::civil::Time::midnight()),
             ),
             "now" => Val::Date(jiff::Zoned::now().datetime()),
+            "if" => {
+                let chosen = if truthy(&eval(&args[0], note)?) { 1 } else { 2 };
+                match args.get(chosen) {
+                    Some(value) => eval(value, note)?,
+                    None => Val::Null,
+                }
+            }
+            "number" => match eval(&args[0], note)? {
+                Val::Bool(b) => Val::Num(b.into()),
+                v => numbers(&v).first().map_or(Val::Null, |n| Val::Num(*n)),
+            },
+            "min" | "max" => {
+                let values = args
+                    .iter()
+                    .map(|a| eval(a, note))
+                    .collect::<Result<Vec<_>, _>>()?;
+                let want = if *g == "min" {
+                    Ordering::Less
+                } else {
+                    Ordering::Greater
+                };
+                extreme(&values, want)
+            }
             _ => {
                 // La de una propiedad que falta o no se lee no cumple nada, como un vacío.
                 let text = plain(&eval(&args[0], note)?);
@@ -582,7 +1062,9 @@ fn walk(node: &Node, found: &mut dyn FnMut(&Node) -> bool) -> bool {
         Node::FileFn(_, args) | Node::Global(_, args) => args.iter().any(|a| walk(a, found)),
         Node::Method(target, _, args) => walk(target, found) || args.iter().any(|a| walk(a, found)),
         Node::Not(a) => walk(a, found),
-        Node::And(a, b) | Node::Or(a, b) | Node::Cmp(_, a, b) => walk(a, found) || walk(b, found),
+        Node::And(a, b) | Node::Or(a, b) | Node::Cmp(_, a, b) | Node::Arith(_, a, b) => {
+            walk(a, found) || walk(b, found)
+        }
         _ => false,
     }
 }
@@ -602,7 +1084,6 @@ impl Expr {
             let c = parser.chars[at];
             return match c {
                 '=' => parser.error("Para comparar se escribe «==»", at),
-                '+' | '-' | '*' | '/' | '%' => parser.error("La aritmética aún no se admite", at),
                 _ => parser.error(&format!("No se espera «{c}»"), at),
             };
         }
@@ -625,6 +1106,36 @@ impl Expr {
                 Node::File("tags") | Node::FileFn("hasTag" | "hasLink" | "hasText", _)
             )
         })
+    }
+
+    /// Si usa alguna fórmula de la Base.
+    pub fn uses_formulas(&self) -> bool {
+        walk(&self.0, &mut |n| matches!(n, Node::Formula(_)))
+    }
+
+    /// Lo que tiene que llevar una nota nueva para cumplirla: `(propiedad, valor)` de un
+    /// `estado == "hecho"`, o `("tags", etiqueta)` de un `file.hasTag("x")`.
+    pub fn demands(&self) -> Vec<(String, Val)> {
+        let mut out = Vec::new();
+        let mut todo = vec![&self.0];
+        while let Some(node) = todo.pop() {
+            match node {
+                Node::And(a, b) => todo.extend([&**b, &**a]),
+                Node::Cmp("==", a, b) => match (&**a, &**b) {
+                    (Node::Prop(key), Node::Lit(v)) | (Node::Lit(v), Node::Prop(key)) => {
+                        out.push((key.clone(), v.clone()))
+                    }
+                    _ => {}
+                },
+                Node::FileFn("hasTag", args) => {
+                    if let Some(Node::Lit(v @ Val::Text(_))) = args.first() {
+                        out.push(("tags".to_owned(), v.clone()));
+                    }
+                }
+                _ => {}
+            }
+        }
+        out
     }
 
     /// Si sigue alguna relación: hay que saber resolver enlaces.
@@ -725,6 +1236,8 @@ mod tests {
             mtime: None,
             ctime: None,
             follow: None,
+            formulas: None,
+            values: None,
         }
     }
 
@@ -823,9 +1336,12 @@ mod tests {
     #[test]
     fn unsupported_is_an_error_with_position() {
         for bad in [
-            "precio * 2 > 3",
-            "if(a, b)",
-            "file.mtime > now() - \"1 week\"",
+            "precio * ",
+            "* 2",
+            "if(a)",
+            "this.estado",
+            "a.nada()",
+            "a.round(1, 2)",
             "estado ==",
             "estado = 3",
             "\"sin cerrar",
@@ -988,7 +1504,15 @@ mod tests {
     /// 0020): ninguna combinación de piezas hace fallar al programa.
     #[test]
     fn no_combination_of_pieces_panics() {
-        const PIECES: [&str; 24] = [
+        const PIECES: [&str; 32] = [
+            "-",
+            "+",
+            "*",
+            "if",
+            "formula",
+            ".round(",
+            ".length",
+            ".max()",
             "estado",
             " ",
             "==",
@@ -1018,7 +1542,9 @@ mod tests {
         let n = note(&p, &[], &[]);
         let count = PIECES.len();
         let mut text = String::new();
-        for code in 0..count.pow(4) {
+        // De tres en tres: 32 no es múltiplo de 3, así que salen todas las piezas en todos
+        // los sitios sin el triple de tiempo.
+        for code in (0..count.pow(4)).step_by(3) {
             text.clear();
             let mut c = code;
             for _ in 0..4 {
@@ -1032,5 +1558,159 @@ mod tests {
                 Err(error) => assert!(error.contains("posición"), "{text:?}: {error}"),
             }
         }
+    }
+
+    fn eval_of(source: &str, note: &Note) -> Val {
+        Expr::parse(source)
+            .unwrap_or_else(|e| panic!("{source}: {e}"))
+            .eval(note)
+            .unwrap_or_else(|e| panic!("{source}: {e}"))
+    }
+
+    #[test]
+    fn arithmetic_and_functions() {
+        let p = props(
+            "precio: 12.5\ncantidad: 4\nfecha: 2026-03-01\nautores: [Ana, Luis, ana]\nnombre: el quijote\nnotas: [3, \"4,5\", x]",
+        );
+        let n = note(&p, &[], &[]);
+        for (source, want) in [
+            ("1 + 2 * 3", "7"),
+            ("(1 + 2) * 3", "9"),
+            ("10 - 2 - 3", "5"),
+            ("-precio + 1", "-11.5"),
+            ("2 - -3", "5"),
+            ("7 % 4", "3"),
+            ("0.1 + 0.2", "0.3"),
+            ("precio * cantidad", "50"),
+            ("(precio * 1.21).round(1)", "15.1"),
+            ("precio.toFixed(2)", "12.50"),
+            ("precio / 0", ""),
+            ("falta * 2", ""),
+            ("\"a\" * 2", ""),
+            ("\"Total: \" + precio", "Total: 12.5"),
+            ("if(precio > 10, \"caro\", \"barato\")", "caro"),
+            ("if(precio > 100, \"caro\")", ""),
+            ("fecha + \"1d\"", "2026-03-02"),
+            ("fecha - \"1 month\"", "2026-02-01"),
+            ("fecha + \"2 semanas\"", "2026-03-15"),
+            ("fecha + 1", "2026-03-02"),
+            ("fecha + \"99999999999 years\"", ""),
+            ("(date(\"2026-03-11\") - fecha).days", "10"),
+            ("fecha.year", "2026"),
+            ("fecha.month + 1", "4"),
+            ("fecha.format(\"DD/MM/YYYY\")", "01/03/2026"),
+            ("fecha.format(\"%Q %\")", "%Q %"),
+            ("autores.length", "3"),
+            ("autores.unique().length", "2"),
+            ("autores.join(\" y \")", "Ana y Luis y ana"),
+            ("notas.sum()", "7.5"),
+            ("notas.mean()", "3.75"),
+            ("nombre.title()", "El Quijote"),
+            ("nombre.replace(\"el \", \"\").upper()", "QUIJOTE"),
+            ("nombre.length", "10"),
+            ("max(precio, cantidad, 3)", "12.5"),
+            ("min(precio, falta, 3)", "3"),
+            ("number(\"3,5\") + 1", "4.5"),
+            ("3.round()", "3"),
+        ] {
+            assert_eq!(shown(&eval_of(source, &n)), want, "{source}");
+        }
+        assert!(is(
+            "file.mtime == null || file.mtime > now() - \"1 week\"",
+            &n
+        ));
+        assert!(is("precio * 2 > 3 && !(cantidad - 4 > 0)", &n));
+    }
+
+    #[test]
+    fn formulas_call_each_other_but_not_themselves() {
+        let mut formulas = Formulas::new();
+        for (name, source) in [
+            ("base", "precio * 2"),
+            ("total", "formula.base + 1"),
+            ("con espacios", "formula[\"total\"] + 1"),
+            ("yo", "formula.yo + 1"),
+            ("a", "formula.b"),
+            ("b", "formula.a"),
+            ("mala", "precio +"),
+        ] {
+            formulas.insert(name.to_owned(), Expr::parse(source));
+        }
+        let p = props("precio: 5");
+        let computed = Computed::new(&formulas);
+        let n = Note {
+            formulas: Some(&computed),
+            ..note(&p, &[], &[])
+        };
+        assert_eq!(eval_of("formula.total", &n), Val::Num(11.));
+        assert_eq!(eval_of("formula[\"con espacios\"]", &n), Val::Num(12.));
+        for (source, why) in [
+            ("formula.yo", "a sí misma"),
+            ("formula.a", "a sí misma"),
+            ("formula.mala", "no se entiende"),
+            ("formula.nada", "no tiene la fórmula"),
+        ] {
+            let error = Expr::parse(source).unwrap().eval(&n).unwrap_err();
+            assert!(error.contains(why), "{source}: {error}");
+        }
+    }
+
+    /// Fórmulas que se doblan una a otra ni tardan ni llenan la memoria.
+    #[test]
+    fn doubling_formulas_stay_small() {
+        let mut formulas = Formulas::new();
+        formulas.insert("f0".into(), Expr::parse("\"texto largo\""));
+        formulas.insert("n0".into(), Expr::parse("1"));
+        for i in 1..40 {
+            let before = i - 1;
+            formulas.insert(
+                format!("f{i}"),
+                Expr::parse(&format!("formula.f{before} + formula.f{before}")),
+            );
+            formulas.insert(
+                format!("n{i}"),
+                Expr::parse(&format!("formula.n{before} + formula.n{before}")),
+            );
+        }
+        let computed = Computed::new(&formulas);
+        let n = Note {
+            formulas: Some(&computed),
+            ..note(&[], &[], &[])
+        };
+        assert_eq!(eval_of("formula.n20", &n), Val::Num(1_048_576.));
+        let Val::Text(text) = eval_of("formula.f20", &n) else {
+            panic!()
+        };
+        assert_eq!(text.chars().count(), MAX_TEXT);
+        // Una cadena demasiado larga es un error, no una pila agotada.
+        let fresh = Computed::new(&formulas);
+        let n = Note {
+            formulas: Some(&fresh),
+            ..note(&[], &[], &[])
+        };
+        assert!(Expr::parse("formula.n39").unwrap().eval(&n).is_err());
+        let long = format!("1{}", " + 1".repeat(20_000));
+        assert!(Expr::parse(&long).unwrap_err().contains("posición"));
+        let long = format!("a{}", ".trim()".repeat(20_000));
+        assert!(Expr::parse(&long).unwrap_err().contains("posición"));
+        let long = format!("{}1", "-".repeat(20_000));
+        assert!(Expr::parse(&long).unwrap_err().contains("posición"));
+    }
+
+    #[test]
+    fn what_a_new_note_needs_to_match() {
+        let e = Expr::parse(
+            "file.hasTag(\"libro\") && estado == \"leer\" && paginas > 3 && file.inFolder(\"L\")",
+        )
+        .unwrap();
+        assert_eq!(
+            e.demands(),
+            [
+                ("tags".to_owned(), Val::Text("libro".into())),
+                ("estado".to_owned(), Val::Text("leer".into()))
+            ]
+        );
+        let either = Expr::parse("estado == 1 || estado == 2").unwrap();
+        assert!(either.demands().is_empty());
     }
 }

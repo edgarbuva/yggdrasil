@@ -2,6 +2,17 @@
 
 Cada apartado encabeza la página de su versión en GitHub. El proyecto sigue el [versionado semántico](https://semver.org/lang/es/).
 
+## [1.9.0] - 2026-12-23
+
+- **Bases con cuentas**: columnas calculadas (`formulas`) con aritmética, `if()`, fechas y funciones, y resúmenes al pie de cada columna (suma, media, cuántas tienen valor…). Leen el formato de Obsidian y también las ve la IA con `query_base`.
+- **Bases con botones**: Columnas, Condiciones, Vistas y Hoja nueva cambian la Base sin escribir YAML y sin tocar sus comentarios. En un kanban o en las tarjetas se arrastra una sobre otra para ordenarlas; el «+» de una columna o de un día crea la hoja ya en su sitio; el calendario se ve por semana, y las tarjetas enseñan la imagen de portada.
+- **Tipos**: un campo puede ser obligatorio (`empresa: texto obligatorio`), que se ve en rojo mientras falte, y **Renombrar un tipo** cambia también su etiqueta en todas las hojas.
+- **Deshacer una fusión**: la paleta tiene «Deshacer la última fusión de hojas», que devuelve las dos hojas y los enlaces a como estaban.
+- **Incrustaciones completas**: las tarjetas de una hoja incrustada enseñan imágenes y tablas, se puede incrustar una parte de la misma hoja (`![[#Título]]`), y al exportar sale su contenido.
+- **Menús con el teclado**: los menús de rama, propiedades, comentarios y editor se recorren con las flechas. Mayús+F10 abre el del bloque, la tabla o el comentario donde está el cursor, y F6 pasa también por las propiedades.
+- Una etiqueta sola en su línea (`#persona`) se ve como etiqueta, no como título.
+- Una hoja con título propio ya no sale en su propia consulta al exportarla.
+
 ## [1.8.0] - 2026-12-21
 
 - **Resumen de cada sesión**: con la rama de memoria creada, un interruptor de Configuración › Inteligencia artificial añade cuatro hooks a Claude Code, que la app pone al día al abrirse. Al acabar cada respuesta, al compactar y al terminar una sesión, Drasil guarda en `Sesiones/<proyecto>` lo que se pidió, los avances, los archivos cambiados, los comandos y la última respuesta. Al empezar la siguiente, Claude recibe el índice de la memoria y las cinco últimas sesiones del proyecto. Se hace en tu equipo, sin llamar a ningún modelo; lo que parece una clave se guarda como ‹oculto›, y con contraseña puesta no hace nada mientras la app está bloqueada.

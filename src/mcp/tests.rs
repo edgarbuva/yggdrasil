@@ -1359,6 +1359,19 @@ fn types_are_listed_and_notes_are_created_with_their_fields() -> io::Result<()> 
         .unwrap_err();
     assert!(error.contains("cumpleaños"), "{error}");
     assert!(!b.root.join("Luis.md").exists());
+    // Un campo obligatorio se pide antes de crear nada.
+    fs::write(
+        b.root.join(".yggdrasil/types/cliente.md"),
+        "---\nempresa: texto obligatorio\n---\n",
+    )?;
+    let listed: Value = serde_json::from_str(&b.run("list_types", json!({})).unwrap())?;
+    assert_eq!(listed["types"][0]["fields"][0]["required"], true);
+    let ask = |props: Value| json!({ "path": "Zeta.md", "type": "cliente", "properties": props });
+    let error = b.run("create_note", ask(json!({}))).unwrap_err();
+    assert!(error.contains("empresa"), "{error}");
+    assert!(!b.root.join("Zeta.md").exists());
+    b.run("create_note", ask(json!({ "empresa": "Zeta" })))
+        .unwrap();
     let error = b
         .run(
             "create_note",

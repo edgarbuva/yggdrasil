@@ -711,6 +711,11 @@ impl Render for Workspace {
                 {
                     editor.read(cx).rest();
                 }
+                if i != pane.current
+                    && let Some((base, _)) = &tab.base
+                {
+                    base.read(cx).rest();
+                }
             }
         }
         let advanced = theme::advanced(cx);

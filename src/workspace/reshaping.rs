@@ -22,6 +22,8 @@ pub(super) enum Pick {
     Properties(std::rc::Rc<Vec<crate::properties::Key>>),
     /// El nombre nuevo de esta propiedad en todas las notas.
     RenameProperty(String),
+    /// El nombre nuevo de este tipo, y de su etiqueta en todas las hojas.
+    RenameType(String),
     /// Los espacios de trabajo guardados: a cuál cambiar o (con `true`) cuál borrar.
     Spaces(std::rc::Rc<Vec<crate::spaces::Space>>, bool),
     /// El nombre con el que guardar la disposición de ahora.
@@ -155,6 +157,7 @@ impl Workspace {
             Pick::Extract(..) => "Nombre de la hoja nueva, o una que ya exista".to_owned(),
             Pick::Properties(_) => "Propiedades de la rama: elige una para renombrarla".to_owned(),
             Pick::RenameProperty(key) => format!("Nombre nuevo de «{key}» en todas las hojas"),
+            Pick::RenameType(name) => format!("Nombre nuevo del tipo y de #{name} en las hojas"),
             Pick::Spaces(_, false) => "Cambiar al espacio de trabajo…".to_owned(),
             Pick::Spaces(_, true) => "Borrar el espacio de trabajo…".to_owned(),
             Pick::SaveSpace => "Nombre del espacio (paneles y pestañas de ahora)".to_owned(),

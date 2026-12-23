@@ -1183,15 +1183,26 @@ impl Workspace {
         }
         let (root, text) = (self.vault.path.clone(), editor.read(cx).content.clone());
         let view = cx.new(|cx| bases_view::BasesView::new(root, text, cx));
-        let events = cx.subscribe_in(&view, window, |view, base, event, window, cx| match event {
-            bases_view::BaseEvent::Open(path) => view.open_in_tab(path.clone(), window, cx),
-            bases_view::BaseEvent::Edit { path, key, value } => {
-                let result = view
-                    .set_note_property(path, key, value.as_ref(), window, cx)
-                    .map(|()| value.clone());
-                base.update(cx, |base, cx| base.edited(path, key, result, window, cx));
-            }
-        });
+        let events = cx.subscribe_in(
+            &view,
+            window,
+            move |view, base, event, window, cx| match event {
+                bases_view::BaseEvent::Open(path) => view.open_in_tab(path.clone(), window, cx),
+                bases_view::BaseEvent::Edit { path, key, value } => {
+                    let result = view
+                        .set_note_property(path, key, value.as_ref(), window, cx)
+                        .map(|()| value.clone());
+                    base.update(cx, |base, cx| base.edited(path, key, result, window, cx));
+                }
+                bases_view::BaseEvent::Rewrite(text) => {
+                    editor.update(cx, |field, cx| field.replace_all(text.clone(), window, cx));
+                }
+                bases_view::BaseEvent::New { dir, name, props } => {
+                    let result = view.new_note_with(dir, name, props, cx);
+                    base.update(cx, |base, cx| base.created(result, cx));
+                }
+            },
+        );
         let focus = view.read(cx).focus_handle().clone();
         let Some(tab) = self.panes.tabs_mut().find(|tab| tab.id == id) else {
             return;

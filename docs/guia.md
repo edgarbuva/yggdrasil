@@ -226,6 +226,8 @@ Una propiedad que enlaza con otra hoja, como `proyecto: "[[Alfa]]"`, deja leer l
 
 Una Base también se ve como **kanban**, **tarjetas** o **calendario**: añade una vista con `type: kanban` y `groupBy: estado` y arrastra las tarjetas entre columnas para cambiar el estado de cada hoja; `type: cards` enseña fichas con la portada y el icono; `type: calendar` con `date: fecha` pone cada hoja en su día del mes. Arriba se elige la vista.
 
+Los botones de arriba cambian la Base sin escribir YAML: **Columnas** (con fórmulas como `precio * cantidad`), **Condiciones**, **Vistas** y **Hoja nueva**; al pie de cada columna, **Resumir** pone la suma, la media o cuántas hojas lo tienen. En un kanban o en las tarjetas, arrastra una sobre otra para ordenarlas, y el «+» de una columna o de un día del calendario crea la hoja ya en su sitio. El calendario se ve por mes o por semana.
+
 El archivo sigue el formato de las Bases de Obsidian. Lo que Drasil entiende está en [Bases](bases.md); lo demás se conserva.
 
 ### Consultas en una hoja

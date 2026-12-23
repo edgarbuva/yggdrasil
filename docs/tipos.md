@@ -22,6 +22,7 @@ horas: 3
 
 - Cada clave del principio YAML es un campo.
 - Si el valor es el nombre de un tipo de propiedad (`texto`, `número`, `fecha`, `casilla`, `lista`, `enlace`, o en inglés `text`, `number`, `date`, `checkbox`, `list`, `link`), el campo es de ese tipo y nace vacío.
+- Con `obligatorio` detrás (`empresa: texto obligatorio`, `alta: fecha obligatoria`, o `texto!`), toda hoja del tipo tiene que llevarlo: mientras falte, sale en rojo bajo el título. No impide guardar ni crear la hoja desde la app; la IA sí tiene que darlo al crearla.
 - Cualquier otro valor es el valor con el que nace el campo, y su tipo es el de ese valor: `estado: pendiente` es un texto que empieza en «pendiente», `horas: 3` un número.
 - `tags`, `aliases`, `icon`, `cover` y `title` no son campos.
 - El cuerpo es la plantilla de la hoja, con las mismas variables que las plantillas: `{{titulo}}`, `{{fecha}}`, `{{hora}}` y `{{fecha:%d/%m/%Y}}`.
@@ -36,10 +37,11 @@ horas: 3
 
 - **Nuevo tipo**: pide la etiqueta y crea el tipo con unos campos de ejemplo, abierto para cambiarlos.
 - **Nueva hoja de un tipo**: elige el tipo y el nombre; la hoja nace con la etiqueta en `tags`, los valores por defecto y la plantilla. Los campos sin valor no se escriben: salen vacíos bajo el título.
+- **Renombrar un tipo**: cambia su archivo, su Base y la etiqueta (con sus subetiquetas) en todas las hojas que la llevan.
 - **Editar un tipo** y **Borrar un tipo** (a la papelera).
-- **Abrir la Base de un tipo**: una tabla de las hojas con su etiqueta, con sus campos como columnas. Se crea la primera vez junto al tipo (`.yggdrasil/types/persona.base`) y después se respeta como se deje.
+- **Abrir la Base de un tipo**: una tabla de las hojas con su etiqueta, con sus campos como columnas. Si tiene campos obligatorios, otra vista, «Por completar», enseña las hojas a las que les falta alguno. Se crea la primera vez junto al tipo (`.yggdrasil/types/persona.base`) y después se respeta como se deje.
 
 ## Desde la IA
 
-- `list_types` devuelve cada tipo con su etiqueta, su archivo y sus campos (clave, tipo y valor por defecto).
+- `list_types` devuelve cada tipo con su etiqueta, su archivo y sus campos (clave, tipo, valor por defecto y si es obligatorio).
 - `create_note` acepta `type` (el nombre de un tipo, no a la vez que `template`) y `properties` (un objeto). Con `type`, los valores de sus campos se validan con su tipo y la hoja nace como desde la paleta; un `[[enlace]]` en `properties` tiene que llevar a una hoja que exista. Sin `type`, las propiedades se escriben como vienen.

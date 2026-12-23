@@ -360,13 +360,19 @@ impl Workspace {
                 },
                 lines: 0..0,
             };
+            let required = field.required;
             let value: AnyElement = match editing {
                 Some(edit) => field_of(edit).into_any_element(),
                 None => div()
                     .id(SharedString::from(format!("type-field-{key}")))
                     .role(Role::Button)
                     .aria_label(SharedString::from(format!(
-                        "{key}: vacío. Pulsa para rellenarlo"
+                        "{key}: {}. Pulsa para rellenarlo",
+                        if required {
+                            "obligatorio, vacío"
+                        } else {
+                            "vacío"
+                        }
                     )))
                     .flex_1()
                     .min_w_0()
@@ -374,10 +380,10 @@ impl Workspace {
                     .py(px(2.))
                     .rounded(t.round(6.))
                     .cursor_text()
-                    .text_color(t.faint)
+                    .text_color(if required { t.danger } else { t.faint })
                     .map(ring)
                     .child(motion::hover(t.hover, 6.))
-                    .child("Vacío")
+                    .child(if required { "Obligatorio" } else { "Vacío" })
                     .on_click(cx.listener(move |v, _, w, cx| {
                         if field.kind == Kind::Check {
                             let key = empty.key.clone();

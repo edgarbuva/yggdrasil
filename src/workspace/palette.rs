@@ -36,6 +36,7 @@ pub(super) enum Command {
     FromType,
     EditType,
     TypeBase,
+    RenameType,
     DeleteType,
     ExportCanvas,
     Capture,
@@ -61,7 +62,7 @@ pub(super) enum Command {
     Manual,
 }
 
-const COMMANDS: [(Command, &str, &str, &str); 51] = [
+const COMMANDS: [(Command, &str, &str, &str); 52] = [
     (Command::NewNote, "note-plus", "Nueva hoja", "N"),
     (Command::Today, "calendar", "Hoja de hoy", "Mayús+D"),
     (Command::Journal, "calendar", "Diario continuo", "Mayús+J"),
@@ -87,6 +88,7 @@ const COMMANDS: [(Command, &str, &str, &str); 51] = [
     (Command::NewType, "hash", "Nuevo tipo", ""),
     (Command::EditType, "pencil", "Editar un tipo", ""),
     (Command::TypeBase, "table", "Abrir la Base de un tipo", ""),
+    (Command::RenameType, "pencil", "Renombrar un tipo", ""),
     (Command::DeleteType, "trash", "Borrar un tipo", ""),
     (
         Command::ExportCanvas,
@@ -260,6 +262,8 @@ pub(super) enum TemplateUse {
     TypeEdit,
     /// Abrir la Base de un tipo.
     TypeBase,
+    /// Cambiar el nombre de un tipo.
+    TypeRename,
     /// Enviar un tipo a la papelera.
     TypeDelete,
 }
@@ -269,7 +273,11 @@ impl TemplateUse {
     fn types(&self) -> bool {
         matches!(
             self,
-            Self::TypeNote(_) | Self::TypeEdit | Self::TypeBase | Self::TypeDelete
+            Self::TypeNote(_)
+                | Self::TypeEdit
+                | Self::TypeBase
+                | Self::TypeRename
+                | Self::TypeDelete
         )
     }
 }
@@ -584,6 +592,7 @@ impl Workspace {
                 TemplateUse::TypeNote(_) => "Elige el tipo de la hoja",
                 TemplateUse::TypeEdit => "Tipo que abrir para cambiarlo",
                 TemplateUse::TypeBase => "Tipo cuya Base abrir",
+                TemplateUse::TypeRename => "Tipo al que cambiar el nombre",
                 TemplateUse::TypeDelete => "Tipo que enviar a la papelera",
             }
             .into();
@@ -728,6 +737,13 @@ impl Workspace {
                         .into_iter()
                         .collect();
                 }
+                Some(super::reshaping::Pick::RenameType(old)) => {
+                    let name = query.trim().trim_start_matches('#');
+                    palette.hits = (!name.is_empty() && name != old)
+                        .then(|| Hit::Rename(name.to_owned()))
+                        .into_iter()
+                        .collect();
+                }
                 Some(super::reshaping::Pick::Card(board)) => {
                     let docs = palette.docs.as_deref().unwrap_or_default();
                     palette.hits.retain(
@@ -860,6 +876,7 @@ impl Workspace {
                     return;
                 };
                 let (purpose, template) = (purpose.clone(), templates[*i].path.clone());
+                let name = templates[*i].name.clone();
                 self.close_palette(window, cx);
                 match purpose {
                     TemplateUse::Create(dir) => self.create_from(dir, template, window, cx),
@@ -870,6 +887,9 @@ impl Workspace {
                     TemplateUse::TypeNote(dir) => self.create_from(dir, template, window, cx),
                     TemplateUse::TypeEdit => self.open_in_tab(template, window, cx),
                     TemplateUse::TypeBase => self.open_type_base(template, window, cx),
+                    TemplateUse::TypeRename => {
+                        self.open_pick(super::reshaping::Pick::RenameType(name), window, cx)
+                    }
                 }
             }
             Some(Hit::NewType(name)) => {
@@ -926,6 +946,12 @@ impl Workspace {
                 self.save_space(name, cx);
             }
             Some(Hit::Rename(to)) => {
+                if let Some(super::reshaping::Pick::RenameType(from)) = &palette.pick {
+                    let (from, to) = (from.clone(), to.clone());
+                    self.close_palette(window, cx);
+                    self.rename_type(from, to, window, cx);
+                    return;
+                }
                 if let Some(super::reshaping::Pick::RenameProperty(from)) = &palette.pick {
                     let (from, to) = (from.clone(), to.clone());
                     self.close_palette(window, cx);
@@ -1002,6 +1028,7 @@ impl Workspace {
             Command::FromType => self.pick_template(TemplateUse::TypeNote(root), window, cx),
             Command::EditType => self.pick_template(TemplateUse::TypeEdit, window, cx),
             Command::TypeBase => self.pick_template(TemplateUse::TypeBase, window, cx),
+            Command::RenameType => self.pick_template(TemplateUse::TypeRename, window, cx),
             Command::DeleteType => self.pick_template(TemplateUse::TypeDelete, window, cx),
             Command::ExportCanvas => self.export_canvas(cx),
             Command::Capture => crate::capture::open(false, cx),

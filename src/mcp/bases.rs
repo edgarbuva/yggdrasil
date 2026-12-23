@@ -100,6 +100,19 @@ impl Session {
             out["group_by"] =
                 json!({ "key": group.key, "movable": group.movable, "columns": counts });
         }
+        // Los resúmenes son de toda la vista, no de esta página.
+        let sums: Map<String, Value> = table
+            .columns
+            .iter()
+            .zip(&table.sums)
+            .filter_map(|(c, s)| {
+                let s = s.as_ref()?;
+                Some((c.key.clone(), json!({ "summary": s.key, "value": s.value })))
+            })
+            .collect();
+        if !sums.is_empty() {
+            out["summaries"] = Value::Object(sums);
+        }
         if from + limit < shown {
             out["next_cursor"] = json!((from + limit).to_string());
         }

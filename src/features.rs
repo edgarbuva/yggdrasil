@@ -1125,6 +1125,77 @@ pub const ALL: &[Feature] = &[
              Sesiones, dentro de la rama de memoria.",
         ]),
     },
+    Feature {
+        icon: "table",
+        title: "Bases con cuentas y resúmenes",
+        about: "Columnas calculadas a partir de otras, con fechas y condiciones, y al pie de \
+                cada columna su suma, su media o cuántas hojas la tienen.",
+        since: "1.9.0",
+        control: Control::Tour(&[
+            "Abre una Base y pulsa «Columnas», arriba.",
+            "En «Fórmula», escribe un nombre y su cuenta, como precio * cantidad, y añádela.",
+            "Pasa el ratón por el pie de una columna y pulsa «Resumir».",
+        ]),
+    },
+    Feature {
+        icon: "list",
+        title: "Bases con botones",
+        about: "Añade columnas, condiciones, vistas y hojas sin escribir YAML. Las tarjetas se \
+                ordenan arrastrándolas y el calendario se ve también por semana.",
+        since: "1.9.0",
+        control: Control::Tour(&[
+            "Abre una Base: arriba están Columnas, Condiciones, Vistas y Hoja nueva.",
+            "En un kanban, el «+» de una columna crea la hoja ya con ese valor; en el \
+             calendario, el de un día.",
+            "Arrastra una tarjeta sobre otra para dejarla delante.",
+        ]),
+    },
+    Feature {
+        icon: "hash",
+        title: "Campos obligatorios y renombrar tipos",
+        about: "Un tipo puede pedir que un campo se rellene siempre, y al cambiarle el nombre \
+                cambia su etiqueta en todas las hojas.",
+        since: "1.9.0",
+        control: Control::Tour(&[
+            "Elige «Editar un tipo» en la paleta y escribe «obligatorio» tras el tipo de un \
+             campo: empresa: texto obligatorio.",
+            "Mientras falte, sale en rojo bajo el título de la hoja.",
+            "«Renombrar un tipo», en la paleta, cambia el tipo y su etiqueta.",
+        ]),
+    },
+    Feature {
+        icon: "undo-time",
+        title: "Deshacer una fusión",
+        about: "Si fusionaste dos hojas y no era eso, vuelven las dos con sus enlaces.",
+        since: "1.9.0",
+        control: Control::Tour(&[
+            "Abre la paleta y elige «Deshacer la última fusión de hojas».",
+            "Si cambiaste alguna de esas hojas después, Drasil te lo dice y no la pisa.",
+        ]),
+    },
+    Feature {
+        icon: "note",
+        title: "Incrustaciones con imágenes y tablas",
+        about: "La tarjeta de una hoja incrustada enseña sus imágenes y sus tablas, también de \
+                una parte de la misma hoja, y sale entera al exportar.",
+        since: "1.9.0",
+        control: Control::Tour(&[
+            "Escribe ![[Nombre de una hoja]] en su propia línea.",
+            "Para una parte de esta hoja: ![[#Un título]].",
+            "Exporta a PDF, Word o HTML: el contenido va dentro, como cita.",
+        ]),
+    },
+    Feature {
+        icon: "enter",
+        title: "Menús con las flechas",
+        about: "Los menús de rama, propiedades, comentarios y editor se recorren sin ratón.",
+        since: "1.9.0",
+        control: Control::Tour(&[
+            "Con el cursor en un bloque, Mayús+F10 abre su menú; muévete con las flechas.",
+            "F6 pasa por la barra lateral, las pestañas, las propiedades y el texto.",
+            "Escape cierra el menú y vuelve a donde estabas.",
+        ]),
+    },
     #[cfg(any(windows, target_os = "macos"))]
     Feature {
         icon: "link",
