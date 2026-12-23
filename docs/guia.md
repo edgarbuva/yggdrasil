@@ -345,7 +345,7 @@ Entiende el modo matemático de LaTeX y AMS: fracciones, raíces, sumas e integr
 
 Dentro de una frase, una fórmula va entre dos `$`: «la energía `$E=mc^2$` se conserva». Se ve compuesta en su renglón, sentada en la misma línea que las letras, y al llevar el cursor encima vuelve a ser LaTeX. Para que los precios no se lean como fórmulas, tras el `$` que abre y antes del que cierra no puede haber un espacio, y el que cierra no puede ir seguido de una cifra: «cuesta 5 $ o 10 $» se queda como texto. Un dólar suelto se escribe `\$`.
 
-Al exportar, las fórmulas salen compuestas igual que en el editor. En PDF van en trazos, nítidas a cualquier tamaño; en HTML, como dibujos que toman el color del texto, también con el tema oscuro, y que se leen en voz alta por su LaTeX; en Word, como imágenes a la medida de la letra. Word todavía no las recibe como ecuaciones que se puedan editar. Una fórmula que no se compone sale tal como está escrita.
+Al exportar, las fórmulas salen compuestas igual que en el editor. En PDF van en trazos, nítidas a cualquier tamaño; en HTML, como dibujos que toman el color del texto, también con el tema oscuro, y que se leen en voz alta por su LaTeX; llevan además el MathML, que leen los lectores de pantalla y copian otros programas. En Word son ecuaciones que se pueden editar con su propio editor, con sus números. Si una fórmula usa algo sin equivalente fiel en Word (colores, cajas de color, rayas dentro de una tabla), va como imagen a la medida de la letra. Una fórmula que no se compone sale tal como está escrita.
 
 En el modo de Markdown puro se ve el LaTeX, y la vista previa de al lado las muestra compuestas.
 

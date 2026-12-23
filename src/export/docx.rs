@@ -193,6 +193,10 @@ impl Writer<'_> {
                         }
                     }
                 }
+                // Con sangría o centrada, la ecuación ya trae su propio párrafo.
+                Block::Math(formula) if let Some(math) = equation(formula) => {
+                    let _ = write!(self.body, "<w:p><w:pPr>{ind}</w:pPr>{math}</w:p>");
+                }
                 Block::Math(formula) => match self.formula(formula) {
                     Some(run) => {
                         let _ = write!(
@@ -342,8 +346,8 @@ impl Writer<'_> {
                 continue;
             }
             let run = match &style.math {
-                Some(formula) => self
-                    .formula(formula)
+                Some(formula) => equation(formula)
+                    .or_else(|| self.formula(formula))
                     .unwrap_or_else(|| run(&format!("${}$", span.text), &style)),
                 None => run(&span.text, &style),
             };
@@ -430,7 +434,7 @@ impl Writer<'_> {
 
     /// Una fórmula como imagen nítida, a la medida de la letra del texto. Dentro de una
     /// frase baja lo que la fórmula tiene por debajo de su línea base, para sentarse en ella.
-    /// Word no tiene un formato de fórmula que se pueda escribir desde LaTeX sin traducirlo.
+    /// Es lo que queda cuando `equation` no sabe decirla entera.
     fn formula(&mut self, formula: &Formula) -> Option<String> {
         use resvg::{tiny_skia, usvg};
         let made = &formula.made;
@@ -617,7 +621,12 @@ fn numbering(lists: &[(u32, u64)]) -> String {
     out
 }
 
-const NAMESPACES: &str = r#"xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture""#;
+/// La fórmula como ecuación de Word, que se edita con su propio editor.
+fn equation(formula: &Formula) -> Option<String> {
+    crate::math::omml(&formula.applied, formula.display)
+}
+
+const NAMESPACES: &str = r#"xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math" xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture""#;
 
 const ROOT_RELS: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/></Relationships>"#;
@@ -747,6 +756,28 @@ mod tests {
         for name in ["word/footnotes.xml", "word/_rels/footnotes.xml.rels"] {
             assert!(bytes.windows(name.len()).any(|w| w == name.as_bytes()));
         }
+    }
+
+    #[test]
+    fn formulas_are_equations_or_pictures() {
+        let place = Place {
+            note: "/no/existe/Nota.md".into(),
+            root: "/no/existe".into(),
+        };
+        let pictures = |note: &str| {
+            let bytes = write(&parse("T", note), &place).unwrap();
+            if let Some(path) = std::env::var_os("DOCX") {
+                std::fs::write(path, &bytes).unwrap();
+            }
+            bytes.windows(10).filter(|w| w == b"word/media").count()
+        };
+        assert!(pictures("Rojo $\\color{red}{x}$.") > 0);
+        assert_eq!(
+            pictures(
+                "Masa $E=mc^2$ y:\n\n$$\\sum_{i=1}^n \\frac{x_i}{2} = \\binom{n}{k}$$\n\nFin."
+            ),
+            0
+        );
     }
 
     #[test]

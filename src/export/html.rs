@@ -21,7 +21,7 @@ th{background:var(--soft);text-align:left}hr{border:0;border-top:1px solid var(-
 img{max-width:100%;height:auto}\
 .chart svg{display:block;width:100%;height:auto;background:#fff;border-radius:8px;box-sizing:border-box;padding:10px}\
 .diagram svg{width:auto;max-width:100%;margin:0 auto}.missing{color:var(--muted);font-style:italic}\
-.math{margin:0 0 1em;text-align:center;overflow-x:auto;overflow-y:hidden}.math svg{display:inline-block}\
+.mml{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}.math{position:relative;margin:0 0 1em;text-align:center;overflow-x:auto;overflow-y:hidden}.math svg{display:inline-block}\
 sup.fnref{line-height:0}sup.fnref a{text-decoration:none}\
 .footnotes{font-size:.9em;color:var(--muted);margin-top:3em}.footnotes a.back{text-decoration:none}\
 @media print{main{padding:0}a{color:inherit}}";
@@ -206,13 +206,22 @@ fn math(formula: &Formula) -> String {
     let view = &view[..view.find('"').unwrap_or(0)];
     let body = &svg[open..];
     let body = &body[body.find('>').map_or(body.len(), |i| i + 1)..];
+    // El dibujo es lo que se ve, igual en todos los navegadores. El MathML va escondido a la
+    // vista: lo lee un lector de pantalla y lo copian los programas que lo entienden.
+    let spoken = crate::math::mathml(&formula.applied, &formula.latex, formula.display);
+    let label = match &spoken {
+        Some(_) => "aria-hidden=\"true\"".to_owned(),
+        None => format!("role=\"img\" aria-label=\"{}\"", escape(&formula.latex)),
+    };
+    let spoken = spoken.map_or(String::new(), |math| {
+        format!("<span class=\"mml\">{math}</span>")
+    });
     format!(
-        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"{view}\" width=\"{:.3}em\" \
-height=\"{:.3}em\" style=\"vertical-align:-{:.3}em\" role=\"img\" aria-label=\"{}\">{}",
+        "{spoken}<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"{view}\" width=\"{:.3}em\" \
+height=\"{:.3}em\" style=\"vertical-align:-{:.3}em\" {label}>{}",
         em(made.width),
         em(made.height),
         em(made.height - made.baseline),
-        escape(&formula.latex),
         body.trim().replace(
             &format!("fill=\"{}\"", super::doc::INK_SVG),
             "fill=\"currentColor\""
@@ -423,8 +432,12 @@ mod tests {
     #[test]
     fn formulas_are_svg_in_the_text_color() {
         let html = write(&parse("N", "Masa $E=mc^2$.\n\n$$x^2$$\n"), &place());
-        assert!(html.contains("<div class=\"math\"><svg"));
-        assert!(html.contains("aria-label=\"E=mc^2\""));
+        assert!(html.contains("<div class=\"math\"><span class=\"mml\"><math"));
+        assert!(html.contains("application/x-tex\">E=mc^2</annotation>"));
+        assert!(html.contains("aria-hidden=\"true\"") && !html.contains("aria-label=\"E"));
+        // Sin traducción fiel, el dibujo dice su LaTeX.
+        let html = write(&parse("N", "Rojo $\\color{red}{x}$."), &place());
+        assert!(html.contains("role=\"img\" aria-label=") && !html.contains("<math"));
         assert!(html.contains("fill=\"currentColor\""));
         assert!(!html.contains(super::super::doc::INK_SVG));
     }

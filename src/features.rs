@@ -1212,6 +1212,17 @@ pub const ALL: &[Feature] = &[
         ]),
     },
     Feature {
+        icon: "sigma",
+        title: "Ecuaciones editables en Word",
+        about: "Las fórmulas de la hoja se exportan a Word como ecuaciones, no como imágenes, y \
+                en HTML llevan MathML para los lectores de pantalla.",
+        since: "1.9.0",
+        control: Control::Tour(&[
+            "Escribe una fórmula, como $E=mc^2$, y exporta la hoja a Word.",
+            "En Word, púlsala para cambiarla con su editor de ecuaciones.",
+        ]),
+    },
+    Feature {
         icon: "pencil",
         title: "Subrayados de un PDF",
         about: "Lo que marcaste en un PDF pasa a una hoja, cada cita con el enlace a su página y \
