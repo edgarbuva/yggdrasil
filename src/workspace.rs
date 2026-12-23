@@ -14,6 +14,7 @@ mod editing;
 pub(crate) mod explorer;
 mod exporting;
 pub(crate) mod header;
+mod importing;
 mod journal_view;
 mod keyboard;
 pub(crate) mod kit;

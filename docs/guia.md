@@ -403,6 +403,19 @@ Cuando un asistente de IA cambia tus hojas a través del servidor MCP, Drasil ap
 
 Con ⌘K, la paleta busca por nombre o contenido, ejecuta órdenes y crea hojas.
 
+## Importar
+
+Desde la paleta, **Importar una carpeta** o **Importar un archivo**. Todo entra en una carpeta nueva de la rama abierta («Importado de Notion»), así que no pisa nada, y lo de origen solo se lee. Va archivo a archivo; mientras tanto el aviso de abajo cuenta por dónde va, y la misma orden lo para. Al terminar se abre un informe con lo que entró, lo que no y por qué, y los enlaces que no llevan a ninguna hoja.
+
+| De | Qué elegir | Qué trae |
+| --- | --- | --- |
+| Obsidian | La carpeta de la bóveda | Todo menos sus ajustes y su papelera. Los enlaces e imágenes `![[foto.png]]` se escriben como los de Drasil, y los `.canvas` y `.base` siguen encontrando sus hojas |
+| Notion | El ZIP de «Markdown & CSV» | Las páginas sin el identificador en el nombre, sus campos como propiedades y cada base de datos como una Base, con su CSV al lado |
+| Bear | La copia `.bear2bk` o un `.textpack` | Las notas, sus adjuntos y las etiquetas con espacios (`#fin de semana#`), que pasan a llevar guiones |
+| Evernote | Un `.enex`, o una carpeta con varios | Las notas pasadas a Markdown, con tablas, casillas, tareas, código, etiquetas, fecha y página de origen. El texto cifrado no: solo Evernote puede abrirlo |
+
+Una carpeta de Markdown de cualquier otro sitio también vale.
+
 ## Exportar
 
 Desde la paleta («Exportar la hoja a…») o con clic derecho sobre la hoja, elige PDF, Word o HTML y dónde guardarla. Se exporta lo que ves, aunque aún no se haya guardado.

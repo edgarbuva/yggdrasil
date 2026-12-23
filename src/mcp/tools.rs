@@ -735,6 +735,23 @@ const TOOLS: &[(&str, Kind, &str, &[Field])] = &[
         ],
     ),
     (
+        "import",
+        Add,
+        "Trae a la rama las hojas y los adjuntos de otra aplicación: la carpeta de una bóveda de \
+         Obsidian, el ZIP de Notion (Markdown & CSV), una copia de Bear (.bear2bk o .textpack) \
+         o un .enex de Evernote. Todo entra en una carpeta nueva, sin pisar nada, y lo de \
+         origen no se toca. Devuelve cuánto entró y la ruta del informe, que dice lo que no se \
+         pudo importar: léelo con read_note. Para quitarlo todo, la persona borra esa carpeta.",
+        &[
+            VAULT,
+            (
+                "source",
+                "Ruta completa de la carpeta o del archivo en este equipo",
+                true,
+            ),
+        ],
+    ),
+    (
         "list_changes",
         Read,
         "Quién está conectado a la app por MCP y los últimos cambios de los agentes en una \

@@ -40,6 +40,8 @@ pub(super) enum Command {
     DeleteType,
     ExportCanvas,
     SyncCanvas,
+    ImportFolder,
+    ImportFile,
     Capture,
     NoteCard,
     FileCard,
@@ -63,7 +65,7 @@ pub(super) enum Command {
     Manual,
 }
 
-const COMMANDS: [(Command, &str, &str, &str); 53] = [
+const COMMANDS: [(Command, &str, &str, &str); 55] = [
     (Command::NewNote, "note-plus", "Nueva hoja", "N"),
     (Command::Today, "calendar", "Hoja de hoy", "Mayús+D"),
     (Command::Journal, "calendar", "Diario continuo", "Mayús+J"),
@@ -101,6 +103,18 @@ const COMMANDS: [(Command, &str, &str, &str); 53] = [
         Command::SyncCanvas,
         "restart",
         "Sincronizar tablero con Obsidian (.canvas), o dejar de hacerlo",
+        "",
+    ),
+    (
+        Command::ImportFolder,
+        "folder",
+        "Importar una carpeta (Obsidian, Bear, Notion, Markdown), o parar",
+        "",
+    ),
+    (
+        Command::ImportFile,
+        "restore",
+        "Importar un archivo (.zip, .bear2bk, .enex), o parar",
         "",
     ),
     (Command::Capture, "pencil", "Captura rápida", ""),
@@ -1039,6 +1053,8 @@ impl Workspace {
             Command::DeleteType => self.pick_template(TemplateUse::TypeDelete, window, cx),
             Command::ExportCanvas => self.export_canvas(cx),
             Command::SyncCanvas => self.sync_canvas(cx),
+            Command::ImportFolder => self.import(true, window, cx),
+            Command::ImportFile => self.import(false, window, cx),
             Command::Capture => crate::capture::open(false, cx),
             Command::NoteCard => self.start_note_card(window, cx),
             Command::FileCard => self.start_file_card(cx),

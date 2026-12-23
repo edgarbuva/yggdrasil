@@ -20,6 +20,8 @@ pub(super) struct Explorer {
     pub seen: outside::Seen,
     pub selection: selection::Selection,
     pub batch: Option<selection::Dialog>,
+    /// La importación en marcha, para contarla y poder pararla.
+    pub importing: Option<std::sync::Arc<crate::import::Progress>>,
 }
 
 impl Explorer {

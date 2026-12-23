@@ -9,7 +9,7 @@ publish = false
 
 [features]
 default = ["desktop"]
-desktop = ["dep:raw-window-handle", "dep:wry", "dep:image", "dep:gpui", "dep:gpui_platform", "dep:unicode-segmentation", "dep:objc2", "dep:krilla", "dep:fontdb", "dep:ttf-parser", "dep:flate2", "dep:resvg"]
+desktop = ["dep:raw-window-handle", "dep:wry", "dep:image", "dep:gpui", "dep:gpui_platform", "dep:unicode-segmentation", "dep:objc2", "dep:krilla", "dep:fontdb", "dep:ttf-parser", "dep:flate2", "dep:quick-xml", "dep:md-5", "dep:resvg"]
 
 [[bin]]
 name = "yggdrasil"
@@ -42,6 +42,9 @@ krilla = { version = "0.8", optional = true }
 fontdb = { version = "0.24", optional = true, default-features = false, features = ["std", "fs", "memmap", "fontconfig"] }
 ttf-parser = { version = "0.25", optional = true }
 flate2 = { version = "1", optional = true }
+# Importar de Evernote: su XML y la huella con la que nombra los adjuntos.
+quick-xml = { version = "0.41", optional = true }
+md-5 = { version = "0.11", optional = true }
 # Pasa los gráficos a imagen para Word. Ya llega con GPUI.
 resvg = { version = "0.49", optional = true, default-features = false, features = ["text", "system-fonts", "memmap-fonts"] }
 thiserror = "2"

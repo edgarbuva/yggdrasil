@@ -689,6 +689,7 @@ impl Session {
             "set_look" => self.set_look(args),
             "set_vault_look" => self.set_vault_look(args),
             "add_image" => self.add_image(args),
+            "import" => self.import(args),
             "undo_change" => self.undo(args),
             "list_changes" => self.list_changes(args),
             _ => fail("No existe esa herramienta."),
@@ -1188,28 +1189,70 @@ impl Session {
         self.save(&vault, &path, &disk, text)
     }
 
-    fn add_image(&self, args: &Value) -> io::Result<String> {
-        let vault = self.vault(args, true)?;
-        let source = PathBuf::from(arg(args, "source")?);
+    /// Un archivo o una carpeta de este equipo, fuera de las ramas sin permiso y de los datos
+    /// de la app.
+    fn outside(&self, source: &str) -> io::Result<PathBuf> {
+        let source = PathBuf::from(source);
         if !source.is_absolute() {
-            return fail("«source» debe ser la ruta completa de una imagen de este equipo.");
+            return fail("«source» debe ser la ruta completa de algo de este equipo.");
         }
         if storage::networked(&source) || storage::strays(&source) {
-            return fail("La imagen no está, o no es de este equipo.");
+            return fail("Eso no está, o no es de este equipo.");
         }
         // Desde aquí cuenta el archivo de verdad, no un enlace que lleve a él.
         let source = source.canonicalize()?;
         if storage::networked(&source) {
-            return fail("La imagen debe estar en este equipo, no en una ruta de red.");
+            return fail("Debe estar en este equipo, no en una ruta de red.");
         }
         let access = Access::load(&self.data);
+        let data = self.data.canonicalize()?;
+        // Tampoco una carpeta que contenga alguna de ellas.
+        let touches = |path: &Path| source.starts_with(path) || path.starts_with(&source);
         let closed = storage::registered_paths(&storage::registry_in(&self.data))?
             .iter()
             .filter(|path| access.level(path) == Level::None)
-            .any(|path| source.starts_with(path.canonicalize().as_ref().unwrap_or(path)));
-        if closed || source.starts_with(self.data.canonicalize()?) {
+            .any(|path| touches(path.canonicalize().as_ref().unwrap_or(path)));
+        if closed || touches(&data) {
             return fail("No hay permiso para leer esa carpeta.");
         }
+        Ok(source)
+    }
+
+    /// Importa de otra aplicación en una carpeta nueva. Solo lo que se reconoce como suyo:
+    /// una carpeta cualquiera con texto no se lee por aquí.
+    fn import(&self, args: &Value) -> io::Result<String> {
+        let vault = self.vault(args, true)?;
+        let source = self.outside(arg(args, "source")?)?;
+        if crate::import::detect(&source)? == crate::import::Origin::Markdown {
+            return fail(
+                "Eso no es una copia de Obsidian, Notion, Bear ni Evernote. Una carpeta de \
+                 Markdown la importa la persona en la app: «Importar una carpeta».",
+            );
+        }
+        let (_, out) =
+            self.change(&vault, &vault.root, Action::Folder)
+                .run(&self.data, |change| {
+                    let progress = crate::import::Progress::default();
+                    let out = crate::import::run(&vault.root, &source, &progress)?;
+                    change.path = inside(&vault.root.canonicalize()?, &out.folder);
+                    change.after = Some(String::new());
+                    Ok(out)
+                })?;
+        let root = vault.root.canonicalize()?;
+        Ok(json!({
+            "folder": inside(&root, &out.folder),
+            "report": inside(&root, &out.report),
+            "notes": out.notes,
+            "files": out.files,
+            "failed": out.failed,
+            "summary": out.summary(),
+        })
+        .to_string())
+    }
+
+    fn add_image(&self, args: &Value) -> io::Result<String> {
+        let vault = self.vault(args, true)?;
+        let source = self.outside(arg(args, "source")?)?;
         if !header::drawable(&source) || !pictured(&source)? {
             return fail("Ese archivo no es una imagen.");
         }

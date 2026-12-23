@@ -168,6 +168,36 @@ fn links_lead_nowhere() -> io::Result<()> {
 }
 
 #[test]
+fn imports_only_what_another_app_exported() {
+    let mut b = setup().unwrap();
+    let vault = b.base.join("Obsidian");
+    fs::create_dir_all(vault.join(".obsidian")).unwrap();
+    fs::write(vault.join("Idea.md"), "[[Otra]]\n").unwrap();
+    let out = b.run("import", json!({ "source": vault })).unwrap();
+    let out: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(out["folder"], "Importado de Obsidian");
+    assert_eq!(
+        (out["notes"].as_u64(), out["failed"].as_u64()),
+        (Some(1), Some(0))
+    );
+    let report = json!({ "path": out["report"] });
+    assert!(b.run("read_note", report).unwrap().contains("«Otra»"));
+    let changes = b.run("list_changes", json!({})).unwrap();
+    assert!(changes.contains("Importado de Obsidian"), "{changes}");
+    // Una carpeta cualquiera, una rama sin permiso, lo que la contiene y los datos de la app.
+    let loose = b.base.join("Suelta");
+    fs::create_dir(&loose).unwrap();
+    fs::write(loose.join("a.md"), "x").unwrap();
+    let secret = b.base.join("Privada");
+    fs::create_dir(secret.join(".obsidian")).unwrap();
+    for source in [loose, secret, b.base.clone(), b.session.data.clone()] {
+        assert!(b.run("import", json!({ "source": source })).is_err());
+    }
+    assert!(b.run("import", json!({ "source": "Obsidian" })).is_err());
+    assert_eq!(fs::read_dir(&b.root).unwrap().count(), 1);
+}
+
+#[test]
 fn builds_and_dresses_a_vault() -> io::Result<()> {
     let mut b = setup()?;
     let path = "Proyectos/Web/Plan.md";

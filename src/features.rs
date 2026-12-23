@@ -1212,6 +1212,18 @@ pub const ALL: &[Feature] = &[
         ]),
     },
     Feature {
+        icon: "restore",
+        title: "Importar de Obsidian, Notion, Bear y Evernote",
+        about: "Trae tus hojas con sus adjuntos, enlaces, etiquetas y tareas a una carpeta \
+                nueva, sin pisar nada, y te deja un informe de lo que entró y lo que no.",
+        since: "1.9.0",
+        control: Control::Tour(&[
+            "Obsidian: en la paleta, «Importar una carpeta», y elige la de tu bóveda.",
+            "Notion: exporta como «Markdown & CSV» y elige el ZIP con «Importar un archivo».",
+            "Bear: haz una copia de seguridad (.bear2bk). Evernote: exporta un cuaderno (.enex).",
+        ]),
+    },
+    Feature {
         icon: "footnote",
         title: "Notas al pie de cada página",
         about: "Al exportar a PDF, cada nota al pie sale en la página donde se cita, y no todas \
