@@ -745,6 +745,7 @@ impl Workspace {
 
     pub(super) fn switch(&mut self, path: PathBuf, w: &mut Window, cx: &mut Context<Self>) {
         self.explorer.vaults = None;
+        self.advanced.after = None;
         cx.notify();
         if self.vault.path == path {
             self.prompt = memory_scope::Prompt::for_vault(&self.vault);

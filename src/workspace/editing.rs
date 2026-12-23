@@ -529,6 +529,11 @@ impl Workspace {
             Navigation::Switch(root, entries) => {
                 self.replace_session(*root, entries, window, cx);
                 self.trim_soon(window, cx);
+                // La hoja de otra rama por la que se cambió.
+                let after = self.advanced.after.take();
+                if let Some(path) = after.filter(|p| p.starts_with(&self.vault.path)) {
+                    self.select(path, window, cx);
+                }
             }
             Navigation::Change(path, new, consent) => {
                 self.change_note(path, new, consent, window, cx)

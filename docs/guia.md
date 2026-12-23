@@ -289,7 +289,7 @@ Para apuntar algo sin dejar lo que estás haciendo: **⌃⌥Espacio** en macOS (
 - Va a la rama de la ventana en la que estabas. Si tienes varias, pulsa su nombre para pasar a la siguiente.
 - Si la hoja del día no existe, nace con su plantilla. Si esa hoja está abierta, lo apuntado aparece en ella.
 - En Linux, o con Drasil cerrado, pon `yggdrasil --captura` en un atajo de tu escritorio: abre solo la ventanita, sin la rama, y se cierra al apuntar.
-- El atajo se quita en Configuración › Escritura › Captura rápida, donde también se elige dónde se apunta.
+- El atajo se quita o se cambia en Configuración › Escritura › Captura rápida: pulsa **Teclas del atajo** y luego las teclas nuevas, con Ctrl o la tecla de comando, o una tecla de función. Si otro programa ya las usa, Drasil lo dice y deja las que había. Allí también se elige dónde se apunta.
 
 ## Escribir con calma
 
@@ -361,6 +361,8 @@ Cada rama tiene sus espacios, hasta 20, y se guardan en la carpeta de datos, no 
 ## Vista avanzada
 
 En **Configuración › Apariencia** puedes cambiar la barra lateral por la vista avanzada: a la izquierda, secciones; a la derecha, la lista de hojas con lo que eliges en ellas.
+
+Si tienes más de una rama, **Hojas de todas las ramas** las junta en una sola lista, de la más reciente a la más antigua, con el nombre de su rama. Al abrir una de otra rama, Drasil cambia a ella y sigues viendo la lista completa. Para moverla, renombrarla o borrarla, ábrela antes; y al elegir un estado o una etiqueta vuelves a la rama abierta, que es la que Drasil conoce por dentro.
 
 ### Secciones
 

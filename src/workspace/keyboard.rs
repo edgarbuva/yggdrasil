@@ -199,15 +199,21 @@ impl Workspace {
             name if !command && step(name, at, paths.len()).is_some() => {
                 go(self, step(name, at, paths.len()).unwrap_or(at));
             }
-            "enter" if command => self.open_in_tab(path, window, cx),
+            // Las de otra rama solo se abren: lo demás se hace desde la suya.
+            "f2" | "delete" | "backspace" | "f10" | "menu" | "contextmenu" | "apps"
+                if !self.listed_here(&path) =>
+            {
+                self.announce("Esa hoja es de otra rama: ábrela antes.", cx);
+            }
+            "enter" if command && self.listed_here(&path) => self.open_in_tab(path, window, cx),
             "enter" | "right" => {
                 self.keys.region = Region::None;
-                self.navigate(Navigation::Open(path), window, cx);
+                self.open_listed(path, window, cx);
                 self.focus_editor(window, cx);
             }
             // Espacio abre la hoja sin dejar la lista, para ir mirando.
             "space" => {
-                self.navigate(Navigation::Open(path), window, cx);
+                self.open_listed(path, window, cx);
                 window.focus(&self.focus, cx);
             }
             "f2" => self.rename_entry(path, false, window, cx),

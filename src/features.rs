@@ -1188,6 +1188,29 @@ pub const ALL: &[Feature] = &[
             "Elígelo otra vez para dejar de hacerlo.",
         ]),
     },
+    #[cfg(any(windows, target_os = "macos"))]
+    Feature {
+        icon: "key",
+        title: "Elige el atajo de la captura rápida",
+        about: "Si ⌃⌥Espacio o Ctrl+Alt+Espacio ya los usa otro programa, pon los tuyos.",
+        since: "1.9.0",
+        control: Control::Tour(&[
+            "Abre Configuración › Escritura › Captura rápida.",
+            "Pulsa «Teclas del atajo» y luego las teclas nuevas.",
+        ]),
+    },
+    Feature {
+        icon: "vault",
+        title: "Hojas de todas las ramas",
+        about: "En la vista avanzada, una lista con las hojas de todas tus ramas, de la más \
+                reciente a la más antigua.",
+        since: "1.9.0",
+        control: Control::Tour(&[
+            "Pon la vista avanzada en Configuración › Apariencia.",
+            "En la barra lateral, pulsa «Hojas de todas las ramas».",
+            "Abrir una hoja de otra rama cambia a ella.",
+        ]),
+    },
     Feature {
         icon: "undo-time",
         title: "Deshacer una fusión",
