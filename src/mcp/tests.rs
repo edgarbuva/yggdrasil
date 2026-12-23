@@ -168,6 +168,30 @@ fn links_lead_nowhere() -> io::Result<()> {
 }
 
 #[test]
+fn a_base_answers_with_formulas_and_summaries() {
+    let mut b = setup().unwrap();
+    for (name, pages) in [("Uno", 100), ("Dos", 250)] {
+        let text = format!("---\npaginas: {pages}\n---\n");
+        fs::write(b.root.join(format!("{name}.md")), text).unwrap();
+    }
+    let definition = "filters: paginas > 0\nformulas:\n  doble: paginas * 2\nviews:\n  - type: table\n    \
+                      order: [file.name, paginas, formula.doble]\n    summaries:\n      paginas: Sum\n";
+    let reply = b
+        .run(
+            "query_base",
+            json!({ "definition": definition, "limit": 1 }),
+        )
+        .unwrap();
+    let reply: Value = serde_json::from_str(&reply).unwrap();
+    assert_eq!(reply["rows"].as_array().unwrap().len(), 1);
+    // De las dos hojas, aunque la página solo traiga una.
+    let sum = &reply["summaries"]["paginas"];
+    assert_eq!(sum["value"].to_string().trim_matches('"'), "350", "{reply}");
+    let twice = reply["rows"][0]["values"]["formula.doble"].to_string();
+    assert!(["200", "500"].contains(&twice.trim_matches('"')), "{reply}");
+}
+
+#[test]
 fn highlights_are_read_only_from_a_pdf_in_the_vault() {
     let mut b = setup().unwrap();
     fs::write(b.root.join("a.pdf"), crate::highlights::tests::sample()).unwrap();

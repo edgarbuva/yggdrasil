@@ -150,6 +150,8 @@ Cualquier hoja se puede presentar. Separa las diapositivas con `---` en una lín
 
 **Fusionar:** con una hoja abierta, elige **Fusionar con otra hoja…** en la paleta (⌘K) y luego la hoja que la recibirá. Su texto pasa al final de esa otra, bajo un título con su nombre si no empezaba por uno, y sus etiquetas se suman. La hoja absorbida va a la papelera, y los enlaces que llevaban a ella, en toda la rama, pasan a llevar a la que la recibió.
 
+Si te arrepientes, **Deshacer la última fusión de hojas** en la paleta devuelve las dos hojas y los enlaces a como estaban. Solo cambia lo que siga igual que lo dejó la fusión, y se puede hacer durante 90 días.
+
 **Dividir:** selecciona un trozo y pulsa **⌘⇧E** (Ctrl+Mayús+E en Windows y Linux), o elige **Extraer la selección a otra hoja** en la paleta. Escribe un nombre nuevo y la hoja nace en la misma carpeta con ese trozo; o elige una de las hojas que ya existen y el trozo se añade al final de ella. En su lugar queda un `[[enlace]]`. Los enlaces que había en el trozo siguen llevando a las mismas hojas.
 
 ### Vista previa de enlaces
@@ -166,7 +168,7 @@ En el menú ⠿ de una viñeta, **Entrar en la viñeta** deja a la vista solo el
 
 ### Etiquetas
 
-Escribe `#idea` o `#proyecto/casa` en cualquier parte del texto, o ponlas en la propiedad `tags` del principio (`tags: [idea, proyecto/casa]`). Una etiqueta lleva al menos una letra (`#1` no lo es) y no cuenta dentro de código ni de enlaces. Mayúsculas y minúsculas dan igual.
+Escribe `#idea` o `#proyecto/casa` en cualquier parte del texto, o ponlas en la propiedad `tags` del principio (`tags: [idea, proyecto/casa]`). Una etiqueta lleva al menos una letra (`#1` no lo es) y no cuenta dentro de código ni de enlaces. Mayúsculas y minúsculas dan igual. Una línea que solo lleva etiquetas (`#persona`, `#libro #leído`) son etiquetas; para un título, deja un espacio tras la almohadilla.
 
 - En el editor se ven como píldoras. Al pulsar una, la paleta busca las hojas que la llevan; también puedes escribir `#etiqueta` en la paleta (⌘K). `#proyecto` incluye `#proyecto/casa`.
 - **Etiquetas** en la barra lateral: el árbol de todas, con cuántas hojas lleva cada una. Pulsa el triángulo para ver las subetiquetas y el nombre para buscarlas.
@@ -220,7 +222,7 @@ Cuando renombras o mueves una hoja desde Drasil, los enlaces que llevan a ella s
 
 Un párrafo o una viñeta pueden llevar un nombre al final, como `Una idea clave ^idea`. Abre el menú ⠿ del bloque y elige **Copiar referencia** (o «Copiar referencia del bloque» en la paleta, con el cursor en él): si no tiene nombre, se le pone uno y se copia `[[Nota#^idea]]`. Pégalo en otra hoja y ⌘ + clic lleva justo a ese bloque; al pasar el ratón se ve solo ese texto. En un título, se copia `[[Nota#Título]]`.
 
-Con `!` delante y en su propia línea, el bloque se **incrusta**: `![[Nota#^idea]]` se ve como una tarjeta con su texto, de solo lectura. Funciona igual con `![[Nota#Título]]` (ese apartado) y con `![[Nota]]` (el principio de la hoja). Pulsa la tarjeta para editar el enlace, o **Ir al original** para cambiar el texto; al guardar el original, la tarjeta se actualiza. Los nombres de bloque son letras, cifras y guiones, como en Obsidian.
+Con `!` delante y en su propia línea, el bloque se **incrusta**: `![[Nota#^idea]]` se ve como una tarjeta con su texto, de solo lectura. Funciona igual con `![[Nota#Título]]` (ese apartado) y con `![[Nota]]` (el principio de la hoja). Pulsa la tarjeta para editar el enlace, o **Ir al original** para cambiar el texto; al guardar el original, la tarjeta se actualiza. Las tarjetas enseñan también imágenes y tablas, y `![[#Título]]` o `![[#^idea]]` incrustan una parte de la misma hoja. Al exportar, sale el texto incrustado como cita. Los nombres de bloque son letras, cifras y guiones, como en Obsidian.
 
 ### Bases
 
@@ -517,5 +519,6 @@ En Linux y Windows usa Ctrl en lugar de ⌘.
 - **Árbol de hojas** (F6 o ⌘0): ↑ ↓ eligen una fila (Inicio, Fin y Av Pág / Re Pág también); → abre una carpeta o entra en ella y ← la cierra o sube a la de arriba. Intro abre la hoja y pasa a ella, Espacio la abre sin dejar el árbol y ⌘ + Intro la abre en otra pestaña. Escribe las primeras letras de un nombre para saltar a él. F2 renombra, Supr manda a la papelera y ⇧F10 abre el menú de la fila. Escape vuelve a la hoja.
 - **Lista de hojas** (F6 o ⌘0 en la vista avanzada): igual que el árbol, sin carpetas que abrir: ↑ ↓ eligen, Intro abre, Espacio la abre sin dejar la lista, ⌘ + Intro en otra pestaña, F2 renombra, Supr la manda a la papelera y ⇧F10 abre su menú.
 - **Pestañas** (F6 desde el árbol): ← → cambian de una a otra, Inicio y Fin van a la primera y la última, Supr cierra la pestaña e Intro o ↓ vuelven a la hoja.
-- **Menús**: ↑ ↓ recorren las opciones, Intro elige y Escape cierra.
+- **Menús**: ↑ ↓ recorren las opciones, Intro elige y Escape cierra. Vale también para los de rama, propiedades, comentarios, bloques y tablas. En la hoja, ⇧F10 abre el del comentario, la tabla o el bloque donde está el cursor.
+- **Propiedades** (F6 desde las pestañas): las flechas pasan de una a otra y Escape vuelve a la hoja.
 - **Botones**: fuera de la hoja y de los campos de texto, Tab y ⇧Tab pasan de un botón a otro; Intro o Espacio lo pulsan.
