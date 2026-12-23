@@ -54,7 +54,7 @@ Lo elegido, qué más se podía hacer y por qué. Todo se puede cambiar.
 
 ### Versión
 
-- **Rama y versión 1.9.0.** La 1.8.0 ya tenía su apartado en el CHANGELOG. Otra opción: meterlo en la 1.8.0, que sigue sin publicar.
+- **Rama y versión 1.9.0.** La 1.8.0 ya tenía su apartado en el CHANGELOG y se publicó el 2026-12-23.
 
 ### Fallos
 
@@ -131,7 +131,7 @@ Lo elegido, qué más se podía hacer y por qué. Todo se puede cambiar.
 
 ## Publicar
 
-- [ ] La 1.8.0 y la 1.9.0 ([publicar.md](publicar.md)): la última etiqueta es `v1.7.2`.
+- [ ] La 1.9.0 ([publicar.md](publicar.md)): la última etiqueta es `v1.8.0`, publicada el 2026-12-23.
 
 ## Funciones grandes sin empezar
 

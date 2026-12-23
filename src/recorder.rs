@@ -15,6 +15,8 @@ static BUSY: AtomicBool = AtomicBool::new(false);
 #[cfg(not(target_os = "macos"))]
 const RATE: u32 = 16_000;
 
+/// Solo macOS pide permiso antes de grabar; en los demás siempre es `Yes`.
+#[cfg_attr(not(target_os = "macos"), expect(dead_code))]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Permission {
     Yes,
