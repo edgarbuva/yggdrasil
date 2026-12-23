@@ -318,9 +318,10 @@ pub struct Pending {
 /// Arranca Claude Code sin herramientas, sin servidores MCP, sin hooks y sin guardar la sesión:
 /// solo puede leer lo que se le da y contestar.
 pub fn start(message: String) -> io::Result<(Run, Pending)> {
-    match launch(claude("claude"), message.clone()) {
+    let data = storage::data()?;
+    match launch(claude("claude"), message.clone(), &data) {
         Err(e) if cfg!(windows) && e.kind() == io::ErrorKind::NotFound => {
-            launch(claude("claude.cmd"), message)
+            launch(claude("claude.cmd"), message, &data)
         }
         result => result,
     }
@@ -332,12 +333,14 @@ pub fn start(message: String) -> io::Result<(Run, Pending)> {
     })
 }
 
-fn launch(mut command: Command, message: String) -> io::Result<(Run, Pending)> {
+fn launch(mut command: Command, message: String, dir: &Path) -> io::Result<(Run, Pending)> {
+    // En un equipo recién estrenado puede no existir, y el fallo parecería que falta el programa.
+    fs::create_dir_all(dir)?;
     let child = command
         .args(["-p", "--safe-mode", "--tools", "", "--strict-mcp-config"])
         .args(["--no-session-persistence", "--output-format", "json"])
         .args(["--system-prompt", ROLE])
-        .current_dir(storage::data()?)
+        .current_dir(dir)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -570,9 +573,11 @@ mod tests {
         };
         // Más de lo que cabe en la tubería, y se cuenta lo que llega.
         let echo = r#"n=$(wc -c | tr -d ' '); printf '{"result":"%s"}' "$n""#;
-        let (_run, pending) = launch(sh(echo), "a".repeat(300_000)).unwrap();
+        let home = tempfile::tempdir().unwrap();
+        let data = home.path().join("sin crear");
+        let (_run, pending) = launch(sh(echo), "a".repeat(300_000), &data).unwrap();
         assert_eq!(pending.wait().unwrap(), "300000");
-        let (run, pending) = launch(sh("exec sleep 30"), "x".into()).unwrap();
+        let (run, pending) = launch(sh("exec sleep 30"), "x".into(), &data).unwrap();
         let start = std::time::Instant::now();
         let waiting = std::thread::spawn(move || pending.wait());
         std::thread::sleep(std::time::Duration::from_millis(50));
