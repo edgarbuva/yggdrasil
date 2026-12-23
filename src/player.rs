@@ -18,6 +18,7 @@ use symphonia::core::{
     io::MediaSourceStream,
     units::{Time, TimeBase},
 };
+use yggdrasil::storage;
 
 /// Barras con las que se dibuja la onda.
 pub const BARS: usize = 96;
@@ -35,7 +36,11 @@ pub fn is_audio(path: &str) -> bool {
 /// Un archivo tal como estaba al leerlo: si cambia, la onda se vuelve a sacar.
 pub type Stamp = (u64, Option<SystemTime>);
 
+/// `None` si no está, o si un enlace lo lleva a otro equipo: mirarlo ya sería contactar.
 pub fn stamp(path: &Path) -> Option<Stamp> {
+    if storage::strays(path) {
+        return None;
+    }
     let data = fs::metadata(path).ok().filter(fs::Metadata::is_file)?;
     Some((data.len(), data.modified().ok()))
 }
@@ -108,6 +113,10 @@ struct Source {
 
 impl Source {
     fn open(path: &Path) -> io::Result<Self> {
+        // Otra vez al abrirlo: el enlace puede haber cambiado desde que se pintó.
+        if storage::strays(path) {
+            return Err(io::Error::other("El audio está en otro equipo."));
+        }
         let unknown = || io::Error::other("Drasil no entiende este formato de audio.");
         let file = MediaSourceStream::new(Box::new(fs::File::open(path)?), Default::default());
         let mut hint = Hint::new();
@@ -806,6 +815,21 @@ mod tests {
         assert!(wave(&path, &Arc::downgrade(&keep)).is_err());
         assert!(wave(&dir.path().join("falta.wav"), &Arc::downgrade(&keep)).is_err());
         assert!(is_audio("adjuntos/Voz 1.M4A") && !is_audio("a.pdf") && !is_audio("mp3"));
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn a_link_to_another_computer_is_not_followed() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("voz.wav");
+        // Crear enlaces pide permiso en Windows: sin él no hay nada que probar.
+        if std::os::windows::fs::symlink_file(r"\\equipo.invalid\voz\voz.wav", &path).is_err() {
+            eprintln!("sin permiso para crear enlaces");
+            return;
+        }
+        assert!(stamp(&path).is_none());
+        let error = Source::open(&path).err().unwrap();
+        assert!(error.to_string().contains("otro equipo"));
     }
 
     #[test]

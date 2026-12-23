@@ -125,6 +125,15 @@ pub fn guarded_move<T>(
     apply().map(Some)
 }
 
+/// Lo que queda de `path` por debajo de la carpeta `dir`, si está dentro o es ella. Compara
+/// carpetas del disco y no nombres, como `rule`: en Windows «privado» y «Privado» son la misma.
+fn below<'a>(root: &Path, path: &'a Path, dir: &Path) -> Option<&'a Path> {
+    path.ancestors()
+        .take_while(|up| !up.as_os_str().is_empty())
+        .find(|up| same(&root.join(up), dir))
+        .and_then(|up| path.strip_prefix(up).ok())
+}
+
 /// Borra (sin `to`) o mueve una carpeta entera dentro de su rama. Las exclusiones propias de la
 /// carpeta y de lo que lleva dentro viajan con ella. `None` si hace falta permiso: dependía de
 /// la exclusión de una carpeta superior que ya no la cubriría.
@@ -137,7 +146,7 @@ pub fn guarded_folder<T>(
 ) -> io::Result<Option<T>> {
     let _mutation = note_mutation();
     let (_lock, all) = storage::locked_vaults(file)?;
-    if all.iter().any(|v| v.path.starts_with(from)) {
+    if (all.iter()).any(|v| below(Path::new(""), &v.path, from).is_some()) {
         return Err(io::Error::other(
             "Dentro hay otra rama registrada. Quítala antes en «Administrar ramas».",
         ));
@@ -170,17 +179,23 @@ pub fn guarded_folder<T>(
     let carried: Vec<PathBuf> = home
         .excluded
         .iter()
-        .map(|r| match r.strip_prefix(&old) {
-            Ok(rest) if rest.as_os_str().is_empty() => new.clone(),
-            Ok(rest) => new.join(rest),
-            Err(_) => r.clone(),
+        .map(|r| match below(&home.path, r, from) {
+            Some(rest) if rest.as_os_str().is_empty() => new.clone(),
+            Some(rest) => new.join(rest),
+            None => r.clone(),
         })
         .collect();
     if carried == home.excluded {
         return apply().map(Some);
     }
     // Las dos rutas a la vez mientras se mueve: en ningún momento queda algo sin proteger.
-    let both = home.excluded.iter().chain(&carried).cloned().collect();
+    let mut both = home.excluded.clone();
+    both.extend(
+        carried
+            .iter()
+            .filter(|r| !home.excluded.contains(r))
+            .cloned(),
+    );
     storage::write_rules(file, home.id, both)?;
     let done = apply();
     let rules = if done.is_ok() {
@@ -224,6 +239,31 @@ mod tests {
         assert!(guarded_folder(&file, &to, None, false, || Ok(())).is_err());
         Ok(())
     }
+    #[test]
+    #[cfg(windows)]
+    fn a_moved_folder_keeps_exclusions_written_with_other_case() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let file = dir.path().join("vaults.json");
+        let root = dir.path().join("Rama");
+        std::fs::create_dir_all(root.join("Privado/Diario"))?;
+        std::fs::create_dir_all(root.join("Otra"))?;
+        let vault = Vault::new(root.clone(), Scope::Global);
+        storage::register(&file, &vault)?;
+        for rule in ["otra", "privado/diario"] {
+            storage::set_excluded(&file, vault.id, Path::new(rule), true)?;
+        }
+        let (from, to) = (root.join("Privado"), root.join("Nueva"));
+        let rename = || std::fs::rename(&from, &to);
+        assert!(guarded_folder(&file, &from, Some(&to), false, rename)?.is_some());
+        let mut rules = storage::load(&file)?[0].excluded.clone();
+        rules.sort();
+        assert_eq!(rules, [Path::new("Nueva/diario"), Path::new("otra")]);
+        // Tampoco se mueve una rama registrada con otras mayúsculas.
+        storage::register(&file, &Vault::new(root.join("NUEVA"), Scope::Global))?;
+        assert!(guarded_folder(&file, &to, None, false, || Ok(())).is_err());
+        Ok(())
+    }
+
     #[test]
     fn paths_respect_components_ancestors_and_nested_roots() -> Result<()> {
         use Participation::*;
