@@ -5,6 +5,8 @@ import {Alto, Escena, UI} from './kit';
 import {AMano, Gancho, Nube} from './problema';
 import {Bases, Bloques, IA, Tableros, Union} from './solucion';
 import {Cierre, DeSerie} from './cierre';
+import {ContactSheet, Showcase} from './showcase/video';
+import {LENGTH} from './showcase/config';
 
 const PLAN: [string, React.FC, string, string][] = [
   ['gancho', Gancho, C.noche, C.texto], ['nube', Nube, C.noche, C.texto], ['aMano', AMano, C.noche, C.texto], ['union', Union, C.noche, C.texto],
@@ -47,6 +49,8 @@ export const Root: React.FC = () => (
   <>
     <Composition id="Drasil" component={Video} durationInFrames={TOTAL} fps={FPS} width={1920} height={1080} />
     <Composition id="DrasilVertical" component={Video} defaultProps={{alto: true}} durationInFrames={TOTAL} fps={FPS} width={1080} height={1920} />
+    <Composition id="Showcase" component={Showcase} durationInFrames={LENGTH} fps={FPS} width={1920} height={1080} />
+    <Composition id="ShowcaseSheet" component={ContactSheet} defaultProps={{from: 0, step: 24}} durationInFrames={LENGTH} fps={FPS} width={1932} height={1366} />
     <Composition id="Hoja" component={Hoja} defaultProps={{desde: 0, paso: 8}} durationInFrames={TOTAL} fps={FPS} width={1932} height={1366} />
     <Composition id="HojaVertical" component={Hoja} defaultProps={{desde: 0, paso: 8, alto: true}} durationInFrames={TOTAL} fps={FPS} width={1914} height={1448} />
   </>
