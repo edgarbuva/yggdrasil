@@ -10,6 +10,7 @@ Cada apartado encabeza la página de su versión en GitHub. El proyecto sigue el
 - **Tableros**: las tarjetas enseñan el principio de la hoja o la imagen; las hojas se arrastran desde el explorador; desde el navegador (en Linux) también se abren; «Crear hoja con la selección» cita cada hoja y escribe las flechas; y un tablero puede ir a la par con su `.canvas` de Obsidian, en los dos sentidos.
 - **Captura rápida**: el atajo de todo el sistema se puede cambiar en Configuración › Escritura.
 - **Hojas de todas las ramas**: en la vista avanzada, una lista con las de todas las ramas a la vez, de la más reciente a la más antigua. Abrir una cambia a su rama.
+- **PDF**: las notas al pie salen al pie de la página que las cita; una muy larga sigue en la siguiente.
 - **Deshacer una fusión**: la paleta tiene «Deshacer la última fusión de hojas», que devuelve las dos hojas y los enlaces a como estaban.
 - **Incrustaciones completas**: las tarjetas de una hoja incrustada enseñan imágenes y tablas, se puede incrustar una parte de la misma hoja (`![[#Título]]`), y al exportar sale su contenido.
 - **Menús con el teclado**: los menús de rama, propiedades, comentarios y editor se recorren con las flechas. Mayús+F10 abre el del bloque, la tabla o el comentario donde está el cursor, y F6 pasa también por las propiedades.

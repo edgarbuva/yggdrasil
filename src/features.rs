@@ -1212,6 +1212,17 @@ pub const ALL: &[Feature] = &[
         ]),
     },
     Feature {
+        icon: "footnote",
+        title: "Notas al pie de cada página",
+        about: "Al exportar a PDF, cada nota al pie sale en la página donde se cita, y no todas \
+                juntas al final.",
+        since: "1.9.0",
+        control: Control::Tour(&[
+            "Escribe una nota al pie: [^1] en el texto y [^1]: con lo que dice.",
+            "Exporta la hoja a PDF.",
+        ]),
+    },
+    Feature {
         icon: "undo-time",
         title: "Deshacer una fusión",
         about: "Si fusionaste dos hojas y no era eso, vuelven las dos con sus enlaces.",

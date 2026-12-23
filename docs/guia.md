@@ -411,7 +411,7 @@ Desde la paleta («Exportar la hoja a…») o con clic derecho sobre la hoja, el
 - **Word**: un `.docx` con títulos, listas, tablas e imágenes como los de Word, que también abren Pages y LibreOffice.
 - **HTML**: un solo archivo con los estilos y las imágenes dentro. No carga nada de internet al abrirlo.
 
-Las notas al pie salen numeradas por orden de aparición: en Word como notas al pie de Word, al pie de cada página; en HTML como enlaces que van a la nota y vuelven; en PDF con el número volado y las notas en una lista al final.
+Las notas al pie salen numeradas por orden de aparición: en Word como notas al pie de Word, al pie de cada página; en HTML como enlaces que van a la nota y vuelven; en PDF al pie de la página que las cita, con una muy larga siguiendo en la siguiente.
 
 Los enlaces a otras hojas quedan como texto. Las imágenes de internet no se descargan: en su lugar aparece su descripción.
 
