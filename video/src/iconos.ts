@@ -1,0 +1,22 @@
+// Iconos de la app (assets/icons), en línea para que el zoom salga nítido.
+export const ICONOS: Record<string, string> = {
+  'note': `<path d="M14 3.500H7.500a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V8z"/><path d="M14 3.500V8h4.500"/><path d="M9 12.500h6M9 16h4"/>`,
+  'folder-open': `<path d="M3.500 17.500v-11a2 2 0 0 1 2-2h3.700a2 2 0 0 1 1.500.7l1.100 1.300h5.200a2 2 0 0 1 2 2v1.500"/><path d="M3.500 17.500 6 11.200A2 2 0 0 1 7.900 10h11.600a1.500 1.500 0 0 1 1.400 2l-2 6.100a2 2 0 0 1-1.900 1.400H5.500a2 2 0 0 1-2-2z"/>`,
+  'check': `<path d="m5.500 12.500 4.500 4.500 9-10"/>`,
+  'list': `<path d="M9.500 6.500h10M9.500 12h10M9.500 17.500h10"/><circle cx="5" cy="6.500" r=".9" fill="currentColor"/><circle cx="5" cy="12" r=".9" fill="currentColor"/><circle cx="5" cy="17.500" r=".9" fill="currentColor"/>`,
+  'table': `<rect x="4" y="5" width="16" height="14" rx="2.500"/><path d="M4 10h16M10 10v9"/>`,
+  'spark': `<path d="M11 4l1.7 5.3L18 11l-5.3 1.7L11 18l-1.7-5.3L4 11l5.3-1.7z"/><path d="M18.5 16v4M16.5 18h4"/>`,
+  'calendar': `<rect x="4" y="5.5" width="16" height="14.5" rx="2.5"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/><circle cx="12" cy="15" r="1" fill="currentColor"/>`,
+  'pencil': `<path d="M5 19l.9-3.900L16 5a2 2 0 0 1 2.900 0l.1.100a2 2 0 0 1 0 2.900L8.900 18.100z"/><path d="m14 7 3 3"/>`,
+  'sigma': `<path d="M17 5H6l6 7-6 7h11"/>`,
+  'chart': `<path d="M4 4v16h16"/><path d="M8.500 16v-4"/><path d="M12.500 16V8"/><path d="M16.500 16v-6"/>`,
+  'lang-sql': `<ellipse cx="12" cy="6" rx="7" ry="2.500"/><path d="M5 6v12c0 1.380 3.130 2.500 7 2.500s7-1.120 7-2.500V6M5 12c0 1.380 3.130 2.500 7 2.500s7-1.120 7-2.500"/>`,
+  'export': `<path d="M12 14.500V4"/><path d="m7.500 8.500 4.500-4.500 4.500 4.500"/><path d="M5 13v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5"/>`,
+  'undo-time': `<path d="M4 12a8 8 0 1 0 2.300-5.600"/><path d="M4 4.500v3.500h3.500"/><path d="M12 8v4l2.500 2.500"/>`,
+  'graph': `<circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="8" r="2.5"/><circle cx="9" cy="18" r="2.5"/><path d="M8.400 6.500l7.200 1.100M7 8.300l1.300 7.300M16.300 9.900l-5.600 6.300"/>`,
+  'search': `<circle cx="11" cy="11" r="6.500"/><path d="m20 20-4.300-4.300"/>`,
+  'status-active': `<path fill="currentColor" fill-rule="evenodd" d="M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0-20Z M10 7.6 16.4 12 10 16.4Z"/>`,
+  'status-waiting': `<path fill="currentColor" fill-rule="evenodd" d="M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0-20Z M8.8 7.5h2.2v9H8.8Z M13 7.5h2.2v9H13Z"/>`,
+  'status-done': `<path fill="currentColor" fill-rule="evenodd" d="M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0-20Z M10.5 16.4 6.6 12.5l1.5-1.5 2.4 2.4 5.4-5.4 1.5 1.5Z"/>`,
+  'sin-nube': `<path d="M7 18h10a4 4 0 0 0 1-7.9A6 6 0 0 0 7 8.7M5.5 10.500A4 4 0 0 0 7 18M4 4l16 16"/>`,
+};
