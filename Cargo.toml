@@ -3,7 +3,8 @@ name = "yggdrasil"
 version = "1.9.2"
 edition = "2024"
 rust-version = "1.100"
-description = "Notas Markdown en bóvedas locales, con edición por bloques"
+description = "Editor de notas Markdown nativo y local, por bloques, en Rust con GPUI"
+license = "Apache-2.0"
 repository = "https://github.com/edgarbuva/yggdrasil"
 publish = false
 

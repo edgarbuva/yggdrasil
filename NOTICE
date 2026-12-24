@@ -1,0 +1,13 @@
+Drasil
+Copyright 2026 Rubicel Perez Cordova, Edgar (edgarbuva) y colaboradores
+
+Este producto se distribuye bajo la licencia Apache 2.0 (archivo LICENSE).
+
+Incluye software y tipografías de terceros:
+
+- GPUI, Copyright 2022 - 2025 Zed Industries, Inc. Licencia Apache 2.0
+  (licenses/GPUI.txt). src/input.rs es una adaptación de su ejemplo input.rs.
+- New Computer Modern Math. GUST Font License (licenses/NewCMMath.txt).
+
+La licencia no concede permiso para usar el nombre Drasil, su logo ni su
+icono, salvo para decir de dónde procede el software.

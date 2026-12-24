@@ -28,7 +28,9 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; Flags: unchecked
 
 [Files]
 Source: "..\..\target\x86_64-pc-windows-msvc\release\yggdrasil.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\..\LICENSE-GPUI"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\NOTICE"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\licenses\*"; DestDir: "{app}\licenses"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\Drasil"; Filename: "{app}\yggdrasil.exe"

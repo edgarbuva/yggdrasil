@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Fallo de seguridad
+    url: https://github.com/edgarbuva/yggdrasil/security/policy
+    about: Cómo avisar en privado.
+  - name: Guía de uso
+    url: https://github.com/edgarbuva/yggdrasil/blob/main/docs/guia.md
+    about: Cómo se usa cada función.
