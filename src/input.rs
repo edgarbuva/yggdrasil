@@ -10,6 +10,8 @@ mod queries;
 mod sketching;
 mod sounds;
 mod table;
+#[cfg(test)]
+mod toggling;
 mod typing;
 pub mod visual;
 use crate::theme;
