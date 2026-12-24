@@ -115,3 +115,41 @@ fn a_note_goes_to_raw_and_back_with_the_cursor_anywhere() {
 fn a_note_with_windows_line_ends_goes_to_raw_and_back() {
     toggle_everywhere("\r\n");
 }
+
+/// Una hoja que se abre ya en Markdown puro se dibuja así la primera vez: al pasar a bloques
+/// no puede quedar nada calculado para aquel único bloque.
+#[test]
+fn a_note_opened_in_raw_goes_to_blocks() {
+    let mut cx = HeadlessAppContext::new(text_system());
+    cx.update(crate::theme::init);
+    let dir = tempfile::tempdir().unwrap();
+    let window = cx
+        .open_window(size(px(900.), px(700.)), |_, cx| {
+            cx.new(|cx| {
+                let scroll = ScrollHandle::new();
+                let editor = cx.new(|cx| {
+                    let text = "# Título\n\n- uno\n".into();
+                    let mut editor =
+                        TextInput::markdown(text, dir.path(), dir.path(), scroll.clone(), cx);
+                    editor.set_raw(true, cx);
+                    editor
+                });
+                Page {
+                    editor,
+                    preview: None,
+                    scroll,
+                }
+            })
+        })
+        .unwrap();
+    for raw in [true, false] {
+        cx.update(|cx| {
+            window.update(cx, |page, _, cx| {
+                page.editor.update(cx, |editor, cx| editor.set_raw(raw, cx));
+                cx.notify();
+            })?;
+            cx.update_window(window.into(), |_, window, cx| window.draw(cx).clear(cx))
+        })
+        .unwrap();
+    }
+}

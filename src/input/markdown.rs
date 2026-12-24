@@ -136,7 +136,7 @@ pub(super) struct Body {
     /// Sube con cada cambio de `folded`, para saber cuándo rehacer `fold_hidden`.
     fold_rev: u64,
     /// Qué bloques oculta el plegado, para el texto y el plegado con los que se calculó.
-    fold_hidden: Option<(SharedString, u64, Rc<Vec<bool>>)>,
+    fold_hidden: Option<(u64, Rc<Vec<bool>>)>,
     /// Viñeta en la que se entró, por dónde empieza: solo se ve ella con su rama.
     pub(super) zoom: Option<usize>,
     /// El `[[enlace]]` bajo el puntero y el principio de su nota. Solo hay una y se suelta
@@ -2722,17 +2722,16 @@ impl TextInput {
         window.prevent_default();
     }
 
-    /// Qué bloques oculta el plegado. Se guarda mientras no cambien el texto ni lo plegado.
+    /// Qué bloques oculta el plegado. Se guarda mientras no cambien los bloques ni lo plegado.
     fn fold_hidden(&mut self, parsed: &[Block]) -> Rc<Vec<bool>> {
         let body = self.body.as_mut().unwrap();
-        if let Some((text, rev, hidden)) = &body.fold_hidden
+        if let Some((rev, hidden)) = &body.fold_hidden
             && *rev == body.fold_rev
-            && *text == self.content
         {
             return hidden.clone();
         }
         let hidden = Rc::new(fold::hidden(&self.content, parsed, &body.folded));
-        body.fold_hidden = Some((self.content.clone(), body.fold_rev, hidden.clone()));
+        body.fold_hidden = Some((body.fold_rev, hidden.clone()));
         hidden
     }
 
@@ -2971,6 +2970,8 @@ impl TextInput {
             }
             drop(heights);
             state.parsed = Some((self.content.clone(), Rc::new(parsed)));
+            // Va bloque a bloque: con otra lista, aunque el texto sea el mismo, ya no vale.
+            state.fold_hidden = None;
         }
         if state
             .highlight

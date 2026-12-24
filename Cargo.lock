@@ -7802,7 +7802,7 @@ dependencies = [
 
 [[package]]
 name = "yggdrasil"
-version = "1.9.2"
+version = "1.9.3"
 dependencies = [
  "axum",
  "block2 0.6.2",
