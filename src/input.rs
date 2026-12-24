@@ -1,4 +1,4 @@
-// Adapted from GPUI 0.3.0 examples/input.rs (Zed Industries, Apache-2.0, see LICENSE-GPUI).
+// Adapted from GPUI 0.3.0 examples/input.rs (Zed Industries, Apache-2.0, see licenses/GPUI.txt).
 mod boards;
 mod chrome;
 mod comment;
@@ -10,6 +10,8 @@ mod queries;
 mod sketching;
 mod sounds;
 mod table;
+#[cfg(test)]
+mod toggling;
 mod typing;
 pub mod visual;
 use crate::theme;

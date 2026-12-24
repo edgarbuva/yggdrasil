@@ -12,6 +12,7 @@ Una aplicación de escritorio para escribir por bloques, encontrar lo que guarda
 [![Versión](https://img.shields.io/github/v/release/edgarbuva/yggdrasil?label=versi%C3%B3n&color=1d7a55)](https://github.com/edgarbuva/yggdrasil/releases/latest)
 ![Windows, macOS y Linux](https://img.shields.io/badge/Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-1d7a55)
 ![Rust 1.100](https://img.shields.io/badge/Rust-1.100-1d7a55?logo=rust)
+[![Licencia Apache 2.0](https://img.shields.io/badge/licencia-Apache%202.0-1d7a55)](LICENSE)
 
 **[Descargar](https://github.com/edgarbuva/yggdrasil/releases/latest)** ·
 **[Guía de uso](docs/guia.md)** ·
@@ -41,25 +42,13 @@ Una aplicación de escritorio para escribir por bloques, encontrar lo que guarda
 | 🌳 | **Consultar tus memorias.** Busca en todas las ramas globales y copia citas que llevan a su hoja original. Las ramas aisladas quedan aparte. |
 | 🤖 | **Conectar una IA.** Un asistente como Claude trabaja solo en las ramas que elijas. Viene apagado y sus cambios se pueden revertir. |
 
-## Novedades de la 1.7
+## Novedades de la 1.9
 
-- **Relaciones en las Bases**: `proyecto.estado` lee las propiedades de la hoja enlazada, en columnas, filtros y orden.
-- **Consultas vivas**: un bloque `consulta` dentro de una hoja es una lista que se rehace sola.
-- **Tipos** («supertags»): una etiqueta como `#persona` declara campos y plantilla para sus hojas.
-- **Kanban, tarjetas y calendario** como vistas de una Base.
-- **Tableros de Obsidian**: abre y guarda archivos `.canvas` (JSON Canvas).
-- **Hojas, PDFs y webs en los tableros**, y **de tablero a hoja**: elige tarjetas y crea con ellas una hoja resumen.
-- **Captura rápida**: ⌃⌥Espacio (Ctrl+Alt+Espacio en Windows) apunta en la hoja del día o en la bandeja de entrada sin abrir la rama.
-
-## Novedades de la 1.6
-
-- **Fórmulas matemáticas** en LaTeX, compuestas con el algoritmo de TeX, en el editor y al exportar a PDF, Word y HTML.
-- **Referencias de bloque**: enlaza o incrusta un párrafo concreto de otra hoja con `[[Nota#^id]]`.
-- **Bases**: una tabla de hojas con sus propiedades como columnas, en el formato `.base` de Obsidian.
-- **Notas al pie, etiquetas, listas plegables, vista previa de enlaces, diapositivas** y fusionar o dividir hojas.
-- **Historial de cada hoja**, bloqueo con contraseña y temas propios.
-- **Todo con el teclado**: F6 para pasar entre el árbol, las pestañas y la hoja, y flechas en el árbol y los menús.
-- **Títulos propios** con espacios, distintos del nombre del archivo, y plantillas guardadas aparte en cada rama.
+- **Kanban dentro de una hoja**: `/` › Kanban pone un tablero de tarjetas que en el archivo es una tabla Markdown.
+- **Audios en la hoja**, con un reproductor y la onda del sonido.
+- **Bases con cuentas**: columnas calculadas y resúmenes al pie, con botones para cambiarlas sin escribir YAML.
+- **Tableros a la par con Obsidian**: un tablero y su `.canvas` se mantienen iguales en los dos sentidos.
+- **Manual dentro de la aplicación**, con buscador y capturas.
 
 La lista completa está en el [registro de cambios](CHANGELOG.md).
 
@@ -76,16 +65,11 @@ Drasil comparte la idea de otros editores de hojas en Markdown, como Obsidian: t
 
 [GPUI]: https://www.gpui.rs/
 
-<table>
-  <tr>
-    <td width="50%"><img src="docs/images/portada.png" alt="Portada con el logo y tres ramas, en el tema oscuro"></td>
-    <td width="50%"><img src="docs/images/paleta.png" alt="Paleta de búsqueda abierta sobre una hoja, en el tema claro"></td>
-  </tr>
-  <tr>
-    <td align="center">Tus ramas, en la portada</td>
-    <td align="center">Hojas, texto y órdenes con <kbd>Ctrl</kbd> <kbd>K</kbd> o <kbd>⌘</kbd> <kbd>K</kbd></td>
-  </tr>
-</table>
+<div align="center">
+<img src="docs/images/paleta.png" width="760" alt="Paleta de búsqueda abierta sobre una hoja, en el tema claro">
+<br>
+Hojas, texto y órdenes con <kbd>Ctrl</kbd> <kbd>K</kbd> o <kbd>⌘</kbd> <kbd>K</kbd>
+</div>
 
 ## Instalación
 
@@ -118,9 +102,17 @@ cargo run --locked --release
 | [Memoria local](docs/memoria.md) | [Publicar una versión](docs/publicar.md) |
 | [Conectar una IA](docs/ia.md) | [Marca](docs/marca.md) |
 
+## Colaborar
+
+Los fallos y las ideas van en las [incidencias](https://github.com/edgarbuva/yggdrasil/issues/new/choose). Para cambiar el código, empieza por [CONTRIBUTING.md](CONTRIBUTING.md). Los fallos de seguridad, en privado: [SECURITY.md](SECURITY.md).
+
+## Licencia
+
+Drasil es software libre con licencia [Apache 2.0](LICENSE): puedes usarlo, cambiarlo y distribuirlo conservando los avisos de [NOTICE](NOTICE). El nombre, el logo y el icono no entran en la licencia. Las de GPUI y la fuente matemática están en [`licenses`](licenses).
+
 <div align="center">
 <br>
 <img src="assets/brand/logo-simple.png" width="40" alt="">
 <br>
-<sub>Hecho con Rust y <a href="https://www.gpui.rs/">GPUI</a>. La licencia de GPUI está en <a href="LICENSE-GPUI">LICENSE-GPUI</a>.</sub>
+<sub>Hecho con Rust y <a href="https://www.gpui.rs/">GPUI</a>.</sub>
 </div>
