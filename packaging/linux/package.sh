@@ -15,7 +15,9 @@ tree="$work/$name"
 install -Dm755 target/release/yggdrasil "$tree/bin/yggdrasil"
 install -Dm644 packaging/linux/yggdrasil.desktop "$tree/share/applications/yggdrasil.desktop"
 install -Dm644 assets/brand/icon-256.png "$tree/share/icons/hicolor/256x256/apps/yggdrasil.png"
-install -Dm644 LICENSE-GPUI "$tree/share/doc/yggdrasil/LICENSE-GPUI"
+for file in LICENSE NOTICE licenses/*.txt; do
+    install -Dm644 "$file" "$tree/share/doc/yggdrasil/$file"
+done
 strip "$tree/bin/yggdrasil"
 tar -C "$work" --owner=0 --group=0 -czf "dist/$name.tar.gz" "$name"
 
@@ -33,7 +35,7 @@ Priority: optional
 Installed-Size: $(du -sk "$deb/usr" | cut -f1)
 Depends: libc6 (>= 2.39), libgcc-s1, libfontconfig1, libfreetype6, libxcb1, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libvulkan1, libglib2.0-bin, xdg-utils
 Homepage: https://github.com/edgarbuva/yggdrasil
-Description: Notas Markdown en bóvedas locales
+Description: Editor de notas Markdown nativo y local
  Editor de escritorio por bloques para carpetas con archivos Markdown.
 CONTROL
 dpkg-deb --build --root-owner-group "$deb" "dist/$name.deb"

@@ -1,3 +1,4 @@
 /target
 /dist
 examples/plugin-tablas/dist/
+.DS_Store

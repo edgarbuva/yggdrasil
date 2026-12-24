@@ -20,7 +20,7 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" dist
 bins=()
 for target in "${targets[@]}"; do bins+=("target/$target/release/yggdrasil"); done
 lipo -create -output "$app/Contents/MacOS/yggdrasil" "${bins[@]}"
-cp LICENSE-GPUI "$app/Contents/Resources/"
+cp -R LICENSE NOTICE licenses "$app/Contents/Resources/"
 # macOS solo admite números en la versión del paquete.
 sed "s/@VERSION@/${version%%-*}/" packaging/macos/Info.plist > "$app/Contents/Info.plist"
 

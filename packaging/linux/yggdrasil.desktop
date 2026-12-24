@@ -7,5 +7,5 @@ Exec=yggdrasil
 Icon=yggdrasil
 Terminal=false
 Categories=Office;TextEditor;
-Keywords=notas;markdown;bóveda;
+Keywords=notas;hojas;markdown;rama;kanban;diario;
 StartupWMClass=yggdrasil

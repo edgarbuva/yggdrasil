@@ -13,6 +13,7 @@ mod capture;
 mod change_scope;
 mod chart;
 mod comments;
+mod crash;
 mod diagram;
 mod drawing;
 mod emoji;
@@ -820,6 +821,7 @@ fn new_home(
 }
 
 fn main() {
+    crash::install();
     // Lo arranca un asistente de IA: habla por la entrada y la salida, sin ventana.
     if std::env::args().nth(1).as_deref() == Some("--mcp") {
         if let Err(error) = mcp::serve() {

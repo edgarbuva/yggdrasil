@@ -1,9 +1,10 @@
 [package]
 name = "yggdrasil"
-version = "1.9.1"
+version = "1.9.2"
 edition = "2024"
 rust-version = "1.100"
-description = "Notas Markdown en bóvedas locales, con edición por bloques"
+description = "Editor de notas Markdown nativo y local, por bloques, en Rust con GPUI"
+license = "Apache-2.0"
 repository = "https://github.com/edgarbuva/yggdrasil"
 publish = false
 
@@ -61,6 +62,10 @@ saphyr = { version = "0.4", default-features = false }
 [target.'cfg(any(target_os = "windows", target_os = "macos"))'.dependencies]
 wry = { version = "0.58.2", default-features = false, optional = true }
 raw-window-handle = { version = "0.6", optional = true }
+
+# Dibuja el editor en las pruebas, sin abrir ventanas.
+[dev-dependencies]
+gpui = { version = "0.3.0", features = ["test-support"] }
 
 # Pone el icono y los datos de versión en el ejecutable de Windows.
 [build-dependencies]

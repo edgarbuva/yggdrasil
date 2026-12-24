@@ -1420,6 +1420,16 @@ pub const ALL: &[Feature] = &[
             "Escribe lo que buscas, como «kanban», y elige un resultado.",
         ]),
     },
+    Feature {
+        icon: "alert",
+        title: "Registro de errores",
+        about: "Si Drasil se cierra solo, deja escrito qué falló en un archivo de tu equipo.",
+        since: "1.9.2",
+        control: Control::Tour(&[
+            "Abre Configuración › Actualizaciones y ayuda.",
+            "Pulsa «Mostrar archivo» en «Registro de errores» y envíalo al avisar del fallo.",
+        ]),
+    },
 ];
 
 /// Qué enseñar al abrir la app.

@@ -14,7 +14,7 @@ if ($LASTEXITCODE) { exit $LASTEXITCODE }
 $name = "yggdrasil-$version-windows-x64"
 New-Item -ItemType Directory -Force dist | Out-Null
 Compress-Archive -Force -DestinationPath "dist\$name.zip" `
-    -Path "target\$target\release\yggdrasil.exe", LICENSE-GPUI
+    -Path "target\$target\release\yggdrasil.exe", LICENSE, NOTICE, licenses
 
 $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe" |
     Where-Object { Test-Path $_ } | Select-Object -First 1

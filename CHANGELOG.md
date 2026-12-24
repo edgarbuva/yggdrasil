@@ -2,6 +2,11 @@
 
 Cada apartado encabeza la página de su versión en GitHub. El proyecto sigue el [versionado semántico](https://semver.org/lang/es/).
 
+## [1.9.2] - 2026-12-23
+
+- **Registro de errores**: si Drasil se cierra solo por un error interno, deja escrito qué falló y dónde en `errores.log`, en su carpeta de datos. Se abre desde Configuración › Actualizaciones y ayuda. No sale de tu equipo, ocupa como mucho 64 KB e intenta quitar el texto de tus hojas.
+- **Licencia Apache 2.0**: Drasil pasa a ser software libre. El texto y los avisos de terceros van en el repositorio y en los paquetes.
+
 ## [1.9.1] - 2026-12-23
 
 - **Kanban dentro de una hoja**: `/` › Kanban pone un tablero con sus columnas, sin crear una Base. Las tarjetas se arrastran, se escriben y se cambian ahí mismo, y pueden enlazar hojas. En el archivo es una tabla Markdown con `<!-- kanban -->` encima; cualquier tabla se puede ver así desde su menú.

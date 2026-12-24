@@ -1082,6 +1082,24 @@ impl Settings {
                     ui::button("manual", "Abrir el manual", ui::Kind::Plain, true, t)
                         .on_click(|_, _, cx| crate::manual::open(cx)),
                 ),
+                row(
+                    "Registro de errores",
+                    "Si Drasil se cierra solo, aquí queda qué falló. No sale de tu equipo.",
+                    t,
+                )
+                .child(
+                    ui::button("crash-log", "Mostrar archivo", ui::Kind::Plain, true, t).on_click(
+                        cx.listener(|view, _, _, cx| {
+                            view.run(cx, || {
+                                let log = crate::crash::path()?;
+                                if !log.exists() {
+                                    return Ok(Some("No hay ningún error guardado.".into()));
+                                }
+                                crate::storage::reveal_note(&log).map(|()| None)
+                            })
+                        }),
+                    ),
+                ),
             ],
         ))
     }
