@@ -2,6 +2,10 @@
 
 Cada apartado encabeza la página de su versión en GitHub. El proyecto sigue el [versionado semántico](https://semver.org/lang/es/).
 
+## [1.9.3] - 2026-12-24
+
+- Drasil ya no se cierra al pasar a bloques una hoja que se había abierto en Markdown puro.
+
 ## [1.9.2] - 2026-12-23
 
 - **Registro de errores**: si Drasil se cierra solo por un error interno, deja escrito qué falló y dónde en `errores.log`, en su carpeta de datos. Se abre desde Configuración › Actualizaciones y ayuda. No sale de tu equipo, ocupa como mucho 64 KB e intenta quitar el texto de tus hojas.
